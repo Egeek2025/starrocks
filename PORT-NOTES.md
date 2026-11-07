@@ -84,12 +84,10 @@ The six scalar glbk functions are also available as native builtins:
 
 The scan-only baseline (`count(d)`) is 0.025 s.
 
-**Known difference with constant NULL arguments:** the FE folds a builtin call with a NULL
-constant argument to NULL (`SELECT gl_date_format('20190417', NULL)` returns NULL; `EXPLAIN`
-shows a constant NULL). Java UDF calls are not folded because they are opaque, so the
-fixed-semantics Java version throws for a NULL format/dtype and treats a NULL offsets argument
-as a no-op. The BE binding itself does not fold: with a non-constant argument
-(`gl_date_format(col, NULL)`) the native function raises the expected `InvalidArgument`. Seven
-rows of `samples.csv` are constant-NULL cases and therefore differ between the native builtin
-and the Java UDF; the other 207 match. This is engine-wide builtin behaviour, not specific to
-glbk.
+**NULL arguments:** by default the FE folds a builtin call with a NULL constant argument to NULL
+(`ScalarOperatorEvaluator.evaluate`), while a Java UDF receives the NULL because it is opaque.
+The glbk functions validate their own parameters (a NULL offset is a no-op, a NULL
+format/dtype/interval is a parameter error), so the six names were added to
+`FunctionSet.notAlwaysNullResultWithNullParamFunctions`. With that, the native builtins match the
+Java UDF on the complete `samples.csv` (214/214) and on `test/sql/test_glbk_functions`
+(`python3 run.py -d sql/test_glbk_functions/R/test_glbk_functions -v`: 7 tests, OK).

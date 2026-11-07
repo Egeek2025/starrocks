@@ -733,7 +733,12 @@ public class FunctionSet {
     private final ImmutableSet<String> notAlwaysNullResultWithNullParamFunctions =
             ImmutableSet.of(IF, CONCAT_WS, IFNULL, NULLIF, NULL_OR_EMPTY, COALESCE, BITMAP_HASH, BITMAP_HASH64,
                     PERCENTILE_HASH, HLL_HASH, JSON_ARRAY, JSON_OBJECT, ROW, STRUCT, NAMED_STRUCT, AES_ENCRYPT, AES_DECRYPT,
-                    ENCODE_FINGERPRINT_SHA256, ENCODE_FINGERPRINT_SHA256_V2, ENCODE_SORT_KEY);
+                    ENCODE_FINGERPRINT_SHA256, ENCODE_FINGERPRINT_SHA256_V2, ENCODE_SORT_KEY,
+                    // the glbk date functions validate their parameters themselves: a NULL offset is a no-op
+                    // while a NULL format/dtype/interval is a parameter error, so the call must reach the
+                    // backend instead of being folded to NULL here
+                    "gl_date_delta", "gl_date_diff", "gl_date_format", "gl_how_many_day", "gl_date_first",
+                    "gl_date_last");
 
     // If low cardinality string column with global dict, for some string functions,
     // we could evaluate the function only with the dict content, not all string column data.
