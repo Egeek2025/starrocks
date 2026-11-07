@@ -46,3 +46,16 @@ version and is unaffected.
 - The 4.1 `QueryAnalyzer` only recognized the text form of a temporal clause. It now checks the
   translated `QueryPeriod` object too (`hasTemporalClause`), so `VERSION AS OF` / `TIMESTAMP AS OF`
   on a non-temporal table (and on a CTE or a view) is rejected as on `main`.
+
+## UDF alignment module (Java and SQL UDF only)
+
+`contrib/glbk-hive-udf-compat/` carries the glbk Hive date UDF alignment: the fixed-semantics
+`gl_*` Java UDFs, the bug-compatible `gl_*_hive` set used during migration, and the 4.1+ SQL UDF
+variant, together with their differential tests, sample corpora, e2e harness and benchmarks.
+The module has 117 unit tests and builds a Java 8 (`release 8`) UDF jar, below the class version
+the FE accepts.
+
+The C++ native implementation is intentionally not part of this branch: no `be/src/exprs/glbk_*`,
+no `gensrc/script/functions.py` registration, no `test/sql/test_glbk_functions`, and no
+`contrib/glbk-hive-udf-compat/native/`. The e2e harness defaults to
+`mirror.gcr.io/starrocks/allin1-ubuntu:4.1.7` and can be pointed at 4.0.17 with `SR_IMAGE`.
