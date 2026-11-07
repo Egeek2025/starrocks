@@ -1465,6 +1465,70 @@ FROM test;
 * **数据类型**: boolean
 * **引入版本**: v3.3.9, v3.4.0, v3.5.0
 
+### spark_ansi_enabled
+
+* 描述：当 `sql_dialect` 为 `spark` 时，是否启用 Spark ANSI 模式。通过 `SET` 设置 `spark.sql.ansi.enabled` 会更新该变量，并把取值映射到 `sql_mode` 的 `ERROR_IF_OVERFLOW` 和 `ERROR_FOR_DIVISION_BY_ZERO` 位，使算术溢出和除零报错，而不是返回 `NULL`。
+* 作用域：Session
+* 默认值：`false`
+* 类型：boolean
+* 引入版本：v26.2
+
+### spark_case_sensitive
+
+* 描述：当 `sql_dialect` 为 `spark` 时，标识符解析是否区分大小写。设置为 `false` 时，未加引号的数据库名、表名和列名按不区分大小写的方式解析。由于 StarRocks 按不区分大小写的方式解析名称，设置 `spark.sql.caseSensitive=true` 会被拒绝。
+* 作用域：Session
+* 默认值：`false`
+* 类型：boolean
+* 引入版本：v26.2
+
+### spark_default_catalog
+
+* 描述：当 `sql_dialect` 为 `spark` 时，`spark_catalog` 和未限定 catalog 的 `database.table` 引用所映射到的 catalog。例如，将其设置为 Hive catalog 后，引用 `spark_catalog.db.tbl` 或 `db.tbl` 的 Spark SQL 会从该 catalog 读取数据。
+* 作用域：Session
+* 默认值：`default_catalog`
+* 类型：String
+* 引入版本：v26.2
+
+### spark_legacy_size_of_null
+
+* 描述：`size(NULL)` 是否返回 `-1`，对应 `spark.sql.legacy.sizeOfNull=true`。设置为 `false` 时，`size(NULL)` 会报错。
+* 作用域：Session
+* 默认值：`true`
+* 类型：boolean
+* 引入版本：v26.2
+
+### spark_partition_overwrite_mode
+
+* 描述：当 `sql_dialect` 为 `spark` 时记录的分区覆盖模式，对应 `spark.sql.sources.partitionOverwriteMode`。有效值：`static` 和 `dynamic`。当前只记录该值；实现仍使用 StarRocks 语义，只覆盖查询实际写入的分区，尚未应用 Spark 的 `static` 模式（覆盖整张表）。
+* 作用域：Session
+* 默认值：`static`
+* 类型：String
+* 引入版本：v26.2
+
+### spark_strict_conf
+
+* 描述：`SET` 语句中的未知 `spark.*` 配置项是否报错。设置为 `false` 时，该配置项会被忽略并向 FE 日志写入一条提示（4.1 分支没有 `SHOW WARNINGS`）。设置为 `true` 时，语句会失败。
+* 作用域：Session
+* 默认值：`false`
+* 类型：boolean
+* 引入版本：v26.2
+
+### spark_unsupported_behavior
+
+* 描述：预留变量，用于控制无法在保留 Spark 语义的前提下转换某个 Spark 构造时的行为。当前只实现 `error`（拒绝该语句并给出明确信息）。被拒绝的语句是否回退到 StarRocks 解析器由 `enable_dialect_downgrade` 控制，与本变量无关。
+* 作用域：Session
+* 默认值：`error`
+* 类型：String
+* 引入版本：v26.2
+
+### spark_version
+
+* 描述：当 `sql_dialect` 为 `spark` 时所模拟的 Spark 版本。当前实现以 Spark 3.5 为目标。有关支持的语法和可接受的语义差异，请参阅 [Spark SQL 方言](Spark_sql_dialect.md)。
+* 作用域：Session
+* 默认值：`3.5`
+* 类型：String
+* 引入版本：v26.2
+
 ### spill_encode_level
 
 * **范围**: Session
@@ -1496,6 +1560,8 @@ FROM test;
 ### sql_dialect
 
 * 描述：设置生效的 SQL 语法。例如，执行 `set sql_dialect = 'trino';` 命令可以切换为 Trino 语法，这样您就可以在查询中使用 Trino 特有的 SQL 语法和函数。
+
+  如需使用 Spark SQL 方言，请执行 `set sql_dialect = 'spark';`。有关支持的语法以及与 Spark 的语义差异，请参阅 [Spark SQL 方言](Spark_sql_dialect.md)。
 
   > **注意**
   >

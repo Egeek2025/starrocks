@@ -1714,6 +1714,70 @@ Used for compatibility with JDBC connection pool C3P0. No practical use.
 * **Data Type**: boolean
 * **Introduced in**: v3.3.9, v3.4.0, v3.5.0
 
+### spark_ansi_enabled
+
+* **Description**: Whether Spark ANSI mode is enabled when `sql_dialect` is `spark`. Setting `spark.sql.ansi.enabled` with `SET` updates this variable and maps the value to the `ERROR_IF_OVERFLOW` and `ERROR_FOR_DIVISION_BY_ZERO` bits of `sql_mode`, so arithmetic overflow and division by zero raise an error instead of returning `NULL`.
+* **Scope**: Session
+* **Default**: `false`
+* **Data Type**: boolean
+* **Introduced in**: v26.2
+
+### spark_case_sensitive
+
+* **Description**: Whether identifier resolution is case-sensitive when `sql_dialect` is `spark`. When `false`, unquoted database, table, and column names are resolved case-insensitively. Setting `spark.sql.caseSensitive=true` is rejected because StarRocks resolves names case-insensitively.
+* **Scope**: Session
+* **Default**: `false`
+* **Data Type**: boolean
+* **Introduced in**: v26.2
+
+### spark_default_catalog
+
+* **Description**: The catalog that `spark_catalog` and unqualified `database.table` references map to when `sql_dialect` is `spark`. For example, set it to a Hive catalog to read Spark SQL that refers to `spark_catalog.db.tbl` or `db.tbl` from that catalog.
+* **Scope**: Session
+* **Default**: `default_catalog`
+* **Data Type**: String
+* **Introduced in**: v26.2
+
+### spark_legacy_size_of_null
+
+* **Description**: Whether `size(NULL)` returns `-1`, matching `spark.sql.legacy.sizeOfNull=true`. When `false`, `size(NULL)` is rejected with an error.
+* **Scope**: Session
+* **Default**: `true`
+* **Data Type**: boolean
+* **Introduced in**: v26.2
+
+### spark_partition_overwrite_mode
+
+* **Description**: The partition overwrite mode recorded for `INSERT OVERWRITE` on a partitioned table when `sql_dialect` is `spark`, matching `spark.sql.sources.partitionOverwriteMode`. Valid values: `static` and `dynamic`. The value is recorded only; the current implementation uses StarRocks semantics and overwrites only the partitions written by the query, so Spark's `static` mode (overwrite the whole table) is not applied yet.
+* **Scope**: Session
+* **Default**: `static`
+* **Data Type**: String
+* **Introduced in**: v26.2
+
+### spark_strict_conf
+
+* **Description**: Whether an unknown `spark.*` configuration key in a `SET` statement is an error. When `false`, the key is ignored and a notice is written to the FE log (the 4.1 line has no `SHOW WARNINGS`). When `true`, the statement fails.
+* **Scope**: Session
+* **Default**: `false`
+* **Data Type**: boolean
+* **Introduced in**: v26.2
+
+### spark_unsupported_behavior
+
+* **Description**: Reserved for what to do when a Spark construct cannot be translated while preserving Spark semantics. Only `error` (reject the statement with a clear message) is implemented. Whether a rejected statement then falls back to the StarRocks parser is controlled by `enable_dialect_downgrade`, not by this variable.
+* **Scope**: Session
+* **Default**: `error`
+* **Data Type**: String
+* **Introduced in**: v26.2
+
+### spark_version
+
+* **Description**: The Spark version whose semantics are emulated when `sql_dialect` is `spark`. The current implementation targets Spark 3.5. For the supported syntax and the accepted semantic differences, see [Spark SQL dialect](Spark_sql_dialect.md).
+* **Scope**: Session
+* **Default**: `3.5`
+* **Data Type**: String
+* **Introduced in**: v26.2
+
 ### spill_encode_level
 
 * **Scope**: Session
@@ -1761,6 +1825,8 @@ This variable takes effect only when the variable `enable_spill` is set to `true
 ### sql_dialect
 
 * **Description**: The SQL dialect that is used. For example, you can run the `set sql_dialect = 'trino';` command to set the SQL dialect to Trino, so you can use Trino-specific SQL syntax and functions in your queries.
+
+  To use the Spark SQL dialect, run `set sql_dialect = 'spark';`. For the supported syntax and the semantic differences from Spark, see [Spark SQL dialect](Spark_sql_dialect.md).
 
   > **NOTICE**
   >

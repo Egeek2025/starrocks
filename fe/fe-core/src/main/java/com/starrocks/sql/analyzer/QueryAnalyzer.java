@@ -44,6 +44,8 @@ import com.starrocks.common.ErrorReport;
 import com.starrocks.common.Pair;
 import com.starrocks.common.profile.Timer;
 import com.starrocks.common.profile.Tracers;
+import com.starrocks.connector.parser.spark.SparkCaseInsensitiveNames;
+import com.starrocks.connector.parser.spark.SparkGenerators;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.server.CatalogMgr;
 import com.starrocks.server.GlobalStateMgr;
@@ -650,6 +652,19 @@ public class QueryAnalyzer {
             ((TableRelation) fromRelation).setPruneScanColumns(scanColumns);
         }
 
+        private boolean hasTemporalClause(TableRelation tableRelation) {
+            // A dialect parser (the Spark dialect) sets the period object; a statement written in StarRocks SQL
+            // sets the text of the clause, which is resolved to the object later.
+            return tableRelation.getQueryPeriod() != null || tableRelation.getQueryPeriodString() != null;
+        }
+
+        private void checkNoTemporalClauseOnNonTableRelation(TableRelation tableRelation, String relationType) {
+            if (hasTemporalClause(tableRelation)) {
+                throw unsupportedException("Unsupported relation type for temporal clauses, relation type: " +
+                        relationType);
+            }
+        }
+
         private Relation resolveTableRef(Relation relation, Scope scope, Set<TableName> aliasSet) {
             if (relation instanceof JoinRelation) {
                 JoinRelation join = (JoinRelation) relation;
@@ -695,6 +710,7 @@ public class QueryAnalyzer {
                 if (tableName != null && Strings.isNullOrEmpty(tableName.getDb())) {
                     Optional<CTERelation> withQuery = scope.getCteQueries(tableName.getTbl());
                     if (withQuery.isPresent()) {
+                        checkNoTemporalClauseOnNonTableRelation(tableRelation, "CTE");
                         CTERelation withRelation = withQuery.get();
                         withRelation.addTableRef();
                         RelationFields withRelationFields = withQuery.get().getRelationFields();
@@ -770,6 +786,9 @@ public class QueryAnalyzer {
                     // name: a pre-resolved table skips it, so qualify it here, or an unqualified name in the
                     // current external catalog reaches the lookup without its catalog and database.
                     tableName.normalization(session);
+                    if (session.isMetadataNameCaseInsensitive()) {
+                        SparkCaseInsensitiveNames.writeBack(tableName, null, table);
+                    }
                 }
                 // Taken before time travel binds, which reads the native table too.
                 if (table != null) {
@@ -779,6 +798,7 @@ public class QueryAnalyzer {
 
                 Relation r;
                 if (table instanceof View) {
+                    checkNoTemporalClauseOnNonTableRelation(tableRelation, table.getType().name());
                     View view = (View) table;
                     QueryStatement queryStatement = takePreResolvedViewBody(view);
                     if (queryStatement == null) {
@@ -791,6 +811,7 @@ public class QueryAnalyzer {
 
                     r = viewRelation;
                 } else if (table instanceof ConnectorView) {
+                    checkNoTemporalClauseOnNonTableRelation(tableRelation, table.getType().name());
                     ConnectorView connectorView = (ConnectorView) table;
                     View view = new View(connectorView.getId(), connectorView.getName(), connectorView.getFullSchema(),
                             connectorView.getType());
@@ -805,7 +826,7 @@ public class QueryAnalyzer {
 
                     r = viewRelation;
                 } else {
-                    if (tableRelation.getQueryPeriodString() != null && !table.isTemporal()) {
+                    if (hasTemporalClause(tableRelation) && !table.isTemporal()) {
                         throw unsupportedException("Unsupported table type for temporal clauses, table type: " +
                                 table.getType());
                     }
@@ -1817,6 +1838,14 @@ public class QueryAnalyzer {
 
         @Override
         public Scope visitTableFunction(TableFunctionRelation node, Scope scope) {
+            if (node.getSparkGenerator() != null) {
+                // Spark explode/posexplode: the expansion depends on whether the argument is an array or a map
+                SparkGenerators.rewrite(node, argument -> {
+                    Expr probe = argument.clone();
+                    analyzeExpression(probe, new AnalyzeState(), scope);
+                    return probe.getType();
+                });
+            }
             AnalyzeState analyzeState = new AnalyzeState();
             List<Expr> args = node.getFunctionParams().exprs();
             Type[] argTypes = new Type[args.size()];
@@ -2580,6 +2609,12 @@ public class QueryAnalyzer {
 
             if (table instanceof OlapTable) {
                 ((OlapTable) table).maySetDatabaseId(db.getId());
+            }
+
+            if (session.isMetadataNameCaseInsensitive() && !tableRelation.isSyncMVQuery()) {
+                // Spark dialect: the names of the metadata replace the spelling of the query, so that the privilege
+                // check, the audit log and the dependencies of views see the real names
+                SparkCaseInsensitiveNames.writeBack(tableName, db.getFullName(), table);
             }
 
             return table;

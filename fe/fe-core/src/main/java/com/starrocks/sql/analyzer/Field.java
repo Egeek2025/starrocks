@@ -216,6 +216,10 @@ public class Field {
     }
 
     public boolean matchesPrefix(TableName tableName) {
+        if (relationAlias == null) {
+            // an anonymous field (for example the field of DUAL) matches no table prefix
+            return false;
+        }
         if (tableName.getCatalog() != null && relationAlias.getCatalog() != null &&
                 !tableName.getCatalog().equals(relationAlias.getCatalog())) {
             return false;

@@ -35,6 +35,9 @@ public class SelectListItem implements ParseNode {
 
     private final List<String> excludedColumns;
 
+    // the result-set column name computed by a non-MySQL dialect parser, null when the dialect has no opinion
+    private final String outputName;
+
     public SelectListItem(Expr expr, String alias) {
         this(expr, alias, NodePosition.ZERO);
     }
@@ -44,10 +47,15 @@ public class SelectListItem implements ParseNode {
     }
 
     public SelectListItem(Expr expr, String alias, NodePosition pos) {
+        this(expr, alias, null, pos);
+    }
+
+    public SelectListItem(Expr expr, String alias, String outputName, NodePosition pos) {
         Preconditions.checkNotNull(expr);
         this.pos = pos;
         this.expr = expr;
         this.alias = alias;
+        this.outputName = outputName;
         this.tblName = null;
         this.isStar = false;
         this.excludedColumns = Collections.emptyList();
@@ -58,6 +66,7 @@ public class SelectListItem implements ParseNode {
         this.expr = null;
         this.tblName = tblName;
         this.isStar = true;
+        this.outputName = null;
         this.excludedColumns = excludedColumns;
     }
 
@@ -71,6 +80,7 @@ public class SelectListItem implements ParseNode {
         tblName = other.tblName;
         isStar = other.isStar;
         alias = other.alias;
+        outputName = other.outputName;
         this.excludedColumns = new ArrayList<>(other.excludedColumns);
     }
 
@@ -102,6 +112,10 @@ public class SelectListItem implements ParseNode {
 
     public String getAlias() {
         return alias;
+    }
+
+    public String getOutputName() {
+        return outputName;
     }
 
     public void setAlias(String alias) {

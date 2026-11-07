@@ -1432,6 +1432,70 @@ JDBC 接続プール C3P0 との互換性のために使用されます。実際
 * **タイプ**: boolean
 * **導入バージョン**: v3.3.9, v3.4.0, v3.5.0
 
+### spark_ansi_enabled
+
+* **説明**: `sql_dialect` が `spark` のときに Spark の ANSI モードを有効にするかどうか。`SET` で `spark.sql.ansi.enabled` を設定するとこの変数が更新され、値が `sql_mode` の `ERROR_IF_OVERFLOW` と `ERROR_FOR_DIVISION_BY_ZERO` ビットにマップされるため、算術オーバーフローとゼロ除算は `NULL` ではなくエラーになります。
+* **スコープ**: Session
+* **デフォルト**: `false`
+* **データ型**: boolean
+* **導入バージョン**: v26.2
+
+### spark_case_sensitive
+
+* **説明**: `sql_dialect` が `spark` のときに識別子の解決で大文字小文字を区別するかどうか。`false` の場合、引用符なしのデータベース名、テーブル名、列名は大文字小文字を区別せずに解決されます。StarRocks は名前を大文字小文字を区別せずに解決するため、`spark.sql.caseSensitive=true` は拒否されます。
+* **スコープ**: Session
+* **デフォルト**: `false`
+* **データ型**: boolean
+* **導入バージョン**: v26.2
+
+### spark_default_catalog
+
+* **説明**: `sql_dialect` が `spark` のときに `spark_catalog` および修飾なしの `database.table` 参照がマップされるカタログ。たとえば Hive カタログに設定すると、`spark_catalog.db.tbl` や `db.tbl` を参照する Spark SQL をそのカタログから読み取れます。
+* **スコープ**: Session
+* **デフォルト**: `default_catalog`
+* **データ型**: String
+* **導入バージョン**: v26.2
+
+### spark_legacy_size_of_null
+
+* **説明**: `size(NULL)` が `-1` を返すかどうか（`spark.sql.legacy.sizeOfNull=true` に相当）。`false` の場合、`size(NULL)` はエラーになります。
+* **スコープ**: Session
+* **デフォルト**: `true`
+* **データ型**: boolean
+* **導入バージョン**: v26.2
+
+### spark_partition_overwrite_mode
+
+* **説明**: `sql_dialect` が `spark` のときに `INSERT OVERWRITE` のパーティション上書きモードとして記録される値（`spark.sql.sources.partitionOverwriteMode` に相当）。有効な値は `static` と `dynamic` です。現在は値を記録するだけで、実装は StarRocks のセマンティクスを使用し、クエリが書き込んだパーティションのみを上書きします。そのため Spark の `static` モード（テーブル全体を上書き）はまだ適用されません。
+* **スコープ**: Session
+* **デフォルト**: `static`
+* **データ型**: String
+* **導入バージョン**: v26.2
+
+### spark_strict_conf
+
+* **説明**: `SET` 文の未知の `spark.*` 設定キーをエラーにするかどうか。`false` の場合、キーは無視され、FE ログに通知が書き込まれます（4.1 ブランチには `SHOW WARNINGS` がありません）。`true` の場合、文は失敗します。
+* **スコープ**: Session
+* **デフォルト**: `false`
+* **データ型**: boolean
+* **導入バージョン**: v26.2
+
+### spark_unsupported_behavior
+
+* **説明**: Spark のセマンティクスを保ったまま変換できない Spark 構文にどう対応するかを制御する予約変数。現在実装されているのは `error`（明確なメッセージとともに文を拒否）のみです。拒否された文を StarRocks パーサーにフォールバックするかどうかは、この変数ではなく `enable_dialect_downgrade` で制御されます。
+* **スコープ**: Session
+* **デフォルト**: `error`
+* **データ型**: String
+* **導入バージョン**: v26.2
+
+### spark_version
+
+* **説明**: `sql_dialect` が `spark` のときにエミュレートする Spark のバージョン。現在の実装は Spark 3.5 を対象としています。サポートされる構文と許容されるセマンティクスの違いについては、[Spark SQL 方言](Spark_sql_dialect.md) を参照してください。
+* **スコープ**: Session
+* **デフォルト**: `3.5`
+* **データ型**: String
+* **導入バージョン**: v26.2
+
 ### spill_encode_level
 
 * **スコープ**: セッション
@@ -1463,6 +1527,8 @@ JDBC 接続プール C3P0 との互換性のために使用されます。実際
 ### sql_dialect
 
 * **説明**: 使用される SQL ダイアレクト。たとえば、`set sql_dialect = 'trino';` コマンドを実行して SQL ダイアレクトを Trino に設定すると、クエリで Trino 固有の SQL 構文と関数を使用できます。
+
+  Spark SQL ダイアレクトを使用するには、`set sql_dialect = 'spark';` を実行します。サポートされる構文と Spark とのセマンティクスの違いについては、[Spark SQL 方言](Spark_sql_dialect.md) を参照してください。
 
   > **注意**
   >

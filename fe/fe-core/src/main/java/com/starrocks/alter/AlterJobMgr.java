@@ -416,7 +416,7 @@ public class AlterJobMgr {
         context.setDatabase(dbName);
 
         // Try to parse and analyze the creation sql
-        List<StatementBase> statementBaseList = SqlParser.parse(createMvSql, context.getSessionVariable());
+        List<StatementBase> statementBaseList = SqlParser.parseWithStarRocksDialect(createMvSql, context.getSessionVariable());
         CreateMaterializedViewStatement createStmt = (CreateMaterializedViewStatement) statementBaseList.get(0);
         Analyzer.analyze(createStmt, context);
 

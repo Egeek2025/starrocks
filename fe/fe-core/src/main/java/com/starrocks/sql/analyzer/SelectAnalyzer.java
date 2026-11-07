@@ -297,7 +297,10 @@ public class SelectAnalyzer {
 
             } else {
                 String name;
-                if (item.getExpr() instanceof SlotRef) {
+                if (item.getAlias() == null && item.getOutputName() != null) {
+                    // a dialect parser computed the column name the dialect itself would use
+                    name = item.getOutputName();
+                } else if (item.getExpr() instanceof SlotRef) {
                     name = item.getAlias() == null ? ((SlotRef) item.getExpr()).getColumnName() : item.getAlias();
                 } else {
                     name = item.getAlias() == null ?

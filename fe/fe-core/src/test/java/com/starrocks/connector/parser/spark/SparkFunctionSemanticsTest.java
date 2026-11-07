@@ -1,0 +1,120 @@
+// Copyright 2021-present StarRocks, Inc. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package com.starrocks.connector.parser.spark;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Pins the class B functions of the Spark dialect: the functions whose StarRocks counterpart of the same name has a
+ * different result. Every entry is either rewritten onto existing StarRocks functions, rejected with a reason, or
+ * accepted with the remaining difference written in the reconciliation report.
+ */
+public class SparkFunctionSemanticsTest extends SparkTestBase {
+    @BeforeAll
+    public static void beforeClass() throws Exception {
+        SparkTestBase.beforeClass();
+    }
+
+    @Test
+    public void testSeededRandomIsRejected() throws Exception {
+        // StarRocks rand() has no seed: the unseeded form is the same double, the seeded sequence cannot be repeated
+        analyzeFail("select rand(1)", "rand(seed)");
+        analyzeFail("select random(42)", "random(seed)");
+        analyzeSuccess("select rand()");
+        analyzeSuccess("select random()");
+    }
+
+    @Test
+    public void testCountOfSeveralArguments() throws Exception {
+        // Spark count(a, b) counts the rows where both are not NULL, StarRocks count(a, b) is not a function
+        assertPlanContains("select count(v1, v2) from t0", "count", "if(");
+        assertPlanContains("select count(v1, v2, v3) from t0", "count", "if(");
+        analyzeSuccess("select count(v1) from t0");
+        analyzeSuccess("select count(distinct v1, v2) from t0");
+    }
+
+    @Test
+    public void testArrayContainsNullSemantics() throws Exception {
+        // Spark: NULL array or NULL value -> NULL; not found and the array has a NULL -> NULL; else false
+        assertPlanContains("select array_contains(c2, 1) from test_array", "array_contains", "array_filter");
+        analyzeSuccess("select array_contains(c2, null) from test_array");
+        analyzeSuccess("select array_contains(cast(null as array<int>), 1) from test_array");
+        // a NULL search value finds the NULL element in StarRocks, Spark returns NULL
+        analyzeSuccess("select array_position(c2, null) from test_array");
+        assertPlanContains("select array_position(c2, 1) from test_array", "array_position");
+    }
+
+    @Test
+    public void testPaddingFunctions() throws Exception {
+        // the missing padding defaults to a space, and a negative length is an empty string in Spark
+        assertPlanContains("select lpad(ta, tc) from tall", "lpad", "if(");
+        assertPlanContains("select rpad(ta, tc, 'xy') from tall", "rpad", "if(");
+        analyzeSuccess("select lpad(ta, -1, 'x') from tall");
+        analyzeSuccess("select rpad(ta, 0, 'x') from tall");
+    }
+
+    @Test
+    public void testSplitPartBoundaries() throws Exception {
+        analyzeFail("select split_part(ta, ',', 0) from tall", "part number 0");
+        analyzeFail("select split_part(ta, '', 2) from tall", "empty delimiter");
+        // NULL arguments return NULL in Spark, an empty string in StarRocks
+        assertPlanContains("select split_part(ta, ',', 2) from tall", "split_part", "if(");
+        analyzeSuccess("select split_part(ta, ',', -1) from tall");
+    }
+
+    @Test
+    public void testToBinaryFormats() throws Exception {
+        assertPlanContains("select to_binary(ta, 'hex') from tall", "hex");
+        assertPlanContains("select to_binary(ta, 'utf-8') from tall", "utf8");
+        assertPlanContains("select to_binary(ta, 'UTF8') from tall", "utf8");
+        assertPlanContains("select to_binary(ta, 'base64') from tall", "encode64");
+        analyzeSuccess("select to_binary(ta) from tall");
+        analyzeFail("select to_binary(ta, 'bogus') from tall", "to_binary format");
+    }
+
+    @Test
+    public void testFunctionsRejectedForASilentDifference() throws Exception {
+        // capitalizes after '-' and '_' in StarRocks, only after whitespace in Spark
+        analyzeFail("select initcap(ta) from tall", "whitespace");
+        // no common element plus a NULL element is NULL in Spark, false in StarRocks
+        analyzeFail("select arrays_overlap(c2, c2) from test_array", "NULL");
+        // the struct field names differ: 0, 1, ... in Spark, col1, col2, ... in StarRocks
+        analyzeFail("select arrays_zip(c2, c2) from test_array", "col1");
+        // object and array values are compact JSON in Spark, pretty printed JSON in StarRocks
+        analyzeFail("select get_json_object(ta, '$.a') from tall", "compact JSON");
+    }
+
+    @Test
+    public void testAcceptedFunctionsKeepStarRocksSemantics() throws Exception {
+        // hex of an integer, a string and a binary is the same uppercase byte string in both dialects
+        assertPlanContains("select hex(v1) from t0", "hex");
+        analyzeSuccess("select hex(ta), hex(tk) from tall");
+        // distinct common elements, NULL kept; the order is not defined by Spark
+        assertPlanContains("select array_intersect(c2, c2) from test_array", "array_intersect");
+        // ISO week and the last day of the month agree
+        assertPlanContains("select last_day(th), weekofyear(th) from tall", "last_day", "weekofyear");
+        // the version string is the StarRocks one, which is the documented behavior of the dialect
+        analyzeSuccess("select version()");
+        analyzeSuccess("select current_timestamp()");
+        // integer sum is BIGINT in both; only the DECIMAL precision and overflow rules differ
+        analyzeSuccess("select sum(v1) from t0");
+        analyzeSuccess("select sum(tj) from tall");
+        // EXTRACT, LIKE and CAST are parser predicates/operators, recorded as accepted
+        analyzeSuccess("select extract(year from th) from tall");
+        analyzeSuccess("select ta like 'a%' from tall");
+        analyzeSuccess("select cast(ta as int) from tall");
+    }
+}
