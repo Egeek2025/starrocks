@@ -256,6 +256,7 @@ def generate_cpp(path):
         "MapFunctions",
         "GinFunctions",
         "AiFunctions",
+        "GlbkFunctions",
     ]
 
     modules_contents = dict()

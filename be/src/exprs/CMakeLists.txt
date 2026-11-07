@@ -38,6 +38,8 @@ set(EXPR_FILES
   expr_context.cpp
   expr.cpp
   function_context.cpp
+  glbk_date_core.cpp
+  glbk_functions.cpp
   table_function/table_function_factory.cpp
   table_function/json_each.cpp
   table_function/list_rowsets.cpp

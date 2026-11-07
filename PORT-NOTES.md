@@ -55,7 +55,41 @@ variant, together with their differential tests, sample corpora, e2e harness and
 The module has 117 unit tests and builds a Java 8 (`release 8`) UDF jar, below the class version
 the FE accepts.
 
-The C++ native implementation is intentionally not part of this branch: no `be/src/exprs/glbk_*`,
-no `gensrc/script/functions.py` registration, no `test/sql/test_glbk_functions`, and no
-`contrib/glbk-hive-udf-compat/native/`. The e2e harness defaults to
+The first port of this branch shipped the Java and SQL UDF forms only. The C++ native
+implementations were added afterwards (see "Native builtins" below). The e2e harness defaults to
 `mirror.gcr.io/starrocks/allin1-ubuntu:4.1.7` and can be pointed at 4.0.17 with `SR_IMAGE`.
+
+## Native builtins (added 2026-11-08)
+
+The six scalar glbk functions are also available as native builtins:
+`be/src/exprs/glbk_date_core.{h,cpp}` (algorithm, standard library only),
+`be/src/exprs/glbk_functions.{h,cpp}` (column/NULL/constant-argument binding), registered in
+`gensrc/script/functions.py` with fn_ids `400001-400006` and a `GlbkFunctions` module in
+`gen_functions.py` / `Makefile` / `EXPR_FILES`.
+
+- They need **no registration**: the FE builds them from `functions.py`, the BE links them.
+- Builtins are resolved before UDFs, so a same-named `gl_*` Java UDF is shadowed; drop the UDFs
+  before shipping the builtins.
+- `gl_now` stays a Java UDF (it depends on the BE JVM time zone).
+- `contrib/glbk-hive-udf-compat/native/` (the Java-oracle differential suite) is included; a
+  QUICK run matched 227,588 cases with 0 mismatches.
+
+**Measured on the self-built 4.1 package, 1,048,576 rows, min of 3 runs after a warm-up:**
+
+| function | native builtin | Java UDF (`_java` alias) | speed-up |
+|---|---|---|---|
+| `gl_date_format(d,'yyyyMMdd')` | 0.064 s | 0.769 s | **18.9x** |
+| `gl_date_delta(d,'d=+1')` | 0.111 s | 0.945 s | **10.8x** |
+| `gl_date_diff(d,'20100101','day')` | 0.107 s | 0.544 s | **6.4x** |
+
+The scan-only baseline (`count(d)`) is 0.025 s.
+
+**Known difference with constant NULL arguments:** the FE folds a builtin call with a NULL
+constant argument to NULL (`SELECT gl_date_format('20190417', NULL)` returns NULL; `EXPLAIN`
+shows a constant NULL). Java UDF calls are not folded because they are opaque, so the
+fixed-semantics Java version throws for a NULL format/dtype and treats a NULL offsets argument
+as a no-op. The BE binding itself does not fold: with a non-constant argument
+(`gl_date_format(col, NULL)`) the native function raises the expected `InvalidArgument`. Seven
+rows of `samples.csv` are constant-NULL cases and therefore differ between the native builtin
+and the Java UDF; the other 207 match. This is engine-wide builtin behaviour, not specific to
+glbk.
