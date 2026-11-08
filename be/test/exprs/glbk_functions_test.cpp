@@ -22,14 +22,14 @@
 #include <string>
 #include <vector>
 
-#include "base/testutil/assert.h"
+#include "testutil/assert.h"
 #include "column/column_builder.h"
 #include "column/column_helper.h"
 #include "column/column_viewer.h"
 #include "exprs/builtin_functions.h"
 #include "exprs/function_context.h"
 #include "exprs/glbk_date_core.h"
-#include "types/type_descriptor.h"
+#include "runtime/types.h"
 
 namespace starrocks {
 
