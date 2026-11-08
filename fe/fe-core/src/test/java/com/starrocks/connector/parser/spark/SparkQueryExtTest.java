@@ -15,6 +15,7 @@
 package com.starrocks.connector.parser.spark;
 
 import com.starrocks.sql.analyzer.Analyzer;
+import com.starrocks.sql.analyzer.AstToStringBuilder;
 import com.starrocks.sql.ast.JoinOperator;
 import com.starrocks.sql.ast.JoinRelation;
 import com.starrocks.sql.ast.ParsedDialect;
@@ -24,14 +25,18 @@ import com.starrocks.sql.ast.SelectRelation;
 import com.starrocks.sql.ast.StatementBase;
 import com.starrocks.sql.ast.TableFunctionRelation;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
+import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.CompoundPredicate;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.LikePredicate;
 import com.starrocks.sql.ast.expression.StringLiteral;
+import com.starrocks.sql.ast.expression.SubfieldExpr;
 import com.starrocks.sql.ast.expression.TimestampArithmeticExpr;
 import com.starrocks.sql.common.StarRocksPlannerException;
+import com.starrocks.type.ArrayType;
+import com.starrocks.type.PrimitiveType;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -71,6 +76,24 @@ public class SparkQueryExtTest extends SparkTestBase {
 
     private static Expr firstItem(String sql) {
         return selectOf(sql).getSelectList().getItems().get(0).getExpr();
+    }
+
+    /**
+     * The first select item of the statement after analysis, so the Spark analyzer rewrites are applied.
+     */
+    private static Expr analyzedItem(String sql) {
+        StatementBase stmt = analyzeSuccess(sql);
+        SelectRelation relation = (SelectRelation) ((QueryStatement) stmt).getQueryRelation();
+        return relation.getSelectList().getItems().get(0).getExpr();
+    }
+
+    private static void withDefaultDialect(Runnable action) {
+        connectContext.getSessionVariable().setSqlDialect("StarRocks");
+        try {
+            action.run();
+        } finally {
+            connectContext.getSessionVariable().setSqlDialect("spark");
+        }
     }
 
     /**
@@ -444,6 +467,92 @@ public class SparkQueryExtTest extends SparkTestBase {
     public void testStructFieldAccessAndMapSubscript() throws Exception {
         assertPlanContains("select s.a, test_struct.s.b from test_struct", "OUTPUT EXPRS");
         assertPlanContains("select c1[1], c3['k'] from test_map", "OUTPUT EXPRS");
+    }
+
+    @Test
+    public void testStructSubscriptByName() {
+        // Spark struct['field'] is a field access by name; it lands as an explicit SubfieldExpr
+        Expr field = analyzedItem("select s['a'] from test_struct");
+        Assertions.assertTrue(field instanceof SubfieldExpr,
+                field.getClass().getSimpleName());
+        Assertions.assertEquals(List.of("a"), ((SubfieldExpr) field).getFieldNames());
+        Assertions.assertEquals(PrimitiveType.INT, field.getType().getPrimitiveType());
+        // the explicit form is what a view definition stores, so re-analysis does not need the subscript marker
+        Assertions.assertFalse(AstToStringBuilder.toString(field).contains("["),
+                AstToStringBuilder.toString(field));
+
+        // struct fields resolve case-insensitively, like the existing expr.field access
+        Expr upper = analyzedItem("select s['B'] from test_struct");
+        Assertions.assertTrue(upper instanceof SubfieldExpr);
+        Assertions.assertEquals(List.of("b"), ((SubfieldExpr) upper).getFieldNames());
+        Assertions.assertEquals(PrimitiveType.VARCHAR, upper.getType().getPrimitiveType());
+
+        // a map subscript keeps working as a collection element
+        Expr map = analyzedItem("select c3['k'] from test_map");
+        Assertions.assertTrue(map instanceof CollectionElementExpr,
+                map.getClass().getSimpleName());
+        Assertions.assertEquals(PrimitiveType.DATE, map.getType().getPrimitiveType());
+
+        // Spark has no integer subscript on a struct, positive or negative
+        analyzeFail("select s[1] from test_struct", "Spark does not support subscripting a STRUCT");
+        analyzeFail("select s[-1] from test_struct", "Spark does not support subscripting a STRUCT");
+        analyzeFail("select s['zz'] from test_struct", "Struct subfield 'zz' cannot be resolved");
+    }
+
+    @Test
+    public void testDefaultDialectStructSubscriptIsUnchanged() {
+        withDefaultDialect(() -> {
+            // the default dialect keeps the positional integer subscript
+            Expr positional = analyzedItem("select s[2] from test_struct");
+            Assertions.assertTrue(positional instanceof CollectionElementExpr);
+            Assertions.assertEquals(PrimitiveType.VARCHAR, positional.getType().getPrimitiveType());
+            // and still rejects a string subscript
+            analyzeFail("select s['a'] from test_struct", "struct subscript must have integer pos");
+        });
+    }
+
+    @Test
+    public void testNamedStructDuplicateField() {
+        // Spark accepts the creation but name access is ambiguous; the dialect rejects it with that explanation
+        analyzeFail("select named_struct('a', 1, 'a', 2)", "AMBIGUOUS_REFERENCE_TO_FIELDS");
+        withDefaultDialect(() -> {
+            try {
+                analyzeSuccess("select named_struct('a', 1, 'a', 2)");
+                Assertions.fail("Miss an exception for a duplicate named_struct field");
+            } catch (StarRocksPlannerException e) {
+                Assertions.assertTrue(e.getMessage().contains("duplicate subfield name"), e.getMessage());
+                Assertions.assertFalse(e.getMessage().contains("AMBIGUOUS_REFERENCE_TO_FIELDS"), e.getMessage());
+            }
+        });
+    }
+
+    @Test
+    public void testExplodeEmptyAndNullArray() throws Exception {
+        // the backend looks up unnest by the element type, so an array of unknown element type is given one
+        TableFunctionRelation empty = lateralGenerator(analyzeSuccess(
+                "select x from test_array lateral view explode(array()) tf as x"));
+        Assertions.assertEquals("unnest", empty.getFunctionName().getFunction());
+        Assertions.assertTrue(empty.getChildExpressions().get(0).getType().isArrayType());
+        Assertions.assertEquals(PrimitiveType.INT,
+                ((ArrayType) empty.getChildExpressions().get(0).getType()).getItemType().getPrimitiveType());
+        assertPlanContains("select x from test_array lateral view explode(array()) tf as x", "TableValueFunction");
+
+        TableFunctionRelation nullElement = lateralGenerator(analyzeSuccess(
+                "select x from test_array lateral view explode(array(NULL)) tf as x"));
+        Assertions.assertEquals(PrimitiveType.INT,
+                ((ArrayType) nullElement.getChildExpressions().get(0).getType()).getItemType().getPrimitiveType());
+
+        // a normal array keeps its element type
+        TableFunctionRelation normal = lateralGenerator(analyzeSuccess(
+                "select x from test_array lateral view explode(c1) tf as x"));
+        Assertions.assertEquals(PrimitiveType.VARCHAR,
+                ((ArrayType) normal.getChildExpressions().get(0).getType()).getItemType().getPrimitiveType());
+    }
+
+    private static TableFunctionRelation lateralGenerator(StatementBase stmt) {
+        SelectRelation relation = (SelectRelation) ((QueryStatement) stmt).getQueryRelation();
+        JoinRelation join = (JoinRelation) relation.getRelation();
+        return (TableFunctionRelation) join.getRight();
     }
 
     // ------------------------------------------ relation alias lists ---------------------------------------------

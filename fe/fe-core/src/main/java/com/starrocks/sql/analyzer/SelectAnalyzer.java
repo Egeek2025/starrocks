@@ -307,7 +307,8 @@ public class SelectAnalyzer {
                             AstToStringBuilder.getAliasName(item.getExpr(), false, false) : item.getAlias();
                 }
 
-                analyzeExpression(item.getExpr(), analyzeState, scope);
+                // a Spark rewrite can replace the root expression, e.g. struct['field'] becomes a subfield access
+                item.setExpr(analyzeExpression(item.getExpr(), analyzeState, scope));
                 outputExpressionBuilder.add(item.getExpr());
 
                 if (item.getExpr() instanceof SlotRef) {
@@ -494,7 +495,7 @@ public class SelectAnalyzer {
                 }
             } else {
                 ExpressionAnalyzer expressionAnalyzer = new ExpressionAnalyzer(session);
-                expressionAnalyzer.analyzeWithoutUpdateState(expression, analyzeState, orderByScope);
+                expression = expressionAnalyzer.analyzeWithoutUpdateState(expression, analyzeState, orderByScope);
                 List<Expr> aggregations = Lists.newArrayList();
                 expression.collectAll(e -> ExprUtils.isAggregate(e), aggregations);
                 if (isDistinct && !aggregations.isEmpty()) {
@@ -505,7 +506,7 @@ public class SelectAnalyzer {
                 if (!aggregations.isEmpty()) {
                     aggregations.forEach(e -> analyzeExpression(e, analyzeState, orderByScope.getParent()));
                 }
-                analyzeExpression(expression, analyzeState, orderByScope);
+                expression = analyzeExpression(expression, analyzeState, orderByScope);
             }
 
             if (!expression.getType().canOrderBy()) {
@@ -552,7 +553,8 @@ public class SelectAnalyzer {
         }
 
         Expr predicate = pushNegationToOperands(whereClause);
-        analyzeExpression(predicate, analyzeState, scope);
+        // a Spark rewrite can replace the root expression, e.g. struct['field'] becomes a subfield access
+        predicate = analyzeExpression(predicate, analyzeState, scope);
 
         AnalyzerUtils.verifyNoAggregateFunctions(predicate, "WHERE");
         AnalyzerUtils.verifyNoWindowFunctions(predicate, "WHERE");
@@ -624,7 +626,7 @@ public class SelectAnalyzer {
                         RewriteAliasVisitor visitor =
                                 new RewriteAliasVisitor(sourceScope, outputScope, outputExpressions, session);
                         groupingExpr = groupingExpr.accept(visitor, null);
-                        analyzeExpression(groupingExpr, analyzeState, sourceScope);
+                        groupingExpr = analyzeExpression(groupingExpr, analyzeState, sourceScope);
                     }
 
                     if (!groupingExpr.getType().canGroupBy()) {
@@ -747,7 +749,7 @@ public class SelectAnalyzer {
 
             AnalyzerUtils.verifyNoWindowFunctions(predicate, "HAVING");
             AnalyzerUtils.verifyNoGroupingFunctions(predicate, "HAVING");
-            analyzeExpression(predicate, analyzeState, sourceScope);
+            predicate = analyzeExpression(predicate, analyzeState, sourceScope);
 
             if (!predicate.getType().matchesType(BooleanType.BOOLEAN) && !predicate.getType().matchesType(NullType.NULL)) {
                 throw new SemanticException("HAVING clause must evaluate to a boolean: actual type %s",
@@ -982,8 +984,8 @@ public class SelectAnalyzer {
         return orderScope;
     }
 
-    private void analyzeExpression(Expr expr, AnalyzeState analyzeState, Scope scope) {
-        ExpressionAnalyzer.analyzeExpression(expr, analyzeState, scope, session);
+    private Expr analyzeExpression(Expr expr, AnalyzeState analyzeState, Scope scope) {
+        return ExpressionAnalyzer.analyzeExpression(expr, analyzeState, scope, session);
     }
 
     // Use a HashSet to store unique pairs of (name, originExpression)

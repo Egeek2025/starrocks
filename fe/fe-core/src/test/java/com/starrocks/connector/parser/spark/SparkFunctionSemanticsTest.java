@@ -15,6 +15,15 @@
 package com.starrocks.connector.parser.spark;
 
 import com.starrocks.connector.parser.spark.function.SparkFunctionCatalog;
+import com.starrocks.sql.ast.QueryStatement;
+import com.starrocks.sql.ast.SelectRelation;
+import com.starrocks.sql.ast.StatementBase;
+import com.starrocks.sql.ast.expression.CastExpr;
+import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.FunctionCallExpr;
+import com.starrocks.sql.ast.expression.IntLiteral;
+import com.starrocks.type.ScalarType;
+import com.starrocks.type.Type;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -28,6 +37,27 @@ public class SparkFunctionSemanticsTest extends SparkTestBase {
     @BeforeAll
     public static void beforeClass() throws Exception {
         SparkTestBase.beforeClass();
+    }
+
+    private static Expr analyzedItem(String sql) {
+        StatementBase stmt = analyzeSuccess(sql);
+        SelectRelation relation = (SelectRelation) ((QueryStatement) stmt).getQueryRelation();
+        return relation.getSelectList().getItems().get(0).getExpr();
+    }
+
+    private static void assertDecimalType(Type type, int precision, int scale) {
+        Assertions.assertTrue(type.isDecimalV3(), type.toSql());
+        Assertions.assertEquals(precision, type.getPrecision(), type.toSql());
+        Assertions.assertEquals(scale, ((ScalarType) type).getScalarScale(), type.toSql());
+    }
+
+    private static void withDefaultDialect(Runnable action) {
+        connectContext.getSessionVariable().setSqlDialect("StarRocks");
+        try {
+            action.run();
+        } finally {
+            connectContext.getSessionVariable().setSqlDialect("spark");
+        }
     }
 
     @Test
@@ -124,5 +154,36 @@ public class SparkFunctionSemanticsTest extends SparkTestBase {
         analyzeSuccess("select extract(year from th) from tall");
         analyzeSuccess("select ta like 'a%' from tall");
         analyzeSuccess("select cast(ta as int) from tall");
+    }
+
+    @Test
+    public void testAvgDecimalUsesSparkScale() throws Exception {
+        // Spark derives decimal(p + 4, s + 4) from avg(decimal(p, s)): decimal(9, 3) -> decimal(13, 7)
+        Expr avg = analyzedItem("select avg(tj) from tall");
+        assertDecimalType(avg.getType(), 13, 7);
+        // the value is rounded explicitly, then cast, so the tree does not depend on the analyzer running again
+        Assertions.assertTrue(avg instanceof CastExpr, avg.getClass().getSimpleName());
+        Expr round = avg.getChild(0);
+        Assertions.assertTrue(round instanceof FunctionCallExpr, round.getClass().getSimpleName());
+        Assertions.assertEquals("round", ((FunctionCallExpr) round).getFunctionName());
+        Assertions.assertEquals(7L, ((IntLiteral) round.getChild(1)).getLongValue());
+
+        assertDecimalType(analyzedItem("select avg(distinct tj) from tall").getType(), 13, 7);
+        assertDecimalType(analyzedItem("select avg(tj) over () from tall").getType(), 13, 7);
+
+        // the measured Spark value of avg(1, 1, 2 decimal(10, 2)) is 1.333333: scale 6, precision 14
+        assertPlanContains("select avg(v) from (select cast(1 as decimal(10, 2)) v union all "
+                        + "select cast(1 as decimal(10, 2)) union all select cast(2 as decimal(10, 2))) t",
+                "round", "14,6");
+    }
+
+    @Test
+    public void testDefaultDialectAvgDecimalIsUnchanged() {
+        withDefaultDialect(() -> {
+            // the default dialect keeps the StarRocks divide scale, s + 6
+            Expr avg = analyzedItem("select avg(tj) from tall");
+            assertDecimalType(avg.getType(), 38, 9);
+            Assertions.assertTrue(avg instanceof FunctionCallExpr, avg.getClass().getSimpleName());
+        });
     }
 }

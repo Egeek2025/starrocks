@@ -17,9 +17,17 @@ package com.starrocks.connector.parser.spark;
 import com.starrocks.qe.SessionVariable;
 import com.starrocks.sql.ast.ParsedDialect;
 import com.starrocks.sql.ast.QueryStatement;
+import com.starrocks.sql.ast.SelectRelation;
 import com.starrocks.sql.ast.StatementBase;
+import com.starrocks.sql.ast.expression.CastExpr;
+import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.IntLiteral;
+import com.starrocks.sql.ast.expression.NullLiteral;
+import com.starrocks.sql.common.StarRocksPlannerException;
 import com.starrocks.sql.parser.ParsingException;
+import com.starrocks.sql.parser.SqlParser;
 import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser;
+import com.starrocks.type.PrimitiveType;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -108,5 +116,100 @@ public class SparkParserTest {
                         + "order by 1 desc nulls last limit 3 offset 1", sessionVariable);
         Assertions.assertEquals(1, statements.size());
         Assertions.assertTrue(statements.get(0) instanceof QueryStatement);
+    }
+
+    // ------------------------------------- constant string cast folding ------------------------------------------
+
+    private static Expr parseSparkExpr(String sql, boolean ansi) {
+        SessionVariable sessionVariable = new SessionVariable();
+        sessionVariable.setSqlDialect("spark");
+        sessionVariable.setSparkAnsiEnabled(ansi);
+        StatementBase statement = SparkDialect.INSTANCE.parse(sql, sessionVariable).get(0);
+        Assertions.assertEquals(ParsedDialect.SPARK, statement.getParsedDialect(), sql);
+        SelectRelation relation = (SelectRelation) ((QueryStatement) statement).getQueryRelation();
+        return relation.getSelectList().getItems().get(0).getExpr();
+    }
+
+    private static Expr parseSparkCast(String literal, String type, boolean ansi) {
+        return parseSparkExpr("select cast('" + literal + "' as " + type + ")", ansi);
+    }
+
+    private static void assertCastValue(String literal, String type, boolean ansi, long expected,
+                                        PrimitiveType expectedType) {
+        Expr expr = parseSparkCast(literal, type, ansi);
+        Assertions.assertTrue(expr instanceof IntLiteral, literal + " -> " + expr.getClass().getSimpleName());
+        Assertions.assertEquals(expected, ((IntLiteral) expr).getLongValue(), literal);
+        Assertions.assertEquals(expectedType, expr.getType().getPrimitiveType(), literal);
+    }
+
+    private static void assertCastNull(String literal, String type, boolean ansi) {
+        Expr expr = parseSparkCast(literal, type, ansi);
+        Assertions.assertTrue(expr instanceof NullLiteral, literal + " -> " + expr.getClass().getSimpleName());
+    }
+
+    private static void assertCastError(String literal, String type, boolean ansi) {
+        StarRocksPlannerException e = Assertions.assertThrows(StarRocksPlannerException.class,
+                () -> parseSparkCast(literal, type, ansi));
+        Assertions.assertTrue(e.getMessage().contains("Spark ANSI mode"), e.getMessage());
+    }
+
+    @Test
+    public void testConstantStringCastWithoutAnsi() {
+        // measured on Spark 3.5.2 with spark.sql.ansi.enabled=false: trim, then truncate the fraction towards zero
+        assertCastValue("1.5", "int", false, 1, PrimitiveType.INT);
+        assertCastValue("1.9", "int", false, 1, PrimitiveType.INT);
+        assertCastValue("-1.5", "int", false, -1, PrimitiveType.INT);
+        assertCastValue("1.0", "int", false, 1, PrimitiveType.INT);
+        assertCastValue(" 1", "int", false, 1, PrimitiveType.INT);
+        assertCastValue("1 ", "int", false, 1, PrimitiveType.INT);
+        assertCastValue(" -12.9 ", "int", false, -12, PrimitiveType.INT);
+        assertCastValue(".5", "int", false, 0, PrimitiveType.INT);
+        assertCastValue(".", "int", false, 0, PrimitiveType.INT);
+        assertCastValue("+1", "int", false, 1, PrimitiveType.INT);
+        assertCastValue("2147483647", "int", false, Integer.MAX_VALUE, PrimitiveType.INT);
+        assertCastValue("-2147483648", "int", false, Integer.MIN_VALUE, PrimitiveType.INT);
+        assertCastValue("2147483648", "bigint", false, 2147483648L, PrimitiveType.BIGINT);
+        // invalid and out of range values are NULL, scientific notation is not an integer
+        assertCastNull("1e3", "int", false);
+        assertCastNull("abc", "int", false);
+        assertCastNull("", "int", false);
+        assertCastNull("  ", "int", false);
+        assertCastNull("9223372036854775808", "bigint", false);
+    }
+
+    @Test
+    public void testConstantStringCastAnsi() {
+        // measured on Spark 3.5.2 with spark.sql.ansi.enabled=true: only the strict integer form is accepted
+        assertCastValue(" 1 ", "int", true, 1, PrimitiveType.INT);
+        assertCastValue("+1", "int", true, 1, PrimitiveType.INT);
+        assertCastValue("-2147483648", "int", true, Integer.MIN_VALUE, PrimitiveType.INT);
+        assertCastValue("2147483648", "bigint", true, 2147483648L, PrimitiveType.BIGINT);
+        // a fractional or malformed string and an out of range value are errors, not NULL
+        assertCastError("1.5", "int", true);
+        assertCastError("1.0", "int", true);
+        assertCastError("1e3", "int", true);
+        assertCastError("abc", "int", true);
+        assertCastError("", "int", true);
+        assertCastError("2147483648", "int", true);
+        assertCastError("9223372036854775808", "bigint", true);
+    }
+
+    @Test
+    public void testTryCastOfStringConstant() {
+        // TRY_CAST always parses the strict integer form and returns NULL on failure, in either ANSI mode
+        Assertions.assertEquals(1L,
+                ((IntLiteral) parseSparkExpr("select try_cast('1' as int)", true)).getLongValue());
+        Assertions.assertTrue(parseSparkExpr("select try_cast('1.5' as int)", true) instanceof NullLiteral);
+        Assertions.assertTrue(parseSparkExpr("select try_cast('1.5' as int)", false) instanceof NullLiteral);
+        Assertions.assertTrue(parseSparkExpr("select try_cast('2147483648' as int)", false) instanceof NullLiteral);
+    }
+
+    @Test
+    public void testDefaultDialectCastIsUnchanged() {
+        // the default dialect keeps the CAST node; its runtime result for '1.5' is NULL, not 1
+        SessionVariable sessionVariable = new SessionVariable();
+        StatementBase statement = SqlParser.parse("select cast('1.5' as int)", sessionVariable).get(0);
+        SelectRelation relation = (SelectRelation) ((QueryStatement) statement).getQueryRelation();
+        Assertions.assertTrue(relation.getSelectList().getItems().get(0).getExpr() instanceof CastExpr);
     }
 }

@@ -18,6 +18,7 @@ import com.google.common.collect.Lists;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.util.DateUtils;
 import com.starrocks.connector.parser.spark.function.SparkFunctionCallTranslator;
+import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.OrderByElement;
 import com.starrocks.sql.ast.ParseNode;
 import com.starrocks.sql.ast.QualifiedName;
@@ -78,6 +79,7 @@ import com.starrocks.type.FloatType;
 import com.starrocks.type.IntegerType;
 import com.starrocks.type.MapType;
 import com.starrocks.type.NullType;
+import com.starrocks.type.PrimitiveType;
 import com.starrocks.type.StringType;
 import com.starrocks.type.StructField;
 import com.starrocks.type.StructType;
@@ -129,14 +131,23 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
 
     private final SparkAstBuilder root;
     private final SparkFunctionCallTranslator functionTranslator;
+    // Spark folds a constant string cast to an integer at parse time, and in ANSI mode an invalid or
+    // out-of-range literal is an error instead of NULL.
+    private final boolean ansiEnabled;
 
     public SparkExprBuilder(SparkAstBuilder root) {
         this(root, SparkFunctionCallTranslator.INSTANCE);
     }
 
     public SparkExprBuilder(SparkAstBuilder root, SparkFunctionCallTranslator functionTranslator) {
+        this(root, functionTranslator, false);
+    }
+
+    public SparkExprBuilder(SparkAstBuilder root, SparkFunctionCallTranslator functionTranslator,
+                            boolean ansiEnabled) {
         this.root = root;
         this.functionTranslator = functionTranslator;
+        this.ansiEnabled = ansiEnabled;
     }
 
     private Expr expr(ParseTree tree) {
@@ -681,8 +692,89 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
 
     @Override
     public ParseNode visitCast(SparkSqlBaseParser.CastContext ctx) {
-        // TRY_CAST(x AS t) is CAST(x AS t): a failing cast gives NULL in StarRocks (the default, non strict mode)
-        return new CastExpr(new TypeDef(toType(ctx.dataType())), expr(ctx.expression()), pos(ctx));
+        Type targetType = toType(ctx.dataType());
+        Expr value = expr(ctx.expression());
+        boolean tryCast = ctx.name.getType() == SparkSqlBaseLexer.TRY_CAST;
+        if (value instanceof StringLiteral
+                && (targetType.getPrimitiveType() == PrimitiveType.INT
+                || targetType.getPrimitiveType() == PrimitiveType.BIGINT)) {
+            // TRY_CAST always parses the strict integer form, while CAST parses the lenient form in non ANSI mode
+            // and the strict form in ANSI mode; a parse failure is an error only for CAST in ANSI mode.
+            return foldStringCast(((StringLiteral) value).getValue(), targetType, ansiEnabled || tryCast,
+                    ansiEnabled && !tryCast, pos(ctx));
+        }
+        return new CastExpr(new TypeDef(targetType), value, pos(ctx));
+    }
+
+    /**
+     * Spark casts a constant string to an integer by trimming the string and truncating a fractional part towards
+     * zero; scientific notation is rejected. The result is the value itself (a constant, so it can be folded here).
+     * In ANSI mode, and for TRY_CAST in either mode, only the strict integer form is accepted; the lenient form
+     * ({@code '1.5'}) is malformed there. An invalid or out-of-range string gives NULL, or an error when
+     * {@code raiseOnFailure} is set. Only the constant form is folded: an implicit conversion such as
+     * {@code '1.5' = 1} keeps the StarRocks rules, as does a cast of a column, and both remain a known difference.
+     */
+    private ParseNode foldStringCast(String value, Type targetType, boolean strictFormat, boolean raiseOnFailure,
+                                     NodePosition pos) {
+        String text = value.trim();
+        int length = text.length();
+        int index = 0;
+        boolean negative = false;
+        if (index < length && (text.charAt(index) == '+' || text.charAt(index) == '-')) {
+            negative = text.charAt(index) == '-';
+            index++;
+        }
+        int integerStart = index;
+        while (index < length && isAsciiDigit(text.charAt(index))) {
+            index++;
+        }
+        String integerPart = text.substring(integerStart, index);
+        boolean hasFraction = false;
+        if (!strictFormat && index < length && text.charAt(index) == '.') {
+            // the fractional part is dropped, so the cast truncates towards zero
+            hasFraction = true;
+            index++;
+            while (index < length && isAsciiDigit(text.charAt(index))) {
+                index++;
+            }
+        }
+        // an empty integer part is valid only for a fractional value such as '.5' (or a lone '.'), which is 0
+        boolean valid = index == length && !(integerPart.isEmpty() && !hasFraction);
+        if (valid && integerPart.isEmpty()) {
+            integerPart = "0";
+        }
+        if (!valid) {
+            // scientific notation or any other character is not an integer
+            return invalidStringCast(value, targetType, raiseOnFailure, pos);
+        }
+        BigInteger number = new BigInteger(integerPart);
+        if (negative) {
+            number = number.negate();
+        }
+        BigInteger min = targetType.getPrimitiveType() == PrimitiveType.INT
+                ? BigInteger.valueOf(Integer.MIN_VALUE) : BigInteger.valueOf(Long.MIN_VALUE);
+        BigInteger max = targetType.getPrimitiveType() == PrimitiveType.INT
+                ? BigInteger.valueOf(Integer.MAX_VALUE) : BigInteger.valueOf(Long.MAX_VALUE);
+        if (number.compareTo(min) < 0 || number.compareTo(max) > 0) {
+            if (raiseOnFailure) {
+                throw new SemanticException("Spark ANSI mode: value '" + value + "' is out of range for CAST AS "
+                        + targetType.toSql(), pos);
+            }
+            return new NullLiteral(pos);
+        }
+        return new IntLiteral(number.longValue(), targetType);
+    }
+
+    private ParseNode invalidStringCast(String value, Type targetType, boolean raiseOnFailure, NodePosition pos) {
+        if (raiseOnFailure) {
+            throw new SemanticException("Spark ANSI mode: invalid value '" + value + "' for CAST AS "
+                    + targetType.toSql(), pos);
+        }
+        return new NullLiteral(pos);
+    }
+
+    private static boolean isAsciiDigit(char c) {
+        return c >= '0' && c <= '9';
     }
 
     /**
@@ -717,7 +809,10 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         if (args.isEmpty()) {
             throw unsupported("struct() without fields");
         }
-        return new FunctionCallExpr(FunctionSet.NAMED_STRUCT, args, pos(ctx));
+        FunctionCallExpr call = new FunctionCallExpr(FunctionSet.NAMED_STRUCT, args, pos(ctx));
+        // the analyzer reports the duplicate field name of a Spark struct with the Spark specific message
+        call.setSparkDialect(true);
+        return call;
     }
 
     @Override

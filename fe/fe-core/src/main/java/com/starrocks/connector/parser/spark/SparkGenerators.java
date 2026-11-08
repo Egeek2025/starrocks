@@ -17,9 +17,12 @@ package com.starrocks.connector.parser.spark;
 import com.google.common.collect.Lists;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.sql.ast.TableFunctionRelation;
+import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.IntLiteral;
+import com.starrocks.sql.ast.expression.TypeDef;
+import com.starrocks.type.ArrayType;
 import com.starrocks.type.IntegerType;
 import com.starrocks.type.Type;
 
@@ -59,6 +62,13 @@ public final class SparkGenerators {
         Type type = typeOf.apply(argument);
 
         boolean isMap = type != null && type.isMapType();
+        if (!isMap && (type == null || type.isNull() || (type.isArrayType() && ((ArrayType) type).isNullTypeItem()))) {
+            // Spark explode(array()) and explode(array(NULL)) pass an array of unknown element type. The backend
+            // looks up a typed unnest function by the element type and has none for that, so pin the element type.
+            // An empty array still yields no row and an array of NULL still yields one NULL row.
+            // the argument is not analyzed yet, so the cast keeps its target type unresolved until analysis
+            argument = new CastExpr(new TypeDef(ArrayType.ARRAY_INT), argument);
+        }
         List<Expr> args = new ArrayList<>();
         List<String> names = new ArrayList<>();
         if (kind == TableFunctionRelation.SparkGenerator.POSEXPLODE) {

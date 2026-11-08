@@ -14,6 +14,7 @@
 
 package com.starrocks.connector.parser.spark;
 
+import com.starrocks.connector.parser.spark.function.SparkFunctionCallTranslator;
 import com.starrocks.qe.SessionVariable;
 import com.starrocks.sql.ast.InsertStmt;
 import com.starrocks.sql.ast.ParseNode;
@@ -59,7 +60,8 @@ public class SparkAstBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
      *                        (e.g. spark_default_catalog). May be null.
      */
     public SparkAstBuilder(SessionVariable sessionVariable) {
-        exprBuilder = new SparkExprBuilder(this);
+        exprBuilder = new SparkExprBuilder(this, SparkFunctionCallTranslator.INSTANCE,
+                sessionVariable != null && sessionVariable.isSparkAnsiEnabled());
         register(new SparkRelationBuilder(this, sessionVariable));
         register(exprBuilder);
         register(new SparkStatementBuilder(this, sessionVariable));

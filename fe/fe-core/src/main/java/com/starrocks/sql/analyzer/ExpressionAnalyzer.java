@@ -97,10 +97,12 @@ import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.ast.expression.SubfieldExpr;
 import com.starrocks.sql.ast.expression.Subquery;
 import com.starrocks.sql.ast.expression.TimestampArithmeticExpr;
+import com.starrocks.sql.ast.expression.TypeDef;
 import com.starrocks.sql.ast.expression.UserVariableExpr;
 import com.starrocks.sql.ast.expression.VariableExpr;
 import com.starrocks.sql.common.LargeInPredicateException;
 import com.starrocks.sql.common.TypeManager;
+import com.starrocks.sql.parser.NodePosition;
 import com.starrocks.thrift.TDictQueryExpr;
 import com.starrocks.thrift.TFunctionBinaryType;
 import com.starrocks.type.AnyMapType;
@@ -151,28 +153,33 @@ public class ExpressionAnalyzer {
         this.session = session;
     }
 
-    public void analyze(Expr expression, AnalyzeState analyzeState, Scope scope) {
+    /**
+     * Analyzes the expression and returns the expression to use in the tree. Most expressions are analyzed in
+     * place, but a Spark rewrite can replace the node itself (a struct subscript by name becomes a subfield
+     * access, and avg(DECIMAL) is wrapped in a cast), so the caller must use the returned expression.
+     */
+    public Expr analyze(Expr expression, AnalyzeState analyzeState, Scope scope) {
         Visitor visitor = new Visitor(analyzeState, session);
-        bottomUpAnalyze(visitor, expression, scope);
+        return bottomUpAnalyze(visitor, expression, scope);
     }
 
-    public void analyzeIgnoreSlot(Expr expression, AnalyzeState analyzeState, Scope scope) {
+    public Expr analyzeIgnoreSlot(Expr expression, AnalyzeState analyzeState, Scope scope) {
         IgnoreSlotVisitor visitor = new IgnoreSlotVisitor(analyzeState, session);
-        bottomUpAnalyze(visitor, expression, scope);
+        return bottomUpAnalyze(visitor, expression, scope);
     }
 
-    public void analyzeWithVisitor(Expr expression, AnalyzeState analyzeState, Scope scope, Visitor visitor) {
-        bottomUpAnalyze(visitor, expression, scope);
+    public Expr analyzeWithVisitor(Expr expression, AnalyzeState analyzeState, Scope scope, Visitor visitor) {
+        return bottomUpAnalyze(visitor, expression, scope);
     }
 
-    public void analyzeWithoutUpdateState(Expr expression, AnalyzeState analyzeState, Scope scope) {
+    public Expr analyzeWithoutUpdateState(Expr expression, AnalyzeState analyzeState, Scope scope) {
         Visitor visitor = new Visitor(analyzeState, session) {
             @Override
             protected void handleResolvedField(SlotRef slot, ResolvedField resolvedField) {
                 // do not put the slotRef in analyzeState
             }
         };
-        bottomUpAnalyze(visitor, expression, scope);
+        return bottomUpAnalyze(visitor, expression, scope);
     }
 
     private boolean isArrayHighOrderFunction(Expr expr) {
@@ -418,7 +425,7 @@ public class ExpressionAnalyzer {
         scope.clearLambdaInputs();
     }
 
-    private void bottomUpAnalyze(Visitor visitor, Expr expression, Scope scope) {
+    private Expr bottomUpAnalyze(Visitor visitor, Expr expression, Scope scope) {
         boolean hasLambdaFunc = false;
         try {
             hasLambdaFunc = ExprUtils.hasLambdaFunction(expression);
@@ -433,12 +440,90 @@ public class ExpressionAnalyzer {
             } catch (SemanticException e) {
                 throw e.appendOnlyOnceMsg(originalSQL, expression.getPos());
             }
-        } else {
-            for (Expr expr : expression.getChildren()) {
-                bottomUpAnalyze(visitor, expr, scope);
-            }
-            visitor.visit(expression, scope);
+            return expression;
         }
+        for (int i = 0; i < expression.getChildren().size(); i++) {
+            Expr child = expression.getChild(i);
+            Expr analyzed = bottomUpAnalyze(visitor, child, scope);
+            if (analyzed != child) {
+                expression.setChild(i, analyzed);
+            }
+        }
+        visitor.visit(expression, scope);
+        return rewriteAfterAnalyze(visitor, expression, scope);
+    }
+
+    /**
+     * Spark rewrites that need a different root node, so they cannot be done by the visitor in place. They land as
+     * explicit StarRocks AST (a subfield access, a round and a cast), so a view definition keeps them.
+     */
+    private Expr rewriteAfterAnalyze(Visitor visitor, Expr expression, Scope scope) {
+        if (expression instanceof CollectionElementExpr) {
+            return rewriteSparkStructSubscript((CollectionElementExpr) expression);
+        }
+        FunctionCallExpr avg = null;
+        if (expression instanceof FunctionCallExpr && !((FunctionCallExpr) expression).isAnalyticFnCall()) {
+            avg = (FunctionCallExpr) expression;
+        } else if (expression instanceof AnalyticExpr) {
+            avg = ((AnalyticExpr) expression).getFnCall();
+        }
+        if (avg != null && avg.isSparkDialect() && isDecimalAvg(avg)) {
+            // the marker is cleared so that a second analysis of the same tree does not wrap the call again
+            avg.setSparkDialect(false);
+            return wrapSparkAvg(expression, avg.getChild(0).getType(), expression.getPos(), visitor, scope);
+        }
+        return expression;
+    }
+
+    /**
+     * Spark resolves {@code struct['field']} by name, while StarRocks only allows a map there. The parser cannot
+     * tell a map from a struct, so the analyzed CollectionElementExpr is turned into a SubfieldExpr once the base
+     * type is known. {@code zeroBasedSubscript} marks the Spark spelling and is left set for this branch only.
+     */
+    private static Expr rewriteSparkStructSubscript(CollectionElementExpr element) {
+        if (!element.isZeroBasedSubscript() || !(element.getChild(1) instanceof StringLiteral)
+                || !element.getChild(0).getType().isStructType()) {
+            return element;
+        }
+        StructType structType = (StructType) element.getChild(0).getType();
+        StructField field = structType.getField(((StringLiteral) element.getChild(1)).getValue());
+        // visitCollectionElementExpr raised when the field does not exist
+        return new SubfieldExpr(element.getChild(0), field.getType(), List.of(field.getName()), element.getPos());
+    }
+
+    private static boolean isDecimalAvg(FunctionCallExpr call) {
+        return FunctionSet.AVG.equalsIgnoreCase(call.getFunctionName())
+                && call.getChildren().size() == 1
+                && call.getChild(0).getType() != null
+                && call.getChild(0).getType().isDecimalV3();
+    }
+
+    /**
+     * Spark returns {@code decimal(p + 4, s + 4)} (capped at the maximum precision) from avg(DECIMAL) and rounds
+     * half up. StarRocks derives a larger scale from the divide, and its decimal cast rounds half even, so the
+     * analyzed value is rounded explicitly and then cast to the Spark type.
+     */
+    private Expr wrapSparkAvg(Expr avgExpr, Type argType, NodePosition pos, Visitor visitor, Scope scope) {
+        int maxPrecision = argType.isDecimal256() ? 76 : 38;
+        ScalarType decimal = (ScalarType) argType;
+        int scale = Math.min(decimal.getScalarScale() + 4, maxPrecision);
+        int precision = Math.min(decimal.getScalarPrecision() + 4, maxPrecision);
+        if (precision < scale) {
+            precision = scale;
+        }
+        PrimitiveType primitive = argType.isDecimal256() ? PrimitiveType.DECIMAL256 : PrimitiveType.DECIMAL128;
+        Type targetType = TypeFactory.createDecimalV3Type(primitive, precision, scale);
+        Expr value = avgExpr;
+        if (!argType.isDecimal256()) {
+            // round() is HALF_UP; a DECIMAL256 has no Spark counterpart and keeps the plain cast
+            FunctionCallExpr round = new FunctionCallExpr(FunctionSet.ROUND,
+                    Lists.newArrayList(avgExpr, new IntLiteral(scale, IntegerType.INT)));
+            visitor.visit(round, scope);
+            value = round;
+        }
+        CastExpr cast = new CastExpr(new TypeDef(targetType), value, pos);
+        visitor.visit(cast, scope);
+        return cast;
     }
 
     public static class Visitor implements AstVisitorExtendInterface<Void, Scope> {
@@ -614,11 +699,11 @@ public class ExpressionAnalyzer {
             Expr expr = node.getChild(0);
             Expr subscript = node.getChild(1);
             boolean zeroBased = node.isZeroBasedSubscript();
-            // clear the flag so that analyzing the node again does not shift the subscript twice
-            node.setZeroBasedSubscript(false);
             boolean sparkElementAt = node.isSparkElementAt();
             node.setSparkElementAt(false);
             if (expr.getType().isArrayType()) {
+                // clear the flag so that analyzing the node again does not shift the subscript twice
+                node.setZeroBasedSubscript(false);
                 if (!subscript.getType().isNumericType()) {
                     throw new SemanticException("array subscript must have type integer", subscript.getPos());
                 }
@@ -646,6 +731,7 @@ public class ExpressionAnalyzer {
                     throw new SemanticException(e.getMessage());
                 }
             } else if (expr.getType().isMapType()) {
+                node.setZeroBasedSubscript(false);
                 try {
                     if (subscript.getType().getPrimitiveType() !=
                             ((MapType) expr.getType()).getKeyType().getPrimitiveType()) {
@@ -656,11 +742,29 @@ public class ExpressionAnalyzer {
                     throw new SemanticException(e.getMessage());
                 }
             } else if (expr.getType().isStructType()) {
+                StructType structType = (StructType) expr.getType();
+                if (zeroBased && subscript instanceof StringLiteral) {
+                    // Spark struct['field'] is a field access by name. The zeroBased flag stays set: the post
+                    // analysis rewrite uses it to replace this node with an explicit SubfieldExpr.
+                    StructField structField = structType.getField(((StringLiteral) subscript).getValue());
+                    if (structField == null) {
+                        throw new SemanticException(String.format("Struct subfield '%s' cannot be resolved",
+                                ((StringLiteral) subscript).getValue()), subscript.getPos());
+                    }
+                    node.setType(structField.getType());
+                    return null;
+                }
+                node.setZeroBasedSubscript(false);
+                if (zeroBased) {
+                    // Spark has no integer subscript on a struct, not even a positive one
+                    throw new SemanticException("Spark does not support subscripting a STRUCT; "
+                            + "use expr.field or expr['field']", subscript.getPos());
+                }
                 if (!(subscript instanceof IntLiteral)) {
                     throw new SemanticException("struct subscript must have integer pos", subscript.getPos());
                 }
                 long index = ((IntLiteral) subscript).getValue();
-                long fieldSize = ((StructType) expr.getType()).getFields().size();
+                long fieldSize = structType.getFields().size();
                 if (fieldSize < Math.abs(index)) {
                     throw new SemanticException("the pos is out of struct subfields", subscript.getPos());
                 } else if (index == 0) {
@@ -668,7 +772,7 @@ public class ExpressionAnalyzer {
                 }
 
                 index = index > 0 ? index - 1 : fieldSize + index;
-                StructField structField = ((StructType) expr.getType()).getFields().get((int) index);
+                StructField structField = structType.getFields().get((int) index);
                 node.setType(structField.getType());
             } else {
                 throw new SemanticException("cannot subscript type " + expr.getType()
@@ -1434,8 +1538,14 @@ public class ExpressionAnalyzer {
 
                         String name = ((StringLiteral) node.getChild(i)).getValue();
                         if (check.contains(name.toLowerCase())) {
-                            throw new SemanticException("named_struct contains duplicate subfield name: " +
-                                    name + " at " + (i + 1) + "-th input", node.getPos());
+                            String message = "named_struct contains duplicate subfield name: "
+                                    + name + " at " + (i + 1) + "-th input";
+                            if (node.isSparkDialect()) {
+                                // Spark lets the call create the struct but rejects any access by that name
+                                message += ". Spark creates the struct but any reference to the duplicate "
+                                        + "field fails with AMBIGUOUS_REFERENCE_TO_FIELDS";
+                            }
+                            throw new SemanticException(message, node.getPos());
                         }
                         check.add(name.toLowerCase());
                     }
@@ -2255,24 +2365,28 @@ public class ExpressionAnalyzer {
         }
     }
 
-    public static void analyzeExpression(Expr expression, AnalyzeState state, Scope scope, ConnectContext session) {
+    /**
+     * Analyzes an expression and returns it. A Spark rewrite can replace the root node, so a caller that keeps the
+     * expression must use the returned value; callers that only need the side effects may ignore it.
+     */
+    public static Expr analyzeExpression(Expr expression, AnalyzeState state, Scope scope, ConnectContext session) {
         ExpressionAnalyzer expressionAnalyzer = new ExpressionAnalyzer(session);
-        expressionAnalyzer.analyze(expression, state, scope);
+        return expressionAnalyzer.analyze(expression, state, scope);
     }
 
-    public static void analyzeExpressionIgnoreSlot(Expr expression, ConnectContext session) {
+    public static Expr analyzeExpressionIgnoreSlot(Expr expression, ConnectContext session) {
         ExpressionAnalyzer expressionAnalyzer = new ExpressionAnalyzer(session);
-        expressionAnalyzer.analyzeIgnoreSlot(expression, new AnalyzeState(),
+        return expressionAnalyzer.analyzeIgnoreSlot(expression, new AnalyzeState(),
                 new Scope(RelationId.anonymous(), new RelationFields()));
     }
 
-    public static void analyzeExpressionResolveSlot(Expr expression, ConnectContext session,
+    public static Expr analyzeExpressionResolveSlot(Expr expression, ConnectContext session,
                                                     Consumer<SlotRef> slotRefConsumer) {
         ExpressionAnalyzer expressionAnalyzer = new ExpressionAnalyzer(session);
         AnalyzeState state = new AnalyzeState();
         Scope scope = new Scope(RelationId.anonymous(), new RelationFields());
 
         ResolveSlotVisitor visitor = new ResolveSlotVisitor(new AnalyzeState(), ConnectContext.get(), slotRefConsumer);
-        expressionAnalyzer.analyzeWithVisitor(expression, state, scope, visitor);
+        return expressionAnalyzer.analyzeWithVisitor(expression, state, scope, visitor);
     }
 }
