@@ -84,6 +84,17 @@ The six scalar glbk functions are also available as native builtins:
 
 The scan-only baseline (`count(d)`) is 0.025 s.
 
+**Verification:** the native builtins pass `be/test/exprs/glbk_functions_test.cpp`
+(`GlbkFunctionsTest` 11/11) and `test/sql/test_glbk_functions` (7 tests, OK). The BE unit test
+needed two 4.1 adaptations in the test source (the main-line include `base/testutil/assert.h`
+became `testutil/assert.h`, and `types/type_descriptor.h` became `runtime/types.h` for
+`TypeDescriptor`). In this sandbox the full `starrocks_test` binary could not be linked because
+several unrelated test objects were truncated during a disk-full build; the suite was therefore
+linked into a reduced binary (only `test_main.cpp.o`, `glbk_functions_test.cpp.o` and
+`build_version.cc.o` plus the library list of the standard link command), which needs
+`JAVA_HOME`, `LD_LIBRARY_PATH` (thirdparty lib/lib64/jemalloc and the JVM server dir) and
+`UDF_RUNTIME_DIR` at runtime. On CI the standard `run-be-ut.sh` path is expected to work.
+
 **NULL arguments:** by default the FE folds a builtin call with a NULL constant argument to NULL
 (`ScalarOperatorEvaluator.evaluate`), while a Java UDF receives the NULL because it is opaque.
 The glbk functions validate their own parameters (a NULL offset is a no-op, a NULL
