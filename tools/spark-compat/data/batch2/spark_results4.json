@@ -1,0 +1,374 @@
+[
+ {
+  "id": "pow_zero_neg",
+  "sql": "SELECT pow(0,-1)",
+  "status": "ok",
+  "cols": [
+   "pow(0, -1)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "inf"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "pow_neg_int",
+  "sql": "SELECT pow(-2,-1)",
+  "status": "ok",
+  "cols": [
+   "pow(-2, -1)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "-0.5"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "pow_zero_frac",
+  "sql": "SELECT pow(0,0.5)",
+  "status": "ok",
+  "cols": [
+   "pow(0, 0.5)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "0.0"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "sqrt_zero",
+  "sql": "SELECT sqrt(0)",
+  "status": "ok",
+  "cols": [
+   "SQRT(0)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "0.0"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "translate_null_repl",
+  "sql": "SELECT translate('abc','a',NULL)",
+  "status": "ok",
+  "cols": [
+   "translate(abc, a, NULL)"
+  ],
+  "rows": [
+   [
+    null
+   ]
+  ]
+ },
+ {
+  "id": "instr_empty_str",
+  "sql": "SELECT instr('','a')",
+  "status": "ok",
+  "cols": [
+   "instr(, a)"
+  ],
+  "rows": [
+   [
+    {
+     "i": 0
+    }
+   ]
+  ]
+ },
+ {
+  "id": "locate_empty_start",
+  "sql": "SELECT locate('','hello',3)",
+  "status": "ok",
+  "cols": [
+   "locate(, hello, 3)"
+  ],
+  "rows": [
+   [
+    {
+     "i": 1
+    }
+   ]
+  ]
+ },
+ {
+  "id": "substr_index_null1",
+  "sql": "SELECT substring_index(NULL,'.',1)",
+  "status": "ok",
+  "cols": [
+   "substring_index(NULL, ., 1)"
+  ],
+  "rows": [
+   [
+    null
+   ]
+  ]
+ },
+ {
+  "id": "substr_index_null2",
+  "sql": "SELECT substring_index('abc',NULL,1)",
+  "status": "ok",
+  "cols": [
+   "substring_index(abc, NULL, 1)"
+  ],
+  "rows": [
+   [
+    null
+   ]
+  ]
+ },
+ {
+  "id": "abs_neg_zero",
+  "sql": "SELECT abs(-0.0)",
+  "status": "ok",
+  "cols": [
+   "abs(0.0)"
+  ],
+  "rows": [
+   [
+    {
+     "dec": "0.0"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "sum_empty",
+  "sql": "SELECT sum(v) FROM (SELECT 1 AS v WHERE 1=0) t",
+  "status": "ok",
+  "cols": [
+   "sum(v)"
+  ],
+  "rows": [
+   [
+    null
+   ]
+  ]
+ },
+ {
+  "id": "avg_empty",
+  "sql": "SELECT avg(v) FROM (SELECT 1 AS v WHERE 1=0) t",
+  "status": "ok",
+  "cols": [
+   "avg(v)"
+  ],
+  "rows": [
+   [
+    null
+   ]
+  ]
+ },
+ {
+  "id": "stddev_empty",
+  "sql": "SELECT stddev_samp(v) FROM (SELECT 1 AS v WHERE 1=0) t",
+  "status": "ok",
+  "cols": [
+   "stddev_samp(v)"
+  ],
+  "rows": [
+   [
+    null
+   ]
+  ]
+ },
+ {
+  "id": "avg_bigint_precision",
+  "sql": "SELECT avg(v) FROM (SELECT CAST(9007199254740993 AS BIGINT) AS v UNION ALL SELECT CAST(1 AS BIGINT) AS v) t",
+  "status": "ok",
+  "cols": [
+   "avg(v)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "4503599627370496.0"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "sum_decimal_scale",
+  "sql": "SELECT sum(v) FROM (SELECT CAST(1.111 AS DECIMAL(10,3)) AS v UNION ALL SELECT CAST(2.222 AS DECIMAL(10,3)) AS v) t",
+  "status": "ok",
+  "cols": [
+   "sum(v)"
+  ],
+  "rows": [
+   [
+    {
+     "dec": "3.333"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "avg_decimal_scale4",
+  "sql": "SELECT avg(v) FROM (SELECT CAST(1 AS DECIMAL(10,4)) AS v UNION ALL SELECT CAST(2 AS DECIMAL(10,4)) AS v) t",
+  "status": "ok",
+  "cols": [
+   "avg(v)"
+  ],
+  "rows": [
+   [
+    {
+     "dec": "1.50000000"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "explode_typed_null",
+  "sql": "SELECT explode(array(CAST(NULL AS INT)))",
+  "status": "ok",
+  "cols": [
+   "col"
+  ],
+  "rows": [
+   [
+    null
+   ]
+  ]
+ },
+ {
+  "id": "explode_str_array",
+  "sql": "SELECT explode(array('a','b'))",
+  "status": "ok",
+  "cols": [
+   "col"
+  ],
+  "rows": [
+   [
+    {
+     "s": "a"
+    }
+   ],
+   [
+    {
+     "s": "b"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "posexplode_str_array",
+  "sql": "SELECT posexplode(array('a','b'))",
+  "status": "ok",
+  "cols": [
+   "pos",
+   "col"
+  ],
+  "rows": [
+   [
+    {
+     "i": 0
+    },
+    {
+     "s": "a"
+    }
+   ],
+   [
+    {
+     "i": 1
+    },
+    {
+     "s": "b"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "lag_negative_offset",
+  "sql": "SELECT x, lag(x,-1,0) OVER (ORDER BY x) AS lg FROM (SELECT 1 AS x UNION ALL SELECT 2 AS x) t",
+  "status": "ok",
+  "cols": [
+   "x",
+   "lg"
+  ],
+  "rows": [
+   [
+    {
+     "i": 1
+    },
+    {
+     "i": 2
+    }
+   ],
+   [
+    {
+     "i": 2
+    },
+    {
+     "i": 0
+    }
+   ]
+  ]
+ },
+ {
+  "id": "lead_offset0",
+  "sql": "SELECT x, lead(x,0,0) OVER (ORDER BY x) AS ld FROM (SELECT 1 AS x UNION ALL SELECT 2 AS x) t",
+  "status": "ok",
+  "cols": [
+   "x",
+   "ld"
+  ],
+  "rows": [
+   [
+    {
+     "i": 1
+    },
+    {
+     "i": 1
+    }
+   ],
+   [
+    {
+     "i": 2
+    },
+    {
+     "i": 2
+    }
+   ]
+  ]
+ },
+ {
+  "id": "avg_decimal_neg",
+  "sql": "SELECT avg(v) FROM (SELECT CAST(-1 AS DECIMAL(10,2)) AS v UNION ALL SELECT CAST(-2 AS DECIMAL(10,2)) AS v) t",
+  "status": "ok",
+  "cols": [
+   "avg(v)"
+  ],
+  "rows": [
+   [
+    {
+     "dec": "-1.500000"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "sum_int_overflow",
+  "sql": "SELECT sum(v) FROM (SELECT CAST(2147483647 AS INT) AS v UNION ALL SELECT CAST(2147483647 AS INT) AS v) t",
+  "status": "ok",
+  "cols": [
+   "sum(v)"
+  ],
+  "rows": [
+   [
+    {
+     "i": 4294967294
+    }
+   ]
+  ]
+ }
+]

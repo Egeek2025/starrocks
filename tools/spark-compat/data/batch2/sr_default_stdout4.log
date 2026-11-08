@@ -1,0 +1,23 @@
+pow_zero_neg OK [[None]]
+pow_neg_int OK [[{'f': '-0.5'}]]
+pow_zero_frac OK [[{'f': '0.0'}]]
+sqrt_zero OK [[{'f': '0.0'}]]
+translate_null_repl OK [[None]]
+instr_empty_str OK [[{'i': 0}]]
+locate_empty_start OK [[{'i': 3}]]
+substr_index_null1 OK [[None]]
+substr_index_null2 OK [[None]]
+abs_neg_zero OK [[{'dec': '0.0'}]]
+sum_empty OK [[None]]
+avg_empty OK [[None]]
+stddev_empty OK [[None]]
+avg_bigint_precision OK [[{'f': '4503599627370496.0'}]]
+sum_decimal_scale OK [[{'dec': '3.333'}]]
+avg_decimal_scale4 OK [[{'dec': '1.5000000000'}]]
+explode_typed_null ERR ProgrammingError: (1064, "Getting syntax error at line 1, column 20. Detail message: Unexpected input '(', the most similar input is {'<'}.")
+explode_str_array ERR ProgrammingError: (1064, "Getting syntax error at line 1, column 20. Detail message: Unexpected input '(', the most similar input is {'<'}.")
+posexplode_str_array ERR ProgrammingError: (1064, "Getting syntax error at line 1, column 23. Detail message: Unexpected input '(', the most similar input is {'<'}.")
+lag_negative_offset ERR ProgrammingError: (1064, 'Getting analyzing error from line 1, column 10 to line 1, column 20. Detail message: The offset parameter of LEAD/LAG must be a constant positive integer: lag(`t`.`x`, -1, 0).')
+lead_offset0 ERR ProgrammingError: (1064, 'Getting analyzing error from line 1, column 10 to line 1, column 20. Detail message: The offset parameter of LEAD/LAG must be a constant positive integer: lead(`t`.`x`, 0, 0).')
+avg_decimal_neg OK [[{'dec': '-1.50000000'}]]
+sum_int_overflow OK [[{'i': 4294967294}]]

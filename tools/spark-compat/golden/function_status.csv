@@ -1,0 +1,132 @@
+function,kind,occurrences,top20,disposition,layer,batch,evidence,notes
+coalesce,builtin,3497127,yes,aligned,none,-,measured,pass-through
+sum,builtin,2917778,yes,accept_documented,none,-,measured,DECIMAL arithmetic rules differ; top20 exception
+substr,builtin,1854119,yes,aligned,none,-,code,rewrite rule exists
+count,builtin,1206696,yes,aligned,none,-,code,rewrite rule exists
+unix_timestamp,builtin,1188707,yes,aligned,none,-,code,rewrite rule exists
+from_unixtime,builtin,1148927,yes,aligned,none,-,code,rewrite rule exists
+cast,builtin,837420,yes,rewrite,fe+be_batch2,1+2,measured,constants folded Batch1 (ANSI branch); column data Batch2 spark_string_to_int; top20 exception
+max,builtin,755685,yes,aligned,none,-,measured,pass-through
+concat,builtin,559997,yes,aligned,none,-,code,analysis rewrite exists
+trim,builtin,464578,yes,aligned,none,-,code,rewrite rule exists
+row_number,builtin,450329,yes,aligned,none,-,measured,pass-through
+nvl,builtin,438416,yes,aligned,none,-,measured,alias->ifnull
+length,builtin,389527,yes,aligned,none,-,code,analysis rewrite exists
+round,builtin,331141,yes,aligned,none,-,code,analysis rewrite exists
+regexp_replace,builtin,329640,yes,aligned,none,-,measured,rewrite $n -> \n; non-constant pattern accepted (top20 exception)
+gl_date_delta,udf,304633,yes,external_contract,none,-,measured,"C++ builtin 400001; evidence: contrib/glbk-hive-udf-compat (85w/270w differential, 255.7w C++ oracle, 214 e2e samples)"
+split,builtin,212436,yes,aligned,none,-,code,rewrite rule exists
+if,builtin,180198,yes,reject,fe,1,measured,non-BOOLEAN condition rejected in Spark dialect
+concat_ws,builtin,173731,yes,aligned,none,-,code,analysis rewrite exists
+min,builtin,168150,yes,aligned,none,-,measured,pass-through
+get_json_object,builtin,162458,no,accept_documented,none,1,measured,Q33: pass through and record; REMOVE existing rejection
+datediff,builtin,156191,no,aligned,none,-,code,rewrite rule exists
+date_sub,builtin,141702,no,aligned,none,-,code,rewrite rule exists
+gl_date_first,udf,113559,no,external_contract,none,-,measured,business UDF; deployment contract only
+collect_set,builtin,113331,no,rewrite,fe+be_batch2,1+2,measured,"Batch1 array_remove(array_agg_distinct(x),NULL); Batch2 spark_collect_set"
+translate,builtin,112878,no,aligned,none,-,measured,pass-through
+md5,builtin,88454,no,aligned,none,-,measured,pass-through
+floor,builtin,87601,no,aligned,none,-,code,rewrite rule exists
+to_date,builtin,72749,no,aligned,none,-,code,rewrite rule exists
+add_months,builtin,65418,no,aligned,none,-,code,rewrite rule exists
+collect_list,builtin,62846,no,rewrite,fe+be_batch2,1+2,measured,"Batch1 coalesce(array_remove(array_agg(x),NULL),[]); Batch2 spark_collect_list"
+lpad,builtin,62556,no,aligned,none,-,code,rewrite rule exists
+gl_date_diff,udf,58643,no,external_contract,none,-,measured,business UDF; deployment contract only
+gl_date_last,udf,45402,no,external_contract,none,-,measured,business UDF; deployment contract only
+date_format,builtin,42048,no,aligned,none,-,code,rewrite rule exists
+date_delta,udf,39326,no,external_contract,none,-,measured,business alias of the same GlDateDelta class; register as GLOBAL if unqualified calls are needed
+instr,builtin,38878,no,aligned,none,-,measured,pass-through
+sort_array,builtin,28824,no,aligned,none,-,code,rewrite rule exists
+months_between,builtin,28040,no,reject,none,-,measured,31-day month rule not representable; keep rejection
+avg,builtin,26443,no,rewrite,fe,1,measured,"Spark scale p,s+4 in Spark dialect"
+to_json,builtin,24681,no,pending_audit,none,-,none,UDF-kind builtin name; differential probe required (Q32 option A)
+named_struct,builtin,24669,no,rewrite,fe,1,measured,support ['name'] via SubfieldExpr; reject duplicate field names
+isnotnull,builtin,21466,no,aligned,none,-,code,rewrite rule exists
+year,builtin,20717,no,aligned,none,-,measured,pass-through
+month,builtin,19344,no,aligned,none,-,measured,pass-through
+regexp_extract,builtin,18473,no,aligned,none,-,code,rewrite rule exists
+abs,builtin,17767,no,accept_documented,none,1,measured,INT_MIN/BIGINT_MIN differs; constants could be folded
+substring,builtin,16869,no,aligned,none,-,code,rewrite rule exists
+atan,builtin,15664,no,aligned,none,-,measured,pass-through
+pmod,builtin,12902,no,aligned,none,-,measured,pass-through
+greatest,builtin,12870,no,aligned,none,-,code,rewrite rule exists
+format_number,builtin,11942,no,reject,none,-,code,in rejection catalog (Spark semantics differ)
+current_database,builtin,9409,no,aligned,none,-,code,rewrite rule exists
+rpad,builtin,9290,no,aligned,none,-,code,rewrite rule exists
+rank,builtin,8765,no,aligned,none,-,measured,pass-through
+str_to_map,builtin,8175,no,aligned,none,-,code,rewrite rule exists
+trunc,builtin,8053,no,aligned,none,-,code,rewrite rule exists
+get,builtin,7800,no,pending_audit,none,-,none,UDF-kind builtin name; differential probe required (Q32 option A)
+percentile_approx,builtin,7655,no,aligned,none,-,code,rewrite rule exists
+now,builtin,7435,no,pending_audit,none,-,none,UDF-kind builtin name; differential probe required (Q32 option A)
+gl_date_format,udf,6835,no,external_contract,none,-,measured,business UDF; deployment contract only
+nullif,builtin,6524,no,rewrite,fe,1,measured,"unify types only in the comparison, keep left return type"
+ceil,builtin,6518,no,aligned,none,-,code,rewrite rule exists
+size,builtin,6322,no,aligned,none,-,code,analysis rewrite exists
+dense_rank,builtin,6104,no,aligned,none,-,measured,pass-through
+date_add,builtin,5975,no,aligned,none,-,code,rewrite rule exists
+dayofweek,builtin,5696,no,aligned,none,-,measured,pass-through
+gl_how_many_day,udf,5624,no,external_contract,none,-,measured,business UDF; deployment contract only
+upper,builtin,5353,no,aligned,none,-,measured,pass-through
+lag,builtin,4932,no,rewrite,fe,1,measured,offset 0 -> current row; negative -> lead
+lead,builtin,4732,no,rewrite,fe,1,measured,offset 0 -> current row; negative -> lag
+encode,builtin,4494,no,reject,none,-,code,in rejection catalog (Spark semantics differ)
+lower,builtin,4493,no,aligned,none,-,measured,pass-through
+least,builtin,4386,no,aligned,none,-,code,rewrite rule exists
+fuzzy_match,udf,4263,no,external_contract,none,-,measured,business UDF; deployment contract only
+decode,builtin,3377,no,aligned,none,-,code,rewrite rule exists
+percentile_cont,builtin,3236,no,pending_audit,none,-,none,UDF-kind builtin name; differential probe required (Q32 option A)
+gl_uber_h3,udf,3086,no,external_contract,none,-,measured,business UDF; deployment contract only
+percentile,builtin,3072,no,aligned,none,-,code,rewrite rule exists
+slice,builtin,2916,no,pending_audit,none,-,none,UDF-kind builtin name; differential probe required (Q32 option A)
+pi,builtin,2832,no,aligned,none,-,measured,pass-through
+weekofyear,builtin,2790,no,aligned,none,-,measured,pass-through
+last_day,builtin,2641,no,aligned,none,-,measured,pass-through
+ceiling,builtin,2203,no,aligned,none,-,code,rewrite rule exists
+regexp_like,builtin,2074,no,pending_audit,none,-,none,UDF-kind builtin name; differential probe required (Q32 option A)
+locate,builtin,1652,no,rewrite,fe,1,measured,wrap NULL-first; empty needle with pos>=1 -> 1
+explode,builtin,1611,no,rewrite,fe,1,measured,FE bug fix: empty/all-NULL array
+json_tuple,builtin,1139,no,accept_documented,none,1,measured,nested JSON text is re-serialized; Batch2 optional compact output
+gl_address_split,udf,948,no,external_contract,none,-,measured,business UDF; deployment contract only
+cos,builtin,944,no,aligned,none,-,measured,pass-through
+pow,builtin,944,no,accept_documented,be_batch2,1+2,measured,NaN/Infinity -> NULL; Batch2 optional
+sin,builtin,944,no,aligned,none,-,measured,pass-through
+dayofmonth,builtin,907,no,aligned,none,-,measured,pass-through
+to_timestamp,builtin,872,no,aligned,none,-,code,rewrite rule exists
+posexplode,builtin,861,no,aligned,none,-,measured,works (two-arg unnest)
+repeat,builtin,861,no,aligned,none,-,measured,pass-through
+variance,builtin,849,no,aligned,none,-,code,alias->var_samp
+reflect,builtin,723,no,reject,none,-,code,in rejection catalog (Spark semantics differ)
+gl_uber_h3_ext,udf,708,no,external_contract,none,-,measured,business UDF; deployment contract only
+map_from_entries,builtin,708,no,reject,none,-,code,in rejection catalog
+substring_index,builtin,708,no,rewrite,fe,1,measured,wrap NULL-first; empty delimiter/0 -> ''
+median,builtin,694,no,aligned,none,-,code,rewrite rule exists
+files,table_function,667,no,pending_audit,none,-,none,table function: decide reject-with-reason or pass-through
+quarter,builtin,607,no,aligned,none,-,measured,pass-through
+asin,builtin,472,no,accept_documented,be_batch2,1+2,measured,NaN -> NULL; Batch2 optional
+sqrt,builtin,472,no,accept_documented,be_batch2,1+2,measured,NaN/Infinity -> NULL; Batch2 optional
+version,builtin,432,no,accept_documented,none,-,measured,returns StarRocks version 8.0.33
+hour,builtin,421,no,aligned,none,-,measured,pass-through
+first_value,builtin,325,no,aligned,none,-,code,rewrite rule exists
+date_diff,builtin,299,no,aligned,none,-,code,rewrite rule exists
+rand,builtin,280,no,aligned,none,-,code,rewrite rule exists
+array_contains,builtin,239,no,aligned,none,-,code,rewrite rule exists
+crc32,builtin,176,no,aligned,none,-,measured,pass-through
+ln,builtin,126,no,aligned,none,-,measured,pass-through
+gl_now,udf,91,no,external_contract,none,-,measured,business UDF; deployment contract only
+date_trunc,builtin,80,no,aligned,none,-,code,rewrite rule exists
+grouping,builtin,64,no,aligned,none,-,measured,pass-through
+stddev_samp,builtin,32,no,aligned,none,-,measured,pass-through
+rec_model_v2023_result,udf,16,no,external_contract,none,-,measured,business UDF; deployment contract only
+sign,builtin,14,no,aligned,none,-,code,rewrite rule exists
+snapshots,table_function,13,no,pending_audit,none,-,none,table function: decide reject-with-reason or pass-through
+tan,builtin,8,no,aligned,none,-,measured,pass-through
+generate_uid,udf,7,no,external_contract,none,-,measured,business UDF; deployment contract only
+current_date,builtin,6,no,aligned,none,-,measured,pass-through
+replace,builtin,6,no,aligned,none,-,code,rewrite rule exists
+schema_of_json,builtin,5,no,reject,none,-,code,in rejection catalog
+ifnull,builtin,2,no,aligned,none,-,code,pass-through builtin
+reverse,builtin,2,no,aligned,none,-,measured,pass-through
+table_changes,table_function,2,no,pending_audit,none,-,none,table function: decide reject-with-reason or pass-through
+iceberg_version,table_function,1,no,pending_audit,none,-,none,table function: decide reject-with-reason or pass-through
+user,builtin,1,no,aligned,none,-,code,pass-through builtin

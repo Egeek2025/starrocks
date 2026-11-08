@@ -1,0 +1,52 @@
+A0| SELECT coalesce(NULL, 1) | 1
+A1| SELECT coalesce(NULL, NULL, 'x') | 'x'
+A2| SELECT translate('abc', 'ab', 'xy') | 'xyc'
+A3| SELECT md5('abc') | '900150983cd24fb0d6963f7d28e17f72'
+A4| SELECT instr('abc', 'b') | 2
+A5| SELECT named_struct('a', 1, 'b', 'x') | Row(a=1, b='x')
+A6| SELECT year('2024-05-06') | 2024
+A7| SELECT month('2024-05-06') | 5
+A8| SELECT dayofweek('2024-05-06') | 2
+A9| SELECT dayofmonth('2024-05-06') | 6
+A10| SELECT quarter('2024-05-06') | 2
+A11| SELECT hour('2024-05-06 10:11:12') | 10
+A12| SELECT pmod(5, 3) | 2
+A13| SELECT pmod(-5, 3) | 1
+A14| SELECT nullif(1, 1) | None
+A15| SELECT upper('Ab') | 'AB'
+A16| SELECT lower('Ab') | 'ab'
+A17| SELECT weekofyear('2024-01-01') | 1
+A18| SELECT last_day('2024-02-15') | datetime.date(2024, 2, 29)
+A19| SELECT locate('b', 'abc') | 2
+A20| SELECT locate('b', 'abc', 2) | 2
+A21| SELECT repeat('a', 3) | 'aaa'
+A22| SELECT substring_index('a.b.c', '.', 2) | 'a.b'
+A23| SELECT substring_index('a.b.c', '.', -2) | 'b.c'
+A24| SELECT sqrt(4) | 2.0
+A25| SELECT ln(1) | 0.0
+A26| SELECT crc32('abc') | 891568578
+A27| SELECT version() | '3.5.2 bb7846dd487f259994fdc69e18e03382e3f64f42'
+A28| SELECT current_date | datetime.date(2026, 11, 8)
+A29| SELECT reverse('abc') | 'cba'
+A30| SELECT if(true, 1, 2) | 1
+A31| SELECT abs(-1) | 1
+A32| SELECT pi() | 3.141592653589793
+A33| SELECT atan(1) | 0.7853981633974483
+A34| SELECT cos(0) | 1.0
+A35| SELECT sin(0) | 0.0
+A36| SELECT pow(2, 3) | 8.0
+A37| SELECT asin(1) | 1.5707963267948966
+A38| SELECT tan(0) | 0.0
+A39| SELECT cast('1.5' as int) | 1
+A40| SELECT cast('2024-01-01' as date) | datetime.date(2024, 1, 1)
+A41| SELECT sum(v) FROM (SELECT 1 v UNION ALL SELECT 2) t | 3
+A42| SELECT max(v) FROM (SELECT 1 v UNION ALL SELECT 2) t | 2
+A43| SELECT min(v) FROM (SELECT 1 v UNION ALL SELECT 2) t | 1
+A44| SELECT row_number() OVER (ORDER BY v) FROM (SELECT 1 v UNION ALL SELECT 2) t | [(1,), (2,)]
+A45| SELECT rank() OVER (ORDER BY v) FROM (SELECT 1 v UNION ALL SELECT 2) t | [(1,), (2,)]
+A46| SELECT dense_rank() OVER (ORDER BY v) FROM (SELECT 1 v UNION ALL SELECT 2) t | [(1,), (2,)]
+A47| SELECT explode(array(1,2)) | [(1,), (2,)]
+A48| SELECT posexplode(array(1,2)) | [(0, 1), (1, 2)]
+A49| SELECT json_tuple('{"a":1}', 'a') | '1'
+A50| SELECT avg(v) FROM (SELECT 1 v UNION ALL SELECT 2) t | 1.5
+A51| SELECT stddev_samp(v) FROM (SELECT 1 v UNION ALL SELECT 2) t | 0.7071067811865476

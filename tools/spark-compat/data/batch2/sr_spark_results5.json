@@ -1,0 +1,218 @@
+[
+ {
+  "id": "if_coerce_decimal",
+  "sql": "SELECT if(true,1,2.5)",
+  "status": "ok",
+  "cols": [
+   "(IF(true, 1, 2.5))"
+  ],
+  "rows": [
+   [
+    {
+     "dec": "1.0"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "if_coerce_str_int",
+  "sql": "SELECT if(false,'1',2)",
+  "status": "ok",
+  "cols": [
+   "(IF(false, 1, 2))"
+  ],
+  "rows": [
+   [
+    {
+     "s": "2"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "if_coerce_int_str",
+  "sql": "SELECT if(true,1,'2')",
+  "status": "ok",
+  "cols": [
+   "(IF(true, 1, 2))"
+  ],
+  "rows": [
+   [
+    {
+     "s": "1"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "if_null_types",
+  "sql": "SELECT if(NULL,1,2.5)",
+  "status": "ok",
+  "cols": [
+   "(IF(NULL, 1, 2.5))"
+  ],
+  "rows": [
+   [
+    {
+     "dec": "2.5"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "nullif_coerce_decimal",
+  "sql": "SELECT nullif(1,2.5)",
+  "status": "ok",
+  "cols": [
+   "nullif(1, 2.5)"
+  ],
+  "rows": [
+   [
+    {
+     "dec": "1.0"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "nullif_coerce_str",
+  "sql": "SELECT nullif('1',1.0)",
+  "status": "ok",
+  "cols": [
+   "nullif(1, 1.0)"
+  ],
+  "rows": [
+   [
+    {
+     "s": "1"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "json_tuple_numbers",
+  "sql": "SELECT json_tuple('{\"a\":1e10,\"b\":12345678901234567890,\"c\":-0.0}','a','b','c')",
+  "status": "ok",
+  "cols": [
+   "c0",
+   "c1",
+   "c2"
+  ],
+  "rows": [
+   [
+    {
+     "s": "1e+10"
+    },
+    {
+     "s": "12345678901234567890"
+    },
+    {
+     "s": "-0"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "crc32_utf8",
+  "sql": "SELECT crc32('\u4f60\u597d')",
+  "status": "ok",
+  "cols": [
+   "crc32(\u4f60\u597d)"
+  ],
+  "rows": [
+   [
+    {
+     "i": 1352841281
+    }
+   ]
+  ]
+ },
+ {
+  "id": "named_struct_case",
+  "sql": "SELECT named_struct('A',1).a",
+  "status": "ok",
+  "cols": [
+   "a"
+  ],
+  "rows": [
+   [
+    {
+     "i": 1
+    }
+   ]
+  ]
+ },
+ {
+  "id": "locate_beyond",
+  "sql": "SELECT locate('l','hello',100)",
+  "status": "ok",
+  "cols": [
+   "locate(l, hello, 100)"
+  ],
+  "rows": [
+   [
+    {
+     "i": 0
+    }
+   ]
+  ]
+ },
+ {
+  "id": "substr_index_over",
+  "sql": "SELECT substring_index('a.b.c','.',5)",
+  "status": "ok",
+  "cols": [
+   "substring_index(a.b.c, ., 5)"
+  ],
+  "rows": [
+   [
+    {
+     "s": "a.b.c"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "avg_mixed_scale",
+  "sql": "SELECT avg(v) FROM (SELECT CAST(1.5 AS DECIMAL(10,2)) AS v UNION ALL SELECT CAST(2 AS DECIMAL(10,3)) AS v) t",
+  "status": "ok",
+  "cols": [
+   "avg(v)"
+  ],
+  "rows": [
+   [
+    {
+     "dec": "1.750000000"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "sum_mixed_scale",
+  "sql": "SELECT sum(v) FROM (SELECT CAST(1.5 AS DECIMAL(10,2)) AS v UNION ALL SELECT CAST(2 AS DECIMAL(10,3)) AS v) t",
+  "status": "ok",
+  "cols": [
+   "sum(v)"
+  ],
+  "rows": [
+   [
+    {
+     "dec": "3.500"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "nullif_null_null",
+  "sql": "SELECT nullif(NULL,NULL)",
+  "status": "ok",
+  "cols": [
+   "nullif(NULL, NULL)"
+  ],
+  "rows": [
+   [
+    null
+   ]
+  ]
+ }
+]

@@ -1,0 +1,410 @@
+[
+ {
+  "id": "instr_utf8",
+  "sql": "SELECT instr('\u4f60\u597d','\u597d')",
+  "status": "ok",
+  "cols": [
+   "instr('\u4f60\u597d', '\u597d')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 2
+    }
+   ]
+  ]
+ },
+ {
+  "id": "locate_utf8",
+  "sql": "SELECT locate('\u597d','\u4f60\u597d')",
+  "status": "ok",
+  "cols": [
+   "locate('\u597d', '\u4f60\u597d')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 2
+    }
+   ]
+  ]
+ },
+ {
+  "id": "locate_utf8_3",
+  "sql": "SELECT locate('\u597d','\u4f60\u597d',2)",
+  "status": "ok",
+  "cols": [
+   "locate('\u597d', '\u4f60\u597d', 2)"
+  ],
+  "rows": [
+   [
+    {
+     "i": 2
+    }
+   ]
+  ]
+ },
+ {
+  "id": "substr_index_utf8",
+  "sql": "SELECT substring_index('\u4f60.\u597d.\u4e16','.',2)",
+  "status": "ok",
+  "cols": [
+   "substring_index('\u4f60.\u597d.\u4e16', '.', 2)"
+  ],
+  "rows": [
+   [
+    {
+     "s": "\u4f60.\u597d"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "json_tuple_types",
+  "sql": "SELECT json_tuple('{\"a\":1.50,\"b\":true,\"c\":null,\"d\":\"x\"}','a','b','c','d')",
+  "status": "error",
+  "error": "ProgrammingError: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 72. Detail message: No matching function with signature: json_tuple(varchar, varchar, varchar, varchar, varchar).')"
+ },
+ {
+  "id": "json_tuple_nested",
+  "sql": "SELECT json_tuple('{\"a\":{\"b\":1,\"c\":2}}','a')",
+  "status": "error",
+  "error": "ProgrammingError: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 43. Detail message: No matching function with signature: json_tuple(varchar, varchar).')"
+ },
+ {
+  "id": "json_tuple_array",
+  "sql": "SELECT json_tuple('{\"a\":[1,2,3]}','a')",
+  "status": "error",
+  "error": "ProgrammingError: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 37. Detail message: No matching function with signature: json_tuple(varchar, varchar).')"
+ },
+ {
+  "id": "json_tuple_escaped",
+  "sql": "SELECT json_tuple('{\"a\":\"x\\\\ny\"}','a')",
+  "status": "error",
+  "error": "ProgrammingError: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 37. Detail message: No matching function with signature: json_tuple(varchar, varchar).')"
+ },
+ {
+  "id": "explode_null_only",
+  "sql": "SELECT explode(array(NULL))",
+  "status": "error",
+  "error": "ProgrammingError: (1064, \"Getting syntax error at line 1, column 20. Detail message: Unexpected input '(', the most similar input is {'<'}.\")"
+ },
+ {
+  "id": "explode_empty_cast",
+  "sql": "SELECT explode(CAST(array() AS ARRAY<INT>))",
+  "status": "error",
+  "error": "ProgrammingError: (1064, \"Getting syntax error at line 1, column 25. Detail message: No viable statement for input 'CAST(array('.\")"
+ },
+ {
+  "id": "posexplode_null_only",
+  "sql": "SELECT posexplode(array(NULL))",
+  "status": "error",
+  "error": "ProgrammingError: (1064, \"Getting syntax error at line 1, column 23. Detail message: Unexpected input '(', the most similar input is {'<'}.\")"
+ },
+ {
+  "id": "named_struct_dup",
+  "sql": "SELECT named_struct('a',1,'a',2)",
+  "status": "error",
+  "error": "ProgrammingError: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 31. Detail message: named_struct contains duplicate subfield name: a at 3-th input.')"
+ },
+ {
+  "id": "named_struct_missing",
+  "sql": "SELECT named_struct('a',1).b",
+  "status": "error",
+  "error": "ProgrammingError: (1064, \"Getting analyzing error from line 1, column 7 to line 1, column 27. Detail message: Struct subfield 'b' cannot be resolved.\")"
+ },
+ {
+  "id": "lag_offset0",
+  "sql": "SELECT x, lag(x,0,-1) OVER (ORDER BY x) AS lg FROM (SELECT 1 AS x UNION ALL SELECT 2 AS x) t",
+  "status": "error",
+  "error": "ProgrammingError: (1064, 'Getting analyzing error from line 1, column 10 to line 1, column 20. Detail message: The offset parameter of LEAD/LAG must be a constant positive integer: lag(`t`.`x`, 0, -1).')"
+ },
+ {
+  "id": "lag_default_float",
+  "sql": "SELECT x, lag(x,1,0.5) OVER (ORDER BY x) AS lg FROM (SELECT CAST(1 AS INT) AS x UNION ALL SELECT CAST(2 AS INT) AS x) t",
+  "status": "ok",
+  "cols": [
+   "x",
+   "lg"
+  ],
+  "rows": [
+   [
+    {
+     "i": 1
+    },
+    {
+     "i": 0
+    }
+   ],
+   [
+    {
+     "i": 2
+    },
+    {
+     "i": 1
+    }
+   ]
+  ]
+ },
+ {
+  "id": "stddev_samp_three_int",
+  "sql": "SELECT stddev_samp(v) FROM (SELECT 1 AS v UNION ALL SELECT 2 AS v UNION ALL SELECT 4 AS v) t",
+  "status": "ok",
+  "cols": [
+   "stddev_samp(v)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "1.5275252316519468"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "stddev_samp_three_dec",
+  "sql": "SELECT stddev_samp(v) FROM (SELECT CAST(1 AS DECIMAL(10,2)) AS v UNION ALL SELECT CAST(2 AS DECIMAL(10,2)) AS v UNION ALL SELECT CAST(4 AS DECIMAL(10,2)) AS v) t",
+  "status": "ok",
+  "cols": [
+   "stddev_samp(v)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "1.5275252316519468"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "avg_int_three",
+  "sql": "SELECT avg(v) FROM (SELECT 1 AS v UNION ALL SELECT 2 AS v UNION ALL SELECT 2 AS v) t",
+  "status": "ok",
+  "cols": [
+   "avg(v)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "1.6666666666666667"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "sum_decimal_nulls",
+  "sql": "SELECT sum(v) FROM (SELECT CAST(1.5 AS DECIMAL(10,2)) AS v UNION ALL SELECT NULL AS v) t",
+  "status": "ok",
+  "cols": [
+   "sum(v)"
+  ],
+  "rows": [
+   [
+    {
+     "dec": "1.50"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "grouping_no_rollup",
+  "sql": "SELECT a, grouping(a) AS g FROM (SELECT 1 AS a) t GROUP BY a",
+  "status": "error",
+  "error": "ProgrammingError: (1064, 'Getting analyzing error. Detail message: cannot use GROUPING functions without [grouping sets|rollup|cube] clause.')"
+ },
+ {
+  "id": "grouping_nongrouped",
+  "sql": "SELECT a, grouping(b) AS g FROM (SELECT 1 AS a, 2 AS b) t GROUP BY a",
+  "status": "error",
+  "error": "ProgrammingError: (1064, 'Getting analyzing error. Detail message: cannot use GROUPING functions without [grouping sets|rollup|cube] clause.')"
+ },
+ {
+  "id": "hour_date_only",
+  "sql": "SELECT hour('2024-02-03')",
+  "status": "ok",
+  "cols": [
+   "hour('2024-02-03')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 0
+    }
+   ]
+  ]
+ },
+ {
+  "id": "quarter_null",
+  "sql": "SELECT quarter(NULL)",
+  "status": "ok",
+  "cols": [
+   "quarter(NULL)"
+  ],
+  "rows": [
+   [
+    null
+   ]
+  ]
+ },
+ {
+  "id": "month_ts",
+  "sql": "SELECT month('2024-02-03 23:59:59')",
+  "status": "ok",
+  "cols": [
+   "month('2024-02-03 23:59:59')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 2
+    }
+   ]
+  ]
+ },
+ {
+  "id": "pow_frac",
+  "sql": "SELECT pow(2,0.5)",
+  "status": "ok",
+  "cols": [
+   "pow(2, 0.5)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "1.4142135623730951"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "cos_pi",
+  "sql": "SELECT cos(pi())",
+  "status": "ok",
+  "cols": [
+   "cos(pi())"
+  ],
+  "rows": [
+   [
+    {
+     "f": "-1.0"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "tan_pi4",
+  "sql": "SELECT tan(pi()/4)",
+  "status": "ok",
+  "cols": [
+   "tan((pi()) / 4)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "0.9999999999999999"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "if_bool_null_branch",
+  "sql": "SELECT if(false,'a',NULL)",
+  "status": "ok",
+  "cols": [
+   "if(FALSE, 'a', NULL)"
+  ],
+  "rows": [
+   [
+    null
+   ]
+  ]
+ },
+ {
+  "id": "nullif_cross_type",
+  "sql": "SELECT nullif('1',1)",
+  "status": "ok",
+  "cols": [
+   "nullif('1', 1)"
+  ],
+  "rows": [
+   [
+    null
+   ]
+  ]
+ },
+ {
+  "id": "locate_empty_sub",
+  "sql": "SELECT locate('','hello')",
+  "status": "ok",
+  "cols": [
+   "locate('', 'hello')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 1
+    }
+   ]
+  ]
+ },
+ {
+  "id": "instr_utf8_case",
+  "sql": "SELECT instr('\u00c4BC','\u00c4')",
+  "status": "ok",
+  "cols": [
+   "instr('\u00c4BC', '\u00c4')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 1
+    }
+   ]
+  ]
+ },
+ {
+  "id": "translate_unicode_del",
+  "sql": "SELECT translate('a\u4f60b','\u4f60','')",
+  "status": "ok",
+  "cols": [
+   "translate('a\u4f60b', '\u4f60', '')"
+  ],
+  "rows": [
+   [
+    {
+     "s": "ab"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "if_string_cond",
+  "sql": "SELECT if('true','a','b')",
+  "status": "ok",
+  "cols": [
+   "if('true', 'a', 'b')"
+  ],
+  "rows": [
+   [
+    {
+     "s": "a"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "avg_decimal_third",
+  "sql": "SELECT avg(v) FROM (SELECT CAST(1 AS DECIMAL(10,2)) AS v UNION ALL SELECT CAST(1 AS DECIMAL(10,2)) AS v UNION ALL SELECT CAST(2 AS DECIMAL(10,2)) AS v) t",
+  "status": "ok",
+  "cols": [
+   "avg(v)"
+  ],
+  "rows": [
+   [
+    {
+     "dec": "1.33333333"
+    }
+   ]
+  ]
+ }
+]

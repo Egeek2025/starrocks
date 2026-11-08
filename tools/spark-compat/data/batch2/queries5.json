@@ -1,0 +1,16 @@
+[
+  {"id": "if_coerce_decimal",     "sql": "SELECT if(true,1,2.5)"},
+  {"id": "if_coerce_str_int",     "sql": "SELECT if(false,'1',2)"},
+  {"id": "if_coerce_int_str",     "sql": "SELECT if(true,1,'2')"},
+  {"id": "if_null_types",         "sql": "SELECT if(NULL,1,2.5)"},
+  {"id": "nullif_coerce_decimal", "sql": "SELECT nullif(1,2.5)"},
+  {"id": "nullif_coerce_str",     "sql": "SELECT nullif('1',1.0)"},
+  {"id": "json_tuple_numbers",    "sql": "SELECT json_tuple('{\"a\":1e10,\"b\":12345678901234567890,\"c\":-0.0}','a','b','c')"},
+  {"id": "crc32_utf8",            "sql": "SELECT crc32('你好')"},
+  {"id": "named_struct_case",     "sql": "SELECT named_struct('A',1).a"},
+  {"id": "locate_beyond",         "sql": "SELECT locate('l','hello',100)"},
+  {"id": "substr_index_over",     "sql": "SELECT substring_index('a.b.c','.',5)"},
+  {"id": "avg_mixed_scale",       "sql": "SELECT avg(v) FROM (SELECT CAST(1.5 AS DECIMAL(10,2)) AS v UNION ALL SELECT CAST(2 AS DECIMAL(10,3)) AS v) t"},
+  {"id": "sum_mixed_scale",       "sql": "SELECT sum(v) FROM (SELECT CAST(1.5 AS DECIMAL(10,2)) AS v UNION ALL SELECT CAST(2 AS DECIMAL(10,3)) AS v) t"},
+  {"id": "nullif_null_null",      "sql": "SELECT nullif(NULL,NULL)"}
+]

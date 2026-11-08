@@ -1,0 +1,52 @@
+SELECT coalesce(NULL, 1)
+SELECT coalesce(NULL, NULL, 'x')
+SELECT translate('abc', 'ab', 'xy')
+SELECT md5('abc')
+SELECT instr('abc', 'b')
+SELECT named_struct('a', 1, 'b', 'x')
+SELECT year('2024-05-06')
+SELECT month('2024-05-06')
+SELECT dayofweek('2024-05-06')
+SELECT dayofmonth('2024-05-06')
+SELECT quarter('2024-05-06')
+SELECT hour('2024-05-06 10:11:12')
+SELECT pmod(5, 3)
+SELECT pmod(-5, 3)
+SELECT nullif(1, 1)
+SELECT upper('Ab')
+SELECT lower('Ab')
+SELECT weekofyear('2024-01-01')
+SELECT last_day('2024-02-15')
+SELECT locate('b', 'abc')
+SELECT locate('b', 'abc', 2)
+SELECT repeat('a', 3)
+SELECT substring_index('a.b.c', '.', 2)
+SELECT substring_index('a.b.c', '.', -2)
+SELECT sqrt(4)
+SELECT ln(1)
+SELECT crc32('abc')
+SELECT version()
+SELECT current_date
+SELECT reverse('abc')
+SELECT if(true, 1, 2)
+SELECT abs(-1)
+SELECT pi()
+SELECT atan(1)
+SELECT cos(0)
+SELECT sin(0)
+SELECT pow(2, 3)
+SELECT asin(1)
+SELECT tan(0)
+SELECT cast('1.5' as int)
+SELECT cast('2024-01-01' as date)
+SELECT sum(v) FROM (SELECT 1 v UNION ALL SELECT 2) t
+SELECT max(v) FROM (SELECT 1 v UNION ALL SELECT 2) t
+SELECT min(v) FROM (SELECT 1 v UNION ALL SELECT 2) t
+SELECT row_number() OVER (ORDER BY v) FROM (SELECT 1 v UNION ALL SELECT 2) t
+SELECT rank() OVER (ORDER BY v) FROM (SELECT 1 v UNION ALL SELECT 2) t
+SELECT dense_rank() OVER (ORDER BY v) FROM (SELECT 1 v UNION ALL SELECT 2) t
+SELECT explode(array(1,2))
+SELECT posexplode(array(1,2))
+SELECT json_tuple('{"a":1}', 'a')
+SELECT avg(v) FROM (SELECT 1 v UNION ALL SELECT 2) t
+SELECT stddev_samp(v) FROM (SELECT 1 v UNION ALL SELECT 2) t

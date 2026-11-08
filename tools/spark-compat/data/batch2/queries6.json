@@ -1,0 +1,14 @@
+[
+  {"id": "nullif_10_str",       "sql": "SELECT nullif(1.0,'1')"},
+  {"id": "nullif_10_int",       "sql": "SELECT nullif(1.0,1)"},
+  {"id": "nullif_str_10",       "sql": "SELECT nullif('1.0',1)"},
+  {"id": "nullif_str_bad",      "sql": "SELECT nullif('a',1)"},
+  {"id": "nullif_str_bad2",     "sql": "SELECT nullif('a',1.0)"},
+  {"id": "nullif_dec_int",      "sql": "SELECT nullif(CAST(1.0 AS DECIMAL(10,2)),1)"},
+  {"id": "nullif_int_dec",      "sql": "SELECT nullif(1,CAST(1.0 AS DECIMAL(10,2)))"},
+  {"id": "nullif_double_eq",    "sql": "SELECT nullif(1.0,1.0)"},
+  {"id": "nullif_int_double_eq","sql": "SELECT nullif(1,1.0)"},
+  {"id": "locate_empty_pos0",   "sql": "SELECT locate('','hello',0)"},
+  {"id": "locate_empty_neg",    "sql": "SELECT locate('','hello',-1)"},
+  {"id": "locate_empty_beyond", "sql": "SELECT locate('','hello',100)"}
+]

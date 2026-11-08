@@ -1,0 +1,87 @@
+[
+  {"id": "translate_basic",        "sql": "SELECT translate('abcdef','abc','xy')"},
+  {"id": "translate_extra_repl",   "sql": "SELECT translate('abc','a','xyz')"},
+  {"id": "translate_empty_match",  "sql": "SELECT translate('abc','','x')"},
+  {"id": "translate_no_match",     "sql": "SELECT translate('abc','z','y')"},
+
+  {"id": "md5_str",                "sql": "SELECT md5('abc')"},
+  {"id": "md5_empty",              "sql": "SELECT md5('')"},
+  {"id": "md5_cast_num",           "sql": "SELECT md5(CAST(123 AS STRING))"},
+
+  {"id": "instr_found",            "sql": "SELECT instr('hello','ll')"},
+  {"id": "instr_not_found",        "sql": "SELECT instr('hello','z')"},
+  {"id": "instr_empty",            "sql": "SELECT instr('hello','')"},
+  {"id": "instr_case",             "sql": "SELECT instr('Hello','h')"},
+
+  {"id": "if_true",                "sql": "SELECT if(1=1,'a','b')"},
+  {"id": "if_false",               "sql": "SELECT if(1=2,'a','b')"},
+  {"id": "if_null_cond",           "sql": "SELECT if(NULL,'a','b')"},
+
+  {"id": "nullif_equal",           "sql": "SELECT nullif(1,1)"},
+  {"id": "nullif_diff",            "sql": "SELECT nullif(1,2)"},
+  {"id": "nullif_str",             "sql": "SELECT nullif('a','a')"},
+
+  {"id": "locate_2arg",            "sql": "SELECT locate('ll','hello')"},
+  {"id": "locate_3arg_hit",        "sql": "SELECT locate('l','hello',3)"},
+  {"id": "locate_3arg_miss",       "sql": "SELECT locate('ll','hello',4)"},
+  {"id": "locate_2arg_miss",       "sql": "SELECT locate('z','hello')"},
+
+  {"id": "repeat_basic",           "sql": "SELECT repeat('ab',3)"},
+  {"id": "repeat_zero",            "sql": "SELECT repeat('ab',0)"},
+
+  {"id": "substr_index_pos",       "sql": "SELECT substring_index('a.b.c','.',2)"},
+  {"id": "substr_index_neg",       "sql": "SELECT substring_index('a.b.c','.',-2)"},
+  {"id": "substr_index_absent",    "sql": "SELECT substring_index('abc','.',1)"},
+
+  {"id": "crc32_str",              "sql": "SELECT crc32('abc')"},
+  {"id": "crc32_empty",            "sql": "SELECT crc32('')"},
+
+  {"id": "reverse_str",            "sql": "SELECT reverse('abc')"},
+
+  {"id": "pi",                     "sql": "SELECT pi()"},
+
+  {"id": "abs_int",                "sql": "SELECT abs(-5)"},
+  {"id": "abs_double",             "sql": "SELECT abs(-5.5)"},
+
+  {"id": "atan",                   "sql": "SELECT atan(1)"},
+  {"id": "cos",                    "sql": "SELECT cos(0)"},
+  {"id": "sin",                    "sql": "SELECT sin(0)"},
+  {"id": "pow",                    "sql": "SELECT pow(2,10)"},
+  {"id": "asin",                   "sql": "SELECT asin(1)"},
+  {"id": "tan",                    "sql": "SELECT tan(0)"},
+  {"id": "sqrt",                   "sql": "SELECT sqrt(16)"},
+  {"id": "sqrt_neg",               "sql": "SELECT sqrt(-1)"},
+  {"id": "ln_one",                 "sql": "SELECT ln(1)"},
+  {"id": "ln_e",                   "sql": "SELECT ln(2.718281828459045)"},
+  {"id": "ln_zero",                "sql": "SELECT ln(0)"},
+
+  {"id": "year",                   "sql": "SELECT year('2024-02-03')"},
+  {"id": "month",                  "sql": "SELECT month('2024-02-03')"},
+  {"id": "dayofweek",              "sql": "SELECT dayofweek('2024-02-03')"},
+  {"id": "dayofmonth",             "sql": "SELECT dayofmonth('2024-02-03')"},
+  {"id": "quarter",                "sql": "SELECT quarter('2024-02-03')"},
+  {"id": "hour",                   "sql": "SELECT hour('2024-02-03 13:45:00')"},
+  {"id": "weekofyear",             "sql": "SELECT weekofyear('2024-02-03')"},
+  {"id": "last_day",               "sql": "SELECT last_day('2024-02-03')"},
+  {"id": "current_date",           "sql": "SELECT current_date()"},
+
+  {"id": "named_struct_create",    "sql": "SELECT named_struct('a',1,'b','x')"},
+  {"id": "named_struct_access",    "sql": "SELECT named_struct('a',1,'b','x').a"},
+
+  {"id": "json_tuple",             "sql": "SELECT json_tuple('{\"a\":1,\"b\":2}','a','b')"},
+
+  {"id": "explode",                "sql": "SELECT explode(array(1,2,3))"},
+  {"id": "posexplode",             "sql": "SELECT posexplode(array(10,20))"},
+
+  {"id": "lag_default",            "sql": "SELECT x, lag(x,1,0) OVER (ORDER BY x) AS lg FROM (SELECT 1 AS x UNION ALL SELECT 2 AS x) t"},
+  {"id": "lead_default",           "sql": "SELECT x, lead(x,1,-1) OVER (ORDER BY x) AS ld FROM (SELECT 1 AS x UNION ALL SELECT 2 AS x) t"},
+
+  {"id": "avg_decimal",            "sql": "SELECT avg(v) FROM (SELECT CAST(1.5 AS DECIMAL(10,2)) AS v UNION ALL SELECT CAST(2.5 AS DECIMAL(10,2)) AS v) t"},
+  {"id": "sum_decimal",            "sql": "SELECT sum(v) FROM (SELECT CAST(1.5 AS DECIMAL(10,2)) AS v UNION ALL SELECT CAST(2.5 AS DECIMAL(10,2)) AS v) t"},
+  {"id": "stddev_samp_decimal",    "sql": "SELECT stddev_samp(v) FROM (SELECT CAST(1.5 AS DECIMAL(10,2)) AS v UNION ALL SELECT CAST(2.5 AS DECIMAL(10,2)) AS v) t"},
+  {"id": "avg_int",                "sql": "SELECT avg(v) FROM (SELECT 1 AS v UNION ALL SELECT 2 AS v) t"},
+  {"id": "sum_int",                "sql": "SELECT sum(v) FROM (SELECT 1 AS v UNION ALL SELECT 2 AS v) t"},
+  {"id": "stddev_samp_int",        "sql": "SELECT stddev_samp(v) FROM (SELECT 1 AS v UNION ALL SELECT 2 AS v) t"},
+
+  {"id": "grouping_rollup",        "sql": "SELECT a, grouping(a) AS g FROM (SELECT 1 AS a UNION ALL SELECT 2 AS a) t GROUP BY a WITH ROLLUP ORDER BY a"}
+]

@@ -1,0 +1,972 @@
+[
+ {
+  "id": "translate_basic",
+  "sql": "SELECT translate('abcdef','abc','xy')",
+  "status": "ok",
+  "cols": [
+   "translate('abcdef', 'abc', 'xy')"
+  ],
+  "rows": [
+   [
+    {
+     "s": "xydef"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "translate_extra_repl",
+  "sql": "SELECT translate('abc','a','xyz')",
+  "status": "ok",
+  "cols": [
+   "translate('abc', 'a', 'xyz')"
+  ],
+  "rows": [
+   [
+    {
+     "s": "xbc"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "translate_empty_match",
+  "sql": "SELECT translate('abc','','x')",
+  "status": "ok",
+  "cols": [
+   "translate('abc', '', 'x')"
+  ],
+  "rows": [
+   [
+    {
+     "s": "abc"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "translate_no_match",
+  "sql": "SELECT translate('abc','z','y')",
+  "status": "ok",
+  "cols": [
+   "translate('abc', 'z', 'y')"
+  ],
+  "rows": [
+   [
+    {
+     "s": "abc"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "md5_str",
+  "sql": "SELECT md5('abc')",
+  "status": "ok",
+  "cols": [
+   "md5('abc')"
+  ],
+  "rows": [
+   [
+    {
+     "s": "900150983cd24fb0d6963f7d28e17f72"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "md5_empty",
+  "sql": "SELECT md5('')",
+  "status": "ok",
+  "cols": [
+   "md5('')"
+  ],
+  "rows": [
+   [
+    {
+     "s": "d41d8cd98f00b204e9800998ecf8427e"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "md5_cast_num",
+  "sql": "SELECT md5(CAST(123 AS STRING))",
+  "status": "ok",
+  "cols": [
+   "md5(CAST(123 AS VARCHAR(65533)))"
+  ],
+  "rows": [
+   [
+    {
+     "s": "202cb962ac59075b964b07152d234b70"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "instr_found",
+  "sql": "SELECT instr('hello','ll')",
+  "status": "ok",
+  "cols": [
+   "instr('hello', 'll')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 3
+    }
+   ]
+  ]
+ },
+ {
+  "id": "instr_not_found",
+  "sql": "SELECT instr('hello','z')",
+  "status": "ok",
+  "cols": [
+   "instr('hello', 'z')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 0
+    }
+   ]
+  ]
+ },
+ {
+  "id": "instr_empty",
+  "sql": "SELECT instr('hello','')",
+  "status": "ok",
+  "cols": [
+   "instr('hello', '')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 1
+    }
+   ]
+  ]
+ },
+ {
+  "id": "instr_case",
+  "sql": "SELECT instr('Hello','h')",
+  "status": "ok",
+  "cols": [
+   "instr('Hello', 'h')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 0
+    }
+   ]
+  ]
+ },
+ {
+  "id": "if_true",
+  "sql": "SELECT if(1=1,'a','b')",
+  "status": "ok",
+  "cols": [
+   "if(1 = 1, 'a', 'b')"
+  ],
+  "rows": [
+   [
+    {
+     "s": "a"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "if_false",
+  "sql": "SELECT if(1=2,'a','b')",
+  "status": "ok",
+  "cols": [
+   "if(1 = 2, 'a', 'b')"
+  ],
+  "rows": [
+   [
+    {
+     "s": "b"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "if_null_cond",
+  "sql": "SELECT if(NULL,'a','b')",
+  "status": "ok",
+  "cols": [
+   "if(NULL, 'a', 'b')"
+  ],
+  "rows": [
+   [
+    {
+     "s": "b"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "nullif_equal",
+  "sql": "SELECT nullif(1,1)",
+  "status": "ok",
+  "cols": [
+   "nullif(1, 1)"
+  ],
+  "rows": [
+   [
+    null
+   ]
+  ]
+ },
+ {
+  "id": "nullif_diff",
+  "sql": "SELECT nullif(1,2)",
+  "status": "ok",
+  "cols": [
+   "nullif(1, 2)"
+  ],
+  "rows": [
+   [
+    {
+     "i": 1
+    }
+   ]
+  ]
+ },
+ {
+  "id": "nullif_str",
+  "sql": "SELECT nullif('a','a')",
+  "status": "ok",
+  "cols": [
+   "nullif('a', 'a')"
+  ],
+  "rows": [
+   [
+    null
+   ]
+  ]
+ },
+ {
+  "id": "locate_2arg",
+  "sql": "SELECT locate('ll','hello')",
+  "status": "ok",
+  "cols": [
+   "locate('ll', 'hello')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 3
+    }
+   ]
+  ]
+ },
+ {
+  "id": "locate_3arg_hit",
+  "sql": "SELECT locate('l','hello',3)",
+  "status": "ok",
+  "cols": [
+   "locate('l', 'hello', 3)"
+  ],
+  "rows": [
+   [
+    {
+     "i": 3
+    }
+   ]
+  ]
+ },
+ {
+  "id": "locate_3arg_miss",
+  "sql": "SELECT locate('ll','hello',4)",
+  "status": "ok",
+  "cols": [
+   "locate('ll', 'hello', 4)"
+  ],
+  "rows": [
+   [
+    {
+     "i": 0
+    }
+   ]
+  ]
+ },
+ {
+  "id": "locate_2arg_miss",
+  "sql": "SELECT locate('z','hello')",
+  "status": "ok",
+  "cols": [
+   "locate('z', 'hello')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 0
+    }
+   ]
+  ]
+ },
+ {
+  "id": "repeat_basic",
+  "sql": "SELECT repeat('ab',3)",
+  "status": "ok",
+  "cols": [
+   "repeat('ab', 3)"
+  ],
+  "rows": [
+   [
+    {
+     "s": "ababab"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "repeat_zero",
+  "sql": "SELECT repeat('ab',0)",
+  "status": "ok",
+  "cols": [
+   "repeat('ab', 0)"
+  ],
+  "rows": [
+   [
+    {
+     "s": ""
+    }
+   ]
+  ]
+ },
+ {
+  "id": "substr_index_pos",
+  "sql": "SELECT substring_index('a.b.c','.',2)",
+  "status": "ok",
+  "cols": [
+   "substring_index('a.b.c', '.', 2)"
+  ],
+  "rows": [
+   [
+    {
+     "s": "a.b"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "substr_index_neg",
+  "sql": "SELECT substring_index('a.b.c','.',-2)",
+  "status": "ok",
+  "cols": [
+   "substring_index('a.b.c', '.', -2)"
+  ],
+  "rows": [
+   [
+    {
+     "s": "b.c"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "substr_index_absent",
+  "sql": "SELECT substring_index('abc','.',1)",
+  "status": "ok",
+  "cols": [
+   "substring_index('abc', '.', 1)"
+  ],
+  "rows": [
+   [
+    {
+     "s": "abc"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "crc32_str",
+  "sql": "SELECT crc32('abc')",
+  "status": "ok",
+  "cols": [
+   "crc32('abc')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 891568578
+    }
+   ]
+  ]
+ },
+ {
+  "id": "crc32_empty",
+  "sql": "SELECT crc32('')",
+  "status": "ok",
+  "cols": [
+   "crc32('')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 0
+    }
+   ]
+  ]
+ },
+ {
+  "id": "reverse_str",
+  "sql": "SELECT reverse('abc')",
+  "status": "ok",
+  "cols": [
+   "reverse('abc')"
+  ],
+  "rows": [
+   [
+    {
+     "s": "cba"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "pi",
+  "sql": "SELECT pi()",
+  "status": "ok",
+  "cols": [
+   "pi()"
+  ],
+  "rows": [
+   [
+    {
+     "f": "3.141592653589793"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "abs_int",
+  "sql": "SELECT abs(-5)",
+  "status": "ok",
+  "cols": [
+   "abs(-5)"
+  ],
+  "rows": [
+   [
+    {
+     "i": 5
+    }
+   ]
+  ]
+ },
+ {
+  "id": "abs_double",
+  "sql": "SELECT abs(-5.5)",
+  "status": "ok",
+  "cols": [
+   "abs(-5.5)"
+  ],
+  "rows": [
+   [
+    {
+     "dec": "5.5"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "atan",
+  "sql": "SELECT atan(1)",
+  "status": "ok",
+  "cols": [
+   "atan(1)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "0.7853981633974483"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "cos",
+  "sql": "SELECT cos(0)",
+  "status": "ok",
+  "cols": [
+   "cos(0)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "1.0"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "sin",
+  "sql": "SELECT sin(0)",
+  "status": "ok",
+  "cols": [
+   "sin(0)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "0.0"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "pow",
+  "sql": "SELECT pow(2,10)",
+  "status": "ok",
+  "cols": [
+   "pow(2, 10)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "1024.0"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "asin",
+  "sql": "SELECT asin(1)",
+  "status": "ok",
+  "cols": [
+   "asin(1)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "1.5707963267948966"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "tan",
+  "sql": "SELECT tan(0)",
+  "status": "ok",
+  "cols": [
+   "tan(0)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "0.0"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "sqrt",
+  "sql": "SELECT sqrt(16)",
+  "status": "ok",
+  "cols": [
+   "sqrt(16)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "4.0"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "sqrt_neg",
+  "sql": "SELECT sqrt(-1)",
+  "status": "ok",
+  "cols": [
+   "sqrt(-1)"
+  ],
+  "rows": [
+   [
+    null
+   ]
+  ]
+ },
+ {
+  "id": "ln_one",
+  "sql": "SELECT ln(1)",
+  "status": "ok",
+  "cols": [
+   "ln(1)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "0.0"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "ln_e",
+  "sql": "SELECT ln(2.718281828459045)",
+  "status": "ok",
+  "cols": [
+   "ln(2.718281828459045)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "1.0"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "ln_zero",
+  "sql": "SELECT ln(0)",
+  "status": "ok",
+  "cols": [
+   "ln(0)"
+  ],
+  "rows": [
+   [
+    null
+   ]
+  ]
+ },
+ {
+  "id": "year",
+  "sql": "SELECT year('2024-02-03')",
+  "status": "ok",
+  "cols": [
+   "year('2024-02-03')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 2024
+    }
+   ]
+  ]
+ },
+ {
+  "id": "month",
+  "sql": "SELECT month('2024-02-03')",
+  "status": "ok",
+  "cols": [
+   "month('2024-02-03')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 2
+    }
+   ]
+  ]
+ },
+ {
+  "id": "dayofweek",
+  "sql": "SELECT dayofweek('2024-02-03')",
+  "status": "ok",
+  "cols": [
+   "dayofweek('2024-02-03')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 7
+    }
+   ]
+  ]
+ },
+ {
+  "id": "dayofmonth",
+  "sql": "SELECT dayofmonth('2024-02-03')",
+  "status": "ok",
+  "cols": [
+   "dayofmonth('2024-02-03')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 3
+    }
+   ]
+  ]
+ },
+ {
+  "id": "quarter",
+  "sql": "SELECT quarter('2024-02-03')",
+  "status": "ok",
+  "cols": [
+   "quarter('2024-02-03')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 1
+    }
+   ]
+  ]
+ },
+ {
+  "id": "hour",
+  "sql": "SELECT hour('2024-02-03 13:45:00')",
+  "status": "ok",
+  "cols": [
+   "hour('2024-02-03 13:45:00')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 13
+    }
+   ]
+  ]
+ },
+ {
+  "id": "weekofyear",
+  "sql": "SELECT weekofyear('2024-02-03')",
+  "status": "ok",
+  "cols": [
+   "weekofyear('2024-02-03')"
+  ],
+  "rows": [
+   [
+    {
+     "i": 5
+    }
+   ]
+  ]
+ },
+ {
+  "id": "last_day",
+  "sql": "SELECT last_day('2024-02-03')",
+  "status": "ok",
+  "cols": [
+   "last_day('2024-02-03')"
+  ],
+  "rows": [
+   [
+    {
+     "d": "2024-02-29"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "current_date",
+  "sql": "SELECT current_date()",
+  "status": "ok",
+  "cols": [
+   "current_date()"
+  ],
+  "rows": [
+   [
+    {
+     "d": "2026-11-08"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "named_struct_create",
+  "sql": "SELECT named_struct('a',1,'b','x')",
+  "status": "ok",
+  "cols": [
+   "named_struct('a', 1, 'b', 'x')"
+  ],
+  "rows": [
+   [
+    {
+     "s": "{\"a\":1,\"b\":\"x\"}"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "named_struct_access",
+  "sql": "SELECT named_struct('a',1,'b','x').a",
+  "status": "ok",
+  "cols": [
+   "named_struct('a', 1, 'b', 'x').a"
+  ],
+  "rows": [
+   [
+    {
+     "i": 1
+    }
+   ]
+  ]
+ },
+ {
+  "id": "json_tuple",
+  "sql": "SELECT json_tuple('{\"a\":1,\"b\":2}','a','b')",
+  "status": "error",
+  "error": "ProgrammingError: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 41. Detail message: No matching function with signature: json_tuple(varchar, varchar, varchar).')"
+ },
+ {
+  "id": "explode",
+  "sql": "SELECT explode(array(1,2,3))",
+  "status": "error",
+  "error": "ProgrammingError: (1064, \"Getting syntax error at line 1, column 20. Detail message: Unexpected input '(', the most similar input is {'<'}.\")"
+ },
+ {
+  "id": "posexplode",
+  "sql": "SELECT posexplode(array(10,20))",
+  "status": "error",
+  "error": "ProgrammingError: (1064, \"Getting syntax error at line 1, column 23. Detail message: Unexpected input '(', the most similar input is {'<'}.\")"
+ },
+ {
+  "id": "lag_default",
+  "sql": "SELECT x, lag(x,1,0) OVER (ORDER BY x) AS lg FROM (SELECT 1 AS x UNION ALL SELECT 2 AS x) t",
+  "status": "ok",
+  "cols": [
+   "x",
+   "lg"
+  ],
+  "rows": [
+   [
+    {
+     "i": 1
+    },
+    {
+     "i": 0
+    }
+   ],
+   [
+    {
+     "i": 2
+    },
+    {
+     "i": 1
+    }
+   ]
+  ]
+ },
+ {
+  "id": "lead_default",
+  "sql": "SELECT x, lead(x,1,-1) OVER (ORDER BY x) AS ld FROM (SELECT 1 AS x UNION ALL SELECT 2 AS x) t",
+  "status": "ok",
+  "cols": [
+   "x",
+   "ld"
+  ],
+  "rows": [
+   [
+    {
+     "i": 1
+    },
+    {
+     "i": 2
+    }
+   ],
+   [
+    {
+     "i": 2
+    },
+    {
+     "i": -1
+    }
+   ]
+  ]
+ },
+ {
+  "id": "avg_decimal",
+  "sql": "SELECT avg(v) FROM (SELECT CAST(1.5 AS DECIMAL(10,2)) AS v UNION ALL SELECT CAST(2.5 AS DECIMAL(10,2)) AS v) t",
+  "status": "ok",
+  "cols": [
+   "avg(v)"
+  ],
+  "rows": [
+   [
+    {
+     "dec": "2.00000000"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "sum_decimal",
+  "sql": "SELECT sum(v) FROM (SELECT CAST(1.5 AS DECIMAL(10,2)) AS v UNION ALL SELECT CAST(2.5 AS DECIMAL(10,2)) AS v) t",
+  "status": "ok",
+  "cols": [
+   "sum(v)"
+  ],
+  "rows": [
+   [
+    {
+     "dec": "4.00"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "stddev_samp_decimal",
+  "sql": "SELECT stddev_samp(v) FROM (SELECT CAST(1.5 AS DECIMAL(10,2)) AS v UNION ALL SELECT CAST(2.5 AS DECIMAL(10,2)) AS v) t",
+  "status": "ok",
+  "cols": [
+   "stddev_samp(v)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "0.7071067811865476"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "avg_int",
+  "sql": "SELECT avg(v) FROM (SELECT 1 AS v UNION ALL SELECT 2 AS v) t",
+  "status": "ok",
+  "cols": [
+   "avg(v)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "1.5"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "sum_int",
+  "sql": "SELECT sum(v) FROM (SELECT 1 AS v UNION ALL SELECT 2 AS v) t",
+  "status": "ok",
+  "cols": [
+   "sum(v)"
+  ],
+  "rows": [
+   [
+    {
+     "i": 3
+    }
+   ]
+  ]
+ },
+ {
+  "id": "stddev_samp_int",
+  "sql": "SELECT stddev_samp(v) FROM (SELECT 1 AS v UNION ALL SELECT 2 AS v) t",
+  "status": "ok",
+  "cols": [
+   "stddev_samp(v)"
+  ],
+  "rows": [
+   [
+    {
+     "f": "0.7071067811865476"
+    }
+   ]
+  ]
+ },
+ {
+  "id": "grouping_rollup",
+  "sql": "SELECT a, grouping(a) AS g FROM (SELECT 1 AS a UNION ALL SELECT 2 AS a) t GROUP BY a WITH ROLLUP ORDER BY a",
+  "status": "error",
+  "error": "ProgrammingError: (1064, \"Getting syntax error at line 1, column 85. Detail message: Unexpected input 'WITH', the most similar input is {<EOF>, ';'}.\")"
+ }
+]

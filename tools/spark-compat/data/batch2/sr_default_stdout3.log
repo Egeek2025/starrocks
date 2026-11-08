@@ -1,0 +1,34 @@
+instr_utf8 OK [[{'i': 2}]]
+locate_utf8 OK [[{'i': 2}]]
+locate_utf8_3 OK [[{'i': 2}]]
+substr_index_utf8 OK [[{'s': '你.好'}]]
+json_tuple_types ERR ProgrammingError: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 72. Detail message: No matching function with signature: json_tuple(varchar, varchar, varchar, varchar, varchar).')
+json_tuple_nested ERR ProgrammingError: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 43. Detail message: No matching function with signature: json_tuple(varchar, varchar).')
+json_tuple_array ERR ProgrammingError: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 37. Detail message: No matching function with signature: json_tuple(varchar, varchar).')
+json_tuple_escaped ERR ProgrammingError: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 37. Detail message: No matching function with signature: json_tuple(varchar, varchar).')
+explode_null_only ERR ProgrammingError: (1064, "Getting syntax error at line 1, column 20. Detail message: Unexpected input '(', the most similar input is {'<'}.")
+explode_empty_cast ERR ProgrammingError: (1064, "Getting syntax error at line 1, column 25. Detail message: No viable statement for input 'CAST(array('.")
+posexplode_null_only ERR ProgrammingError: (1064, "Getting syntax error at line 1, column 23. Detail message: Unexpected input '(', the most similar input is {'<'}.")
+named_struct_dup ERR ProgrammingError: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 31. Detail message: named_struct contains duplicate subfield name: a at 3-th input.')
+named_struct_missing ERR ProgrammingError: (1064, "Getting analyzing error from line 1, column 7 to line 1, column 27. Detail message: Struct subfield 'b' cannot be resolved.")
+lag_offset0 ERR ProgrammingError: (1064, 'Getting analyzing error from line 1, column 10 to line 1, column 20. Detail message: The offset parameter of LEAD/LAG must be a constant positive integer: lag(`t`.`x`, 0, -1).')
+lag_default_float OK [[{'i': 1}, {'i': 0}], [{'i': 2}, {'i': 1}]]
+stddev_samp_three_int OK [[{'f': '1.5275252316519468'}]]
+stddev_samp_three_dec OK [[{'f': '1.5275252316519468'}]]
+avg_int_three OK [[{'f': '1.6666666666666667'}]]
+sum_decimal_nulls OK [[{'dec': '1.50'}]]
+grouping_no_rollup ERR ProgrammingError: (1064, 'Getting analyzing error. Detail message: cannot use GROUPING functions without [grouping sets|rollup|cube] clause.')
+grouping_nongrouped ERR ProgrammingError: (1064, 'Getting analyzing error. Detail message: cannot use GROUPING functions without [grouping sets|rollup|cube] clause.')
+hour_date_only OK [[{'i': 0}]]
+quarter_null OK [[None]]
+month_ts OK [[{'i': 2}]]
+pow_frac OK [[{'f': '1.4142135623730951'}]]
+cos_pi OK [[{'f': '-1.0'}]]
+tan_pi4 OK [[{'f': '0.9999999999999999'}]]
+if_bool_null_branch OK [[None]]
+nullif_cross_type OK [[None]]
+locate_empty_sub OK [[{'i': 1}]]
+instr_utf8_case OK [[{'i': 1}]]
+translate_unicode_del OK [[{'s': 'ab'}]]
+if_string_cond OK [[{'s': 'a'}]]
+avg_decimal_third OK [[{'dec': '1.33333333'}]]
