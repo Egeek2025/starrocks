@@ -3,6 +3,7 @@
 - Status: active（Phase 1–6 已完成，待文档确认与 PR）
 - Owner: Egeek2025
 - Last Updated: 2026-11-07
+- 函数对齐设计：[2026-11-09-spark-function-alignment.md](./2026-11-09-spark-function-alignment.md)
 
 ## Summary
 
