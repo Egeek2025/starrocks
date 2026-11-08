@@ -297,3 +297,36 @@ top 20 中不在 `aligned`/`reject` 的仅三项，均为 §3 已确认例外：
 
 结论：`gl_date_delta` 的"对齐"是**业务 UDF 级别**的对账（Hive 原实现 ↔ Java 复刻 ↔ Java 正式版 ↔ C++ 内置），
 不是 Spark 内置函数级别的差分——Spark 侧没有对应的内置函数，因此 §5 把它单列为 `external_contract`。
+
+## 14. Batch 1 完成状态与端到端验证（2026-11-09）
+
+Batch 1（FE-only）已实现并合并到 `feature/spark-sql-dialect-4.1`：
+
+- `[BugFix] Align Spark adapter functions with Spark semantics`（适配层：`collect_*`、`substring_index`、`locate`、`lag/lead`、`if`、`nullif`、`get_json_object`）
+- `[BugFix] Align Spark cast, struct access and avg semantics`（解析/分析层：`cast` 常量折叠、`struct['field']`、`struct[int]` 拒绝、`named_struct` 重名、`avg` scale、`explode` 空数组）
+
+合并后回归：`Spark*Test,Trino*Test,ParserTest` **550 个用例，0 失败 / 0 错误 / 0 跳过**。
+
+端到端复核（重编 FE + 自建 4.1 集群，Spark 方言与默认方言对照）：
+
+| 用例 | 结果 |
+|---|---|
+| `collect_list`（1,NULL,2） | `[1,2]` ✅ |
+| `collect_set`（1,NULL,2） | `[2,1]`（顺序无保证）✅ |
+| `collect_list ... FILTER (x>1)` | `[2,3]` ✅ |
+| `substring_index('.',0)` / NULL / 空分隔符 | `''` / `NULL` / `''` ✅ |
+| `locate('','abc',1)` / `locate('',NULL,1)` | `1` / `NULL` ✅ |
+| `lag(x,0,'d') OVER` | 报"offset 必须是常量正整数"（**已知限制**，见下） |
+| `lag(x,-1,'d') OVER` | 报第三参数类型不可转换（该默认值在 Spark 同样非法） |
+| `if(1,'a','b')` / `if(NULL,'a','b')` | 报错（要求 BOOLEAN）/ `'b'` ✅ |
+| `nullif('1',1.0)` / `nullif('1',2.0)` | `NULL` / `'1'` ✅ |
+| `cast('1.5'/'1.9'/'1e3'/'2147483648' as int)` | `1` / `1` / `NULL` / `NULL` ✅ |
+| `named_struct(...)['a']` / `[1]` / 重名字段 | `1` / 报错（Spark 不支持结构体整数下标）/ 报错（含 Spark 说明）✅ |
+| `avg(DECIMAL(10,2))` | `1.333333` ✅（默认方言仍 `1.33333333`） |
+| `explode(array())` / `explode(array(NULL))` | 0 行 / 1 行 NULL ✅ |
+| `get_json_object` 嵌套对象 | 放行，返回 `{"b": 1}`（与 Spark `{"b":1}` 为已记录差异）✅ |
+| 默认方言对照：`cast('1.5' as int)`、`avg`、`struct[1]`、`struct['a']`、重名 `named_struct` | 全部保持原行为 ✅ |
+
+**已知限制（写入 §10 风险）**：带 `OVER` 的 `lag(x,0)` / `lead(x,0)` 仍落入"offset 必须是常量正整数"的分析错误——改写需要保持 `FunctionCallExpr` 才能带窗口，当前实现只能覆盖非窗口形式。后续小修应给出明确的方言错误信息（而不是让用户以为语法错误），或在 FE 侧用等价窗口函数表达。
+
+`function_status.csv` 已同步：`aligned` 92、`accept_documented` 8、`rewrite` 1（仅 `cast` 列数据）、`external_contract` 14、`reject` 6、`pending_audit` 10。
