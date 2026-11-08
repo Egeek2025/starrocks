@@ -234,3 +234,9 @@
   - 输出列名改为在 Spark 语法树上复刻 `toPrettySQL`，不依赖翻译后的 AST；`SelectListItem.outputName` 是唯一新增字段，对方言外路径恒为 null。
   - Phase 6 实测：ATN 常驻堆 1.59 MB、解析吞吐 0.95 倍、回放工具就绪；统一回归 541 个用例全绿。
   - 计划中"MERGE 支持主键表"的说法被实测纠正为"Iceberg V2"。
+- 2026-11-09: 新增函数对齐设计 [`2026-11-09-spark-function-alignment.md`](./2026-11-09-spark-function-alignment.md)（131 热点逐函数结论、处置规则、FE/BE 分层、Batch 1/2 计划）。
+- 2026-11-09: **推翻 11-05 的"不改变 cast 行为"**。依据：`cast` 是 top 20（837k 次），Spark 对小数串截断（`'1.5'→1`）而 StarRocks 返回 NULL，属于静默差异。新口径：Batch 1 对**常量字面量**按 Spark 语义折叠（按 `spark_ansi_enabled` 分支）；Batch 2 新增独立命名的 BE 函数 `spark_string_to_int`/`spark_string_to_bigint` 覆盖列数据。列数据在 Batch 2 之前仍按"已记录残留"处理。
+- 2026-11-09: **推翻 11-05 的"不为 Spark 专有语义新增 BE 函数"**。依据：有些差异只存在于值表示层（`collect_*` 丢 NULL、NaN/Infinity、紧凑 JSON、严格字符串→整数），FE 无法精确表达。新口径：Batch 2 允许新增**独立命名、不与现有函数同名**的 BE 函数（`spark_*`，fn_id 段 `410000–419999`），由 FE 改写为显式调用，**随视图/物化视图定义持久化**；不采用"按会话门控"（`get_sql_dialect()` 不随对象持久化）。默认方言行为零变化。`gl_date_delta` 等 6 个与 Java UDF 同名的内置是既存例外，不再扩大。
+- 2026-11-09: **推翻 11-05 对 `get_json_object` 的拒绝**。依据：调用量 162,458（第 21），整体拒绝会让大量热点 SQL 无法运行；差异仅在嵌套对象/数组的 JSON 文本序列化（`{"b":1}` vs `{"b": 1}`）。新口径：与 `json_tuple` 统一为"放行并记录差异"，Batch 2 可选补紧凑输出；须从 `SparkFunctionCatalog` 移除该拒绝并补测试。
+- 2026-11-09: `collect_list`/`collect_set` 改为两阶段：Batch 1 用 FE 过渡改写 `coalesce(array_remove(array_agg(x), NULL), [])`（distinct 用 `array_agg_distinct`，FILTER 用 `array_remove(array_agg(CASE WHEN cond THEN x END), NULL)`）；Batch 2 切换到 `spark_collect_list`/`spark_collect_set`（一次遍历、丢 NULL、空输入 `[]`）。不修改 `array_agg_if` 的现有语义。
+- 2026-11-09: `named_struct` 重名字段由"去重保留第一个"改为**方言下显式拒绝**（实测 Spark 允许创建但按名访问报 `AMBIGUOUS_REFERENCE_TO_FIELDS`）。

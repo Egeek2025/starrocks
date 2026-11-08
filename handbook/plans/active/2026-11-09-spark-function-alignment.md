@@ -1,6 +1,6 @@
 # Spark 方言函数对齐设计
 
-- Status: active（设计已评审，未施工）
+- Status: active（2026-11-09 评审修订，决策已由人确认，待施工；修订与确认记录见 §12）
 - Last Updated: 2026-11-09
 - 分支：`feature/spark-sql-dialect-4.1`（先 4.1，main 暂不做）
 
@@ -12,6 +12,10 @@ Spark 方言的目标是让 Spark SQL 在 StarRocks 上"无需修改即可运行
 - 用 `/tmp/function_usage.csv`（132 行，131 个函数，2025-12 至 2026-08 的真实调用统计）作为**优先级来源**；
 - 用本机 Spark 3.5.2（`/opt/cluster/spark/oss-3.5.2`）与 StarRocks 4.1 的 Spark 方言做**差分实测**；
 - 对每个差异给出唯一归宿：改写、显式拒绝、接受并记录（不接受"静默不同"）。
+
+**证据标注**：下文标 `[实测]` 的来自 2026-11-09 在本机 Spark 3.5.2 / 4.2.0（local）与本分支测试实例（`127.0.0.1:9030`，4.1.8-internal）上的运行结果；评审读源码得出的判断原标 `[评审·核对]`，要求实现前核对——**2026-11-09 实现会话已逐条核对**（结果见 §13.1），下文统一改标 `[已核对 2026-11-09]`；今后新增的评审判断仍须先核对再当作事实使用。
+
+**基线前提**：Spark 3.5.2 + `spark.sql.ansi.enabled=false`（3.5 默认）；同时补 Spark 4.2.0 + ANSI=true（4.x 默认，`/opt/cluster/spark/oss-4.2.0`）。两侧时区必须同时写明：Spark `spark.sql.session.timeZone`，StarRocks 会话 `time_zone` 与 BE JVM `-Duser.timezone`（测试实例现状：FE 会话 `Asia/Taipei`，BE JVM `Asia/Shanghai`，两者不一致，golden 运行前统一设置）。
 
 ## 2. 判定标准（四维全部满足才算"对齐"）
 
@@ -32,7 +36,9 @@ Spark 方言的目标是让 Spark SQL 在 StarRocks 上"无需修改即可运行
 - 拒绝：无法精确改写，且静默执行会产生不同结果 → 报错并给出原因（`unsupported("...")`）；
 - 接受并记录：差异只在罕见输入上出现，且拒绝会误伤大量合法 Spark SQL；必须写进文档并**固定测试**。
 
-约束：**top 20 热点函数不允许"接受并记录"**，必须对齐或显式拒绝（`cast`、`collect_*` 属于此列）。
+约束：**top 20 热点函数不允许"接受并记录"**，必须对齐或显式拒绝。top 20 的口径是 CSV 的 `occurrences` 降序，名单为：`coalesce, sum, substr, count, unix_timestamp, from_unixtime, cast, max, concat, trim, row_number, nvl, length, round, regexp_replace, gl_date_delta, split, if, concat_ws, min`。`collect_set`（第 25）与 `collect_list`（第 31）**不在** top 20，但仍按四维对齐。
+
+**例外（2026-11-09 人已确认批准）**：本清单里有三项落在 top 20 却写成"接受"——`cast` 列数据（#3，第 7）、DECIMAL `sum`（#16，第 2）、`regexp_*` 非常量 pattern（#19，`regexp_replace` 第 15）。三项均已在 §12 登记为"例外，人确认"；`gl_date_delta`（第 16）见 §5 的 UDF 一行。
 
 ## 4. 实现层规则（硬规则）
 
@@ -42,8 +48,12 @@ Spark 方言的目标是让 Spark SQL 在 StarRocks 上"无需修改即可运行
 | 值的表示层（NaN/Infinity、JSON 紧凑文本、字符串→整数的严格语义、DECIMAL 运算） | **BE，且必须按 `sql_dialect` 门控** | FE 无法表达；但全局修改会改变默认方言行为 |
 | 底层能力/硬件加速/热点性能 | **C++ 内置函数** | 名字与业务名必须分离，避免内置静默屏蔽 UDF |
 
+**既有例外**：本分支已有与 Java UDF 同名的 C++ 内置 `gl_date_delta/diff/format/how_many_day/first/last`（fn_id 400001–400006，`gensrc/script/functions.py:1523-1535`，注释写明"同名 Java UDF 被内置遮蔽"；`gl_date_delta` 排热点第 16）。这是已知的有意例外，不违反上表，但新增内置不得再扩大这一类。
+
 **BE 门控的既有基础**：`be/src/runtime/runtime_state.h:557` 已有 `get_sql_dialect()`，`be/src/exprs/time_functions.cpp:2554`
 已有 `trino` 分支先例。因此"BE 按方言分支"是既定模式，不是新能力。
+
+**按会话门控的局限 [评审·核对]**：`get_sql_dialect()` 取自查询会话（`SessionVariable.java:6358` 下发），不随对象持久化。因此在 Spark 会话里创建的视图、物化视图，被默认方言会话查询或刷新时会得到另一种结果；内部 SQL 也走 StarRocks 方言。`time_functions.cpp:2554` 的 trino 先例只用在一个报错分支上，不能作为"语义门控"的先例。FE 分析期改写同理：必须落成显式的 StarRocks AST（显式 `CAST`、`SubfieldExpr` 等），不得依赖会话状态或节点标记在重新分析时仍然存在。因此 **Batch 2 的首选做法是 FE 改写为独立命名的 BE 函数**（如 `spark_string_to_int(col)`），随视图定义持久化；按会话门控只作备选，且必须补视图与物化视图场景的结论。
 
 **修改 BE 现有函数语义 = 破坏性变更**：`array_agg_if`、`abs`、`sqrt` 等都是公开函数，默认方言用户会受影响；
 优先新增函数或按方言门控，而不是直接改语义。
@@ -54,15 +64,15 @@ Spark 方言的目标是让 Spark SQL 在 StarRocks 上"无需修改即可运行
 |---|---|---|
 | 第一批 | `/tmp/function_usage.csv` 的 **131 个热点函数** | 100% 有结论（对齐 / 拒绝 / 接受并记录）；**top 20 不允许"接受"** |
 | 长期 | `func_mapping.csv` 的 **479 行** | ≥90% 有结论 |
-| 非函数条目 | CSV 中 22 个 `kind=udf`（`gl_*`、`ifnull`、`to_json`、`table_changes` 等） | 不判语义（无 Spark 参考实现），只记部署契约（名字不冲突、优先 GLOBAL） |
+| `kind=udf` 条目 | CSV 实际为 99 行 builtin + 32 行 udf（共 131）。32 行须重新分类：①Spark 或 StarRocks 内置名、方言已处理的名字（`to_json`、`get`、`now`、`percentile_cont`、`slice`、`regexp_like`、`to_timestamp`、`map_from_entries`、`median`、`date_diff`、`date_trunc`、`schema_of_json`、`ifnull`、`user`）**按函数审计**并进 §7，不得归为"不判语义"；②表函数（`files`、`snapshots`、`table_changes`、`iceberg_version`）单列；③真正的业务 UDF（`gl_*`、`fuzzy_match`、`rec_model_v2023_result`、`generate_uid` 等）不判语义，只记部署契约 | 部署契约：UDF 名字**不得**与 StarRocks 内置、Spark 内置或方言改写/拒绝名单同名。依据：函数解析顺序为 特殊改写→聚合→SPM→内置→库 UDF→GLOBAL→元函数（`FunctionAnalyzer.java:952-985`），GLOBAL 永远排在内置之后，所以"优先 GLOBAL"并不保证命中；方言下不带库名的调用还会先经 `SparkFunctionCallTranslator.translate`，同名会被改写或拒绝。**处理方式（人已确认，选项 A）**：乙类 14 个并入逐函数审计——`to_json`(24,681)、`get`(7,800)、`now`(7,435)、`percentile_cont`(3,236)、`slice`(2,916)、`regexp_like`(2,074) 这 6 个必须各跑差分探针并进 golden；其余 8 个（`to_timestamp`、`map_from_entries`、`median`、`date_diff`、`date_trunc`、`schema_of_json`、`ifnull`、`user`）先按代码记现状分类（直通/改写/拒绝，附代码位置），探针列长期；丙类 4 个表函数逐个定"拒绝并说明"或"直通"；甲类 `gl_date_delta`（top 20 第 16）不写"不判语义"，记证据指向 `contrib/glbk-hive-udf-compat`（含与旧 Hive UDF 的对账记录，需实现会话核对其来源与样本数） |
 
 ## 6. 审计方法与证据
 
 1. 静态：131 个函数逐个对照方言的四个适配层（别名 / 解析期改写 / 分析期改写 / 显式拒绝 / 直通内置）。
-   结果：43 改写、50 直通、22 UDF、8 拒绝、5 分析期改写、3 别名。
+   结果（旧口径，需重新生成）：43 改写、50 直通、22 UDF、8 拒绝、5 分析期改写、3 别名——合计 131 但 UDF 数与 CSV 的 32 行不符，**按 §5 重新分类后重新统计**，并随 `tools/spark-compat/golden/function_status.csv`（逐函数一行：函数、kind、处置、依据）入库，否则"131 个 100% 有结论"无法核对。
 2. 实测：同一批 SQL 在 Spark 3.5.2（local，in-memory catalog，`timeZone=Asia/Shanghai`）与 StarRocks 4.1
    （`SET sql_dialect='spark'`）执行，比较值、NULL、错误；必要时同时跑默认方言，判断差异来自方言层还是引擎。
-3. 计数：207 次执行/引擎（6 批，覆盖直通函数与聚合/窗口/生成器）。
+3. 计数：207 次执行/引擎（6 批，覆盖直通函数与聚合/窗口/生成器）。**优先级来源 `/tmp/function_usage.csv` 与 207 次执行的原始输出必须入库**（建议 `tools/spark-compat/data/`），否则结论不可复现。
 4. 结论：**没有一处差异由方言翻译层引入**——同一 SQL 两种方言可执行时结果一致；差异全部来自
    BE 内置语义或方言新覆盖的功能路径。
 
@@ -70,25 +80,28 @@ Spark 方言的目标是让 Spark SQL 在 StarRocks 上"无需修改即可运行
 
 | # | 函数 / 场景 | Spark 3.5.2 | StarRocks（spark 方言） | 处置 | 批次 |
 |---|---|---|---|---|---|
-| 1 | `collect_list(x)` / `collect_set(x)` | `[1,2]`（丢弃 NULL） | `[1,null,2]` / `[2,1,null]` | FE 改写 `array_remove(array_agg(x), NULL)`；distinct 用 `array_agg_distinct`；FILTER 变体用 `array_remove(array_agg_if(x,cond), NULL)` | 1 |
-| 2 | `cast('1.5' as int)`（常量） | `1`（向零截断） | `NULL` | 解析期常量折叠为 Spark 语义（`'1.5'→1`、`'1e3'→NULL`、INT 溢出→NULL、BIGINT 溢出→值） | 1 |
-| 3 | `cast(str_col as int)`（列数据） | 截断小数串 | `NULL` | 文档化残留；**BE 按方言门控实现 `StringToInt`**（trim、拒绝科学计数法、向零截断、溢出 NULL），需评估混部门控 | 2 |
-| 4 | `named_struct(...)['a']` | `1` | 报错 `struct subscript must have integer pos` | FE 支持：struct + 字符串字面量下标走已有 `SubfieldExpr` 路径（`ExpressionAnalyzer.java:658-660` + per-node 标记）；`expr.field` 本来已可用 | 1 |
-| 5 | `substring_index(s,d,0)` / 空分隔符 | `''` | `NULL` | FE 包装 `if(d = '' or n = 0, '', substring_index(s,d,n))` | 1 |
-| 6 | `locate('', haystack, pos>=1)` | `1` | `pos` 或 `0` | FE 包装 `if(sub = '' and pos >= 1, 1, locate(...))` | 1 |
-| 7 | `lag/lead` offset `0` / 负数 | 允许（0=当前行，负=反向） | 分析报错（要求常量正数） | FE 在 offset 为字面量时改写：0→当前行，负→反向函数 | 1 |
-| 8 | `if(1,'a','b')` / `if('true',...)` | 分析报错（要求 BOOLEAN） | 隐式转换后执行 | Spark 方言下显式拒绝，消息说明需要 BOOLEAN | 1 |
-| 9 | `nullif('1',1.0)` | `NULL`（统一为 DOUBLE） | `'1'`（统一为 STRING） | FE 类型感知改写：两侧统一到公共数值类型；无法确定时拒绝 | 1 |
-| 10 | `named_struct('a',1,'a',2)` | 接受，保留第一个 | 报错重复字段 | FE 解析期去重（保留第一个） | 1 |
-| 11 | `avg(DECIMAL)` | `p,s+4`（`1.333333`） | `s+6`（`1.33333333`） | FE 在 Spark 方言下按 Spark 规则推导 scale（默认方言不变） | 1 |
-| 12 | `explode(array())` / `explode(array(NULL))` | 0 行 / 1 行 NULL | 内部错误 `can't find table function unnest backend` | **bug 修复**（FE 补确定数组类型或走 `posexplode` 两参路径），非语义决策 | 1 |
+| 1 | `collect_list(x)` / `collect_set(x)` | `[1,2]`（丢弃 NULL）；空输入、全 NULL 组返回 `[]` `[实测]` | `[1,null,2,2]` / `[2,1,null]` `[实测]` | **根因已查明 `[实测]`**：`_if` 组合器对条件为假的行不是跳过，而是把输入置 NULL（`array_agg_if(x, x>1)` 返回 `[null,null,2]`），所以现有翻译器（`SparkMathAggFunctions.java:256-263`）的 `array_agg_if(x, x IS NOT NULL)` 注定无效；单测 `SparkFunctionTest:93` 断言了这个错误形状，须同步改。不改 `array_agg_if`。**两阶段（人已确认）**：Batch 1 过渡，FE 改写为 `coalesce(array_remove(array_agg(x), NULL), [])`，distinct 用 `array_agg_distinct`，FILTER 变体 `array_remove(array_agg(CASE WHEN cond THEN x END), NULL)`（`array_remove(arr, NULL)` 在 BE 为 null-safe 删除，`array_functions.cpp:339-366` `[已核对 2026-11-09]`）；Batch 2 在 BE 新增独立命名的聚合函数（如 `spark_collect_list` / `spark_collect_set`，名字由实现会话定，不得与现有函数同名），FE 改写切换到它，一次遍历、丢弃 NULL、空输入返回 `[]`。须实测：全局聚合 0 行、全 NULL 组、作为窗口函数使用；`collect_set` 元素顺序无保证，差分比较前先排序 | 1 过渡 / 2 |
+| 2 | `cast('1.5' as int)`（常量） | ANSI=false：`1`；`'abc'`→`NULL`；`cast(2147483648 as int)`→`-2147483648`（数值溢出回绕）。**ANSI=true：非法串与溢出报错 `CAST_INVALID_INPUT` / `CAST_OVERFLOW`** `[实测]` | `NULL` | 解析期常量折叠，**按 `spark_ansi_enabled` 分支**：false 时折叠为上述 Spark 语义（字符串→整数的溢出与 `'1e3'` 行为须先实测，原写法"INT 溢出→NULL、BIGINT 溢出→值"含义不清，不得照抄）；true 时报错或显式拒绝折叠。另须覆盖隐式转换（`'1.5' = 1`：ANSI=false 为 `true`，ANSI=true 报错 `[实测]`）。注意：常量折叠后列数据仍 NULL（#3），同一 SQL 内前后不一致，如 `cast(col as int) = cast('1.5' as int)`，须在文档醒目提示 | 1 |
+| 3 | `cast(str_col as int)`（列数据） | 截断小数串 | `NULL` | 文档化残留；Batch 2 **改为 FE 改写成独立命名 BE 函数**（如 `spark_string_to_int`，随视图定义持久化，见 §4），不按会话门控；语义含 trim、拒绝科学计数法、向零截断，并随 ANSI 分支。此项落在 top 20（`cast` 第 7），属 §3 已确认例外 | 2 |
+| 4 | `named_struct(...)['a']` | `1` | 报错 `struct subscript must have integer pos` | FE 支持：struct + 字符串字面量下标改写为显式 `SubfieldExpr`（落成 AST，不依赖节点标记）；`expr.field` 本来已可用。`ExpressionAnalyzer.java:658-660` 是上述报错位置，不是 `SubfieldExpr` 路径，实现时另找入口。补充 `[已核对 2026-11-09]`：Spark 不允许 struct 用整数下标，而当前方言下 `s[1]` 可能静默返回第 1 个字段（`zeroBased` 只在数组分支生效，约 `:616-638`），方言下应拒绝；字段名大小写按 `spark_case_sensitive` | 1 |
+| 5 | `substring_index(s,d,0)` / 空分隔符 | `''`；**任一参数为 NULL 返回 NULL** `[实测]` | `NULL` | FE 包装必须先判 NULL：`if(s is null or d is null or n is null, NULL, if(d = '' or n = 0, '', substring_index(s,d,n)))`。原写法在 s 为 NULL 且 d 为空串时会返回 `''`，违反 NULL 维度。参照 `2026-11-05-spark-sql-function-reconciliation.md` 的 `split_part` 写法 | 1 |
+| 6 | `locate('', haystack, pos>=1)` | `locate('','abc',1)`=`1`；`locate('',NULL,1)`=`NULL` `[实测]` | `pos` 或 `0` | FE 包装先判 `sub/str/pos` 为 NULL → NULL，再 `if(sub = '' and pos >= 1, 1, locate(...))`。原写法会让 `locate('', NULL, 1)` 返回 1 | 1 |
+| 7 | `lag/lead` offset `0` / 负数 | 允许（0=当前行，负=反向） | 分析报错（要求常量正数；`AnalyticAnalyzer.java:100` `[已核对 2026-11-09]`） | FE 在 offset 为字面量时改写：0→当前行，负→反向函数。须覆盖：`-1` 解析成取负表达式而非 `IntLiteral`、`IGNORE NULLS` | 1 |
+| 8 | `if(1,'a','b')` / `if('true',...)` | 分析报错（要求 BOOLEAN） | 隐式转换后执行 | Spark 方言下显式拒绝，消息说明需要 BOOLEAN；**放行 `NULL` 字面量**（`if(NULL,…)`） | 1 |
+| 9 | `nullif('1',1.0)` | 比较时统一类型得 `NULL`；`nullif('1',2.0)` 返回 `'1'`，类型 `string`（返回左参数类型，3.5.2/4.2.0、两种 ANSI 一致）`[实测]` | `'1'`（统一为 STRING） | FE 类型感知改写：**只在比较表达式里统一类型，返回值保持左参数及其类型**（即 `if(l = r, NULL, l)` 的语义）；原写法"两侧统一到公共数值类型"会改掉返回类型，违反维度。无法确定类型时拒绝，并写明具体哪些类型组合拒绝 | 1 |
+| 10 | `named_struct('a',1,'a',2)` | **可以创建**，类型 `struct<a:int,a:int>`，值 `(1,2)`；按名访问 `.a`、`['a']` 报 `AMBIGUOUS_REFERENCE_TO_FIELDS`；`s.*` 正常 `[实测]`（原写"保留第一个"与实测不符） | 报错重复字段 | 方言下**显式拒绝**重名字段，消息说明 Spark 虽允许创建但按名访问有歧义（取代原"去重保留第一个"，见 §12） | 1 |
+| 11 | `avg(DECIMAL)` | `p,s+4`（`1.333333`） | `s+6`（`1.33333333`） | FE 在 Spark 方言下按 Spark 规则推导 scale（默认方言不变）。结果类型由除法推导（`DecimalV3FunctionAnalyzer.java:262-277` `[已核对 2026-11-09]`），只改类型不够，须写明实现（如外层 `CAST`）、舍入方式（Spark 为 HALF_UP）、38 位精度上限，并覆盖 `avg(distinct)` 被改写为 sum/count 的路径（约 `:343`）与窗口 avg | 1 |
+| 12 | `explode(array())` / `explode(array(NULL))` | 0 行 / 1 行 NULL | 内部错误 `can't find table function unnest backend` | **bug 修复**（FE 补确定数组类型或走 `posexplode` 两参路径），非语义决策。若改动在 `QueryAnalyzer` / `TableFunction` 公共代码，须说明默认方言 `unnest([])` 是否受影响，并补默认方言回归测试 | 1 |
 | 13 | `sqrt(-1)` / `asin(2)` / `pow` 非法域 | `NaN` / `Infinity` | `NULL` | 接受并记录（调用量 472/472/944）；BE 门控修复列为可选项 | 1 记录 / 2 可选 |
-| 14 | `json_tuple` 嵌套对象/数组 | 原始紧凑文本 `{"b":1}` | 重新序列化 `{"b": 1}` | 接受并记录（1,139 次）；若业务用字符串比较 JSON，升为 Batch 2 必做 | 1 记录 / 2 可选 |
+| 14 | `json_tuple` 嵌套对象/数组 | 原始紧凑文本 `{"b":1}` | 重新序列化 `{"b": 1}` | 接受并记录（1,139 次，第 88）；若业务用字符串比较 JSON，升为 Batch 2 必做。**口径已定**：与 #20 一致，放行并记录，Batch 2 可选补紧凑输出 | 1 记录 / 2 可选 |
 | 15 | `abs(INT_MIN)` / `abs(BIGINT_MIN)` | 溢出回绕（负数） | 返回真实绝对值（BIGINT/LARGEINT） | 接受并记录（极值输入）；常量可 FE 折叠 | 1 记录 |
-| 16 | DECIMAL 算术（`sum`、算术、溢出） | Spark 精度/溢出规则 | StarRocks 规则 | **明确排除**，维持原设计"接受并文档化" | — |
+| 16 | DECIMAL 算术（`sum`、算术、溢出） | Spark 精度/溢出规则 | StarRocks 规则 | **明确排除**，维持原设计"接受并文档化"。`sum` 排第 2，属 §3 已确认例外 | — |
 | 17 | `months_between` | `1.0`（31 天月规则） | 显式拒绝 | 保持拒绝（需要 BE 新函数） | — |
 | 18 | `version()` | Spark 版本 | `8.0.33` | 已记录的接受差异 | — |
-| 19 | `regexp_*` 非常量 pattern | Java 正则 | RE2 | 已记录限制（常量 pattern 编译期检查，非常量放行） | — |
+| 19 | `regexp_*` 非常量 pattern | Java 正则 | RE2 | 已记录限制（常量 pattern 编译期检查，非常量放行）。`regexp_replace` 排第 15，属 §3 已确认例外 | — |
+| 20 | `get_json_object` | 原始紧凑文本 | 重新序列化（11-05 文档 `reconciliation.md:50` 因此拒绝） | **口径已定（人已确认）**：调用 162,458 次、排第 21，整体拒绝会让大量热点 SQL 无法运行；与 #14 统一为放行并记录差异，Batch 2 可选补紧凑输出。这推翻 11-05 文档对 `get_json_object` 的拒绝，须回写 handover Decision Log | 1 |
+| 21 | `months_between` | `1.0`（31 天月规则） | 显式拒绝 | 同 #17，补入拒绝名单并写明调用量 28,040 次（第 39） | — |
+| 22 | `db.f` 限定调用 | `d1.f` 库内无 f → `UNRESOLVED_ROUTINE`，**不回落内置**（3.5.2/4.2.0）`[实测]` | 方言对 `db.f` 原样放行（`SparkFunctionCallTranslator.java:44-48`），随后 FunctionAnalyzer 按裸名命中内置：库不存在的 `nodb.upper('a')` 返回内置结果 `A` `[实测]`；库内同名 UDF 也被内置压住 `[实测]` | **本方案不改 `db.f` 的解析行为**，记录为已知限制（`db.substr(...)` 会静默走 StarRocks 语义），并加一条测试固定当前行为，防止之后被无意改变 | 1 记录 |
 
 **实测一致、无需处理**（同一批探针逐条通过）：
 `coalesce`、`sum(INT)`、`max`、`min`、`row_number`/`rank`/`dense_rank`、`concat`、`concat_ws`、`trim`、`length`、
@@ -111,14 +124,20 @@ Spark 方言的目标是让 Spark SQL 在 StarRocks 上"无需修改即可运行
    - runner：`tools/spark-compat/run_alignment.py`（读 golden → 本机 Spark 3.5.2 与 StarRocks 集群各跑一遍 → 输出 diff 报告）；
    - 不进普通 CI（依赖 Spark 运行环境）。
 
-**验收**：`run_alignment.py` 对 top 20 输出零差异（或零"未预期差异"）；131 全部有状态；默认方言回归为零。
+补充要求：
+- FE 单测除形状断言外必须有**值断言**，并证明撤掉改动后会失败；
+- golden 增加列 `spark_version, ansi, time_zone`，至少覆盖 3.5.2/ANSI=false 与 4.2.0/ANSI=true 两组；
+- "预期差异"登记在白名单文件 `tools/spark-compat/golden/expected_diffs.csv`（函数、场景、原因、处置）；
+- 性能基准写明数据集规模与通过阈值（已确认：≥1000 万行、相对基线退化不超过 5%）。
+
+**验收**：`run_alignment.py` 对 top 20 输出**零未列入白名单的差异**；131 全部在 `function_status.csv` 有状态（逐函数核对）；"默认方言回归为零"指默认方言下既有 FE 单测与 sql-tests 子集全部通过（具体命令由实现会话写入本节）。
 
 ## 9. 分批与 PR
 
 | 批次 | 内容 | 交付 |
 |---|---|---|
-| **Batch 1（FE-only）** | 第 7 节 #1–#12 的改写/拒绝/bug 修复 + #13–#15 的文档记录 | PR① `[BugFix]/[Feature]` 修复与改写 + 单测；PR② `[Tool]` 差分套件 + 本文档 |
-| **Batch 2（BE，方言门控）** | #3 列数据 cast、#13 NaN/Infinity、#14 json_tuple 紧凑文本（按需）、#15 abs 极值（按需） | 单独立项；每项必须有默认方言回归 + 混部门控评估 |
+| **Batch 1（FE-only）** | 第 7 节 #1（过渡改写）–#12 的改写/拒绝/bug 修复 + #13–#15、#20–#22 的文档记录 + §5 乙类 14 个函数的审计 | PR① `[BugFix]/[Feature]` 修复与改写 + 单测；PR② `[Tool]` 差分套件 + 本文档 |
+| **Batch 2（BE）** | #1 `spark_collect_*` 聚合函数、#3 列数据 cast、#13 NaN/Infinity、#14/#20 JSON 紧凑文本（按需）、#15 abs 极值（按需）。首选 FE 改写为独立命名 BE 函数；按会话门控仅作备选并须说明视图与物化视图场景 | 单独立项；每项必须有默认方言回归 + 混部门控评估 |
 
 PR① 在 4.1 分支上独立可回滚；main 暂不做，之后按同一套适配器代码 cherry-pick。
 
@@ -129,6 +148,9 @@ PR① 在 4.1 分支上独立可回滚；main 暂不做，之后按同一套适�
 3. **BE 混部门控**：Batch 2 的方言门控行为依赖 BE 版本；旧 BE 没有该行为时，同一 SQL 在不同 BE 上结果不同，需要版本门控或要求全量升级。
 4. **FE 改写带来的性能代价**：`collect_*` 的 `array_remove` 多一次数组遍历；`substring_index`/`locate` 包装多一两次比较。均在高频路径上，需在 Batch 1 的验收里做一次基准确认。
 5. **`avg` scale 的 spark-only 推导**：会改变 Spark 会话里的 DECIMAL 结果类型，属于有意的对齐；需在文档中说明。
+6. **视图与物化视图**：见 §4，按会话门控的做法不随对象持久化，Batch 2 不得依赖。
+7. **ANSI 与版本**：函数改写层目前没有引用 `isSparkAnsiEnabled`（`SessionVariable.java:5485` 只有定义），`spark_version` 默认 `3.5`；Spark 4.x 默认 ANSI=true，#2、#15 以及整数溢出、除零的行为随之改变，改写须按 ANSI 分支或显式拒绝 `[已核对 2026-11-09]`。
+8. **`bug` 与 BE 缺陷的归属**：#1 的根因若在 `array_agg_if`，属于默认方言缺陷，不应并入方言工作。
 
 ## 11. 决策记录（本次拷问）
 
@@ -157,3 +179,121 @@ PR① 在 4.1 分支上独立可回滚；main 暂不做，之后按同一套适�
 | Q24 | DECIMAL 算术明确排除 |
 | Q25 | Batch 1 拆两个 PR（修复 / 工具与文档） |
 | Q26 | golden 放 `tools/spark-compat/golden/`，runner 放 `tools/spark-compat/run_alignment.py` |
+| Q27（评审修订 2026-11-09） | `collect_*`：Batch 1 FE 过渡改写，Batch 2 BE 新增独立命名聚合函数；不改 `array_agg_if`（Q9 对 `collect_*` 的例外：Batch 1 允许 FE 过渡） |
+| Q28 | Batch 2 的 BE 改动统一用 FE 改写到独立命名函数，不按会话门控（取代 Q13 的门控做法） |
+| Q29 | `named_struct` 重名字段：方言下显式拒绝（取代 Q18） |
+| Q30 | 允许 `cast` 常量折叠、新增 Spark 专有 BE 函数（Batch 2，独立命名）、`avg(DECIMAL)` 改 scale；推翻 11-05 文档与 handover 的对应约束 |
+| Q31 | top 20 例外：`cast` 列数据、DECIMAL `sum`、`regexp_*` 非常量 pattern |
+| Q32 | `kind=udf` 32 行：选项 A（见 §5），取代 Q8 |
+| Q33 | `get_json_object` 与 `json_tuple` 统一为放行并记录，Batch 2 可选补紧凑输出 |
+| Q34 | 性能基准：≥1000 万行、退化不超过 5% |
+
+## 12. 评审修订记录（2026-11-09）
+
+评审依据：评审者读 port41 源码与本方案；修订者在本机 Spark 3.5.2 / 4.2.0 与测试实例上做了只读实测（`[实测]`）。**2026-11-09 人已对以下修订逐项确认（Q27–Q34），标"推翻"的已取代第 11 节对应的旧决策。**
+
+| 修订 | 内容 | 与既有决策的关系 |
+|---|---|---|
+| top 20 约束 | 补名单与口径；`collect_*` 不在 top 20；`cast` 列数据、DECIMAL `sum`、`regexp_*` 非常量 pattern 三项为例外，人已确认（Q31） | 修正 Q2/Q3 的表述，不推翻 |
+| #1 collect_* | 先定位 `array_agg_if` 根因；方言改写不再依赖 `array_agg_if`；补空输入等边界 | **推翻 Q22 的前提**（"不改 BE 的 `array_agg_if`"）：若根因在 BE，则该缺陷在 BE 修复 |
+| #5 #6 #9 | 补 NULL 语义；`nullif` 返回类型保持左参数 | 修正 Q15、Q17 的实现细节，不推翻 |
+| #10 named_struct | 原"Spark 保留第一个"与实测不符；改为显式拒绝重名字段 | **推翻 Q18** |
+| #2 cast | 常量折叠按 ANSI 分支；补隐式转换 | 修正 Q21，不推翻 |
+| Batch 2 门控方式 | 首选 FE 改写为独立命名 BE 函数；按会话门控只作备选 | **推翻 Q13 的"按 `sql_dialect` 门控"作为唯一做法** |
+| UDF 行 | 32 行重新分类，内置名按函数审计；部署契约改为"不得与内置或方言名单同名" | **推翻 Q8**（"UDF 类条目不判语义"）的适用范围 |
+| 新增 #20 #21 #22 | `get_json_object`、`months_between` 评估，`db.f` 限定调用记录 | 补充 |
+
+**与旧文档冲突，人已确认推翻，实现会话须在 handover 的 Decision Log 回写**：`2026-11-05-spark-sql-function-reconciliation.md:29,138-139` 写"项目规则禁止改变算术与 cast 行为"，`2026-11-05-spark-sql-dialect-handover.md:115,229` 写"不为 Spark 专有语义新增 BE 函数"。本方案的 #2 cast 折叠、#11 avg scale、Batch 2 新增 BE 函数与之相反，人已确认推翻（Q30）；`get_json_object` 改为放行也推翻 11-05 的拒绝（Q33）。
+
+**实现会话开工前的必做项**：①把 §1 的证据标注项里 `[评审·核对]` 逐条核对（**已完成，见 §13.1**）；②定位 #1 根因（**已完成，见 §13.1**）；③重新生成 `function_status.csv`（**已完成，见 §13.3**）；④把 `/tmp/function_usage.csv` 与原始输出入库（**已完成，见 §13.4**）。
+
+**实现顺序建议**：先做"开工前必做项"，再做 Batch 1（PR① 修复与改写 + 单测，PR② 差分套件与本文档），Batch 2 单独立项。未在本文件明确的细节（BE 函数命名、`function_status.csv` 列定义）由实现会话决定并回写本文件。
+
+## 13. 实现会话补充定义（2026-11-09）
+
+### 13.1 开工前必做项完成情况
+
+| 项 | 结果 |
+|---|---|
+| ① `[评审·核对]` 逐条核对 | 7 条全部核对通过，见下表 |
+| ② #1 根因定位 | 已确认：`_if` 组合器用 `NOT predicate` 做 fake-null 掩码（`be/src/exprs/agg/combinator/agg_state_if.h:92-190`），而 `array_agg` 以 `IgnoreNull=false` 注册，假行被 `append_null`；实测 `array_agg_if(x, x>1)` = `[null,null,2]` |
+| ③ 重新生成 `function_status.csv` | 已生成，131 行，列定义与统计见 13.3 |
+| ④ 数据入库 | 已入库，见 13.4 |
+
+核对明细：
+
+| 断言 | 核对结果 |
+|---|---|
+| `get_sql_dialect()` 取自会话、不随对象持久化（`SessionVariable.java:6358`） | ✅ `toThrift()` 里 `tResult.setSql_dialect(sqlDialect.toLowerCase())`，随查询下发 |
+| `time_functions.cpp:2554` 的 trino 分支只是报错分支 | ✅ 位于 `formatter->parse` 失败后的 `Invalid format` 报错路径 |
+| `array_remove(arr, NULL)` 为 null-safe 删除（`array_functions.cpp:339-366`） | ✅ `targets->only_null()` 分支 + `_array_remove` 模板；实测 `array_remove(array_agg(x),NULL)` = `[1,2]` |
+| `ExpressionAnalyzer.java:658-660` 是 struct 整数下标检查，`zeroBased` 只作用于数组（约 `:616-638`） | ✅ 结构分支只接受 `IntLiteral`；数组分支才做 0/1-based 平移。推论：方言下 struct 的 `s[1]` 会按位置取字段，Spark 不允许 → 需在方言下拒绝 |
+| `AnalyticAnalyzer.java:97-101` 要求常量正整数 offset | ✅ `isPositiveConstantInteger(offset)`，否则报 `constant positive integer` |
+| `DecimalV3FunctionAnalyzer.java:262-277` avg 用除法推导；`avg(distinct)` 走 sum/count（约 `:343`） | ✅ `getReturnTypeOfDecimal(DIVIDE, argType, DECIMAL128P38S0)`；`rectifySumDistinct` 注释明确 sum(distinct)/count(distinct) 路径 |
+| `isSparkAnsiEnabled` 只有定义、无引用（`SessionVariable.java:5485`） | ✅ 全仓 grep 只有定义处 |
+
+未标 marker、但本会话另核的：`functions.py:1523-1535`（glbk 内置注册）✅；`FunctionAnalyzer.java:952-985`（解析顺序）✅；
+`SparkFunctionCallTranslator.java:44-48`（`db.f` 原样放行）✅。
+
+### 13.2 BE 函数命名规范（本会话定）
+
+- 统一前缀 `spark_`，语义化后缀，**不得与现有内置/UDF 同名**；注册在 `gensrc/script/functions.py` 的独立注释块。
+- fn_id 段：**`410000–419999`**（`400000–409999` 已被 glbk 的 `400001–400006` 实际占用，二者必须分开；新增前先跑生成器确认无重复 id）。
+- Batch 2 命名清单：
+
+| 函数 | 签名 | 语义 |
+|---|---|---|
+| `spark_collect_list` | `(T) -> ARRAY<T>` | 丢弃 NULL、空输入/全 NULL 组返回 `[]`、一次遍历 |
+| `spark_collect_set` | `(T) -> ARRAY<T>` | 同上 + 去重（元素顺序不保证） |
+| `spark_string_to_int` | `(VARCHAR) -> INT` | trim、拒绝科学计数法、向零截断、溢出按 ANSI 分支 |
+| `spark_string_to_bigint` | `(VARCHAR) -> BIGINT` | 同上 |
+| `spark_json_compact` | `(VARCHAR) -> VARCHAR` | 紧凑 JSON 文本（`json_tuple`/`get_json_object` 需要时） |
+| `spark_sqrt` / `spark_pow` / `spark_asin` | `(DOUBLE[,DOUBLE]) -> DOUBLE` | 返回 IEEE NaN/Infinity（按需，替代现有 NULL 语义） |
+
+- 约束：FE 改写必须落成对这些函数的**显式调用**（随视图/物化视图定义持久化），不依赖会话状态或节点标记；
+  默认方言不调用这些函数，行为零变化。
+
+### 13.3 `function_status.csv` 列定义（本会话定）
+
+文件：`tools/spark-compat/golden/function_status.csv`。逐函数一行，131 行（与 `data/function_usage.csv` 一一对应）。
+
+| 列 | 取值 | 含义 |
+|---|---|---|
+| `function` | 名称 | Spark 函数名（小写） |
+| `kind` | `builtin` / `udf` / `table_function` | 按 §5 重新分类后的类别 |
+| `occurrences` | 整数 | 调用量（来自 usage CSV） |
+| `top20` | `yes` / `no` | 是否在 §5 的 top 20 名单 |
+| `disposition` | `aligned` / `rewrite` / `reject` / `accept_documented` / `external_contract` / `pending_audit` | 最终处置 |
+| `layer` | `fe` / `be_batch2` / `fe+be_batch2` / `none` | 实现层 |
+| `batch` | `1` / `2` / `1+2` / `-` | 计划批次 |
+| `evidence` | `measured` / `code` / `none` | 证据：实测 / 读码 / 尚无 |
+| `notes` | 文本 | 一句话说明或指向 §7 的条目 |
+
+统计（2026-11-09）：`aligned` 81、`rewrite` 11、`accept_documented` 8、`external_contract` 14、`reject` 7、`pending_audit` 10；
+证据 `measured` 70、`code` 51、`none` 10；`kind`：builtin 113、udf 14、table_function 4。
+top 20 中不在 `aligned`/`reject` 的仅三项，均为 §3 已确认例外：`sum`（DECIMAL 算术）、`cast`（列数据 Batch 2）、`gl_date_delta`（业务 UDF/内置，见 §5）。
+`pending_audit` 的 10 项：6 个 UDF-kind 内置名（`to_json`/`get`/`now`/`percentile_cont`/`slice`/`regexp_like`，须补差分探针）+ 4 个表函数
+（`files`/`snapshots`/`table_changes`/`iceberg_version`，须逐个定"拒绝并说明"或"直通"）。
+
+### 13.4 数据入库位置
+
+| 路径 | 内容 |
+|---|---|
+| `tools/spark-compat/data/function_usage.csv` | 原样保存的 `/tmp/function_usage.csv`（131 个函数） |
+| `tools/spark-compat/data/batch1/` | `align_probe.sql`（52 条探针）、`align_spark.txt`、`align_sr.txt`（首批对拍原始输出） |
+| `tools/spark-compat/data/batch2/` | `queries*.json`、`spark_results*.json`、`compare*.py`、`spark_stderr*.log`（207 次/引擎的第二批原始输出与脚本） |
+| `tools/spark-compat/golden/function_status.csv` | 13.3 定义的逐函数状态表（生成物） |
+
+### 13.5 `gl_date_delta` 对账证据来源（核对结果）
+
+证据在 `contrib/glbk-hive-udf-compat/IMPLEMENTATION-LOG.md`，核对如下：
+
+| 证据 | 位置 | 数量 |
+|---|---|---|
+| Java 对账版（`gl_*_hive`）vs 原始 Hive 源码 | `IMPLEMENTATION-LOG.md:16` | 约 **85 万次**差分 |
+| Java 正式版 vs Hive 的"预期差异"差分 | `:20` | 约 **270 万次**（每处差异须归入已同意的修复类别） |
+| C++ 核心 vs Java 正式版（oracle 差分） | `:107` | **255.7 万条 0 差异**；本会话 QUICK 复跑 **227,588 条 0 差异** |
+| 端到端样本 | `:21` + `samples/samples.csv` | **214 条/套**；4.0.17 全过；本会话在 4.1.7 与自建 4.1 包上 smoke 16/16、samples 214/214 |
+
+结论：`gl_date_delta` 的"对齐"是**业务 UDF 级别**的对账（Hive 原实现 ↔ Java 复刻 ↔ Java 正式版 ↔ C++ 内置），
+不是 Spark 内置函数级别的差分——Spark 侧没有对应的内置函数，因此 §5 把它单列为 `external_contract`。
