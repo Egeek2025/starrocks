@@ -1,0 +1,141 @@
+// Copyright 2021-present StarRocks, Inc. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package com.starrocks.connector.parser.spark;
+
+import com.starrocks.sql.ast.QueryStatement;
+import com.starrocks.sql.ast.SelectRelation;
+import com.starrocks.sql.ast.StatementBase;
+import com.starrocks.sql.ast.expression.AnalyticExpr;
+import com.starrocks.sql.ast.expression.BinaryPredicate;
+import com.starrocks.sql.ast.expression.CastExpr;
+import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.FunctionCallExpr;
+import com.starrocks.sql.ast.expression.IntLiteral;
+import com.starrocks.sql.ast.expression.SlotRef;
+import com.starrocks.type.FloatType;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Batch 1 of the Spark function alignment (design 2026-11-09 section 7): the rewrites that make the Spark
+ * adapter of the function above return the value of Spark, and the values that the old form returned.
+ */
+public class SparkFunctionAlignmentTest extends SparkTestBase {
+    @BeforeAll
+    public static void beforeClass() throws Exception {
+        SparkTestBase.beforeClass();
+    }
+
+    /** The expression of the first output column, after the analysis. */
+    private static Expr output(String sql) {
+        StatementBase statement = analyzeSuccess(sql);
+        SelectRelation relation = (SelectRelation) ((QueryStatement) statement).getQueryRelation();
+        return relation.getOutputExpression().get(0);
+    }
+
+    @Test
+    public void testCollectListAndCollectSetDropNull() throws Exception {
+        // Spark: collect_list over (1, NULL, 2) is [1,2]; the old array_agg_if(x, x IS NOT NULL) is
+        // [null, null, 2], because the _if combinator appends the rejected rows as NULL instead of skipping them
+        assertPlanContains("select collect_list(v1) from t0", "coalesce", "array_remove", "array_agg");
+        assertPlanNotContains("select collect_list(v1) from t0", "array_agg_if");
+        // Spark: collect_set has no duplicates and no NULL, and an empty or all NULL group is []
+        assertPlanContains("select collect_set(v1) from t0", "coalesce", "array_remove", "array_agg_distinct");
+        assertPlanNotContains("select collect_set(v1) from t0", "array_agg_if");
+        // FILTER (WHERE cond) becomes a CASE inside the aggregate (rendered as if(...) in the plan), the
+        // aggregate still drops the NULL rows
+        assertPlanContains("select collect_list(v1) filter (where v2 > 0) from t0", "array_agg", "if(");
+        assertPlanNotContains("select collect_list(v1) filter (where v2 > 0) from t0", "array_agg_if");
+        assertPlanContains("select collect_set(v1) filter (where v2 > 0) from t0", "array_agg_distinct", "if(");
+        assertPlanNotContains("select collect_set(v1) filter (where v2 > 0) from t0", "array_agg_if");
+    }
+
+    @Test
+    public void testSubstringIndexNullAndEmpty() throws Exception {
+        // the NULL test comes first: substring_index(NULL, '', 2) is NULL, not the empty string of the empty
+        // delimiter; the old form returned NULL there but lost the NULL of the string in other combinations
+        assertPlanContains("select substring_index(null, '', 2) from t0", "NULL");
+        // an empty delimiter and a zero count are the empty string in Spark, NULL in StarRocks
+        assertPlanContains("select substring_index('a.b.c', '', 2) from t0", "''");
+        assertPlanContains("select substring_index('a.b.c', '.', 0) from t0", "''");
+        // a negative count keeps the last parts, this already agrees with StarRocks
+        assertPlanContains("select substring_index(ta, '.', -1) from tall", "substring_index");
+    }
+
+    @Test
+    public void testLocateNullAndEmptyNeedle() throws Exception {
+        // Spark: locate('', 'abc', 1) is 1 (StarRocks returned 0), and any NULL argument is NULL
+        // (the old form returned 1 for locate('', NULL, 1))
+        assertPlanContains("select locate('', 'abc', 1) from t0", "1");
+        assertPlanNotContains("select locate('', 'abc', 1) from t0", "locate");
+        assertPlanContains("select locate('', null, 1) from t0", "NULL");
+        assertPlanContains("select locate(null, 'abc', 1) from t0", "NULL");
+        assertPlanContains("select locate('b', 'abc', null) from t0", "NULL");
+        // the two argument form already agrees, it is left as it is
+        assertPlanContains("select locate(ta, 'abc') from tall", "locate");
+        assertPlanNotContains("select locate(ta, 'abc') from tall", "if(");
+    }
+
+    @Test
+    public void testLagLeadOffsetZeroAndNegative() throws Exception {
+        // offset 0 is the current row: lag(x, 0, d) is x, and the old form was rejected by the analyzer
+        Assertions.assertTrue(output("select lag(v1, 0, v2) from t0") instanceof SlotRef);
+        Assertions.assertEquals("v1", ((SlotRef) output("select lag(v1, 0, v2) from t0")).getColumnName());
+        Assertions.assertTrue(output("select lead(v1, 0, v2) from t0") instanceof SlotRef);
+        assertPlanNotContains("select lag(v1, 0, v2) from t0", "LAG");
+        // a negative offset reverses the function; -1 is parsed as the multiplication -1 * 1. The default is
+        // a literal because StarRocks rejects a nullable non-literal default even when its type matches: the
+        // analyzer wraps it in a cast. The test focuses on the adapter, not on that limitation.
+        AnalyticExpr swapped = (AnalyticExpr) output(
+                "select lag(v1, -1, 0) over (partition by v3 order by v2) from t0");
+        Assertions.assertEquals("lead", swapped.getFnCall().getFunctionName());
+        Assertions.assertEquals(1L, ((IntLiteral) swapped.getFnCall().getChild(1)).getLongValue());
+        assertPlanContains("select lead(v1, -2, 0) over (partition by v3 order by v2) from t0", "LAG");
+        // IGNORE NULLS is kept on the rewritten call
+        AnalyticExpr ignoreNulls = (AnalyticExpr) output(
+                "select lag(v1, -1, 0) ignore nulls over (partition by v3 order by v2) from t0");
+        Assertions.assertTrue(ignoreNulls.getFnCall().getIgnoreNulls());
+    }
+
+    @Test
+    public void testNullifUnifiesOnlyTheComparison() throws Exception {
+        // Spark unifies the comparison only: nullif('1', 1.0) compares 1.0 = 1.0 and returns NULL, and
+        // nullif('1', 2.0) returns '1' with the type of the left argument; the old form returned '1' for both
+        // because it converted the left argument to the type of the right one
+        FunctionCallExpr equals = (FunctionCallExpr) output("select nullif('1', 1.0) from t0");
+        Assertions.assertEquals("if", equals.getFunctionName());
+        BinaryPredicate comparison = (BinaryPredicate) equals.getChild(0);
+        Assertions.assertTrue(comparison.getChild(0) instanceof CastExpr);
+        Assertions.assertTrue(comparison.getChild(1) instanceof CastExpr);
+        Assertions.assertEquals(FloatType.DOUBLE, comparison.getChild(0).getType());
+        Assertions.assertEquals(FloatType.DOUBLE, comparison.getChild(1).getType());
+        // the value keeps the type of the left argument (string), it is not converted to DOUBLE
+        Assertions.assertTrue(equals.getChild(2).getType().isStringType());
+        // strings and numbers that agree on the type keep a plain comparison
+        FunctionCallExpr plain = (FunctionCallExpr) output("select nullif(v1, v2) from t0");
+        Assertions.assertTrue(plain.getChild(0) instanceof BinaryPredicate);
+    }
+
+    @Test
+    public void testIfConditionMustBeBoolean() {
+        // Spark raises an analysis error, StarRocks converts the condition and runs the call
+        analyzeFail("select if(1, 'a', 'b') from t0", "BOOLEAN");
+        analyzeFail("select if('true', 'a', 'b') from t0", "BOOLEAN");
+        // NULL is a valid condition literal in Spark
+        analyzeSuccess("select if(null, 'a', 'b') from t0");
+        analyzeSuccess("select if(v1 > 0, 'a', 'b') from t0");
+    }
+}

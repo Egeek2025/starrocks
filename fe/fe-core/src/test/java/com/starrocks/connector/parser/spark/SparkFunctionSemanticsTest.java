@@ -14,6 +14,8 @@
 
 package com.starrocks.connector.parser.spark;
 
+import com.starrocks.connector.parser.spark.function.SparkFunctionCatalog;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -93,8 +95,14 @@ public class SparkFunctionSemanticsTest extends SparkTestBase {
         analyzeFail("select arrays_overlap(c2, c2) from test_array", "NULL");
         // the struct field names differ: 0, 1, ... in Spark, col1, col2, ... in StarRocks
         analyzeFail("select arrays_zip(c2, c2) from test_array", "col1");
-        // object and array values are compact JSON in Spark, pretty printed JSON in StarRocks
-        analyzeFail("select get_json_object(ta, '$.a') from tall", "compact JSON");
+    }
+
+    @Test
+    public void testGetJsonObjectIsPassedThrough() throws Exception {
+        // scalar values agree; a nested object or array is re-serialized with spaces in StarRocks, which is
+        // accepted and documented rather than rejecting a function called 162,458 times (plan item #20)
+        Assertions.assertFalse(SparkFunctionCatalog.isUnsupported("get_json_object"));
+        assertPlanContains("select get_json_object(ta, '$.a') from tall", "get_json_object");
     }
 
     @Test

@@ -24,6 +24,7 @@ import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.StringLiteral;
+import com.starrocks.type.FloatType;
 import com.starrocks.type.IntegerType;
 import com.starrocks.type.Type;
 
@@ -37,6 +38,7 @@ import static com.starrocks.connector.parser.spark.function.SparkExprs.constInt;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.fn;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.iff;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.lit;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.nul;
 
 /**
  * The analysis time part of the Spark function adapter (L2b): rewrites that depend on the type of the arguments,
@@ -87,6 +89,10 @@ public final class SparkFunctionRewriter {
                 return rewriteConcatWs(node, args);
             case "length":
                 return rewriteLength(node, args);
+            case "if":
+                return checkIfCondition(node, args);
+            case "nullif":
+                return rewriteNullif(node, args, ctx);
             case "round":
                 return rewriteRound(node, args);
             case "first":
@@ -186,6 +192,60 @@ public final class SparkFunctionRewriter {
             return false;
         }
         return replace(node, "char_length", args);
+    }
+
+    // Spark requires the condition of if() to be BOOLEAN; StarRocks accepts any type and converts it, so an
+    // integer or a string condition would silently select a branch. NULL is a valid condition in Spark.
+    private static boolean checkIfCondition(FunctionCallExpr node, List<Expr> args) {
+        if (args.size() != 3) {
+            return false;
+        }
+        Type condition = args.get(0).getType();
+        if (!condition.isBoolean() && !condition.isNull()) {
+            throw new SemanticException("The condition of if() must be BOOLEAN in the Spark dialect, got %s",
+                    condition.toSql());
+        }
+        return false;
+    }
+
+    // Spark unifies the type of nullif's arguments for the comparison only and keeps the type of the left
+    // argument for the result: nullif('1', 1.0) compares as 1.0 = 1.0 and returns NULL, nullif('1', 2.0)
+    // returns '1' with the type string. StarRocks converts the left argument to the common type instead.
+    private static boolean rewriteNullif(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() != 2) {
+            return false;
+        }
+        Expr left = args.get(0);
+        Expr comparison = nullifComparison(left, args.get(1), ctx);
+        // the left argument appears in the comparison and as the result, so the result is an independent copy
+        Expr otherwise = ctx.copyOf(left);
+        return replace(node, "if", Lists.newArrayList(comparison, nul(), otherwise));
+    }
+
+    /** The equality of nullif under the type unification of Spark; a string compared with a number is a DOUBLE. */
+    private static Expr nullifComparison(Expr left, Expr right, Context ctx) {
+        Type leftType = left.getType();
+        Type rightType = right.getType();
+        boolean stringAndNumber = !leftType.isNull() && !rightType.isNull()
+                && leftType.isStringType() != rightType.isStringType()
+                && (leftType.isNumericType() || rightType.isNumericType());
+        if (stringAndNumber) {
+            Expr leftDouble = cast(FloatType.DOUBLE, left);
+            Expr rightDouble = cast(FloatType.DOUBLE, right);
+            ctx.analyze(leftDouble);
+            ctx.analyze(rightDouble);
+            Expr comparison = cmp(BinaryType.EQ, leftDouble, rightDouble);
+            ctx.analyze(comparison);
+            return comparison;
+        }
+        Expr comparison = cmp(BinaryType.EQ, left, right);
+        try {
+            ctx.analyze(comparison);
+        } catch (SemanticException e) {
+            throw new SemanticException("nullif cannot compare %s with %s in the Spark dialect: "
+                    + "no common comparison type", leftType.toSql(), rightType.toSql());
+        }
+        return comparison;
     }
 
     // trap 16: round(DOUBLE) is a DOUBLE in Spark, a BIGINT in StarRocks; the two argument form is a DOUBLE

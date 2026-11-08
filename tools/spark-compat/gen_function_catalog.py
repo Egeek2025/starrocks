@@ -51,8 +51,6 @@ EXTRA = {
     "try_sum": "try_sum (NULL on overflow) is not supported",
     "zip_with": "zip_with pads the shorter array with NULL, array_map of two arrays does not",
     "monotonically_increasing_id": "monotonically_increasing_id is not supported",
-    "get_json_object": "get_json_object returns object and array values as compact JSON in Spark but as pretty "
-                       "printed JSON with spaces in StarRocks, so the returned text differs",
     "initcap": "initcap capitalizes only the first letter of a whitespace separated word in Spark, while StarRocks "
                "also capitalizes after '-' and '_'",
     "arrays_overlap": "arrays_overlap returns NULL in Spark when there is no common element and either array "
@@ -80,6 +78,10 @@ ACCEPTED_FALLTHROUGH = {
                        "StarRocks grammar, so it fails to parse instead of running with a different result",
     "percentile_disc": "Spark's ordered-set form percentile_disc(p) WITHIN GROUP (ORDER BY x) is not part of the "
                        "StarRocks grammar, so it fails to parse instead of running with a different result",
+    "get_json_object": "scalar values are the same in both dialects; a nested object or array value is re-serialized "
+                       "with spaces in StarRocks ({\"b\": 1}) where Spark keeps the original compact text ({\"b\":1}). "
+                       "The function is called 162,458 times, so it is passed through and the difference is "
+                       "documented instead of rejecting it",
 }
 
 # generators are translated by the query builder, never by a function rewrite

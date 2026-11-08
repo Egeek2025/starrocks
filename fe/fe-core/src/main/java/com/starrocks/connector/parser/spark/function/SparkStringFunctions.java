@@ -31,6 +31,7 @@ import java.util.Locale;
 
 import static com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.alias;
 import static com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.register;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.and;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.arith;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.cmp;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.constInt;
@@ -134,6 +135,30 @@ final class SparkStringFunctions {
             }
             Expr anyNull = or(or(isNull(c.copy(0)), isNull(c.copy(1))), isNull(c.copy(2)));
             return iff(anyNull, nul(), fn("split_part", c.arg(0), c.arg(1), c.arg(2)));
+        });
+        // substring_index returns NULL when any argument is NULL, and an empty string for an empty delimiter or a
+        // zero count; StarRocks returns NULL for the empty delimiter and for the zero count
+        register("substring_index", c -> {
+            if (c.size() != 3) {
+                return null;
+            }
+            Expr anyNull = or(or(isNull(c.copy(0)), isNull(c.copy(1))), isNull(c.copy(2)));
+            Expr emptyOrZero = or(cmp(BinaryType.EQ, c.copy(1), str("")),
+                    cmp(BinaryType.EQ, c.copy(2), lit(0)));
+            return iff(anyNull, nul(),
+                    iff(emptyOrZero, str(""), fn("substring_index", c.arg(0), c.arg(1), c.arg(2))));
+        });
+        // locate(sub, str) agrees in both dialects; with a position Spark returns 1 for an empty needle at a
+        // position of 1 or more and NULL for a NULL argument, while StarRocks returns 0 in both cases
+        register("locate", c -> {
+            if (c.size() != 3) {
+                return null;
+            }
+            Expr anyNull = or(or(isNull(c.copy(0)), isNull(c.copy(1))), isNull(c.copy(2)));
+            Expr emptyNeedle = and(cmp(BinaryType.EQ, c.copy(0), str("")),
+                    cmp(BinaryType.GE, c.copy(2), lit(1)));
+            return iff(anyNull, nul(),
+                    iff(emptyNeedle, lit(1), fn("locate", c.arg(0), c.arg(1), c.arg(2))));
         });
         register("bit_length", c -> c.size() == 1
                 ? arith(ArithmeticExpr.Operator.MULTIPLY,

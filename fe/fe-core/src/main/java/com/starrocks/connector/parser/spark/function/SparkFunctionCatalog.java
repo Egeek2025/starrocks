@@ -116,9 +116,6 @@ public final class SparkFunctionCatalog {
                 "from_json needs a schema string converted to a struct type");
         put(map, "from_xml",
                 "no StarRocks equivalent yet (skip)");
-        put(map, "get_json_object",
-                "get_json_object returns object and array values as compact JSON in Spark but as pretty printed JSON "
-                        + "with spaces in StarRocks, so the returned text differs");
         put(map, "hash",
                 "hash() is Murmur3 with seed 42 in Spark, the StarRocks hash functions use other seeds and type "
                         + "rules, so the values differ");

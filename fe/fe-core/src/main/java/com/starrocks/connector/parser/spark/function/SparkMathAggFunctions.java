@@ -25,7 +25,6 @@ import com.starrocks.sql.ast.expression.CaseWhenClause;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FloatLiteral;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
-import com.starrocks.sql.ast.expression.FunctionParams;
 import com.starrocks.sql.ast.expression.InformationFunction;
 import com.starrocks.sql.ast.expression.IsNullPredicate;
 import com.starrocks.type.FloatType;
@@ -40,6 +39,7 @@ import static com.starrocks.connector.parser.spark.function.SparkExprs.bool;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.caseWhen;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.cast;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.cmp;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.constInt;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.fn;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.iff;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.isNotNull;
@@ -217,6 +217,10 @@ final class SparkMathAggFunctions {
         register("regr_avgy", c -> c.size() == 2 ? fn("avg", iff(
                 SparkExprs.and(isNotNull(c.arg(0)), isNotNull(c.arg(1))), c.copy(0), nul())) : null);
 
+        // lag/lead tolerate the offset 0 and a negative offset in Spark, StarRocks requires a positive constant
+        register("lag", SparkMathAggFunctions::offsetWindow);
+        register("lead", SparkMathAggFunctions::offsetWindow);
+
         // first/last/first_value/last_value: an aggregate or a window function, which the call does not say until
         // the analyzer sees the OVER clause. The ignore-nulls argument becomes the flag the window function uses.
         for (String name : new String[] {"first", "last", "first_value", "last_value"}) {
@@ -232,6 +236,36 @@ final class SparkMathAggFunctions {
                 return null;
             });
         }
+    }
+
+    /**
+     * lag/lead with a literal integer offset: offset 0 is the current row, and a negative offset is the other
+     * function with the positive offset. A positive or non-literal offset is left as it is: the starrocks
+     * analyzer rejects a non-literal offset, as Spark also needs a literal.
+     *
+     * <p>A negative offset is parsed as the multiplication {@code -1 * k}, see {@link SparkExprs#constInt}.
+     */
+    private static Expr offsetWindow(Call c) {
+        if (c.size() < 2 || c.size() > 3) {
+            return null;
+        }
+        Long offset = constInt(c.arg(1));
+        if (offset == null || offset > 0) {
+            return null;
+        }
+        if (offset == 0) {
+            // the current row, the default value and IGNORE NULLS do not change it
+            return c.arg(0);
+        }
+        List<Expr> args = new ArrayList<>();
+        args.add(c.arg(0));
+        args.add(lit(-offset));
+        if (c.size() == 3) {
+            args.add(c.arg(2));
+        }
+        FunctionCallExpr call = fn(c.name().equals("lag") ? "lead" : "lag", args);
+        call.setIgnoreNulls(c.raw().getIgnoreNulls());
+        return call;
     }
 
     private static Expr boolAnd(Call c) {
@@ -257,19 +291,32 @@ final class SparkMathAggFunctions {
         if (c.size() != 1) {
             return c.unsupported(c.name() + " expects exactly one argument");
         }
-        boolean distinctValues = distinct || c.isDistinct();
-        String name = (distinctValues ? "array_agg_distinct" : "array_agg") + "_if";
-        return new FunctionCallExpr(name, new FunctionParams(false, Lists.newArrayList(c.arg(0), isNotNull(c.copy(0)))),
-                c.pos());
+        return collectResult(c, c.arg(0), distinct || c.isDistinct());
     }
 
     private static Expr collectIf(Call c, boolean distinct) {
         if (c.size() != 2) {
             return c.unsupported(c.name() + " expects an argument and a filter");
         }
-        String name = (distinct || c.isDistinct() ? "array_agg_distinct" : "array_agg") + "_if";
-        Expr condition = SparkExprs.and(c.arg(1), isNotNull(c.copy(0)));
-        return new FunctionCallExpr(name, new FunctionParams(false, Lists.newArrayList(c.arg(0), condition)), c.pos());
+        // FILTER (WHERE cond) keeps the rows the condition accepts. The _if combinator cannot skip a row: the
+        // rows it rejects are appended as NULL (array_agg_if(x, x > 1) is [null, null, 2]), so the condition
+        // becomes a CASE whose ELSE is NULL and the NULL elements are removed afterwards.
+        return collectResult(c, caseWhen(c.arg(1), c.arg(0), nul()), distinct || c.isDistinct());
+    }
+
+    /**
+     * Spark drops NULL from collect_list/collect_set and returns an empty array for an empty group (an empty
+     * input, or a group whose values are all NULL). StarRocks' array_agg keeps NULL and returns NULL for an
+     * empty group, so the NULL elements are removed and the NULL result becomes an empty array.
+     *
+     * <p>The empty array literal {@code []} is untyped at parse time; the analyzer gives it the element type
+     * of the array_remove result in the coalesce (the plan prints it as {@code CAST([] AS ARRAY<...>)}).
+     * (Batch 1 transition; a dedicated aggregate in Batch 2 replaces this rewrite.)
+     */
+    private static Expr collectResult(Call c, Expr value, boolean distinct) {
+        FunctionCallExpr agg = fn(distinct ? "array_agg_distinct" : "array_agg", value);
+        Expr withoutNull = fn("array_remove", agg, nul());
+        return fn("coalesce", withoutNull, new ArrayExpr(null, new ArrayList<>()));
     }
 
     private static void registerRuntimeConcepts() {
