@@ -330,3 +330,42 @@ Batch 1（FE-only）已实现并合并到 `feature/spark-sql-dialect-4.1`：
 **已知限制（写入 §10 风险）**：带 `OVER` 的 `lag(x,0)` / `lead(x,0)` 仍落入"offset 必须是常量正整数"的分析错误——改写需要保持 `FunctionCallExpr` 才能带窗口，当前实现只能覆盖非窗口形式。后续小修应给出明确的方言错误信息（而不是让用户以为语法错误），或在 FE 侧用等价窗口函数表达。
 
 `function_status.csv` 已同步：`aligned` 92、`accept_documented` 8、`rewrite` 1（仅 `cast` 列数据）、`external_contract` 14、`reject` 6、`pending_audit` 10。
+
+## 15. 业务 UDF 别名实施结果（2026-11-09）
+
+用户决定：`decode/nvl/to_char/to_date/date_delta` 保持短名并映射到 `gl_` 实现（全方言可用）；`gl_now` 保持 Java UDF，短名 `now` 不提供。
+
+| 短名 | gl_ 实现 | 实现方式 | 提交 |
+|---|---|---|---|
+| `decode` | `gl_decode` | 新增 C++ 变参 `(VARCHAR,...)`（fn_id 400007），短名为别名条目 400008 | `88dc97ed209` |
+| `date_delta` | `gl_date_delta` | BE 别名条目 400009，指向 `gl_date_delta` 同一组符号 | `88dc97ed209` |
+| `nvl` | `gl_nvl`（映射到 `ifnull`） | FE 全方言别名，保持返回类型 | `6e1c4ca3815` |
+| `to_char` | `gl_to_char`（→ `date_format`） | FE 别名 + Oracle 掩码→MySQL 掩码翻译；默认掩码按 Oracle `DD-MON-YY` | `6e1c4ca3815` |
+| `to_date` | `gl_to_date`（2 参 → `str_to_date`） | FE 别名 + Oracle 掩码翻译；1 参沿用现有 `to_date` | `6e1c4ca3815` |
+| `now` | `gl_now` | 保持 Java UDF（BE JVM 时区），短名不提供 | — |
+
+**Spark 方言的特殊处理**（`a8c3f6ae4ed` 修正）：普通 `to_date(s,'yyyy-MM-dd')` 继续走 Spark 的 Java 模式规则，普通 `to_char` 继续拒绝；只有 `gl_to_date`/`gl_to_char`/`gl_nvl`/`nvl` 走 Oracle/别名路径。
+
+**必要的 FE 配套**（`b504e91ef24`）：把 `gl_decode`/`decode`/`date_delta` 加入 `FunctionSet.notAlwaysNullResultWithNullParamFunctions`，否则常量 NULL 会被提前折叠成 NULL（`decode(NULL,NULL,'x')` 会返回 NULL）或吞掉 `date_delta` 的参数错误。
+
+**验证**（重编 FE/BE + 自建 4.1 集群）：
+
+| 用例 | 结果 |
+|---|---|
+| `decode('a','a','x','b','y')` / `('c','a','x','y')` / `('c','a','x')` | `x` / `y` / NULL ✅ |
+| `decode(NULL,NULL,'x')` | `x`（NULL 与 NULL 视为相等）✅ |
+| `gl_decode(...)` | 与 `decode` 相同 ✅ |
+| `date_delta('20190417','d=+1')` | `20190418`，与 `gl_date_delta` 相同 ✅ |
+| `date_delta('20190417','+1',NULL)` | 报参数错误（未被折叠吞掉）✅ |
+| `nvl(NULL,1)` / `nvl(1,2)` | `1` / `1`（保持数值类型）✅ |
+| `to_char('2019-04-17')` / `('...','YYYY-MM-DD')` | `17-Apr-19` / `2019-04-17` ✅ |
+| `to_date('2019-04-17','YYYY-MM-DD')` | `2019-04-17` ✅ |
+| `gl_to_date` / `gl_to_char` | 同上 ✅ |
+| `to_date('2019-04-17')`（1 参） | 行为不变 ✅ |
+| `to_char(...,'FMYYYY')` | 显式拒绝（不支持的 Oracle 元素）✅ |
+| Spark：`to_date('2019-04-17','yyyy-MM-dd')` | Spark Java 模式路径，`2019-04-17` ✅ |
+| Spark：`to_char('2019-04-17')` | 仍然拒绝（Spark 语义）✅ |
+| Spark：`gl_to_date('2019-04-17','YYYY-MM-DD')` | Oracle 别名路径，`2019-04-17` ✅ |
+| Spark：`nvl(NULL,1)` | `1` ✅ |
+
+合并回归：`Spark*Test,Trino*Test,ParserTest,BusinessUdfAliasTest,OracleDateFormatTest` **566 个用例全绿**。

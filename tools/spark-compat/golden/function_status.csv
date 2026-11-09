@@ -10,7 +10,7 @@ max,builtin,755685,yes,aligned,none,-,measured,pass-through
 concat,builtin,559997,yes,aligned,none,-,code,analysis rewrite exists
 trim,builtin,464578,yes,aligned,none,-,code,rewrite rule exists
 row_number,builtin,450329,yes,aligned,none,-,measured,pass-through
-nvl,builtin,438416,yes,aligned,none,-,measured,alias->ifnull
+nvl,builtin,438416,yes,aligned,fe,1,measured,"dialect-independent alias -> ifnull, return type preserved"
 length,builtin,389527,yes,aligned,none,-,code,analysis rewrite exists
 round,builtin,331141,yes,aligned,none,-,code,analysis rewrite exists
 regexp_replace,builtin,329640,yes,aligned,none,-,measured,rewrite $n -> \n; non-constant pattern accepted (top20 exception)
@@ -27,14 +27,14 @@ collect_set,builtin,113331,no,aligned,fe,1,measured,"Batch1 implemented: coalesc
 translate,builtin,112878,no,aligned,none,-,measured,pass-through
 md5,builtin,88454,no,aligned,none,-,measured,pass-through
 floor,builtin,87601,no,aligned,none,-,code,rewrite rule exists
-to_date,builtin,72749,no,aligned,none,-,code,rewrite rule exists
+to_date,builtin,72749,no,aligned,fe,1,measured,1-arg unchanged; 2-arg Oracle mask alias -> str_to_date in the default dialect; Spark dialect keeps its Java-pattern rule
 add_months,builtin,65418,no,aligned,none,-,code,rewrite rule exists
 collect_list,builtin,62846,no,aligned,fe,1,measured,"Batch1 implemented: coalesce(array_remove(array_agg(x),NULL),[]); Batch2 spark_collect_list planned"
 lpad,builtin,62556,no,aligned,none,-,code,rewrite rule exists
 gl_date_diff,udf,58643,no,external_contract,none,-,measured,business UDF; deployment contract only
 gl_date_last,udf,45402,no,external_contract,none,-,measured,business UDF; deployment contract only
 date_format,builtin,42048,no,aligned,none,-,code,rewrite rule exists
-date_delta,udf,39326,no,external_contract,none,-,measured,business alias of the same GlDateDelta class; register as GLOBAL if unqualified calls are needed
+date_delta,udf,39326,no,aligned,fe+be,1,measured,BE alias entry 400009 of gl_date_delta (same symbols)
 instr,builtin,38878,no,aligned,none,-,measured,pass-through
 sort_array,builtin,28824,no,aligned,none,-,code,rewrite rule exists
 months_between,builtin,28040,no,reject,none,-,measured,31-day month rule not representable; keep rejection
@@ -58,7 +58,7 @@ str_to_map,builtin,8175,no,aligned,none,-,code,rewrite rule exists
 trunc,builtin,8053,no,aligned,none,-,code,rewrite rule exists
 get,builtin,7800,no,pending_audit,none,-,none,UDF-kind builtin name; differential probe required (Q32 option A)
 percentile_approx,builtin,7655,no,aligned,none,-,code,rewrite rule exists
-now,builtin,7435,no,pending_audit,none,-,none,UDF-kind builtin name; differential probe required (Q32 option A)
+now,builtin,7435,no,pending_audit,none,-,none,builtin-name row; the probe is still required (Spark/Hive now vs StarRocks now). gl_now stays a Java UDF and the short name now is not aliased (decision 2026-11-09)
 gl_date_format,udf,6835,no,external_contract,none,-,measured,business UDF; deployment contract only
 nullif,builtin,6524,no,aligned,fe,1,measured,"Batch1 implemented: comparison unified, left value/type kept"
 ceil,builtin,6518,no,aligned,none,-,code,rewrite rule exists
@@ -74,7 +74,7 @@ encode,builtin,4494,no,reject,none,-,code,in rejection catalog (Spark semantics 
 lower,builtin,4493,no,aligned,none,-,measured,pass-through
 least,builtin,4386,no,aligned,none,-,code,rewrite rule exists
 fuzzy_match,udf,4263,no,external_contract,none,-,measured,business UDF; deployment contract only
-decode,builtin,3377,no,aligned,none,-,code,rewrite rule exists
+decode,builtin,3377,no,aligned,fe+be,1,measured,"native gl_decode (400007) + short alias decode (400008); Oracle DECODE, NULL matches NULL, arity<3 error"
 percentile_cont,builtin,3236,no,pending_audit,none,-,none,UDF-kind builtin name; differential probe required (Q32 option A)
 gl_uber_h3,udf,3086,no,external_contract,none,-,measured,business UDF; deployment contract only
 percentile,builtin,3072,no,aligned,none,-,code,rewrite rule exists
