@@ -2265,6 +2265,130 @@ TEST_F(AggregateTest, test_array_aggV2) {
     }
 }
 
+TEST_F(AggregateTest, test_spark_collect_list_and_set) {
+    auto int_type = TypeDescriptor::from_logical_type(TYPE_INT);
+    auto return_type = TypeDescriptor::from_logical_type(TYPE_ARRAY);
+    return_type.children.emplace_back(int_type);
+    auto array_int_type = TypeDescriptor::from_logical_type(TYPE_ARRAY);
+    array_int_type.children.emplace_back(LogicalType::TYPE_INT);
+    std::unique_ptr<RuntimeState> runtime_state = std::make_unique<RuntimeState>();
+
+    // Run one aggregate over the input column and return the finalized array column.
+    auto run = [&](const std::string& name, bool is_distinct, const Column* input, size_t size) {
+        std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+                std::vector<TypeDescriptor>{int_type}, return_type));
+        ctx->set_runtime_state(runtime_state.get());
+        ctx->set_is_distinct(is_distinct);
+        const AggregateFunction* func = get_aggregate_function(name, TYPE_INT, TYPE_ARRAY, false);
+        auto state = ManagedAggrState::create(ctx.get(), func);
+        if (size > 0) {
+            func->update_batch_single_state(ctx.get(), size, &input, state->state());
+        }
+        MutableColumnPtr result = ColumnHelper::create_column(return_type, false);
+        func->finalize_to_column(ctx.get(), state->state(), result.get());
+        return result;
+    };
+
+    // 1, NULL, 2 -> [1,2], the NULL value is dropped in one pass.
+    {
+        MutableColumnPtr input = ColumnHelper::create_column(int_type, true);
+        input->append_datum(Datum(int32_t{1}));
+        input->append_datum(Datum());
+        input->append_datum(Datum(int32_t{2}));
+        ASSERT_EQ(run("spark_collect_list", false, input.get(), input->size())->debug_string(), "[[1,2]]");
+        ASSERT_EQ(run("spark_collect_set", true, input.get(), input->size())->debug_string(), "[[1,2]]");
+    }
+
+    // An all-NULL group and an empty (zero row) group both produce an empty array, not NULL.
+    {
+        MutableColumnPtr input = ColumnHelper::create_column(int_type, true);
+        input->append_datum(Datum());
+        input->append_datum(Datum());
+        ASSERT_EQ(run("spark_collect_list", false, input.get(), input->size())->debug_string(), "[[]]");
+        ASSERT_EQ(run("spark_collect_set", true, input.get(), input->size())->debug_string(), "[[]]");
+    }
+    {
+        MutableColumnPtr input = ColumnHelper::create_column(int_type, true);
+        ASSERT_EQ(run("spark_collect_list", false, input.get(), input->size())->debug_string(), "[[]]");
+        ASSERT_EQ(run("spark_collect_set", true, input.get(), input->size())->debug_string(), "[[]]");
+    }
+
+    // A constant NULL column produces an empty array too.
+    {
+        MutableColumnPtr input = ColumnHelper::create_const_null_column(3);
+        ASSERT_EQ(run("spark_collect_list", false, input.get(), input->size())->debug_string(), "[[]]");
+    }
+
+    // collect_set removes duplicates as well as NULL values.
+    {
+        MutableColumnPtr input = ColumnHelper::create_column(int_type, true);
+        input->append_datum(Datum(int32_t{1}));
+        input->append_datum(Datum(int32_t{2}));
+        input->append_datum(Datum());
+        input->append_datum(Datum(int32_t{2}));
+        input->append_datum(Datum(int32_t{1}));
+        ASSERT_EQ(run("spark_collect_list", false, input.get(), input->size())->debug_string(), "[[1,2,2,1]]");
+        ASSERT_EQ(run("spark_collect_set", true, input.get(), input->size())->debug_string(), "[[1,2]]");
+    }
+
+    // The intermediate state (struct<array<T>>) keeps no NULL values and can be merged.
+    {
+        std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+                std::vector<TypeDescriptor>{int_type}, return_type));
+        ctx->set_runtime_state(runtime_state.get());
+        const AggregateFunction* func = get_aggregate_function("spark_collect_list", TYPE_INT, TYPE_ARRAY, false);
+        auto state = ManagedAggrState::create(ctx.get(), func);
+
+        MutableColumnPtr input = ColumnHelper::create_column(int_type, true);
+        input->append_datum(Datum(int32_t{1}));
+        input->append_datum(Datum());
+        input->append_datum(Datum(int32_t{2}));
+        const Column* raw_input = input.get();
+        func->update_batch_single_state(ctx.get(), input->size(), &raw_input, state->state());
+
+        TypeDescriptor struct_type;
+        struct_type.type = LogicalType::TYPE_STRUCT;
+        struct_type.children.emplace_back(array_int_type);
+        struct_type.field_names.emplace_back("col");
+        MutableColumnPtr struct_col = ColumnHelper::create_column(struct_type, true);
+        func->serialize_to_column(ctx.get(), state->state(), struct_col.get());
+        ASSERT_EQ(struct_col->debug_string(), "[{col:[1,2]}]");
+
+        auto merged = ManagedAggrState::create(ctx.get(), func);
+        func->merge_batch_single_state(ctx.get(), merged->state(), struct_col.get(), 0, struct_col->size());
+        MutableColumnPtr result = ColumnHelper::create_column(return_type, false);
+        func->finalize_to_column(ctx.get(), merged->state(), result.get());
+        ASSERT_EQ(result->debug_string(), "[[1,2]]");
+    }
+
+    // Complex element type: array<int> input, NULL arrays are still dropped.
+    {
+        MutableColumnPtr input = ColumnHelper::create_column(array_int_type, true);
+        Datum first;
+        first.set_array({Datum(int32_t{1}), Datum(int32_t{2})});
+        input->append_datum(first);
+        input->append_datum(Datum());
+        Datum second;
+        second.set_array({Datum(int32_t{3})});
+        input->append_datum(second);
+
+        std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+                std::vector<TypeDescriptor>{array_int_type}, return_type));
+        ctx->set_runtime_state(runtime_state.get());
+        const AggregateFunction* func = get_aggregate_function("spark_collect_list", TYPE_ARRAY, TYPE_ARRAY, false);
+        auto state = ManagedAggrState::create(ctx.get(), func);
+        const Column* raw_input = input.get();
+        func->update_batch_single_state(ctx.get(), input->size(), &raw_input, state->state());
+
+        TypeDescriptor array_array_int_type;
+        array_array_int_type.type = LogicalType::TYPE_ARRAY;
+        array_array_int_type.children.emplace_back(array_int_type);
+        MutableColumnPtr result = ColumnHelper::create_column(array_array_int_type, false);
+        func->finalize_to_column(ctx.get(), state->state(), result.get());
+        ASSERT_EQ(result->debug_string(), "[[[1,2],[3]]]");
+    }
+}
+
 TEST_F(AggregateTest, test_group_concatV2) {
     std::vector<TypeDescriptor> arg_types = {TypeDescriptor::from_logical_type(TYPE_VARCHAR),
                                              TypeDescriptor::from_logical_type(TYPE_VARCHAR),

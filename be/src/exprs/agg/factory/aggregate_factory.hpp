@@ -120,6 +120,12 @@ public:
         return new ArrayAggAggregateFunctionV2<ArrayAggState>();
     }
 
+    // Spark collect_list/collect_set: drop NULL values and always return an array.
+    template <typename ArrayAggState, bool IsSet>
+    static AggregateFunctionPtr MakeSparkCollectAggregateFunctionV2() {
+        return new ArrayAggAggregateFunctionV2<ArrayAggState, /*SkipNull=*/true, IsSet>();
+    }
+
     static AggregateFunctionPtr MakeGroupConcatAggregateFunctionV2() { return new GroupConcatAggregateFunctionV2(); }
 
     static auto MakeMannWhitneyUTestAggregateFunction() { return new MannWhitneyUTestAggregateFunction(); }

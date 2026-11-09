@@ -48,19 +48,19 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
 
     @Test
     public void testCollectListAndCollectSetDropNull() throws Exception {
-        // Spark: collect_list over (1, NULL, 2) is [1,2]; the old array_agg_if(x, x IS NOT NULL) is
-        // [null, null, 2], because the _if combinator appends the rejected rows as NULL instead of skipping them
-        assertPlanContains("select collect_list(v1) from t0", "coalesce", "array_remove", "array_agg");
-        assertPlanNotContains("select collect_list(v1) from t0", "array_agg_if");
+        // Spark: collect_list over (1, NULL, 2) is [1,2]; the native aggregate drops NULL in one pass, so the
+        // old array_remove/coalesce emulation and the array_agg_if combinator are both gone
+        assertPlanContains("select collect_list(v1) from t0", "spark_collect_list");
+        assertPlanNotContains("select collect_list(v1) from t0", "array_agg", "array_remove", "coalesce");
         // Spark: collect_set has no duplicates and no NULL, and an empty or all NULL group is []
-        assertPlanContains("select collect_set(v1) from t0", "coalesce", "array_remove", "array_agg_distinct");
-        assertPlanNotContains("select collect_set(v1) from t0", "array_agg_if");
+        assertPlanContains("select collect_set(v1) from t0", "spark_collect_set");
+        assertPlanNotContains("select collect_set(v1) from t0", "array_agg", "array_remove", "coalesce");
         // FILTER (WHERE cond) becomes a CASE inside the aggregate (rendered as if(...) in the plan), the
         // aggregate still drops the NULL rows
-        assertPlanContains("select collect_list(v1) filter (where v2 > 0) from t0", "array_agg", "if(");
-        assertPlanNotContains("select collect_list(v1) filter (where v2 > 0) from t0", "array_agg_if");
-        assertPlanContains("select collect_set(v1) filter (where v2 > 0) from t0", "array_agg_distinct", "if(");
-        assertPlanNotContains("select collect_set(v1) filter (where v2 > 0) from t0", "array_agg_if");
+        assertPlanContains("select collect_list(v1) filter (where v2 > 0) from t0", "spark_collect_list", "if(");
+        assertPlanNotContains("select collect_list(v1) filter (where v2 > 0) from t0", "array_agg");
+        assertPlanContains("select collect_set(v1) filter (where v2 > 0) from t0", "spark_collect_set", "if(");
+        assertPlanNotContains("select collect_set(v1) filter (where v2 > 0) from t0", "array_agg");
     }
 
     @Test

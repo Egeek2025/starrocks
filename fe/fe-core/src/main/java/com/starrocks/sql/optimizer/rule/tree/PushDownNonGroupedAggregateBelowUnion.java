@@ -84,6 +84,7 @@ public class PushDownNonGroupedAggregateBelowUnion implements TreeRewriteRule {
     private static final Set<String> NON_PUSH_DOWN_AGGREGATE_FUNCTIONS = Sets.newHashSet(
             FunctionSet.GROUP_CONCAT, FunctionSet.ARRAY_AGG,
             FunctionSet.ARRAY_AGG_DISTINCT, FunctionSet.ARRAY_UNIQUE_AGG,
+            FunctionSet.SPARK_COLLECT_LIST, FunctionSet.SPARK_COLLECT_SET,
             FunctionSet.MULTI_DISTINCT_COUNT, FunctionSet.MULTI_DISTINCT_SUM,
             FunctionSet.FUSED_MULTI_DISTINCT_COUNT, FunctionSet.FUSED_MULTI_DISTINCT_COUNT_SUM,
             FunctionSet.FUSED_MULTI_DISTINCT_COUNT_AVG, FunctionSet.FUSED_MULTI_DISTINCT_COUNT_SUM_AVG);

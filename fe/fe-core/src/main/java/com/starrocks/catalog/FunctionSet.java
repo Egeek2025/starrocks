@@ -400,6 +400,9 @@ public class FunctionSet {
     public static final String ARRAY_AGG = "array_agg";
     public static final String ARRAY_AGG_DISTINCT = "array_agg_distinct";
     public static final String ARRAY_UNIQUE_AGG = "array_unique_agg";
+    // Spark collect_list/collect_set: native one-pass aggregates behind the Spark dialect rewriting.
+    public static final String SPARK_COLLECT_LIST = "spark_collect_list";
+    public static final String SPARK_COLLECT_SET = "spark_collect_set";
     public static final String ARRAY_CONCAT = "array_concat";
     public static final String ARRAY_DIFFERENCE = "array_difference";
     public static final String ARRAY_INTERSECT = "array_intersect";
@@ -1307,6 +1310,15 @@ public class FunctionSet {
         addBuiltin(AggregateFunction.createBuiltin(ARRAY_AGG,
                 Lists.newArrayList(AnyElementType.ANY_ELEMENT), AnyArrayType.ANY_ARRAY, AnyStructType.ANY_STRUCT, true,
                 true, true, false));
+
+        // Spark collect_list/collect_set: NULL inputs are dropped and the result is never NULL, an empty or
+        // all-NULL group yields an empty array.
+        addBuiltin(AggregateFunction.createBuiltin(SPARK_COLLECT_LIST,
+                Lists.newArrayList(AnyElementType.ANY_ELEMENT), AnyArrayType.ANY_ARRAY, AnyStructType.ANY_STRUCT, true,
+                true, true, true));
+        addBuiltin(AggregateFunction.createBuiltin(SPARK_COLLECT_SET,
+                Lists.newArrayList(AnyElementType.ANY_ELEMENT), AnyArrayType.ANY_ARRAY, AnyStructType.ANY_STRUCT, true,
+                true, true, true));
 
         addBuiltin(AggregateFunction.createBuiltin(GROUP_CONCAT,
                 Lists.newArrayList(AnyElementType.ANY_ELEMENT), VarcharType.VARCHAR, AnyStructType.ANY_STRUCT, true,

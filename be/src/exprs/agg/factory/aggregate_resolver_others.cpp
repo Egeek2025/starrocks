@@ -115,6 +115,22 @@ void AggregateFuncResolver::register_others() {
                                 AggregateFactory::MakeArrayAggAggregateFunctionV2<ArrayAggAggregateStateV2>());
     add_general_window_mapping_notnull("array_agg2",
                                        AggregateFactory::MakeArrayAggAggregateFunctionV2<ArrayAggWindowStateV2>());
+
+    // Spark collect_list/collect_set: NULL values are dropped and an empty or all-NULL group returns an empty
+    // array. They use the same V2 (struct of arrays) intermediate representation as array_agg2, so they support
+    // scalar and complex argument types as well as the window form.
+    add_general_mapping_notnull(
+            "spark_collect_list", false,
+            AggregateFactory::MakeSparkCollectAggregateFunctionV2<ArrayAggAggregateStateV2, false>());
+    add_general_window_mapping_notnull(
+            "spark_collect_list",
+            AggregateFactory::MakeSparkCollectAggregateFunctionV2<ArrayAggWindowStateV2, false>());
+    add_general_mapping_notnull(
+            "spark_collect_set", false,
+            AggregateFactory::MakeSparkCollectAggregateFunctionV2<ArrayAggAggregateStateV2, true>());
+    add_general_window_mapping_notnull(
+            "spark_collect_set",
+            AggregateFactory::MakeSparkCollectAggregateFunctionV2<ArrayAggWindowStateV2, true>());
     add_general_mapping_notnull("group_concat2", false, AggregateFactory::MakeGroupConcatAggregateFunctionV2());
 
     add_general_mapping_notnull("dict_merge", false, AggregateFactory::MakeDictMergeAggregateFunction());

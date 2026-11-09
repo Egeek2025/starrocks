@@ -278,7 +278,7 @@ final class SparkMathAggFunctions {
     }
 
     private static void registerCollectingAggregates() {
-        // trap 6: collect_list/collect_set drop NULL, array_agg keeps it
+        // trap 6: Spark's collect_list/collect_set/array_agg all drop NULL inputs
         register("collect_list", c -> collect(c, false));
         register("array_agg", c -> collect(c, false));
         register("collect_set", c -> collect(c, true));
@@ -298,25 +298,19 @@ final class SparkMathAggFunctions {
         if (c.size() != 2) {
             return c.unsupported(c.name() + " expects an argument and a filter");
         }
-        // FILTER (WHERE cond) keeps the rows the condition accepts. The _if combinator cannot skip a row: the
-        // rows it rejects are appended as NULL (array_agg_if(x, x > 1) is [null, null, 2]), so the condition
-        // becomes a CASE whose ELSE is NULL and the NULL elements are removed afterwards.
+        // FILTER (WHERE cond) keeps the rows the condition accepts. The condition becomes a CASE whose ELSE is
+        // NULL; spark_collect_list/spark_collect_set drop NULL inputs, so the rejected rows disappear.
         return collectResult(c, caseWhen(c.arg(1), c.arg(0), nul()), distinct || c.isDistinct());
     }
 
     /**
      * Spark drops NULL from collect_list/collect_set and returns an empty array for an empty group (an empty
-     * input, or a group whose values are all NULL). StarRocks' array_agg keeps NULL and returns NULL for an
-     * empty group, so the NULL elements are removed and the NULL result becomes an empty array.
-     *
-     * <p>The empty array literal {@code []} is untyped at parse time; the analyzer gives it the element type
-     * of the array_remove result in the coalesce (the plan prints it as {@code CAST([] AS ARRAY<...>)}).
-     * (Batch 1 transition; a dedicated aggregate in Batch 2 replaces this rewrite.)
+     * input, or a group whose values are all NULL). Both behaviours are implemented natively by the
+     * spark_collect_list/spark_collect_set aggregates, so a single aggregate call is enough: one pass over the
+     * input, no array_remove pass and no coalesce around the result.
      */
     private static Expr collectResult(Call c, Expr value, boolean distinct) {
-        FunctionCallExpr agg = fn(distinct ? "array_agg_distinct" : "array_agg", value);
-        Expr withoutNull = fn("array_remove", agg, nul());
-        return fn("coalesce", withoutNull, new ArrayExpr(null, new ArrayList<>()));
+        return fn(distinct ? "spark_collect_set" : "spark_collect_list", value);
     }
 
     private static void registerRuntimeConcepts() {

@@ -1,0 +1,96 @@
+-- name: test_spark_collect
+set sql_dialect = 'spark';
+-- result:
+-- !result
+
+CREATE TABLE t0 (
+  id INT,
+  v1 INT NULL,
+  v2 INT NULL
+) ENGINE=OLAP
+PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO t0 VALUES (1, 1, 0), (2, NULL, 0), (3, 2, 0), (4, 2, 1), (5, NULL, 1), (6, 3, 1);
+-- result:
+-- !result
+
+-- collect_list drops the NULL values (array_sort makes the order deterministic)
+select array_sort(collect_list(v1)) from t0;
+-- result:
+[1,2,2,3]
+-- !result
+
+-- collect_set drops the NULL values and the duplicates; the element order is undefined
+select array_sort(collect_set(v1)) from t0;
+-- result:
+[1,2,3]
+-- !result
+
+-- FILTER (WHERE ...) rejects rows by aggregating a CASE that yields NULL for them
+select array_sort(collect_list(v1) filter (where v1 > 1)) from t0;
+-- result:
+[2,2,3]
+-- !result
+select array_sort(collect_set(v1) filter (where v1 > 1)) from t0;
+-- result:
+[2,3]
+-- !result
+
+-- an empty input and a group whose values are all NULL both return []
+select array_sort(collect_list(v1)) from t0 where 1 = 0;
+-- result:
+[]
+-- !result
+select array_sort(collect_set(v1)) from t0 where v1 is null;
+-- result:
+[]
+-- !result
+
+-- group by and window forms
+select v2, array_sort(collect_list(v1)) from t0 group by v2 order by v2;
+-- result:
+0	[1,2]
+1	[2,3]
+-- !result
+select id, array_sort(collect_list(v1) over (partition by v2)) from t0 order by id;
+-- result:
+1	[1,2]
+2	[1,2]
+3	[1,2]
+4	[2,3]
+5	[2,3]
+6	[2,3]
+-- !result
+
+-- decimal argument keeps the element type of the input
+select array_sort(collect_list(cast(v1 as decimal(10, 2)))) from t0 where v1 is not null;
+-- result:
+[1.00,2.00,2.00,3.00]
+-- !result
+
+-- complex element type
+CREATE TABLE t_arr (
+  a ARRAY<INT> NULL
+) ENGINE=OLAP
+PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO t_arr VALUES ([1, 2]), (NULL), ([3]);
+-- result:
+-- !result
+select collect_list(a) from t_arr;
+-- result:
+[[1,2],[3]]
+-- !result
+select collect_set(a) from t_arr;
+-- result:
+[[1,2],[3]]
+-- !result
+
+DROP TABLE t0;
+-- result:
+-- !result
+DROP TABLE t_arr;
+-- result:
+-- !result

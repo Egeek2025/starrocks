@@ -1501,7 +1501,9 @@ public class ExpressionAnalyzer {
                     }
                     break;
                 case FunctionSet.GROUP_CONCAT:
-                case FunctionSet.ARRAY_AGG: {
+                case FunctionSet.ARRAY_AGG:
+                case FunctionSet.SPARK_COLLECT_LIST:
+                case FunctionSet.SPARK_COLLECT_SET: {
                     if (node.getChildren().size() == 0) {
                         throw new SemanticException(fnName + " should have at least one input", node.getPos());
                     }
@@ -1515,9 +1517,18 @@ public class ExpressionAnalyzer {
                             throw new SemanticException(fnName + " distinct should use constant separator", node.getPos());
                         }
 
-                    } else if (fnName.equals(FunctionSet.ARRAY_AGG) && start != 1) {
+                    } else if ((fnName.equals(FunctionSet.ARRAY_AGG) ||
+                                fnName.equals(FunctionSet.SPARK_COLLECT_LIST) ||
+                                fnName.equals(FunctionSet.SPARK_COLLECT_SET)) && start != 1) {
                         throw new SemanticException(fnName + " should have exact one output expressions before" +
                                 " [ORDER BY]", node.getPos());
+                    }
+                    // Spark collect_list/collect_set do not support ORDER BY, and the native implementation
+                    // would otherwise treat the ordering expressions as additional collected values.
+                    if ((fnName.equals(FunctionSet.SPARK_COLLECT_LIST) ||
+                            fnName.equals(FunctionSet.SPARK_COLLECT_SET)) &&
+                            node.getParams().getOrderByElemNum() > 0) {
+                        throw new SemanticException(fnName + " does not support [ORDER BY]", node.getPos());
                     }
                     for (int i = start; i < argumentTypes.length; ++i) {
                         if (!argumentTypes[i].canOrderBy()) {

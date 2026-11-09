@@ -1334,7 +1334,8 @@ public class FunctionAnalyzer {
             fn = fn.copy();
             fn.setArgsType(argumentTypes); // as accepting various types
             fn.setIsNullable(false);
-        } else if (fnName.equals(FunctionSet.ARRAY_AGG) || fnName.equals(FunctionSet.GROUP_CONCAT)) {
+        } else if (fnName.equals(FunctionSet.ARRAY_AGG) || fnName.equals(FunctionSet.GROUP_CONCAT) ||
+                   fnName.equals(FunctionSet.SPARK_COLLECT_LIST) || fnName.equals(FunctionSet.SPARK_COLLECT_SET)) {
             // move order by expr to node child, and extract is_asc and null_first information.
             fn = ExprUtils.getBuiltinFunction(fnName, new Type[] {argumentTypes[0]},
                     Function.CompareMode.IS_NONSTRICT_SUPERTYPE_OF);
@@ -1365,6 +1366,20 @@ public class FunctionAnalyzer {
 
                 fn.setRetType(new ArrayType(argsTypes[0]));     // return null if scalar agg with empty input
                 outputConst = argumentIsConstants[0];
+            } else if (fnName.equals(FunctionSet.SPARK_COLLECT_LIST) ||
+                       fnName.equals(FunctionSet.SPARK_COLLECT_SET)) {
+                // Spark collect_list/collect_set use the same struct-of-arrays intermediate type as array_agg.
+                if (argsTypes.length != 0 && argsTypes[0].isArrayType() &&
+                        ((ArrayType) argsTypes[0]).getItemType().isDecimal256()) {
+                    throw new SemanticException(
+                            "Array function '" + fnName + "' is not supported for DECIMAL256 type");
+                }
+
+                fn.setRetType(new ArrayType(argsTypes[0]));
+                // An empty or all-NULL group must produce an empty array, never NULL, so the aggregate result
+                // must not be nullable. Otherwise the aggregator replaces the zero-row result with NULL.
+                fn.setIsNullable(false);
+                outputConst = argumentIsConstants[0];
             } else {
                 fn.setRetType(VarcharType.VARCHAR);
                 for (int i = 0; i < argSize - isAscOrder.size() - 1; i++) {
@@ -1375,7 +1390,10 @@ public class FunctionAnalyzer {
                 }
             }
             // need to distinct output columns in finalize phase
-            ((AggregateFunction) fn).setIsDistinct(isDistinct && (!isAscOrder.isEmpty() || outputConst));
+            // collect_set always deduplicates, regardless of whether the caller wrote DISTINCT.
+            ((AggregateFunction) fn).setIsDistinct(
+                    fnName.equals(FunctionSet.SPARK_COLLECT_SET) ||
+                    (isDistinct && (!isAscOrder.isEmpty() || outputConst)));
         } else if (FunctionSet.PERCENTILE_DISC.equals(fnName) || FunctionSet.LC_PERCENTILE_DISC.equals(fnName)) {
             argumentTypes[1] = FloatType.DOUBLE;
             fn = ExprUtils.getBuiltinFunction(fnName, argumentTypes, Function.CompareMode.IS_IDENTICAL);

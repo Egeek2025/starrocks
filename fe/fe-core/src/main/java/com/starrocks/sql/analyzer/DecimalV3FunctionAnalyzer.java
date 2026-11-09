@@ -70,6 +70,8 @@ public class DecimalV3FunctionAnalyzer {
             new ImmutableSortedSet.Builder<>(String::compareTo)
                     .add(FunctionSet.ARRAY_AGG)
                     .add(FunctionSet.ARRAY_AGG_DISTINCT)
+                    .add(FunctionSet.SPARK_COLLECT_LIST)
+                    .add(FunctionSet.SPARK_COLLECT_SET)
                     .build();
 
     public static final Set<String> DECIMAL_AGG_FUNCTION_SAME_TYPE =

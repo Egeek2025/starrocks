@@ -89,12 +89,12 @@ public class SparkFunctionTest extends SparkTestBase {
         assertPlanContains("select transform(c2, x -> x + 1) from test_array", "array_map");
         assertPlanContains("select filter(c2, x -> x > 1) from test_array", "array_filter");
         assertPlanContains("select exists(c2, x -> x > 1) from test_array", "any_match");
-        // trap 6: collect_list/collect_set drop NULL and return [] for an empty group; the _if combinator keeps
-        // the rejected rows as NULL, so the values are aggregated and the NULL elements are removed afterwards
-        assertPlanContains("select collect_list(v1) from t0", "coalesce", "array_remove", "array_agg");
-        assertPlanNotContains("select collect_list(v1) from t0", "array_agg_if");
-        assertPlanContains("select collect_set(v1) from t0", "coalesce", "array_remove", "array_agg_distinct");
-        assertPlanNotContains("select collect_set(v1) from t0", "array_agg_if");
+        // trap 6: collect_list/collect_set drop NULL and return [] for an empty group; the native aggregates
+        // implement both behaviours directly, without array_remove/coalesce or the _if combinator
+        assertPlanContains("select collect_list(v1) from t0", "spark_collect_list");
+        assertPlanNotContains("select collect_list(v1) from t0", "array_agg", "array_remove", "coalesce");
+        assertPlanContains("select collect_set(v1) from t0", "spark_collect_set");
+        assertPlanNotContains("select collect_set(v1) from t0", "array_agg", "array_remove", "coalesce");
         // array concatenation by ||
         assertPlanContains("select c2 || c2 from test_array", "array_concat");
     }

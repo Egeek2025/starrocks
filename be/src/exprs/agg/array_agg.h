@@ -369,9 +369,12 @@ struct ArrayAggWindowStateV2 : public ArrayAggAggregateStateV2 {
     mutable MutableColumnPtr result_column;
 };
 
-template <typename AggState>
+// SkipNull makes the aggregate behave like Spark's collect_list/collect_set: a NULL value is dropped instead of
+// being accumulated as a NULL element, and an empty or all-NULL group produces an empty array. IsSet only selects
+// the reported function name (collect_set also relies on the analyzed function's distinct flag for the dedup).
+template <typename AggState, bool SkipNull = false, bool IsSet = false>
 class ArrayAggAggregateFunctionV2 final
-        : public AggregateFunctionBatchHelper<AggState, ArrayAggAggregateFunctionV2<AggState>> {
+        : public AggregateFunctionBatchHelper<AggState, ArrayAggAggregateFunctionV2<AggState, SkipNull, IsSet>> {
 public:
     void create(FunctionContext* ctx, AggDataPtr __restrict ptr) const override {
         auto* state = new (ptr) AggState;
@@ -380,6 +383,13 @@ public:
 
     void update(FunctionContext* ctx, const Column** columns, AggDataPtr __restrict state,
                 size_t row_num) const override {
+        // With SkipNull the first argument is the collected value: a NULL value drops the whole input row.
+        // No state column grows, so the value column and a possible ORDER BY column stay aligned.
+        if constexpr (SkipNull) {
+            if ((columns[0]->is_nullable() && columns[0]->is_null(row_num)) || columns[0]->only_null()) {
+                return;
+            }
+        }
         for (auto i = 0; i < ctx->get_num_args(); ++i) {
             if (UNLIKELY(columns[i]->size() <= row_num)) {
                 ctx->set_error(std::string(get_name() + "'s update row number overflow").c_str(), false);
@@ -585,6 +595,13 @@ public:
             auto* element_column = array_col->elements_column_raw_ptr();
             auto* offsets_col = array_col->offsets_column_raw_ptr();
             for (size_t i = 0; i < chunk_size; i++) {
+                if constexpr (SkipNull) {
+                    if ((src[j]->is_nullable() && src[j]->is_null(i)) || src[j]->only_null()) {
+                        // Drop the NULL value but still emit a row for this input row.
+                        offsets_col->append(offsets_col->immutable_data().back());
+                        continue;
+                    }
+                }
                 element_column->append_datum(src[j]->get(i));
                 offsets_col->append(offsets_col->immutable_data().back() + 1);
             }
@@ -620,7 +637,15 @@ public:
         }
     }
 
+    // A skip-NULL aggregate always emits an array (at least an empty one) and never NULL.
+    bool is_result_non_nullable() const override { return SkipNull; }
+
     // V2 support order by
-    std::string get_name() const override { return "array_agg2"; }
+    std::string get_name() const override {
+        if constexpr (SkipNull) {
+            return IsSet ? "spark_collect_set" : "spark_collect_list";
+        }
+        return "array_agg2";
+    }
 };
 } // namespace starrocks
