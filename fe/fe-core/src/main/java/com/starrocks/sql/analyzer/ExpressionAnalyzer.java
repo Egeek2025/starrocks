@@ -40,6 +40,7 @@ import com.starrocks.cluster.ClusterNamespace;
 import com.starrocks.common.AnalysisException;
 import com.starrocks.common.DdlException;
 import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
+import com.starrocks.connector.parser.udf.BusinessUdfAliasRewriter;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.qe.SessionVariable;
 import com.starrocks.qe.SqlModeHelper;
@@ -1156,6 +1157,12 @@ public class ExpressionAnalyzer {
                 node.setNondeterministicId(exprId);
             }
             String fnName = node.getFunctionName();
+
+            // Dialect-independent aliases of the business UDF catalog. They must be rewritten before
+            // checkFunction resolves the name, because nvl, to_char and the gl_ forms are not builtin names.
+            if (BusinessUdfAliasRewriter.rewriteInPlace(node)) {
+                return visitFunctionCall(node, scope);
+            }
 
             if (fnName.equalsIgnoreCase("date_part")) {
                 if (node.getChildren().size() != 2) {

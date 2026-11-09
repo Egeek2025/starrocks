@@ -15,6 +15,7 @@
 package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.base.Strings;
+import com.starrocks.connector.parser.udf.BusinessUdfAliasRewriter;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 
@@ -47,6 +48,13 @@ public class SparkFunctionCallTranslator {
             return call;
         }
         String name = call.getFunctionName().toLowerCase(Locale.ROOT);
+        // The business aliases whose names do not collide with a native Spark function are rewritten at analysis
+        // time. The plain to_char and the two argument to_date are not in this set: they keep the Spark adapter
+        // translations below, because their patterns are Java patterns rather than the Oracle format model.
+        if (BusinessUdfAliasRewriter.mustReachAnalysis(name)) {
+            call.setSparkDialect(true);
+            return call;
+        }
         Expr translated = Spark2SRFunctionCallTransformer.convert(name, call);
         if (translated != null) {
             return translated;
