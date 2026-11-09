@@ -61,6 +61,15 @@ public:
     DEFINE_VECTORIZED_FN(gl_how_many_day);
     DEFINE_VECTORIZED_FN(gl_date_first);
     DEFINE_VECTORIZED_FN(gl_date_last);
+
+    // Oracle DECODE over strings: decode(expr, search1, result1 [, search2, result2 ...] [, default]).
+    // expr is compared for EXACT string equality (byte-wise, no type conversion or padding) with each search
+    // in order; the first match returns its result. Unlike SQL '=', NULL matches NULL: a NULL expr matches a
+    // NULL search, and a NULL expr does not match a non-NULL search. When nothing matches the trailing default
+    // is returned if present, otherwise NULL. Fewer than 3 arguments (expr, search, result) is a parameter
+    // error (Status::InvalidArgument) that fails the query, consistent with the other glbk functions.
+    // A NULL search never matches a non-NULL expr, and a NULL result/default produces NULL.
+    DEFINE_VECTORIZED_FN(gl_decode);
 };
 
 } // namespace starrocks

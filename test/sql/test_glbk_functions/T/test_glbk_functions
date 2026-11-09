@@ -262,3 +262,31 @@ select id, gl_date_format(d, 'bad''') from t1 where d is null order by id;
 select id, gl_date_delta(d, 'x=1', NULL) from t1 where d is null order by id;
 select id, gl_how_many_day(d, 'day') from t1 where d is null order by id;
 drop database test_db_${uuid0};
+
+-- name: test_glbk_decode_samples
+set disable_function_fold_constants=true;
+SELECT decode('a','a','x','b','y');
+SELECT decode('c','a','x','y');
+SELECT decode('c','a','x');
+SELECT decode(NULL,NULL,'x');
+SELECT decode(NULL,'a','x');
+SELECT decode(NULL,'a','x','y');
+SELECT decode('a',NULL,'x');
+SELECT decode('a',NULL,'x','y');
+SELECT decode('b','a','x','b','y');
+SELECT decode('a','a',NULL);
+SELECT decode('A','a','x','y');
+SELECT decode(' a','a','x','y');
+SELECT decode('a','b');
+SELECT gl_decode('a','a','x','b','y');
+SELECT gl_decode('c','a','x','y');
+SELECT gl_decode('c','a','x');
+SELECT gl_decode(NULL,NULL,'x');
+SELECT gl_decode(NULL,'a','x');
+
+-- name: test_glbk_date_delta_aliases
+SELECT date_delta('20190417','d=+1');
+SELECT date_delta('2019-04-17 03:04:05','+1');
+SELECT date_delta(NULL,'+1');
+SELECT date_delta('20190417','d=+1') = gl_date_delta('20190417','d=+1');
+SELECT date_delta('20190417','m=+1','yyyy-MM-dd') = gl_date_delta('20190417','m=+1','yyyy-MM-dd');

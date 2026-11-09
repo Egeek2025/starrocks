@@ -294,6 +294,70 @@ StatusOr<ColumnPtr> GlbkFunctions::gl_date_last(FunctionContext* context, const 
     return eval_per_row(columns, [](std::span<const glbk::Arg> args) { return glbk::gl_date_last(args); });
 }
 
+// ---------------------------------------------------------------------------------------------------- gl_decode
+
+StatusOr<ColumnPtr> GlbkFunctions::gl_decode(FunctionContext* context, const Columns& columns) {
+    const size_t num_args = columns.size();
+    if (num_args < 3) {
+        return Status::InvalidArgument(
+                "gl_decode requires at least 3 arguments (expr, search, result), got " + std::to_string(num_args));
+    }
+    // expr followed by search/result pairs; one trailing argument is the default value.
+    const size_t num_pairs = (num_args - 1) / 2;
+    const bool has_default = num_args % 2 == 0;
+
+    std::vector<ColumnViewer<TYPE_VARCHAR>> viewers;
+    viewers.reserve(num_args);
+    for (const auto& column : columns) {
+        viewers.emplace_back(column);
+    }
+
+    const bool all_const = ColumnHelper::is_all_const(columns);
+    const size_t num_rows = all_const ? 1 : columns[0]->size();
+    ColumnBuilder<TYPE_VARCHAR> builder(num_rows);
+
+    for (size_t row = 0; row < num_rows; ++row) {
+        // NULL stays nullopt; DECODE compares NULL with NULL as equal (see the header comment).
+        auto cell = [&](size_t i) -> std::optional<std::string_view> {
+            if (viewers[i].is_null(row)) {
+                return std::nullopt;
+            }
+            return to_view(viewers[i].value(row));
+        };
+        auto append = [&builder](const std::optional<std::string_view>& value) {
+            if (value.has_value()) {
+                Slice slice(value->data(), value->size());
+                builder.append(slice);
+            } else {
+                builder.append_null();
+            }
+        };
+
+        const std::optional<std::string_view> expr = cell(0);
+        bool matched = false;
+        for (size_t pair = 0; pair < num_pairs; ++pair) {
+            const std::optional<std::string_view> search = cell(1 + 2 * pair);
+            if (expr.has_value() != search.has_value()) {
+                continue;
+            }
+            if (expr.has_value() && *expr != *search) {
+                continue;
+            }
+            append(cell(2 + 2 * pair));
+            matched = true;
+            break;
+        }
+        if (!matched) {
+            if (has_default) {
+                append(cell(num_args - 1));
+            } else {
+                builder.append_null();
+            }
+        }
+    }
+    return builder.build(all_const);
+}
+
 } // namespace starrocks
 
 #include "gen_cpp/opcode/GlbkFunctions.inc"

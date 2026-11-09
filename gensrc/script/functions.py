@@ -1533,4 +1533,10 @@ vectorized_functions = [
     [400004, 'gl_how_many_day', True, False, 'VARCHAR', ['VARCHAR', '...'], 'GlbkFunctions::gl_how_many_day'],
     [400005, 'gl_date_first', True, False, 'VARCHAR', ['VARCHAR', '...'], 'GlbkFunctions::gl_date_first'],
     [400006, 'gl_date_last', True, False, 'VARCHAR', ['VARCHAR', '...'], 'GlbkFunctions::gl_date_last'],
+    # Oracle DECODE over strings: the short name 'decode' is an alias of the same native implementation.
+    [400007, 'gl_decode', True, False, 'VARCHAR', ['VARCHAR', '...'], 'GlbkFunctions::gl_decode'],
+    [400008, 'decode', True, False, 'VARCHAR', ['VARCHAR', '...'], 'GlbkFunctions::gl_decode'],
+    # Short alias of gl_date_delta (same prepare/close hooks).
+    [400009, 'date_delta', True, False, 'VARCHAR', ['VARCHAR', '...'], 'GlbkFunctions::gl_date_delta',
+     'GlbkFunctions::gl_date_delta_prepare', 'GlbkFunctions::gl_date_delta_close'],
 ]

@@ -1209,3 +1209,102 @@ select id, gl_how_many_day(d, 'day') from t1 where d is null order by id;
 drop database test_db_${uuid0};
 -- result:
 -- !result
+
+-- name: test_glbk_decode_samples
+set disable_function_fold_constants=true;
+-- result:
+-- !result
+SELECT decode('a','a','x','b','y');
+-- result:
+x
+-- !result
+SELECT decode('c','a','x','y');
+-- result:
+y
+-- !result
+SELECT decode('c','a','x');
+-- result:
+None
+-- !result
+SELECT decode(NULL,NULL,'x');
+-- result:
+x
+-- !result
+SELECT decode(NULL,'a','x');
+-- result:
+None
+-- !result
+SELECT decode(NULL,'a','x','y');
+-- result:
+y
+-- !result
+SELECT decode('a',NULL,'x');
+-- result:
+None
+-- !result
+SELECT decode('a',NULL,'x','y');
+-- result:
+y
+-- !result
+SELECT decode('b','a','x','b','y');
+-- result:
+y
+-- !result
+SELECT decode('a','a',NULL);
+-- result:
+None
+-- !result
+SELECT decode('A','a','x','y');
+-- result:
+y
+-- !result
+SELECT decode(' a','a','x','y');
+-- result:
+y
+-- !result
+SELECT decode('a','b');
+-- result:
+[REGEX]E: .*gl_decode.*
+-- !result
+SELECT gl_decode('a','a','x','b','y');
+-- result:
+x
+-- !result
+SELECT gl_decode('c','a','x','y');
+-- result:
+y
+-- !result
+SELECT gl_decode('c','a','x');
+-- result:
+None
+-- !result
+SELECT gl_decode(NULL,NULL,'x');
+-- result:
+x
+-- !result
+SELECT gl_decode(NULL,'a','x');
+-- result:
+None
+-- !result
+
+-- name: test_glbk_date_delta_aliases
+SELECT date_delta('20190417','d=+1');
+-- result:
+20190418
+-- !result
+SELECT date_delta('2019-04-17 03:04:05','+1');
+-- result:
+2019-04-18 03:04:05
+-- !result
+SELECT date_delta(NULL,'+1');
+-- result:
+None
+-- !result
+SELECT date_delta('20190417','d=+1') = gl_date_delta('20190417','d=+1');
+-- result:
+1
+-- !result
+SELECT date_delta('20190417','m=+1','yyyy-MM-dd') = gl_date_delta('20190417','m=+1','yyyy-MM-dd');
+-- result:
+1
+-- !result

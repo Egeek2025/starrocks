@@ -61,6 +61,9 @@ constexpr FnUnderTest kFormat{"gl_date_format", 400003};
 constexpr FnUnderTest kHowManyDay{"gl_how_many_day", 400004};
 constexpr FnUnderTest kFirst{"gl_date_first", 400005};
 constexpr FnUnderTest kLast{"gl_date_last", 400006};
+constexpr FnUnderTest kDecode{"gl_decode", 400007};
+constexpr FnUnderTest kDecodeAlias{"decode", 400008};
+constexpr FnUnderTest kDateDeltaAlias{"date_delta", 400009};
 
 ColumnPtr make_column(const Arg& arg, size_t num_rows) {
     if (arg.is_const) {
@@ -174,7 +177,8 @@ const Rows kDates = {Cell("20190417"),
 } // namespace
 
 TEST(GlbkFunctionsTest, registered_builtins) {
-    for (const auto* fn : {&kDelta, &kDiff, &kFormat, &kHowManyDay, &kFirst, &kLast}) {
+    for (const auto* fn : {&kDelta, &kDiff, &kFormat, &kHowManyDay, &kFirst, &kLast, &kDecode, &kDecodeAlias,
+                           &kDateDeltaAlias}) {
         const FunctionDescriptor* desc = BuiltinFunctions::find_builtin_function(fn->fn_id);
         ASSERT_NE(nullptr, desc) << fn->name;
         EXPECT_EQ(fn->name, desc->name);
@@ -182,6 +186,7 @@ TEST(GlbkFunctionsTest, registered_builtins) {
     }
     // Only the functions that pre-compile constants have prepare/close.
     EXPECT_NE(nullptr, BuiltinFunctions::find_builtin_function(kDelta.fn_id)->prepare_function);
+    EXPECT_NE(nullptr, BuiltinFunctions::find_builtin_function(kDateDeltaAlias.fn_id)->prepare_function);
     EXPECT_NE(nullptr, BuiltinFunctions::find_builtin_function(kFormat.fn_id)->close_function);
     EXPECT_EQ(nullptr, BuiltinFunctions::find_builtin_function(kDiff.fn_id)->prepare_function);
 }
@@ -427,6 +432,80 @@ TEST(GlbkFunctionsTest, unsupported_arity_returns_null) {
             ASSERT_OK(r.status());
             EXPECT_EQ(Rows{std::nullopt}, r.value()) << fn.name;
         }
+    }
+}
+
+TEST(GlbkFunctionsTest, decode_known_values) {
+    struct Case {
+        std::vector<Arg> args;
+        Rows expected;
+    };
+    const std::vector<Case> cases = {
+            // first search matches
+            {{Arg::Const("a"), Arg::Const("a"), Arg::Const("x"), Arg::Const("b"), Arg::Const("y")}, {Cell("x")}},
+            // no match, trailing default
+            {{Arg::Const("c"), Arg::Const("a"), Arg::Const("x"), Arg::Const("y")}, {Cell("y")}},
+            // no match, no default
+            {{Arg::Const("c"), Arg::Const("a"), Arg::Const("x")}, {std::nullopt}},
+            // NULL expr matches NULL search (unlike '=')
+            {{Arg::Null(), Arg::Null(), Arg::Const("x")}, {Cell("x")}},
+            // NULL expr does not match a non-NULL search
+            {{Arg::Null(), Arg::Const("a"), Arg::Const("x")}, {std::nullopt}},
+            {{Arg::Null(), Arg::Const("a"), Arg::Const("x"), Arg::Const("y")}, {Cell("y")}},
+            // non-NULL expr does not match a NULL search
+            {{Arg::Const("a"), Arg::Null(), Arg::Const("x")}, {std::nullopt}},
+            // the first matching pair wins
+            {{Arg::Const("b"), Arg::Const("a"), Arg::Const("x"), Arg::Const("b"), Arg::Const("y"), Arg::Const("z")},
+             {Cell("y")}},
+            // a NULL result or default stays NULL
+            {{Arg::Const("a"), Arg::Const("a"), Arg::Null()}, {std::nullopt}},
+            {{Arg::Const("c"), Arg::Const("a"), Arg::Const("x"), Arg::Null()}, {std::nullopt}},
+            // exact byte equality: no trimming, no case folding
+            {{Arg::Const("A"), Arg::Const("a"), Arg::Const("x"), Arg::Const("y")}, {Cell("y")}},
+            {{Arg::Const(" a"), Arg::Const("a"), Arg::Const("x"), Arg::Const("y")}, {Cell("y")}}};
+    for (const auto& c : cases) {
+        for (const auto& fn : {kDecode, kDecodeAlias}) {
+            for (bool with_prepare : {true, false}) {
+                auto r = eval(fn, c.args, with_prepare);
+                ASSERT_OK(r.status());
+                EXPECT_EQ(c.expected, r.value()) << fn.name;
+            }
+        }
+    }
+}
+
+TEST(GlbkFunctionsTest, decode_per_row) {
+    auto r = eval(kDecode,
+                  {Arg::Column({Cell("a"), Cell("b"), Cell("c"), std::nullopt}), Arg::Const("a"), Arg::Const("x"),
+                   Arg::Const("y")},
+                  true);
+    ASSERT_OK(r.status());
+    EXPECT_EQ((Rows{Cell("x"), Cell("y"), Cell("y"), Cell("y")}), r.value());
+
+    // per-row pair values too
+    r = eval(kDecode,
+             {Arg::Column({Cell("a"), Cell("b")}), Arg::Column({Cell("a"), Cell("a")}),
+              Arg::Column({Cell("x"), Cell("x")}), Arg::Column({Cell("d"), Cell("d")})},
+             true);
+    ASSERT_OK(r.status());
+    EXPECT_EQ((Rows{Cell("x"), Cell("d")}), r.value());
+}
+
+TEST(GlbkFunctionsTest, decode_arity_two_is_error) {
+    for (bool with_prepare : {true, false}) {
+        auto r = eval(kDecode, {Arg::Const("a"), Arg::Const("b")}, with_prepare);
+        ASSERT_FALSE(r.ok()) << "with_prepare=" << with_prepare;
+        EXPECT_NE(std::string::npos, r.status().message().find("gl_decode")) << r.status().message();
+    }
+}
+
+TEST(GlbkFunctionsTest, date_delta_alias_matches_gl_date_delta) {
+    for (bool with_prepare : {true, false}) {
+        auto alias = eval(kDateDeltaAlias, {Arg::Column(kDates), Arg::Const("+1")}, with_prepare);
+        auto original = eval(kDelta, {Arg::Column(kDates), Arg::Const("+1")}, with_prepare);
+        ASSERT_OK(alias.status());
+        ASSERT_OK(original.status());
+        EXPECT_EQ(original.value(), alias.value()) << "with_prepare=" << with_prepare;
     }
 }
 
