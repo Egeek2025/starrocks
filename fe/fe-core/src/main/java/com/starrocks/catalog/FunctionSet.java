@@ -738,7 +738,9 @@ public class FunctionSet {
                     // while a NULL format/dtype/interval is a parameter error, so the call must reach the
                     // backend instead of being folded to NULL here
                     "gl_date_delta", "gl_date_diff", "gl_date_format", "gl_how_many_day", "gl_date_first",
-                    "gl_date_last");
+                    "gl_date_last", "date_delta",
+                    // decode compares values, so a NULL expression matches a NULL search and must reach the backend
+                    "gl_decode", "decode");
 
     // If low cardinality string column with global dict, for some string functions,
     // we could evaluate the function only with the dict content, not all string column data.
