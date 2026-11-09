@@ -163,8 +163,15 @@ final class SparkCollectionFunctions {
                 return null;
             }
             Long start = constInt(c.arg(1));
+            Long length = constInt(c.arg(2));
+            if (length != null && length < 0) {
+                // Spark rejects a negative length with "length must be greater than or equal to 0", StarRocks
+                // returns an empty array; reject the constant form instead of silently returning []
+                return c.unsupported("slice length must be greater than or equal to 0, Spark rejects a negative "
+                        + "length");
+            }
             if (start != null && start > 0) {
-                return fn("array_slice", c.arg(0), c.arg(1), c.arg(2));
+                return fn("array_slice", c.copy(0), c.copy(1), c.copy(2));
             }
             if (start != null && start == 0) {
                 return c.unsupported("slice starts at 1, a start of 0 is an error in Spark");
@@ -172,8 +179,11 @@ final class SparkCollectionFunctions {
             Expr fromEnd = arith(ArithmeticExpr.Operator.ADD,
                     arith(ArithmeticExpr.Operator.ADD, fn("array_length", c.copy(0)), c.copy(1)), lit(1));
             Expr begin = start != null ? fromEnd
-                    : iff(cmp(BinaryType.LT, c.copy(1), lit(0)), fromEnd, c.arg(1));
-            return fn("array_slice", c.arg(0), begin, c.arg(2));
+                    : iff(cmp(BinaryType.LT, c.copy(1), lit(0)), fromEnd, c.copy(1));
+            // Spark yields an empty array when the computed start is below 1, while array_slice treats a negative
+            // start as counting from the end; guard the lower bound explicitly
+            Expr empty = fn("array_slice", c.copy(0), lit(1), lit(0));
+            return iff(cmp(BinaryType.LT, begin, lit(1)), empty, fn("array_slice", c.copy(0), begin, c.copy(2)));
         });
     }
 

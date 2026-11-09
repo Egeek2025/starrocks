@@ -68,8 +68,20 @@ final class SparkStringFunctions {
         alias("endswith", "ends_with");
         alias("base64", "to_base64");
         alias("unbase64", "from_base64");
-        alias("regexp_like", "regexp");
-        alias("rlike", "regexp");
+        // regexp_like/rlike are the boolean regexp of Spark; the pattern runs on RE2, so a constant Java-only
+        // construct has to be rejected here as well
+        for (String name : new String[] {"regexp_like", "rlike", "regexp"}) {
+            register(name, c -> {
+                if (c.size() != 2) {
+                    return null;
+                }
+                String rejected = checkPattern(c, 1);
+                if (rejected != null) {
+                    return c.unsupported(rejected);
+                }
+                return fn("regexp", c.arg(0), c.arg(1));
+            });
+        }
         alias("json_array_length", "json_length");
     }
 
@@ -262,7 +274,12 @@ final class SparkStringFunctions {
                 if (rejected != null) {
                     return c.unsupported(rejected);
                 }
-                return fn(c.name(), c.arg(0), c.arg(1), c.size() == 3 ? c.arg(2) : lit(1));
+                Expr index = c.size() == 3 ? c.arg(2) : lit(1);
+                String indexRejected = checkGroupIndex(c, index);
+                if (indexRejected != null) {
+                    return c.unsupported(indexRejected);
+                }
+                return fn(c.name(), c.arg(0), c.arg(1), index);
             });
         }
         // regexp_substr(str, regexp): the first match, NULL if there is none
@@ -274,13 +291,14 @@ final class SparkStringFunctions {
             if (rejected != null) {
                 return c.unsupported(rejected);
             }
-            return iff(fn("regexp", c.arg(0), c.arg(1)),
-                    fn("regexp_extract", c.copy(0), c.copy(1), lit(0)), nul());
+            // Spark implements regexp_substr as nullif(regexp_extract(str, regexp, 0), ''), so an empty match
+            // (the pattern x* for example) is NULL as well
+            return fn("nullif", fn("regexp_extract", c.copy(0), c.copy(1), lit(0)), str(""));
         });
         // the replacement of Spark has $1 for a group, RE2 has \1
         register("regexp_replace", c -> {
-            if (c.size() != 3) {
-                return c.size() == 4 ? c.unsupported("regexp_replace with a start position is not supported") : null;
+            if (c.size() != 3 && c.size() != 4) {
+                return null;
             }
             String rejected = checkPattern(c, 1);
             if (rejected != null) {
@@ -296,8 +314,40 @@ final class SparkStringFunctions {
                 return c.unsupported("the replacement '" + replacement + "' of regexp_replace uses a syntax "
                         + "that StarRocks does not have");
             }
-            return fn("regexp_replace", c.arg(0), c.arg(1), str(translated));
+            if (c.size() == 3) {
+                return fn("regexp_replace", c.copy(0), c.copy(1), str(translated));
+            }
+            // Spark 3.5 also takes a start position: the replacement applies to the region that starts there
+            Long position = constInt(c.arg(3));
+            if (position == null || position <= 0) {
+                return c.unsupported("the start position of regexp_replace must be a constant positive integer");
+            }
+            Expr prefix = fn("substr", c.copy(0), lit(1), lit(position - 1));
+            Expr suffix = fn("regexp_replace", fn("substr", c.copy(0), lit(position)), c.copy(1), str(translated));
+            return fn("concat", prefix, suffix);
         });
+    }
+
+    /** The reason why the constant group index cannot be used, or null (Spark raises REGEX_GROUP_INDEX). */
+    private static String checkGroupIndex(Call c, Expr index) {
+        Long value = constInt(index);
+        if (value == null) {
+            // a non-constant index is checked by Spark at run time only
+            return null;
+        }
+        String pattern = constStr(c.arg(1));
+        if (pattern == null) {
+            return null;
+        }
+        Integer groups = SparkRegexSupport.groupCount(pattern);
+        if (groups == null) {
+            return null;
+        }
+        if (value < 0 || value > groups) {
+            return c.name() + ": group index " + value + " is outside the range 0.." + groups + " of the pattern \'"
+                    + pattern + "\', Spark raises REGEX_GROUP_INDEX";
+        }
+        return null;
     }
 
     /** The reason why the constant pattern at the position cannot run in RE2, or null. */

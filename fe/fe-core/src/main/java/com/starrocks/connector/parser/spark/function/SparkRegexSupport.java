@@ -25,6 +25,16 @@ public final class SparkRegexSupport {
     private SparkRegexSupport() {
     }
 
+    /** The number of capture groups of a Java regular expression, or null when it is not a valid Java pattern. */
+    public static Integer groupCount(String regex) {
+        try {
+            // Pattern has no group count, the matcher reports it without a match
+            return java.util.regex.Pattern.compile(regex).matcher("").groupCount();
+        } catch (java.util.regex.PatternSyntaxException e) {
+            return null;
+        }
+    }
+
     /** The regex feature RE2 lacks, or null when the pattern is accepted. */
     public static String findNonRe2Feature(String regex) {
         int n = regex.length();
