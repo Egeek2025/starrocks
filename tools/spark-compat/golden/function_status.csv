@@ -44,7 +44,7 @@ named_struct,builtin,24669,no,aligned,fe,1,measured,"Batch1: struct[field] suppo
 isnotnull,builtin,21466,no,aligned,none,-,code,rewrite rule exists
 year,builtin,20717,no,aligned,none,-,measured,pass-through
 month,builtin,19344,no,aligned,none,-,measured,pass-through
-regexp_extract,builtin,18473,no,aligned,fe,2,code,Rewrite rule plus constant group-index validation against 0..groupCount
+regexp_extract,builtin,18473,no,aligned,fe,2,measured,Rewrite rule plus constant group-index validation against 0..groupCount
 abs,builtin,17767,no,accept_documented,none,1,measured,INT_MIN/BIGINT_MIN differs; constants could be folded
 substring,builtin,16869,no,aligned,none,-,code,rewrite rule exists
 atan,builtin,15664,no,aligned,none,-,measured,pass-through

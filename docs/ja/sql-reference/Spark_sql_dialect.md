@@ -27,7 +27,7 @@ SET sql_dialect = 'spark';
 - `CACHE TABLE`、`UNCACHE TABLE`、`CLEAR CACHE` は受け付けられますが無視されます。StarRocks には、これらのコマンドで埋めたり消したりするテーブルキャッシュがないためです。
 - 結果セットの列名: 別名のない式は Spark 3.5 と同じ名前になります（例: `(tc + 1)`、`count(1)`、`CASE WHEN (tc > 0) THEN 1 ELSE 0 END`）。CTAS とビューの列名にも同じ名前が使われます。
 
-方言が変換しない文は StarRocks パーサーにフォールバックします（方言のダウングレード）。`spark_*` セッション変数は `sql_dialect` が `spark` の間だけ有効です。
+方言が変換しない文は StarRocks パーサーにフォールバックします（方言のダウングレード）。`spark_*` セッション変数は `sql_dialect` が `spark` の間だけ有効です。フォールバックした文は StarRocks SQL として解析されるため、Spark の関数変換は適用されません。たとえば `[1, 2, 3]` は Spark の構文ではなく StarRocks の配列リテラルです。Spark 方言では `array(1, 2, 3)` を使用してください。
 
 ## サポートされない機能
 
@@ -55,4 +55,4 @@ StarRocks に同等機能があるものの動作が同一でない場合、こ�
 - **`array_intersect`**: どちらも重複を除いた共通要素を返し NULL を保持しますが、Spark は要素の順序を定義せず、StarRocks も最初の配列の順序を保持しません。
 - **`version()`**: Spark のバージョンではなく StarRocks のバージョン文字列を返します。
 
-Spark セマンティクスのバックエンド関数（`spark_*`）は実装されていません。それらを必要とする関数は理由とともに拒否され、異なるセマンティクスで黙って実行されることはありません。
+`collect_list` と `collect_set` はネイティブの `spark_collect_list` / `spark_collect_set` 集約関数として実装されています。NULL 値は破棄され、空のグループまたは全 NULL のグループは Spark と同様に空の配列を返します。その他の Spark セマンティクスのバックエンド関数（`spark_*`）は実装されていません。それらを必要とする関数は理由とともに拒否され、異なるセマンティクスで黙って実行されることはありません。

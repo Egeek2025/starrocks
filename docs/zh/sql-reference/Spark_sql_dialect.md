@@ -27,7 +27,7 @@ SET sql_dialect = 'spark';
 - `CACHE TABLE`、`UNCACHE TABLE` 和 `CLEAR CACHE` 会被接受但被忽略，因为 StarRocks 没有需要通过这些命令填充或清理的表缓存。
 - 结果集列名：未起别名的表达式使用 Spark 3.5 的命名，例如 `(tc + 1)`、`count(1)` 或 `CASE WHEN (tc > 0) THEN 1 ELSE 0 END`。CTAS 和视图的列名也使用同一个名字。
 
-方言不转换的语句会回退到 StarRocks 解析器（方言降级）。`spark_*` 变量仅在 `sql_dialect` 为 `spark` 时生效。
+方言不转换的语句会回退到 StarRocks 解析器（方言降级）。`spark_*` 变量仅在 `sql_dialect` 为 `spark` 时生效。走回退的语句按 StarRocks SQL 解析，因此不适用 Spark 函数转换。例如 `[1, 2, 3]` 是 StarRocks 的数组字面量而非 Spark 语法，在 Spark 方言中请使用 `array(1, 2, 3)`。
 
 ## 不支持的语句和功能
 
@@ -55,4 +55,4 @@ SET sql_dialect = 'spark';
 - **`array_intersect`**：两者都返回去重后的公共元素并保留 NULL，但 Spark 不定义元素顺序，StarRocks 也不保留第一个数组的顺序。
 - **`version()`**：返回 StarRocks 版本号，而不是 Spark 版本号。
 
-Spark 语义的后端函数（`spark_*`）尚未实现。需要这类函数的功能会被拒绝并给出原因，绝不会以静默不同的语义执行。
+`collect_list` 和 `collect_set` 由原生 `spark_collect_list`、`spark_collect_set` 聚合实现：丢弃 NULL 值，空组或全 NULL 组返回空数组，与 Spark 一致。其它 Spark 语义的后端函数（`spark_*`）尚未实现；需要这类函数的功能会被拒绝并给出原因，绝不会以静默不同的语义执行。

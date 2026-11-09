@@ -27,7 +27,7 @@ The following statements are translated and executed:
 - `CACHE TABLE`, `UNCACHE TABLE`, and `CLEAR CACHE` are accepted and ignored, because StarRocks has no table cache to fill or clear with these commands.
 - Result-set column names: an unaliased expression is named the way Spark 3.5 names it, for example `(tc + 1)`, `count(1)`, or `CASE WHEN (tc > 0) THEN 1 ELSE 0 END`. The same name is used for the columns of a CTAS or a view.
 
-Statements that the dialect does not translate fall back to the StarRocks parser (dialect downgrade). The `spark_*` session variables apply only while `sql_dialect` is `spark`.
+Statements that the dialect does not translate fall back to the StarRocks parser (dialect downgrade). The `spark_*` session variables apply only while `sql_dialect` is `spark`. A statement that takes the fallback is parsed as StarRocks SQL, so the Spark function translations do not apply to it. For example `[1, 2, 3]` is a StarRocks array literal rather than Spark syntax, so inside the Spark dialect use `array(1, 2, 3)`.
 
 ## Unsupported
 
@@ -55,4 +55,4 @@ Where StarRocks has an equivalent but the behavior is not identical, the dialect
 - **`array_intersect`**: both dialects return the distinct common elements and keep NULL, but Spark does not define the element order and StarRocks does not preserve the order of the first array.
 - **`version()`**: returns the StarRocks version string, not the Spark version.
 
-Spark-semantics backend functions (`spark_*`) are not implemented. A function that would need one is rejected with a reason; it is never run with silently different semantics.
+`collect_list` and `collect_set` are implemented as the native `spark_collect_list` and `spark_collect_set` aggregates: NULL values are dropped, and an empty or all-NULL group returns an empty array, as in Spark. No other Spark-semantics backend function (`spark_*`) is implemented; a function that would need one is rejected with a reason and is never run with silently different semantics.

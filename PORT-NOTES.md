@@ -102,3 +102,22 @@ format/dtype/interval is a parameter error), so the six names were added to
 `FunctionSet.notAlwaysNullResultWithNullParamFunctions`. With that, the native builtins match the
 Java UDF on the complete `samples.csv` (214/214) and on `test/sql/test_glbk_functions`
 (`python3 run.py -d sql/test_glbk_functions/R/test_glbk_functions -v`: 7 tests, OK).
+
+## Spark collect aggregates (added 2026-11-09)
+
+`spark_collect_list` / `spark_collect_set` reuse `ArrayAggAggregateFunctionV2` in
+`be/src/exprs/agg/array_agg.h` with two extra template parameters: `SkipNull` drops NULL values
+(empty and all-NULL groups produce `[]`) and `IsSet` adds the dedup that Spark's `collect_set`
+implies. Three 4.1-specific points to keep in mind when porting further aggregates:
+
+- **Function-level `DISTINCT` does not reach the BE.** The FE `is_distinct` flag on the analyzed
+  function is not carried into the aggregate call context (`ctx->get_is_distinct()` stays false),
+  so a dedup that is implicit in the function (as in `collect_set`) must be keyed off a template
+  parameter or the function name, as `array_agg_distinct` does with a separate BE function.
+- **`is_result_non_nullable()` changes the analyzer's result column.** `Analytor` builds a
+  non-nullable output column for a window aggregate that declares it, while `result_column` passed
+  to `get_values()` is still nullable; appending it as if it were an `ArrayColumn` reads the NULL
+  mask as array data. Append the unwrapped data column when `dst` is non-nullable.
+- **`[1,2,3]` is not Spark syntax.** The Spark parser rejects it, the statement falls back to the
+  StarRocks parser under the existing downgrade policy, and a statement parsed that way does not
+  pass through the Spark rewrite rules. Spark-dialect SQL and tests must use `array(1,2,3)`.

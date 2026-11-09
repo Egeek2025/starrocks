@@ -369,3 +369,54 @@ Batch 1（FE-only）已实现并合并到 `feature/spark-sql-dialect-4.1`：
 | Spark：`nvl(NULL,1)` | `1` ✅ |
 
 合并回归：`Spark*Test,Trino*Test,ParserTest,BusinessUdfAliasTest,OracleDateFormatTest` **566 个用例全绿**。
+
+## 16. Batch 2：原生 `collect_list`/`collect_set` 与 `regexp_*`/`slice`（2026-11-09）
+
+用户决定：Batch 2 只做 `collect_list`/`collect_set`（BE 原生聚合）与从待审清单中挑出的 `regexp_*`、`slice`；
+其余 `pending_audit` 函数（`to_json`、`get`、`now`、`percentile_cont`、`files`、`snapshots`、`table_changes`、
+`iceberg_version`）按"不用处理"留在清单中。
+
+### 16.1 `collect_list` / `collect_set`
+
+| 层 | 实现 |
+|---|---|
+| BE | `ArrayAggAggregateFunctionV2<AggState, SkipNull, IsSet>`（`be/src/exprs/agg/array_agg.h`）：`SkipNull=true` 时 NULL 值不进入累加器，空组/全 NULL 组返回 `[]`；`IsSet=true` 时在 finalize 中去重 |
+| BE 注册 | `aggregate_resolver_others.cpp` 为 `spark_collect_list`（`IsSet=false`）与 `spark_collect_set`（`IsSet=true`）注册 general + window 映射，状态 `ArrayAggAggregateStateV2`/`ArrayAggWindowStateV2` |
+| FE | `FunctionSet` 新增 `spark_collect_list`/`spark_collect_set`（`ANY_ELEMENT → ANY_ARRAY`，中间类型 `ANY_STRUCT`，`ignoresDistinct=true`、analytic、空输入返回非 NULL） |
+| FE 分析 | `FunctionAnalyzer` 设置返回类型 `ArrayType(arg)`、非空、并置 distinct 标记；`FILTER (WHERE ...)` 由适配层改写为 `CASE`；`ORDER BY` 显式拒绝；`DecimalV3FunctionAnalyzer`、`PushDownNonGroupedAggregateBelowUnion` 同步加入名单 |
+
+端到端才暴露、单元测试未覆盖的三个缺陷（本次已修）：
+
+1. **`collect_set` 不去重**：BE 去重只看 `ctx->get_is_distinct()`，FE 的函数级 distinct 标记传不到 BE。改为
+   `if (IsSet || ctx->get_is_distinct())`，聚合函数自身承担 `collect_set` 的隐式去重。
+2. **窗口形式返回乱值/空数组**：`is_result_non_nullable()` 让 analytor 构建非空结果列，而 `get_values()` 把可空
+   `result_column` 当数组列追加，NULL 掩码被读成数组数据。修正为在 `dst` 非空而 `result_column` 可空时追加其 data 列。
+3. **SQL 用例建表失败**：`CREATE TABLE t_arr (a ARRAY<INT>)` 被 `CreateTableAnalyzer` 拒绝（首列不能是 ARRAY），
+   用例改为 `(id INT, a ARRAY<INT>)`。
+
+### 16.2 `regexp_*` 与 `slice`（对照本地 Spark 3.5.2 源码）
+
+| 函数 | Spark 3.5.2 语义 | 适配实现 |
+|---|---|---|
+| `slice(arr, start, length)` | `start==0` 报错；`start<0` 从尾部计数；越界返回 `[]`；`length<0` 报错 | 常量 `start>0` 直接 `array_slice`；`start==0` 拒绝；负/未知 start 用 `array_length+start+1` 并加下界保护；常量负 length 拒绝 |
+| `regexp_extract(str, pat[, idx])` | 默认 `idx=1`；`idx=0` 返回整个匹配；无匹配返回 `""`；组号越界抛 `REGEX_GROUP_INDEX` | 默认组改写；常量组号校验 `0..groupCount`，越界显式拒绝并说明 Spark 行为 |
+| `regexp_extract_all(str, pat[, idx])` | 默认 `idx=1`；无匹配返回空数组 | 显式补默认组号 1 后调用同名函数，常量组号同样校验 |
+| `regexp_substr(str, pat)` | 等价于 `NullIf(regexp_extract(idx=0), "")` | 改写为 `nullif(regexp_extract(...,0), '')` |
+| `regexp_replace(str, pat, rep[, pos])` | `$n` 引用组；可选正数起始位置 | `$n → \n`；带位置时改写为前缀 `\|\|` 后缀替换 |
+| `regexp_like` / `rlike` | Java 正则 | 常量模式做 RE2 兼容性校验，Java 专有构造（look-ahead 等）显式拒绝 |
+
+### 16.3 验证
+
+| 范围 | 结果 |
+|---|---|
+| FE UT | 新增 `SparkRegexpSliceAlignmentTest`（10 个用例）；`SparkFunctionAlignmentTest`、`SparkFunctionTest` 更新；合并回归 `Spark*Test,Trino*Test,ParserTest` **313 个用例 0 失败** |
+| BE UT | `AggregateTest.test_spark_collect_list_and_set`（含"隐式去重"与窗口 `get_values` 两个回归点）、`test_array_agg*` 通过 |
+| 集群 e2e（自建 4.1 FE+BE，Spark 方言） | `collect_list(NULL,1,2)` → `[1,2]`；`collect_set` → `[1,2,3]`（先去重）；`FILTER` → `[2,2,3]`/`[2,3]`；空组/全 NULL → `[]`；`GROUP BY`、窗口、DECIMAL、`ARRAY<INT>` 元素全部符合 R 文件；`slice` 正/负/越界/0/-1 全部符合；`regexp_extract`（组 1/0/无匹配/越界拒绝）、`regexp_extract_all`、`regexp_substr`、`regexp_replace`（含起始位置）、`regexp_like`/`rlike` 的 Java 构造拒绝全部符合 |
+| SQL 用例 | 新增 `test/sql/test_spark_collect`（T/R 各 96 行） |
+
+**e2e 发现（已记录为使用约束）**：`[1,2,3]` 这种数组字面量不是 Spark 语法，Spark 方言解析失败后会按既有降级策略交给
+StarRocks 解析器，此时该语句不经过 Spark 改写规则——`slice([1,2,3],1,1)` 会得到 "No matching function" 而不是 Spark
+语义。Spark 方言内请使用 `array(1,2,3)`；SQL 用例已全部改为 `array(...)`。
+
+`function_status.csv` 计数：`aligned` 95、`accept_documented` 8、`external_contract` 13、`pending_audit` 8、`reject` 6、
+`rewrite` 1（`cast` 列数据）。`regexp_extract` 证据级别由 `code` 提升为 `measured`。
