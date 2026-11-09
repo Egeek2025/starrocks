@@ -62,6 +62,15 @@ select id, array_sort(collect_list(v1) over (partition by v2)) from t0 order by 
 5	[2,3]
 6	[2,3]
 -- !result
+select id, array_sort(collect_set(v1) over (partition by v2)) from t0 order by id;
+-- result:
+1	[1,2]
+2	[1,2]
+3	[1,2]
+4	[2,3]
+5	[2,3]
+6	[2,3]
+-- !result
 
 -- decimal argument keeps the element type of the input
 select array_sort(collect_list(cast(v1 as decimal(10, 2)))) from t0 where v1 is not null;
@@ -71,12 +80,13 @@ select array_sort(collect_list(cast(v1 as decimal(10, 2)))) from t0 where v1 is 
 
 -- complex element type
 CREATE TABLE t_arr (
+  id INT,
   a ARRAY<INT> NULL
 ) ENGINE=OLAP
 PROPERTIES("replication_num"="1");
 -- result:
 -- !result
-INSERT INTO t_arr VALUES ([1, 2]), (NULL), ([3]);
+INSERT INTO t_arr VALUES (1, array(1, 2)), (2, NULL), (3, array(3));
 -- result:
 -- !result
 select collect_list(a) from t_arr;

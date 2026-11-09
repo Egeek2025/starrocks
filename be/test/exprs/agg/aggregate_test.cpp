@@ -2296,7 +2296,7 @@ TEST_F(AggregateTest, test_spark_collect_list_and_set) {
         input->append_datum(Datum());
         input->append_datum(Datum(int32_t{2}));
         ASSERT_EQ(run("spark_collect_list", false, input.get(), input->size())->debug_string(), "[[1,2]]");
-        ASSERT_EQ(run("spark_collect_set", true, input.get(), input->size())->debug_string(), "[[1,2]]");
+        ASSERT_EQ(run("spark_collect_set", false, input.get(), input->size())->debug_string(), "[[1,2]]");
     }
 
     // An all-NULL group and an empty (zero row) group both produce an empty array, not NULL.
@@ -2305,12 +2305,12 @@ TEST_F(AggregateTest, test_spark_collect_list_and_set) {
         input->append_datum(Datum());
         input->append_datum(Datum());
         ASSERT_EQ(run("spark_collect_list", false, input.get(), input->size())->debug_string(), "[[]]");
-        ASSERT_EQ(run("spark_collect_set", true, input.get(), input->size())->debug_string(), "[[]]");
+        ASSERT_EQ(run("spark_collect_set", false, input.get(), input->size())->debug_string(), "[[]]");
     }
     {
         MutableColumnPtr input = ColumnHelper::create_column(int_type, true);
         ASSERT_EQ(run("spark_collect_list", false, input.get(), input->size())->debug_string(), "[[]]");
-        ASSERT_EQ(run("spark_collect_set", true, input.get(), input->size())->debug_string(), "[[]]");
+        ASSERT_EQ(run("spark_collect_set", false, input.get(), input->size())->debug_string(), "[[]]");
     }
 
     // A constant NULL column produces an empty array too.
@@ -2328,7 +2328,7 @@ TEST_F(AggregateTest, test_spark_collect_list_and_set) {
         input->append_datum(Datum(int32_t{2}));
         input->append_datum(Datum(int32_t{1}));
         ASSERT_EQ(run("spark_collect_list", false, input.get(), input->size())->debug_string(), "[[1,2,2,1]]");
-        ASSERT_EQ(run("spark_collect_set", true, input.get(), input->size())->debug_string(), "[[1,2]]");
+        ASSERT_EQ(run("spark_collect_set", false, input.get(), input->size())->debug_string(), "[[1,2]]");
     }
 
     // The intermediate state (struct<array<T>>) keeps no NULL values and can be merged.
@@ -2386,6 +2386,28 @@ TEST_F(AggregateTest, test_spark_collect_list_and_set) {
         MutableColumnPtr result = ColumnHelper::create_column(array_array_int_type, false);
         func->finalize_to_column(ctx.get(), state->state(), result.get());
         ASSERT_EQ(result->debug_string(), "[[[1,2],[3]]]");
+    }
+
+    // Window form: an unbounded frame produces the same array for every row of the frame, and the analytic
+    // executor writes it into a non-nullable column (is_result_non_nullable()).
+    {
+        std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+                std::vector<TypeDescriptor>{int_type}, return_type));
+        ctx->set_runtime_state(runtime_state.get());
+        const AggregateFunction* func = get_window_function("spark_collect_list", TYPE_INT, TYPE_ARRAY, true);
+        ASSERT_NE(nullptr, func);
+        auto state = ManagedAggrState::create(ctx.get(), func);
+
+        MutableColumnPtr input = ColumnHelper::create_column(int_type, true);
+        input->append_datum(Datum(int32_t{1}));
+        input->append_datum(Datum());
+        input->append_datum(Datum(int32_t{2}));
+        const Column* raw_input = input.get();
+        func->update_batch_single_state_with_frame(ctx.get(), state->state(), &raw_input, 0, input->size(), 0,
+                                                   input->size());
+        MutableColumnPtr result = ColumnHelper::create_column(return_type, false);
+        func->get_values(ctx.get(), state->state(), result.get(), 0, input->size());
+        ASSERT_EQ(result->debug_string(), "[[1,2], [1,2], [1,2]]");
     }
 }
 

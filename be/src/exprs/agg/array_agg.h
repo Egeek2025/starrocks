@@ -512,8 +512,10 @@ public:
         }
         // further remove duplicated values
         // TODO(fzh) optimize N*N, since distinct is often rewritten to group by, the distinct values are not too many.
+        // IsSet marks spark_collect_set, whose dedup is implicit in the function rather than requested by a SQL
+        // DISTINCT clause, so it does not depend on the thrift is_distinct flag.
         Buffer<bool> duplicated_flags;
-        if (ctx->get_is_distinct()) {
+        if (IsSet || ctx->get_is_distinct()) {
             duplicated_flags.resize(elem_size);
             bool is_duplicated = false;
             phmap::flat_hash_set<uint32_t> sets;
@@ -621,7 +623,15 @@ public:
                 finalize_to_column(ctx, state, result_column);
             }
             DCHECK(result_column->size() == 1);
-            dst->append_value_multiple_times(*result_column, 0, end - start);
+            if (result_column->is_nullable() && !dst->is_nullable()) {
+                // The analytic executor builds a non-nullable result column when the aggregate declares
+                // is_result_non_nullable(). result_column itself is nullable, and appending a NullableColumn as
+                // if it were an ArrayColumn reads the null mask as array data, so append its data column.
+                const auto* data = down_cast<const NullableColumn*>(result_column)->data_column().get();
+                dst->append_value_multiple_times(*data, 0, end - start);
+            } else {
+                dst->append_value_multiple_times(*result_column, 0, end - start);
+            }
         }
     }
 
