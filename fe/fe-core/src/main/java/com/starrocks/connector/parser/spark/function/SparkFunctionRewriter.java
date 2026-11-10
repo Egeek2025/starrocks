@@ -30,8 +30,12 @@ import com.starrocks.type.IntegerType;
 import com.starrocks.type.Type;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
 
 import static com.starrocks.connector.parser.spark.function.SparkExprs.cast;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.cmp;
@@ -57,7 +61,22 @@ public final class SparkFunctionRewriter {
     /** The name of the call that stands for an unsupported Spark function, see {@link SparkExprs#unsupported}. */
     public static final String UNSUPPORTED_MARKER = "spark_unsupported_function";
 
+    /**
+     * The names handled by the switch of {@link #rewriteInPlace}, kept in sync with it. A rewrite is conditional:
+     * a name in this set is not rewritten for every argument type, so most of these calls are left as StarRocks
+     * calls for the types where the two engines already agree.
+     */
+    private static final Set<String> REWRITTEN_NAMES = Collections.unmodifiableSet(new TreeSet<>(Arrays.asList(
+            "size", "concat", "concat_ws", "length", "if", "nullif", "round", "avg", "sum", "ceil", "ceiling",
+            "floor", "first", "last", "first_value", "last_value", "sequence", "spark_months_between",
+            "spark_cast_int_source", "spark_cast_bigint_source")));
+
     private SparkFunctionRewriter() {
+    }
+
+    /** The names with an analysis time rewrite, sorted. */
+    public static Set<String> rewrittenNames() {
+        return REWRITTEN_NAMES;
     }
 
     /** What the rewriter needs from the expression analyzer. */

@@ -39,6 +39,7 @@ import com.starrocks.catalog.UserIdentity;
 import com.starrocks.cluster.ClusterNamespace;
 import com.starrocks.common.AnalysisException;
 import com.starrocks.common.DdlException;
+import com.starrocks.connector.parser.spark.function.SparkFunctionAlignment;
 import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
 import com.starrocks.connector.parser.udf.BusinessUdfAliasRewriter;
 import com.starrocks.qe.ConnectContext;
@@ -1192,6 +1193,13 @@ public class ExpressionAnalyzer {
             // Spark dialect: rewrites that depend on the argument types, in place like the date_part rewrite above
             if (node.isSparkDialect() && SparkFunctionRewriter.rewriteInPlace(node, sparkRewriteContext(scope))) {
                 return visitFunctionCall(node, scope);
+            }
+
+            // Spark dialect: a call that no disposition covers must not silently run the StarRocks function.
+            // A rewritten call has already been revisited above under its target name (spark_* or a StarRocks
+            // name with a disposition); a name StarRocks does not have is left to the resolver below.
+            if (node.isSparkDialect()) {
+                SparkFunctionAlignment.checkAligned(fnName);
             }
 
             // Handle backward compatibility parameter conversion

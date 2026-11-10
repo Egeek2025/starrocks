@@ -1,0 +1,222 @@
+// Copyright 2021-present StarRocks, Inc. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package com.starrocks.connector.parser.spark;
+
+import com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer;
+import com.starrocks.connector.parser.spark.function.SparkFunctionAlignment;
+import com.starrocks.connector.parser.spark.function.SparkFunctionCatalog;
+import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
+import com.starrocks.server.GlobalStateMgr;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+
+/**
+ * The coverage guard of the Spark dialect (plan 2026-11-09 section 5.1): every function StarRocks shares with
+ * Spark 3.5.2 falls into exactly one disposition, so a new or renamed builtin cannot silently run the StarRocks
+ * semantics under the Spark dialect.
+ *
+ * <p>The dispositions are:
+ * <ul>
+ *   <li>{@link #SPARK_MAPPED}: the Spark name runs a {@code spark_*} backend function;</li>
+ *   <li>a rule in {@link Spark2SRFunctionCallTransformer} (parse time) or {@link SparkFunctionRewriter}
+ *       (analysis time): the call is rewritten;</li>
+ *   <li>{@link SparkFunctionCatalog}: the call is rejected with a reason;</li>
+ *   <li>{@link #PROVEN_EQUIVALENT}: the two functions agree, the StarRocks name is kept (plan catalog 2.1);</li>
+ *   <li>{@link #ACCEPT_DOCUMENTED}: a measured difference that the plan accepts and records (D1 and the
+ *       probes of catalog 2.4); a name listed here is a known difference, not a proof of equivalence.</li>
+ * </ul>
+ *
+ * <p>The Spark side is the checked-in name list, not the adapter's own registries: an intersection computed
+ * from the registries could never detect a name that no registry mentions.
+ */
+public class SparkFunctionDispositionTest extends SparkTestBase {
+    /** Spark names that run a backend function with the Spark rules; the StarRocks name keeps its meaning. */
+    private static final Map<String, String> SPARK_MAPPED = new LinkedHashMap<>();
+
+    // The proven and accepted dispositions live in production code now: the runtime safety net of the analyzer
+    // reads the same sets that this test partitions, so the classification has one source of truth.
+    private static final Set<String> PROVEN_EQUIVALENT = SparkFunctionAlignment.PROVEN_EQUIVALENT;
+    private static final Map<String, String> ACCEPT_DOCUMENTED = SparkFunctionAlignment.ACCEPT_DOCUMENTED;
+
+    static {
+        // The Spark names that run a spark_* backend function, with that function.
+        SPARK_MAPPED.put("avg", "spark_avg");
+        SPARK_MAPPED.put("sum", "spark_sum");
+        SPARK_MAPPED.put("ceil", "spark_ceil");
+        SPARK_MAPPED.put("ceiling", "spark_ceil");
+        SPARK_MAPPED.put("floor", "spark_floor");
+        SPARK_MAPPED.put("split_part", "spark_split_part");
+        SPARK_MAPPED.put("date_format", "spark_date_format");
+        SPARK_MAPPED.put("from_unixtime", "spark_date_format");
+        SPARK_MAPPED.put("unix_timestamp", "spark_unix_timestamp");
+        SPARK_MAPPED.put("to_date", "spark_to_date");
+        // D1: the StarRocks functions turn NaN and +/-Infinity into NULL, Spark keeps them as values
+        SPARK_MAPPED.put("sqrt", "spark_sqrt");
+        SPARK_MAPPED.put("asin", "spark_asin");
+        SPARK_MAPPED.put("acos", "spark_acos");
+        SPARK_MAPPED.put("pow", "spark_pow");
+        SPARK_MAPPED.put("power", "spark_pow");
+        SPARK_MAPPED.put("exp", "spark_exp");
+        SPARK_MAPPED.put("cot", "spark_cot");
+        SPARK_MAPPED.put("log2", "spark_log2");
+        SPARK_MAPPED.put("sin", "spark_sin");
+        SPARK_MAPPED.put("cos", "spark_cos");
+        SPARK_MAPPED.put("tan", "spark_tan");
+        SPARK_MAPPED.put("atan", "spark_atan");
+        SPARK_MAPPED.put("sinh", "spark_sinh");
+        SPARK_MAPPED.put("cosh", "spark_cosh");
+        SPARK_MAPPED.put("tanh", "spark_tanh");
+        SPARK_MAPPED.put("cbrt", "spark_cbrt");
+        SPARK_MAPPED.put("atan2", "spark_atan2");
+        SPARK_MAPPED.put("sign", "spark_sign");
+        // signum is not a StarRocks builtin of this branch: the Spark name is rewritten to spark_sign by the
+        // parse time adapter, so it is outside the shared name coverage.
+        SPARK_MAPPED.put("log", "spark_log");
+        // to_char / to_varchar / to_timestamp / collect_list / collect_set are Spark-only names on this line:
+        // the default dialect has no builtin of that name, so they are outside the shared-name coverage.
+        // months_between is Spark-only on this branch as well, but the parse time adapter translates it to
+        // spark_months_between, so it is counted in the rewrite bucket rather than here.
+    }
+
+    @BeforeAll
+    public static void beforeClass() throws Exception {
+        SparkTestBase.beforeClass();
+    }
+
+    @Test
+    public void testEveryFunctionSharedWithSparkHasExactlyOneDisposition() throws Exception {
+        Set<String> sparkNames = SparkFunctionAlignment.sparkFunctionNames();
+        // a few sentinels, so a truncated or misread list does not make the test pass on an empty intersection
+        Assertions.assertTrue(sparkNames.containsAll(Arrays.asList("abs", "split_part", "to_char")),
+                "the Spark function list is incomplete: " + sparkNames.size() + " names");
+
+        Set<String> builtins = builtinNames();
+        Set<String> shared = new TreeSet<>(sparkNames);
+        shared.retainAll(builtins);
+        Assertions.assertFalse(shared.isEmpty(), "no function is shared between Spark and StarRocks");
+
+        Set<String> rewritten = new TreeSet<>(Spark2SRFunctionCallTransformer.registeredNames());
+        rewritten.addAll(SparkFunctionRewriter.rewrittenNames());
+        Set<String> rejected = SparkFunctionCatalog.unsupportedFunctions().keySet();
+
+        // the spark_* mapping is a rewrite too; keep it in its own category for the exactly one check
+        Set<String> rewrittenWithoutMapping = new TreeSet<>(rewritten);
+        rewrittenWithoutMapping.removeAll(SPARK_MAPPED.keySet());
+
+        assertDisjoint("spark_* mapping", SPARK_MAPPED.keySet(), "rewrite", rewrittenWithoutMapping);
+        assertDisjoint("spark_* mapping", SPARK_MAPPED.keySet(), "reject", rejected);
+        assertDisjoint("spark_* mapping", SPARK_MAPPED.keySet(), "equivalent", PROVEN_EQUIVALENT);
+        assertDisjoint("spark_* mapping", SPARK_MAPPED.keySet(), "accepted", ACCEPT_DOCUMENTED.keySet());
+        assertDisjoint("rewrite", rewrittenWithoutMapping, "reject", rejected);
+        assertDisjoint("rewrite", rewrittenWithoutMapping, "equivalent", PROVEN_EQUIVALENT);
+        assertDisjoint("rewrite", rewrittenWithoutMapping, "accepted", ACCEPT_DOCUMENTED.keySet());
+        assertDisjoint("reject", rejected, "equivalent", PROVEN_EQUIVALENT);
+        assertDisjoint("reject", rejected, "accepted", ACCEPT_DOCUMENTED.keySet());
+        assertDisjoint("equivalent", PROVEN_EQUIVALENT, "accepted", ACCEPT_DOCUMENTED.keySet());
+
+        // the declared sets must describe this branch: a stale entry means the list was not kept up to date
+        assertDeclaredNamesExist("spark_* mapping", SPARK_MAPPED.keySet(), shared);
+        assertDeclaredNamesExist("proven equivalent", PROVEN_EQUIVALENT, shared);
+        assertDeclaredNamesExist("accepted", ACCEPT_DOCUMENTED.keySet(), shared);
+
+        // the backend function of every mapping is a builtin of this branch
+        for (Map.Entry<String, String> mapping : SPARK_MAPPED.entrySet()) {
+            Assertions.assertTrue(builtins.contains(mapping.getValue()),
+                    mapping.getKey() + " is mapped to " + mapping.getValue() + ", which is not a builtin");
+        }
+
+        List<String> unclassified = new ArrayList<>();
+        List<String> ambiguous = new ArrayList<>();
+        for (String name : shared) {
+            List<String> hits = new ArrayList<>();
+            if (SPARK_MAPPED.containsKey(name)) {
+                hits.add("spark_* mapping");
+            }
+            if (rewrittenWithoutMapping.contains(name)) {
+                hits.add("rewrite");
+            }
+            if (rejected.contains(name)) {
+                hits.add("reject");
+            }
+            if (PROVEN_EQUIVALENT.contains(name)) {
+                hits.add("equivalent");
+            }
+            if (ACCEPT_DOCUMENTED.containsKey(name)) {
+                hits.add("accepted");
+            }
+            if (hits.isEmpty()) {
+                unclassified.add(name);
+            } else if (hits.size() > 1) {
+                ambiguous.add(name + " " + hits);
+            }
+        }
+        Assertions.assertTrue(unclassified.isEmpty(),
+                "Spark functions shared with StarRocks without a disposition: " + unclassified
+                        + "\n a rewritten name goes to Spark2SRFunctionCallTransformer / SparkFunctionRewriter,"
+                        + " an unsupported one to SparkFunctionCatalog, a proven equivalent one to"
+                        + " PROVEN_EQUIVALENT, an accepted difference to ACCEPT_DOCUMENTED");
+        Assertions.assertTrue(ambiguous.isEmpty(), "Spark functions with more than one disposition: " + ambiguous);
+
+        // the sizes are part of the contract: update them together with the classification of a new function
+        int mapped = sharedCount(shared, SPARK_MAPPED.keySet());
+        int rewrittenCount = sharedCount(shared, rewrittenWithoutMapping);
+        int rejectedCount = sharedCount(shared, rejected);
+        int equivalentCount = sharedCount(shared, PROVEN_EQUIVALENT);
+        int acceptedCount = sharedCount(shared, ACCEPT_DOCUMENTED.keySet());
+        System.out.println("Spark functions shared with StarRocks: " + shared.size()
+                + " (spark_*: " + mapped + ", rewrite: " + rewrittenCount + ", reject: " + rejectedCount
+                + ", equivalent: " + equivalentCount + ", accepted: " + acceptedCount + ")");
+        Assertions.assertEquals(shared.size(), mapped + rewrittenCount + rejectedCount + equivalentCount
+                        + acceptedCount,
+                "the dispositions do not partition the shared functions");
+    }
+
+    private static int sharedCount(Set<String> shared, Set<String> names) {
+        Set<String> both = new TreeSet<>(shared);
+        both.retainAll(names);
+        return both.size();
+    }
+
+    private static void assertDisjoint(String left, Set<String> leftNames, String right, Set<String> rightNames) {
+        Set<String> both = new TreeSet<>(leftNames);
+        both.retainAll(rightNames);
+        Assertions.assertTrue(both.isEmpty(), "functions with both " + left + " and " + right + ": " + both);
+    }
+
+    private static void assertDeclaredNamesExist(String disposition, Set<String> declared, Set<String> shared) {
+        Set<String> missing = new TreeSet<>(declared);
+        missing.removeAll(shared);
+        Assertions.assertTrue(missing.isEmpty(),
+                "names declared " + disposition + " that StarRocks does not have as a builtin of this branch: "
+                        + missing);
+    }
+
+    private static Set<String> builtinNames() {
+        return GlobalStateMgr.getCurrentState().getBuiltinFunctions().stream()
+                .map(function -> function.functionName().toLowerCase(Locale.ROOT))
+                .collect(Collectors.toCollection(TreeSet::new));
+    }
+}
