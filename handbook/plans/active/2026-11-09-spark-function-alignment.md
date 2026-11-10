@@ -453,3 +453,61 @@ StarRocks 解析器，此时该语句不经过 Spark 改写规则——`slice([1
   可用且计划无 `spark_*`）；FE 联合回归 111/111；e2e 验证 catalog 拒绝仍带原因、`json_object_keys` 仍报
   "No matching function"、默认方言 `ceil` 视图在 Spark 会话返回 2。
 - 分类分区仍为 192 = `spark_*` 29 + 改写 57 + 拒绝 9 + 等价 88 + 接受 9（测试打印并断言分区和等于 192）。
+
+## 18. 性能基线（2026-11-10）
+
+### 18.1 方法
+
+- 数据：`perf_t` 3,276,800 行、100 个分组；`s2` 有 196,608 个 NULL；`dt` 覆盖 2020-01-01..2021-11-18；
+  `fmt` 为常量 `yyyy-MM-dd HH:mm:ss.SSS`。规模低于 Q34 约定的 ≥1000 万行，本轮只作同机同数据的相对对比，
+  不作为 Q34 的验收结论。
+- 同一段 SQL 文本分别在默认方言与会话内 `SET sql_dialect='spark'` 执行；先 `SET enable_profile=false`；
+  每个探针 1 次预热 + 3 次计时取中位数。客户端每次调用含约 473-518 ms 的 docker/客户端固定开销，
+  因此另做 N=20/会话的按查询计时（total/N，不与空跑相减）作为判读依据。"整句比"是含固定开销的比值，
+  会稀释真实差异。
+- 探针：`locate3`、`substr_idx`、`split_part`、`date_format`（常量格式与列格式）、`to_date`、`to_char`、
+  `regexp_replace`、`regexp_extract`、`slice`、`cast_col`、`ceil_double`、`sqrt`、`avg_dec`、`sum_dec`、
+  `collect_set` / `collect_list`。每句都聚合 3.27M 行，扫描占大头。
+
+### 18.2 结果
+
+| 探针 | 默认 ms | Spark ms | 整句比 | 按查询 默认→Spark ms | 按查询比 |
+|---|---:|---:|---:|---|---:|
+| locate3 | 532.0 | 583.5 | 1.10 | 25.2 → 44.3 | 1.76 |
+| substr_idx | 577.0 | 610.1 | 1.06 | 24.1 → 65.2 | 2.70 |
+| split_part | 521.6 | 507.8 | 0.97 | 21.4 → 22.0 | 1.03 |
+| date_format（常量格式） | 554.3 | 946.8 | 1.71 | 82.9 → 454.8 | **5.49** |
+| date_format（列格式） | 781.1 | 944.4 | 1.21 | 327.8 → 484.8 | **1.48** |
+| to_date | 629.2 | 673.7 | 1.07 | 165.5 → 163.7 | 0.99 |
+| to_char | 无对照 | 889.0 | - | - | - |
+| regexp_replace | 509.8 | 516.4 | 1.01 | - | 1.14 |
+| regexp_extract | 501.0 | 543.7 | 1.09 | - | 1.16 |
+| slice | 无对照 | 495.7 | - | - | - |
+| cast_col | 520.4 | 578.1 | 1.11 | - | 0.98 |
+| ceil_double | 500.3 | 496.6 | 0.99 | 13.4 → 17.3 | 1.29 |
+| sqrt | 536.9 | 513.3 | 0.96 | - | 0.97 |
+| avg_dec | 534.2 | 540.1 | 1.01 | - | 1.11 |
+| sum_dec | 497.0 | 530.9 | 1.07 | 13.1 → 33.1 | **2.52** |
+| collect_set / collect_list | 无对照 | 535.3 / 508.6 | - | - | - |
+
+`EXPLAIN` 证据（Spark 会话）：`spark_split_part`、`spark_date_format`（常量与列两式）、`spark_to_char`、
+`spark_string_to_int`、`spark_ceil_double`、`spark_sqrt`、`spark_avg`、`spark_sum`；`to_date` 改写为
+`str_to_date(CAST(dt AS VARCHAR), '%Y-%m-%d')`；`slice` 改写为
+`ifnull(array_length(array_slice(regexp_split(s,'-'),2,2)),-1)`；`locate` / `substring_index` 只多了
+`if(s IS NULL, NULL, ...)` 空值保护；`regexp_replace` / `regexp_extract` 保持原生函数。
+
+### 18.3 结论与后续
+
+- 只做 FE 改写的函数没有可见退化：`split_part` 0.97-1.03、`cast_col` 0.98、`sqrt` 0.97、`to_date` 0.99、
+  `regexp_*` 1.01-1.16，都在噪声范围；`spark_split_part` 与 `spark_string_to_int` 略快于原生。
+- 真实退化集中在 `date_format`：常量格式按查询 82.9 → 454.8 ms（5.49x）。格式串不是每行解析
+  （`compile_constant_pattern` 每次调用只编译一次），慢在每行无条件计算星期、一年中的第几天、周序号等
+  派生字段，无条件做一次 `cctz::convert` + `timezone.lookup`（格式里并没有 `z/Z/X`），以及每行新建一个
+  `std::string`；原生 `date_format` 有常量格式快路径。`yyyy-MM-dd HH:mm:ss.SSS` 含 `S`，没有精确等价的
+  MySQL 格式，所以不能保留原生函数。列格式 327.8 → 484.8 ms（1.48x）同源。
+- 次一级：`sum_dec` 按查询 13.1 → 33.1 ms（2.52x，整句 1.07x），原生 `sum` 在 DECIMAL 上有专用快路径；
+  `substr_idx` 2.70x、`locate3` 1.76x（整句 1.06 / 1.10）来自空值保护包装；`ceil_double` 1.29x 接近噪声。
+- 后续（本轮未做）：在 `CompiledPattern` 里记录模式真正用到的字段，`format_datetime` 只算这些字段、
+  无时区字母时跳过时区查找，并复用输出缓冲；随后按 Q34 的 ≥1000 万行数据重跑，确认退化不超过 5%。
+  在此之前不对外宣称"函数对齐没有性能代价"。
+- 默认方言没有 `to_char(DECIMAL)`、`slice`、`collect_*`，这三类缺少默认方言对照，Spark 侧数值只作参考。
