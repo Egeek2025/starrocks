@@ -583,3 +583,23 @@ StarRocks 解析器，此时该语句不经过 Spark 改写规则——`slice([1
 可选优化（未做）：给 `spark_sum` / `spark_avg` 补一个 `update_batch_single_state` 紧凑循环，
 无分组聚合可以少掉逐行虚调用和每行的元数据分支；分组聚合不受影响。收益上限约 3 ms/查询（无分组形态），
 优先级低于数据规模更大的 Q34 复测。
+
+### 18.6 能否直接用原生 `sum`（2026-11-10）
+
+不可以完全等价。与 Spark 只有两处差异，都实测过：
+
+1. 返回类型。`sum(DECIMAL(p,s))`：Spark = `DECIMAL(min(p+10,38), s)`，原生 = `DECIMAL(38, s)`。
+   实测（`sql_dialect='spark'` 下建视图后 `DESC`）：`DECIMAL(18,4)` 输入 → 视图列 `decimal(28,4)`；
+   默认方言同句 → `decimal(38,4)`。CTAS 建表同样按各自方言落类型（`CREATE TABLE ... AS`
+   在 Spark 下为 `decimal(28,4)`）。下游按列类型做 CAST、建表、读元数据时可见。
+2. 溢出。Spark 累加超过 `10^min(p+10,38)` 时结果变 NULL 且保持；原生 `sum` 不做检查，int128 直接环绕。
+   实测 `sum(x)`，x 为两行 `DECIMAL(38,0) = 9e37`：Spark 返回 `NULL`，原生返回
+   `-160282366920938463463374607431768211456`。输入是 `DECIMAL(38,s)` 时两边类型相同，溢出差异依然存在，
+   这是最容易被漏掉的一处。
+
+相同的部分：空输入与全 NULL 分组两边都返回 NULL；非 DECIMAL 输入（int → BIGINT、double → DOUBLE）
+Spark 与原生一致，`SparkFunctionRewriter` 也不改写它们。两级聚合也不构成"不齐"：Spark 的
+`RemoveRedundantAggregates` 只删"仅为了去重"的下层聚合，而 `sum` 对重复值敏感，Spark 同样保留两级聚合。
+
+结论：若接受"返回精度由 38 变 28、极端溢出由 NULL 变错误值"，可以直接用原生 `sum`，顺带拿回
+§18.5 的 1.27x / 2.29x；否则保留 `spark_sum`，只做 batch 循环优化。倾向保留。
