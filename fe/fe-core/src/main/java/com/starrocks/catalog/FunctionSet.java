@@ -403,6 +403,10 @@ public class FunctionSet {
     // Spark collect_list/collect_set: native one-pass aggregates behind the Spark dialect rewriting.
     public static final String SPARK_COLLECT_LIST = "spark_collect_list";
     public static final String SPARK_COLLECT_SET = "spark_collect_set";
+    // Spark avg(DECIMAL) aggregate: divides once at DECIMAL(min(p + 4, 38), min(s + 4, 38)).
+    public static final String SPARK_AVG = "spark_avg";
+    // Spark sum(DECIMAL) aggregate: returns DECIMAL(min(p + 10, 38), s) and NULL on overflow.
+    public static final String SPARK_SUM = "spark_sum";
     // Spark to_char/to_varchar on a number: formats with the DECIMAL's own precision and scale.
     public static final String SPARK_TO_CHAR = "spark_to_char";
     public static final String ARRAY_CONCAT = "array_concat";
@@ -1321,6 +1325,23 @@ public class FunctionSet {
         addBuiltin(AggregateFunction.createBuiltin(SPARK_COLLECT_SET,
                 Lists.newArrayList(AnyElementType.ANY_ELEMENT), AnyArrayType.ANY_ARRAY, AnyStructType.ANY_STRUCT, true,
                 true, true, true));
+
+        // Spark avg(DECIMAL) returns DECIMAL(min(p + 4, 38), min(s + 4, 38)). The DECIMAL32/64/128
+        // argument types are wildcard signatures; DecimalV3FunctionAnalyzer's spark_avg branch fixes
+        // up the concrete precision/scale once the actual argument type is known.
+        for (ScalarType type : Arrays.asList(DecimalType.DECIMAL32, DecimalType.DECIMAL64, DecimalType.DECIMAL128)) {
+            addBuiltin(AggregateFunction.createBuiltin(SPARK_AVG,
+                    Lists.newArrayList(type), DecimalType.DECIMAL128, VarbinaryType.VARBINARY,
+                    false, true, false));
+        }
+
+        // Spark sum(DECIMAL) returns DECIMAL(min(p + 10, 38), s) and is NULL when the accumulated sum does
+        // not fit. As for spark_avg, the concrete precision/scale is filled in by DecimalV3FunctionAnalyzer.
+        for (ScalarType type : Arrays.asList(DecimalType.DECIMAL32, DecimalType.DECIMAL64, DecimalType.DECIMAL128)) {
+            addBuiltin(AggregateFunction.createBuiltin(SPARK_SUM,
+                    Lists.newArrayList(type), DecimalType.DECIMAL128, VarbinaryType.VARBINARY,
+                    false, true, false));
+        }
 
         addBuiltin(AggregateFunction.createBuiltin(GROUP_CONCAT,
                 Lists.newArrayList(AnyElementType.ANY_ELEMENT), VarcharType.VARCHAR, AnyStructType.ANY_STRUCT, true,

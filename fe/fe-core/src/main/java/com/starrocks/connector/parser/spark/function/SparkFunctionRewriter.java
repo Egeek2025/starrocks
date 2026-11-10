@@ -15,6 +15,7 @@
 package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.collect.Lists;
+import com.starrocks.catalog.FunctionSet;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
@@ -95,6 +96,10 @@ public final class SparkFunctionRewriter {
                 return rewriteNullif(node, args, ctx);
             case "round":
                 return rewriteRound(node, args);
+            case "avg":
+                return rewriteAvg(node, args);
+            case "sum":
+                return rewriteSum(node, args);
             case "ceil":
             case "ceiling":
                 return rewriteCeilFloor(node, args, "spark_ceil");
@@ -261,6 +266,26 @@ public final class SparkFunctionRewriter {
         return replace(node, "round", Lists.newArrayList(args.get(0), lit(0)));
     }
 
+    // avg(DECIMAL) is a separate Spark aggregate: it divides once at the Spark scale (p + 4, s + 4). The
+    // StarRocks avg divides at its own scale and rounds there, so wrapping it in round + cast rounds twice and
+    // can differ in the last digit. Integer and float avg are DOUBLE in both engines and keep the StarRocks name.
+    private static boolean rewriteAvg(FunctionCallExpr node, List<Expr> args) {
+        if (!isSparkDecimal(args)) {
+            return false;
+        }
+        return replace(node, FunctionSet.SPARK_AVG, args);
+    }
+
+    // Spark's sum(DECIMAL(p, s)) is DECIMAL(min(p + 10, 38), s) and becomes NULL when the accumulated sum does
+    // not fit that type; StarRocks' decimal sum keeps adding in DECIMAL128 and returns the wrapped value. The
+    // integer and floating point sums agree with Spark, so only the decimal case is renamed.
+    private static boolean rewriteSum(FunctionCallExpr node, List<Expr> args) {
+        if (!isSparkDecimal(args)) {
+            return false;
+        }
+        return replace(node, FunctionSet.SPARK_SUM, args);
+    }
+
     // ceil/floor(DECIMAL) is exact in Spark and returns DECIMAL(p - s + 1, 0); the StarRocks overload accepts
     // DOUBLE only and loses precision for large decimals. ceil/floor of a DOUBLE returns BIGINT in both, but
     // StarRocks turns a NaN into LONG_MIN and does not saturate an out of range value, so the Spark dialect
@@ -278,6 +303,17 @@ public final class SparkFunctionRewriter {
             return replace(node, target + "_double", args);
         }
         return false;
+    }
+
+    // A single decimal argument of a type Spark has: Spark's DECIMAL stops at a precision of 38, so a
+    // DECIMAL256 argument has no Spark counterpart and keeps the StarRocks function (the spark_* functions
+    // are registered for the DECIMAL32/64/128 arguments only).
+    private static boolean isSparkDecimal(List<Expr> args) {
+        if (args.size() != 1) {
+            return false;
+        }
+        Type type = args.get(0).getType();
+        return type.isDecimalV3() && !type.isDecimal256();
     }
 
     // first/last are aggregates or window functions; StarRocks has any_value and first_value/last_value

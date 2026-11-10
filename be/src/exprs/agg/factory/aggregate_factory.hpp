@@ -50,6 +50,8 @@
 #include "exprs/agg/percentile_cont.h"
 #include "exprs/agg/percentile_union.h"
 #include "exprs/agg/retention.h"
+#include "exprs/agg/spark_avg.h"
+#include "exprs/agg/spark_sum.h"
 #include "exprs/agg/stream/retract_maxmin.h"
 #include "exprs/agg/sum.h"
 #include "exprs/agg/sum_map.h"
@@ -124,6 +126,18 @@ public:
     template <typename ArrayAggState, bool IsSet>
     static AggregateFunctionPtr MakeSparkCollectAggregateFunctionV2() {
         return new ArrayAggAggregateFunctionV2<ArrayAggState, /*SkipNull=*/true, IsSet>();
+    }
+
+    // Spark avg(DECIMAL): checked int128 sum/count state, divides once at min(scale + 4, 38), NULL on overflow.
+    template <LogicalType LT>
+    static auto MakeSparkAvgAggregateFunction() {
+        return new SparkAvgAggregateFunction<LT>();
+    }
+
+    // Spark sum(DECIMAL): checked int128 sum, NULL when it does not fit DECIMAL(min(p + 10, 38), s).
+    template <LogicalType LT>
+    static auto MakeSparkSumAggregateFunction() {
+        return new SparkSumAggregateFunction<LT>();
     }
 
     static AggregateFunctionPtr MakeGroupConcatAggregateFunctionV2() { return new GroupConcatAggregateFunctionV2(); }

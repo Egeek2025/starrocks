@@ -18,10 +18,8 @@ import com.starrocks.connector.parser.spark.function.SparkFunctionCatalog;
 import com.starrocks.sql.ast.QueryStatement;
 import com.starrocks.sql.ast.SelectRelation;
 import com.starrocks.sql.ast.StatementBase;
-import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
-import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.type.ScalarType;
 import com.starrocks.type.Type;
 import org.junit.jupiter.api.Assertions;
@@ -173,15 +171,10 @@ public class SparkFunctionSemanticsTest extends SparkTestBase {
         // Spark derives decimal(p + 4, s + 4) from avg(decimal(p, s)): decimal(9, 3) -> decimal(13, 7)
         Expr avg = analyzedItem("select avg(tj) from tall");
         assertDecimalType(avg.getType(), 13, 7);
-        // the value is rounded explicitly, then cast, so the tree does not depend on the analyzer running again
-        Assertions.assertTrue(avg instanceof CastExpr, avg.getClass().getSimpleName());
-        Expr round = avg.getChild(0);
-        Assertions.assertTrue(round instanceof FunctionCallExpr, round.getClass().getSimpleName());
-        Assertions.assertEquals("round", ((FunctionCallExpr) round).getFunctionName());
-        Assertions.assertEquals(7L, ((IntLiteral) round.getChild(1)).getLongValue());
         // a DECIMAL average is the separate Spark aggregate, which divides once at the Spark scale and is not
         // a round + cast around the StarRocks avg (that would round twice)
         Assertions.assertTrue(avg instanceof FunctionCallExpr, avg.getClass().getSimpleName());
+        Assertions.assertEquals("spark_avg", ((FunctionCallExpr) avg).getFunctionName());
 
         assertDecimalType(analyzedItem("select avg(distinct tj) from tall").getType(), 13, 7);
         assertDecimalType(analyzedItem("select avg(tj) over () from tall").getType(), 13, 7);
@@ -190,6 +183,7 @@ public class SparkFunctionSemanticsTest extends SparkTestBase {
         String unionSql = "select avg(v) from (select cast(1 as decimal(10, 2)) v union all "
                 + "select cast(1 as decimal(10, 2)) union all select cast(2 as decimal(10, 2))) t";
         assertDecimalType(analyzedItem(unionSql).getType(), 14, 6);
+        assertPlanContains(unionSql, "spark_avg");
     }
 
     @Test

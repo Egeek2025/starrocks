@@ -106,6 +106,11 @@ public class DecimalV3FunctionAnalyzer {
             new ImmutableSortedSet.Builder<>(String::compareTo).add(FunctionSet.SUM)
                     .add(FunctionSet.MULTI_DISTINCT_SUM).build();
 
+    // Spark ceil/floor mapping (the functions are registered in gensrc/script/functions.py).
+    private static final Set<String> SPARK_CEIL_FLOOR_FUNCTIONS =
+            new ImmutableSortedSet.Builder<>(String::compareTo)
+                    .add("spark_ceil").add("spark_floor").build();
+
     private static final ScalarType DECIMAL128P38S0 = TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, 38, 0);
     private static final ScalarType DECIMAL256P76S0 = TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL256, 76, 0);
 
@@ -113,6 +118,30 @@ public class DecimalV3FunctionAnalyzer {
     private static Type[] normalizeDecimalArgTypes(final Type[] argTypes, String fnName) {
         if (argTypes == null || argTypes.length == 0) {
             return argTypes;
+        }
+
+        if (FunctionSet.SPARK_TO_CHAR.equals(fnName)) {
+            Type[] newArgTypes = Arrays.copyOf(argTypes, argTypes.length);
+            Type valueType = newArgTypes[0];
+            if (valueType.isDecimalV3() && !valueType.isDecimal256()) {
+                // Spark formats with the value's own precision and scale (ToNumberParser.format splits the
+                // plain string at the decimal point), so (p, s) is kept and only the width is normalized to
+                // DECIMAL128, the same normalization round and spark_ceil/spark_floor use.
+                ScalarType decimal = (ScalarType) valueType;
+                newArgTypes[0] = TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                        decimal.getScalarPrecision(), decimal.getScalarScale());
+            } else if (!valueType.isDecimal256() && (valueType.isNull() || valueType.isStringType()
+                    || valueType.isNumericType())) {
+                // Spark implicitly casts a string or a non-decimal number input to DecimalType.SYSTEM_DEFAULT.
+                // DECIMAL256 and every other type are left alone, so the function resolution rejects them,
+                // exactly like Spark's Parameter 1 only accepts DECIMAL.
+                newArgTypes[0] = TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, 38, 18);
+            } else if (valueType.isDateType() || valueType.isBinaryType()) {
+                // Spark's Parameter 1 only accepts DECIMAL, and DATE/TIMESTAMP/BINARY are not implicitly castable
+                throw new SemanticException("spark_to_char does not accept a %s input in Spark 3.5",
+                        valueType.isDateType() ? "DATE or TIMESTAMP" : "BINARY");
+            }
+            return newArgTypes;
         }
 
         if (DECIMAL_IDENTICAL_TYPE_FUNCTION_SET.contains(fnName) || fnName.equalsIgnoreCase(FunctionSet.IF)) {
@@ -277,6 +306,20 @@ public class DecimalV3FunctionAnalyzer {
                 final ArithmeticExpr.TypeTriple triple =
                         getReturnTypeOfDecimal(ArithmeticExpr.Operator.DIVIDE, (ScalarType) argType, rhsType);
                 returnType = triple.returnType;
+            } else if (fn.functionName().equals(FunctionSet.SPARK_AVG)) {
+                // Spark: DECIMAL(bounded(p + 4, 38), bounded(s + 4, 38)), with the scale never above the
+                // precision. The Spark aggregate divides once at this scale in the backend, so the FE only
+                // declares the type and does not round (round + cast would round twice).
+                int scale = Math.min(((ScalarType) argType).getScalarScale() + 4, 38);
+                int precision = Math.min(((ScalarType) argType).getScalarPrecision() + 4, 38);
+                precision = Math.max(precision, scale);
+                returnType = TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, precision, scale);
+            } else if (fn.functionName().equals(FunctionSet.SPARK_SUM)) {
+                // Spark: sum(DECIMAL(p, s)) is DECIMAL(bounded(p + 10, 38), s). The backend accumulates in
+                // int128 with checked adds and returns NULL once the sum does not fit this type.
+                int scale = ((ScalarType) argType).getScalarScale();
+                int precision = Math.min(((ScalarType) argType).getScalarPrecision() + 10, 38);
+                returnType = TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, precision, scale);
             } else if (fn.functionName().equals(FunctionSet.APPROX_TOP_K)) {
                 returnType = FunctionSet.APPROX_TOP_N_RET_TYPE_BUILDER.apply(argType);
             } else if (DECIMAL_AGG_VARIANCE_STDDEV_TYPE.contains(fn.functionName())) {
@@ -375,6 +418,12 @@ public class DecimalV3FunctionAnalyzer {
             return true;
         }
 
+        // Spark to_char needs the decimal handling even when the argument is not a DECIMAL yet: Spark
+        // implicitly casts a string or a non-decimal number to DECIMAL(38, 18) (see normalizeDecimalArgTypes).
+        if (FunctionSet.SPARK_TO_CHAR.equals(fnName)) {
+            return true;
+        }
+
         if (FunctionSet.ARRAY_CONTAINS.equalsIgnoreCase(fnName) ||
                 FunctionSet.ARRAY_POSITION.equalsIgnoreCase(fnName)) {
             return argumentTypes[0].isArrayType() &&
@@ -469,7 +518,10 @@ public class DecimalV3FunctionAnalyzer {
         // matches an ARRAY whose *item* type is decimal, and there is no decimal to widen. Leave the resolved
         // builtin alone, exactly as count(array<int>) does - it never enters this method at all.
         boolean sameTypeAgg = DECIMAL_AGG_FUNCTION_SAME_TYPE.contains(fnName);
-        boolean widerTypeAgg = DECIMAL_AGG_FUNCTION_WIDER_TYPE.contains(fnName) && argumentTypes[0].isDecimalV3();
+        // Spark avg/sum(DECIMAL) keep the Spark result type, see rectifyAggregationFunction.
+        boolean widerTypeAgg = (DECIMAL_AGG_FUNCTION_WIDER_TYPE.contains(fnName)
+                || FunctionSet.SPARK_AVG.equals(fnName) || FunctionSet.SPARK_SUM.equals(fnName))
+                && argumentTypes[0].isDecimalV3();
         if (sameTypeAgg || widerTypeAgg) {
             Type commonType = InvalidType.INVALID;
             if (FunctionSet.HISTOGRAM.equals(fnName) || FunctionSet.HISTOGRAM_HLL_NDV.equals(fnName)) {
@@ -548,6 +600,32 @@ public class DecimalV3FunctionAnalyzer {
             List<Type> argTypes = Arrays.stream(fn.getArgs()).map(t -> t.isDecimalV3() ? commonType : t)
                     .collect(Collectors.toList());
             newFn = getFunctionOfRound(params, fn, argTypes);
+        } else if (SPARK_CEIL_FLOOR_FUNCTIONS.contains(fnName) && argumentTypes[0].isDecimalV3()) {
+            // Spark ceil/floor(DECIMAL(p, s)) is exact and returns DECIMAL(p - s + 1, 0), except for a scale of
+            // zero where the argument type is kept (Ceil/Floor.dataType in Spark). The precision is bounded at
+            // 38 like Spark's DecimalType.bounded. Like round, the argument is normalized to DECIMAL128: the
+            // backend function reads a DECIMAL128 column and the implicit cast rule inserts the cast.
+            ScalarType argType = (ScalarType) argumentTypes[0];
+            int scale = argType.getScalarScale();
+            int precision = scale == 0 ? argType.getScalarPrecision()
+                    : argType.getScalarPrecision() - scale + 1;
+            int maxPrecision = PrimitiveType.getMaxPrecisionOfDecimal(PrimitiveType.DECIMAL128);
+            Type returnType = TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                    Math.min(precision, maxPrecision), 0);
+            ScalarType commonType = TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                    argType.getScalarPrecision(), argType.getScalarScale());
+            List<Type> argTypes = Arrays.stream(fn.getArgs())
+                    .map(t -> t.isDecimalV3() ? commonType : t)
+                    .collect(Collectors.toList());
+            newFn = fn.copy();
+            newFn.setRetType(returnType);
+            newFn.setArgsType(argTypes.toArray(new Type[0]));
+        } else if (FunctionSet.SPARK_TO_CHAR.equals(fnName)) {
+            // The backend formats with the argument's own precision and scale, so the normalized
+            // DECIMAL128(p, s) from normalizeDecimalArgTypes has to reach the function signature: with the
+            // wildcard (-1, -1) the implicit cast rule binds the argument to DECIMAL(38, 18) instead.
+            newFn = fn.copy();
+            newFn.setArgsType(argumentTypes);
         } else if (FunctionSet.ARRAY_DECIMAL_FUNCTIONS.contains(fnName)) {
             newFn = getArrayDecimalFunction(fn, argumentTypes);
         }

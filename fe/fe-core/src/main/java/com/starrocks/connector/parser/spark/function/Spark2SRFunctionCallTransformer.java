@@ -130,6 +130,9 @@ public final class Spark2SRFunctionCallTransformer {
     static Expr rename(Call call, String starRocksName) {
         FunctionCallExpr renamed = new FunctionCallExpr(starRocksName, call.raw().getParams(), call.pos());
         renamed.setIgnoreNulls(call.raw().getIgnoreNulls());
+        // The call still comes from the Spark dialect: mean/try_avg must reach the analysis time rewrite that
+        // turns avg(DECIMAL) into spark_avg, exactly like a call written as avg.
+        renamed.setSparkDialect(true);
         return renamed;
     }
 

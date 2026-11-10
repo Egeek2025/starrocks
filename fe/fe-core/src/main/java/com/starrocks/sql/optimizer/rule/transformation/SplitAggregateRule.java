@@ -178,10 +178,15 @@ public abstract class SplitAggregateRule extends TransformationRule {
             return false;
         }
 
-        // 3. group_concat distinct or avg distinct is not support two stage aggregate
+        // 3. group_concat distinct or avg distinct is not support two stage aggregate.
+        //    spark_sum(distinct) keeps the Spark overflow semantics only when the distinct values are
+        //    deduplicated first (the multi-phase plan removes DISTINCT before the final aggregation), so it
+        //    must not be rewritten to multi_distinct_sum by the two stage rule.
         // 4. array_agg with order by clause or decimal distinct col is not support two stage aggregate
         String fnName = distinctCall.getFnName();
-        if (FunctionSet.GROUP_CONCAT.equalsIgnoreCase(fnName) || FunctionSet.AVG.equalsIgnoreCase(fnName)) {
+        if (FunctionSet.GROUP_CONCAT.equalsIgnoreCase(fnName) || FunctionSet.AVG.equalsIgnoreCase(fnName)
+                || FunctionSet.SPARK_AVG.equalsIgnoreCase(fnName)
+                || FunctionSet.SPARK_SUM.equalsIgnoreCase(fnName)) {
             return false;
         } else if (FunctionSet.ARRAY_AGG.equalsIgnoreCase(fnName)) {
             AggregateFunction aggregateFunction = (AggregateFunction) distinctCall.getFunction();

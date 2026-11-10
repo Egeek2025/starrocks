@@ -43,7 +43,9 @@
 namespace starrocks {
 
 static const std::unordered_set<std::string> ALWAYS_NULLABLE_RESULT_AGG_FUNCS = {
-        "variance_samp", "var_samp", "stddev_samp", "covar_samp", "corr", "max_by_v2", "min_by_v2"};
+        "variance_samp", "var_samp", "stddev_samp", "covar_samp", "corr", "max_by_v2", "min_by_v2",
+        // Spark avg/sum(DECIMAL) can return NULL on overflow even when the input is non-nullable.
+        "spark_avg", "spark_sum"};
 
 static const std::string FUNCTION_COUNT = "count";
 

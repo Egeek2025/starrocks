@@ -142,9 +142,11 @@ public class SplitTwoPhaseAggRule extends SplitAggregateRule {
         } else if (functionName.equals(FunctionSet.GROUP_CONCAT)) {
             // all children of group_concat are constant
             return fnCall;
-        } else if (functionName.equals(FunctionSet.AVG)) {
-            // all children of avg are constant
-            return new CallOperator(FunctionSet.AVG, fnCall.getType(), fnCall.getChildren(), fnCall.getFunction(), false);
+        } else if (functionName.equals(FunctionSet.AVG) || functionName.equals(FunctionSet.SPARK_AVG)) {
+            // all children of avg are constant; spark_avg shares the sum/count state of avg, so the two phase
+            // merge is the same and it must keep its own finalize (single rounding at the Spark scale)
+            return new CallOperator(fnCall.getFnName(), fnCall.getType(), fnCall.getChildren(), fnCall.getFunction(),
+                    false);
         }
         throw new StarRocksPlannerException(ErrorType.INTERNAL_ERROR, "unsupported distinct agg functions: %s in two phase agg",
                 fnCall);

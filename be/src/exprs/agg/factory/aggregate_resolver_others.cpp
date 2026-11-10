@@ -34,6 +34,30 @@ struct PercentileDiscDispatcher {
     }
 };
 
+struct SparkAvgDispatcher {
+    template <LogicalType lt>
+    void operator()(AggregateFuncResolver* resolver) {
+        if constexpr (lt == TYPE_DECIMAL32 || lt == TYPE_DECIMAL64 || lt == TYPE_DECIMAL128) {
+            // SparkAvgNullPred is not the default AggNonNullPred, so the nullable wrapper (and its
+            // is_result_always_nullable behavior) is mandatory even when the input is non-nullable.
+            resolver->add_aggregate_mapping<lt, TYPE_DECIMAL128, SparkAvgAggregateState, AggregateFunctionPtr,
+                                            true, SparkAvgNullPred>(
+                    "spark_avg", true, AggregateFactory::MakeSparkAvgAggregateFunction<lt>());
+        }
+    }
+};
+
+struct SparkSumDispatcher {
+    template <LogicalType lt>
+    void operator()(AggregateFuncResolver* resolver) {
+        if constexpr (lt == TYPE_DECIMAL32 || lt == TYPE_DECIMAL64 || lt == TYPE_DECIMAL128) {
+            resolver->add_aggregate_mapping<lt, TYPE_DECIMAL128, SparkSumAggregateState, AggregateFunctionPtr,
+                                            true, SparkSumNullPred>(
+                    "spark_sum", true, AggregateFactory::MakeSparkSumAggregateFunction<lt>());
+        }
+    }
+};
+
 struct LowCardPercentileDispatcher {
     template <LogicalType pt>
     void operator()(AggregateFuncResolver* resolver) {
@@ -131,6 +155,14 @@ void AggregateFuncResolver::register_others() {
     add_general_window_mapping_notnull(
             "spark_collect_set",
             AggregateFactory::MakeSparkCollectAggregateFunctionV2<ArrayAggWindowStateV2, true>());
+
+    // Spark avg/sum(DECIMAL): checked accumulators that return NULL exactly where Spark 3.5.2 (ansi=false)
+    // returns NULL. avg divides once at DECIMAL(min(p + 4, 38), min(s + 4, 38)); sum returns
+    // DECIMAL(min(p + 10, 38), s). Only DECIMAL32/64/128 are supported.
+    for (auto type : {TYPE_DECIMAL32, TYPE_DECIMAL64, TYPE_DECIMAL128}) {
+        type_dispatch_all(type, SparkAvgDispatcher(), this);
+        type_dispatch_all(type, SparkSumDispatcher(), this);
+    }
     add_general_mapping_notnull("group_concat2", false, AggregateFactory::MakeGroupConcatAggregateFunctionV2());
 
     add_general_mapping_notnull("dict_merge", false, AggregateFactory::MakeDictMergeAggregateFunction());
