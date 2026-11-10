@@ -507,7 +507,42 @@ StarRocks 解析器，此时该语句不经过 Spark 改写规则——`slice([1
   MySQL 格式，所以不能保留原生函数。列格式 327.8 → 484.8 ms（1.48x）同源。
 - 次一级：`sum_dec` 按查询 13.1 → 33.1 ms（2.52x，整句 1.07x），原生 `sum` 在 DECIMAL 上有专用快路径；
   `substr_idx` 2.70x、`locate3` 1.76x（整句 1.06 / 1.10）来自空值保护包装；`ceil_double` 1.29x 接近噪声。
-- 后续（本轮未做）：在 `CompiledPattern` 里记录模式真正用到的字段，`format_datetime` 只算这些字段、
-  无时区字母时跳过时区查找，并复用输出缓冲；随后按 Q34 的 ≥1000 万行数据重跑，确认退化不超过 5%。
-  在此之前不对外宣称"函数对齐没有性能代价"。
+- 后续：按 §18.4 已实现"只算模式用到的字段 + 无时区字母跳过时区查找 + 复用输出缓冲"，常量格式退化从 5.49x
+  降到 3.10x；剩余差距是逐字段格式化本身没有原生常量格式快路径。随后仍需按 Q34 的 ≥1000 万行数据重跑，
+  确认退化不超过 5%。在此之前不对外宣称"函数对齐没有性能代价"。
 - 默认方言没有 `to_char(DECIMAL)`、`slice`、`collect_*`，这三类缺少默认方言对照，Spark 侧数值只作参考。
+
+### 18.4 `spark_date_format` 优化（2026-11-10）
+
+改动（`be/src/exprs/spark_date_functions.cpp`）：
+
+- `CompiledPattern` 增加 `required_fields` 位掩码，`compile_pattern` / `compile_constant_pattern`
+  在编译模式时一次性算出模式真正用到的派生字段（年、ISO 周年、年内周、月内周、年内日、星期、月内第几个星期几、
+  以及是否用到时区）。
+- `format_datetime` 只为置位的字段调用 `DateTimeValue` 的派生计算；`z/Z/X` 都不在模式里时整段
+  `cctz::convert` + `timezone.lookup` 跳过。
+- 输出缓冲由调用方持有：`date_format` 在行循环外声明一个 `std::string`，`format_datetime` 先 `clear()`
+  再 `reserve()` 复用，不再每行新建字符串。
+
+单测：`SparkDateFunctionsTest` 17/17 通过，新增 `constantZoneFreePatternFormatsColumnRows`（常量无时区模式、
+连续三行复用缓冲）与 `derivedCalendarFieldsAtBoundaries`（`Y/w/W/D/F/u/E/k/K/h/a` 在年、月边界的手算值，
+周序号用 Locale.US 模型交叉核对）。`EXPLAIN` 仍为 `spark_date_format`；`min/max` 抽查格式结果与优化前一致。
+
+重测（同一 `perf_t`、同一 N=20 方法，启动基线 501.2 ms）：
+
+| 探针 | 优化前 Spark 按查询 ms | 优化后 Spark 按查询 ms | 变化 | 优化后 默认→Spark 比 |
+|---|---:|---:|---:|---:|
+| date_format（常量格式） | 454.8 | 252.4 | -44.5% | 81.5 → 252.4（3.10x，原 5.49x） |
+| date_format（列格式） | 484.8 | 288.2 | -40.6% | 326.6 → 288.2（0.88x，原 1.48x） |
+
+对照组稳定，说明差异不是环境漂移：`to_date` Spark 侧 163.7 → 163.6 ms，`date_format` 默认方言
+常量格式 82.9 → 81.5 ms、列格式 327.8 → 326.6 ms。
+
+结论：
+
+- 常量格式仍比原生慢 3.10x，但绝对代价从 +372 ms 降到 +171 ms。剩下的开销是逐字段格式化本身
+  （每个 `PatternItem` 取一个字段值再写缓冲），原生函数对常量格式走的是按类型特化的写路径，两者不在同一量级。
+  要再往下压只能为常见格式做常量快路径，属于另一轮工作，本轮不做。
+- 列格式 Spark 侧已略快于原生（0.88x）：Spark 侧对"上次用过的模式"有 thread-local 缓存，
+  原生 `date_format` 遇到非常量格式每行都要编译。
+- `sum_dec` 2.52x、`locate` / `substring_index` 的空值保护开销未变，见 §18.3。
