@@ -421,6 +421,15 @@ public:
     DEFINE_VECTORIZED_FN(split_part);
 
     /**
+     * Spark dialect variant of split_part: any NULL argument returns NULL, a part number of 0 is an error,
+     * and an empty delimiter does not split the string.
+     * @param: [string_value, delimiter, field]
+     * @paramType: [BinaryColumn, BinaryColumn, IntColumn]
+     * @return: BinaryColumn
+     */
+    DEFINE_VECTORIZED_FN(spark_split_part);
+
+    /**
      * @param: [string_value, delimiter, field]
      * @paramType: [BinaryColumn, BinaryColumn, IntColumn]
      * @return: BinaryColumn

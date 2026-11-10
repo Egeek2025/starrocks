@@ -322,5 +322,10 @@ final class SparkMathAggFunctions {
         register("current_database", c -> new InformationFunction("DATABASE", c.pos()));
         register("current_schema", c -> new InformationFunction("DATABASE", c.pos()));
         register("current_catalog", c -> new InformationFunction("CATALOG", c.pos()));
+        // StarRocks implements database() as an information function rather than a builtin, so the Spark
+        // grammar builds a plain function call that the analyzer cannot resolve. The name is a StarRocks-only
+        // function (Spark 3.5 has current_database only) and every mysql client runs SELECT DATABASE() after
+        // USE, so it must keep working in a Spark session.
+        register("database", c -> c.size() == 0 ? new InformationFunction("DATABASE", c.pos()) : null);
     }
 }

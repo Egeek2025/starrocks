@@ -1539,4 +1539,19 @@ vectorized_functions = [
     # Short alias of gl_date_delta (same prepare/close hooks).
     [400009, 'date_delta', True, False, 'VARCHAR', ['VARCHAR', '...'], 'GlbkFunctions::gl_date_delta',
      'GlbkFunctions::gl_date_delta_prepare', 'GlbkFunctions::gl_date_delta_close'],
+
+    # Spark dialect alignment (B plan, see handbook/plans/active/2026-11-09-spark-function-alignment-execution.md).
+    # The original functions stay registered and keep the StarRocks semantics; the FE maps a call to these names
+    # only when the statement runs in the Spark dialect. 400010-400051 are inside the 400000-409999 block.
+    [400010, 'spark_split_part', True, False, 'VARCHAR', ['VARCHAR', 'VARCHAR', 'INT'],
+     'StringFunctions::spark_split_part'],
+    [400013, 'spark_date_format', True, False, 'VARCHAR', ['DATETIME', 'VARCHAR'],
+     'SparkDateFunctions::date_format'],
+    [400014, 'spark_to_date', True, False, 'DATE', ['VARCHAR', 'VARCHAR'], 'SparkDateFunctions::to_date'],
+    [400015, 'spark_to_timestamp', True, False, 'DATETIME', ['VARCHAR', 'VARCHAR'],
+     'SparkDateFunctions::to_timestamp'],
+    [400016, 'spark_unix_timestamp', True, False, 'BIGINT', ['VARCHAR', 'VARCHAR'],
+     'SparkDateFunctions::unix_timestamp'],
+    [400017, 'spark_to_char', True, False, 'VARCHAR', ['DECIMAL128', 'VARCHAR'],
+     'SparkNumberFormatFunctions::to_char'],
 ]

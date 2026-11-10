@@ -61,6 +61,17 @@ public class SparkFunctionSemanticsTest extends SparkTestBase {
     }
 
     @Test
+    public void testDatabaseKeepsWorkingInASparkSession() throws Exception {
+        // database() is a StarRocks-only function (Spark 3.5 has current_database only) implemented as an
+        // information function, which the Spark grammar would build as an unresolvable plain call. Every mysql
+        // client sends SELECT DATABASE() after USE, so the name must survive the dialect.
+        analyzeSuccess("select database()");
+        analyzeSuccess("select current_database()");
+        // with an argument it is not the information function, and an unknown function stays rejected
+        analyzeFail("select database(1)", "database");
+    }
+
+    @Test
     public void testSeededRandomIsRejected() throws Exception {
         // StarRocks rand() has no seed: the unseeded form is the same double, the seeded sequence cannot be repeated
         analyzeFail("select rand(1)", "rand(seed)");
@@ -101,9 +112,10 @@ public class SparkFunctionSemanticsTest extends SparkTestBase {
     @Test
     public void testSplitPartBoundaries() throws Exception {
         analyzeFail("select split_part(ta, ',', 0) from tall", "part number 0");
-        analyzeFail("select split_part(ta, '', 2) from tall", "empty delimiter");
-        // NULL arguments return NULL in Spark, an empty string in StarRocks
-        assertPlanContains("select split_part(ta, ',', 2) from tall", "split_part", "if(");
+        // NULL arguments and an empty delimiter are handled by the backend function: Spark returns NULL for a
+        // NULL argument and does not split on an empty delimiter, while StarRocks returns an empty string
+        assertPlanContains("select split_part(ta, ',', 2) from tall", "spark_split_part");
+        assertPlanContains("select split_part(ta, '', 2) from tall", "spark_split_part");
         analyzeSuccess("select split_part(ta, ',', -1) from tall");
     }
 
@@ -167,14 +179,17 @@ public class SparkFunctionSemanticsTest extends SparkTestBase {
         Assertions.assertTrue(round instanceof FunctionCallExpr, round.getClass().getSimpleName());
         Assertions.assertEquals("round", ((FunctionCallExpr) round).getFunctionName());
         Assertions.assertEquals(7L, ((IntLiteral) round.getChild(1)).getLongValue());
+        // a DECIMAL average is the separate Spark aggregate, which divides once at the Spark scale and is not
+        // a round + cast around the StarRocks avg (that would round twice)
+        Assertions.assertTrue(avg instanceof FunctionCallExpr, avg.getClass().getSimpleName());
 
         assertDecimalType(analyzedItem("select avg(distinct tj) from tall").getType(), 13, 7);
         assertDecimalType(analyzedItem("select avg(tj) over () from tall").getType(), 13, 7);
 
         // the measured Spark value of avg(1, 1, 2 decimal(10, 2)) is 1.333333: scale 6, precision 14
-        assertPlanContains("select avg(v) from (select cast(1 as decimal(10, 2)) v union all "
-                        + "select cast(1 as decimal(10, 2)) union all select cast(2 as decimal(10, 2))) t",
-                "round", "14,6");
+        String unionSql = "select avg(v) from (select cast(1 as decimal(10, 2)) v union all "
+                + "select cast(1 as decimal(10, 2)) union all select cast(2 as decimal(10, 2))) t";
+        assertDecimalType(analyzedItem(unionSql).getType(), 14, 6);
     }
 
     @Test

@@ -29,8 +29,8 @@ import java.util.TreeSet;
 /**
  * The parse time part of the Spark function adapter: renames (L1) and expression templates (L2a) that do not need
  * to know the type of an argument. Each Spark function name has at most one {@link Rule}. The rules are grouped by
- * kind in {@link SparkMathAggFunctions}, {@link SparkStringFunctions}, {@link SparkDateTimeFunctions} and
- * {@link SparkCollectionFunctions}.
+ * kind in {@link SparkMathAggFunctions}, {@link SparkStringFunctions}, {@link SparkDateTimeFunctions},
+ * {@link SparkNumberFormatFunctions} and {@link SparkCollectionFunctions}.
  *
  * <p>A rule returns the replacement expression, or null to leave the call as it is. A call left as it is, and any
  * call a rule builds with {@link SparkExprs#sparkFn}, still has the Spark semantics of its name and is rewritten by
@@ -109,6 +109,7 @@ public final class Spark2SRFunctionCallTransformer {
         SparkMathAggFunctions.registerAll();
         SparkStringFunctions.registerAll();
         SparkDateTimeFunctions.registerAll();
+        SparkNumberFormatFunctions.registerAll();
         SparkCollectionFunctions.registerAll();
     }
 

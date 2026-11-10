@@ -76,6 +76,87 @@ public final class JavaDateTimePatternTranslator {
     }
 
     /**
+     * Translates a pattern for parsing only when a Java {@code SimpleDateFormat} and MySQL {@code str_to_date}
+     * return the same value. The year, month and day fields must all be present, because a missing field defaults
+     * to 1970-01-01 in Spark but makes the MySQL result invalid (NULL). A fraction of seconds has no exact
+     * equivalent either: Spark's {@code S} is the number of milliseconds, MySQL's {@code %f} is microseconds.
+     * The same holds for the constructs whose accepted input differs: a two-digit year ({@code yy}, different
+     * pivots), a textual month name ({@code MMM} / {@code MMMM}, MySQL accepts one form per letter) and a
+     * day name ({@code E}).
+     *
+     * @return the MySQL format, or null when the pattern must be parsed by the Spark backend function
+     * @throws UnsupportedPatternException when a pattern letter has no MySQL equivalent at all
+     */
+    public static String toMysqlParseFormatIfExact(String pattern) {
+        boolean year = false;
+        boolean month = false;
+        boolean day = false;
+        int n = pattern.length();
+        int i = 0;
+        while (i < n) {
+            char c = pattern.charAt(i);
+            if (c == '\'') {
+                // skip a quoted literal; '' inside it is an escaped quote
+                i++;
+                while (i < n) {
+                    if (pattern.charAt(i) == '\'') {
+                        if (i + 1 < n && pattern.charAt(i + 1) == '\'') {
+                            i += 2;
+                            continue;
+                        }
+                        i++;
+                        break;
+                    }
+                    i++;
+                }
+                continue;
+            }
+            if (!isLetter(c)) {
+                i++;
+                continue;
+            }
+            int j = i;
+            while (j < n && pattern.charAt(j) == c) {
+                j++;
+            }
+            switch (c) {
+                case 'y':
+                    // A two-digit year has different pivots: SimpleDateFormat maps 46-99 to 19xx and 00-45 to
+                    // 20xx from today, MySQL %y maps 70-99 to 19xx and 00-69 to 20xx.
+                    if (j - i == 2) {
+                        return null;
+                    }
+                    year = true;
+                    break;
+                case 'M':
+                case 'L':
+                    // A textual month name parses in both the short and the long form in SimpleDateFormat, while
+                    // %b accepts only the short form and %M only the long one.
+                    if (j - i >= 3) {
+                        return null;
+                    }
+                    month = true;
+                    break;
+                case 'd':
+                    day = true;
+                    break;
+                case 'S':
+                    return null;
+                case 'E':
+                    // Same for the day name: %a accepts only Mon, %W only Monday, SimpleDateFormat both.
+                    return null;
+                default:
+                    break;
+            }
+            i = j;
+        }
+        if (!year || !month || !day) {
+            return null;
+        }
+        return toMysqlParseFormat(pattern);
+    }
+
+    /**
      * Translates a pattern for formatting (date_format, from_unixtime(n, fmt)). A fraction of seconds is a piece of
      * its own.
      */

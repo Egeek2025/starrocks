@@ -257,6 +257,8 @@ def generate_cpp(path):
         "GinFunctions",
         "AiFunctions",
         "GlbkFunctions",
+        "SparkDateFunctions",
+        "SparkNumberFormatFunctions",
     ]
 
     modules_contents = dict()

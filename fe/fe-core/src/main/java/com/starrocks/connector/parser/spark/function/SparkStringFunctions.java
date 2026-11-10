@@ -130,23 +130,18 @@ final class SparkStringFunctions {
                 return iff(cmp(BinaryType.LT, c.copy(1), lit(0)), str(""), padded);
             });
         }
-        // split_part returns NULL when an argument is NULL in Spark, an empty string in StarRocks; the delimiter
-        // is literal in both, but an empty delimiter and the part number 0 behave differently
+        // split_part returns NULL when an argument is NULL in Spark, an empty string in StarRocks; an empty
+        // delimiter does not split in Spark, and the part number 0 is an error. All of it is row dependent, so the
+        // call runs on the Spark backend function; the call itself has no outer nodes.
         register("split_part", c -> {
             if (c.size() != 3) {
                 return null;
-            }
-            String delimiter = constStr(c.arg(1));
-            if (delimiter != null && delimiter.isEmpty()) {
-                return c.unsupported("split_part with an empty delimiter returns an empty string in Spark, while "
-                        + "StarRocks returns the character at that position");
             }
             Long part = constInt(c.arg(2));
             if (part != null && part == 0) {
                 return c.unsupported("split_part with the part number 0 is an error in Spark");
             }
-            Expr anyNull = or(or(isNull(c.copy(0)), isNull(c.copy(1))), isNull(c.copy(2)));
-            return iff(anyNull, nul(), fn("split_part", c.arg(0), c.arg(1), c.arg(2)));
+            return fn("spark_split_part", c.arg(0), c.arg(1), c.arg(2));
         });
         // substring_index returns NULL when any argument is NULL, and an empty string for an empty delimiter or a
         // zero count; StarRocks returns NULL for the empty delimiter and for the zero count
@@ -160,24 +155,15 @@ final class SparkStringFunctions {
             return iff(anyNull, nul(),
                     iff(emptyOrZero, str(""), fn("substring_index", c.arg(0), c.arg(1), c.arg(2))));
         });
-        // locate(sub, str) agrees in both dialects; with a position Spark returns 1 for an empty needle at a
-        // position of 1 or more and NULL for a NULL argument, while StarRocks returns 0 in both cases
-        register("locate", c -> {
-            if (c.size() != 3) {
-                return null;
-            }
-            Expr anyNull = or(or(isNull(c.copy(0)), isNull(c.copy(1))), isNull(c.copy(2)));
-            Expr emptyNeedle = and(cmp(BinaryType.EQ, c.copy(0), str("")),
-                    cmp(BinaryType.GE, c.copy(2), lit(1)));
-            return iff(anyNull, nul(),
-                    iff(emptyNeedle, lit(1), fn("locate", c.arg(0), c.arg(1), c.arg(2))));
-        });
+        // locate(sub, str) agrees in both dialects; with a position Spark returns 0 when the position is NULL,
+        // even when the needle or the string is NULL, while StarRocks returns NULL for a NULL argument
+        register("locate", c -> c.size() == 3 ? locateWithStart(c) : null);
         register("bit_length", c -> c.size() == 1
                 ? arith(ArithmeticExpr.Operator.MULTIPLY,
                 fn("length", c.arg(0)), lit(8)) : null);
         register("btrim", c -> c.size() == 1 || c.size() == 2 ? fn("trim", c.args()) : null);
         register("replace", c -> c.size() == 2 ? fn("replace", c.arg(0), c.arg(1), str("")) : null);
-        register("position", c -> c.size() == 2 || c.size() == 3 ? fn("locate", c.args()) : null);
+        register("position", c -> c.size() == 3 ? locateWithStart(c) : (c.size() == 2 ? fn("locate", c.args()) : null));
         register("contains", c -> c.size() == 2
                 ? cmp(BinaryType.GT, fn("instr", c.arg(0), c.arg(1)), lit(0)) : null);
         // elt(n, a, b, ...) is the n-th of the remaining arguments, NULL when out of range
@@ -391,5 +377,20 @@ final class SparkStringFunctions {
             }
             return fn("regexp_split", c.arg(0), c.arg(1));
         });
+    }
+
+    /**
+     * The three argument locate/position of Spark: a NULL start returns 0 even when the needle or the string is
+     * NULL, and any other NULL returns NULL, while StarRocks returns NULL for any NULL argument. An empty needle
+     * returns 1 in Spark for every start of 1 or more, even past the end of the string, while StarRocks returns
+     * the start itself, or 0 past the end. The start is evaluated twice, for the null check and for the position.
+     */
+    private static Expr locateWithStart(Call c) {
+        Expr anyNull = or(isNull(c.copy(0)), isNull(c.copy(1)));
+        Expr emptyNeedle = and(cmp(BinaryType.EQ, c.copy(0), str("")),
+                cmp(BinaryType.GE, c.copy(2), lit(1)));
+        return iff(isNull(c.copy(2)), lit(0),
+                iff(anyNull, nul(),
+                        iff(emptyNeedle, lit(1), fn("locate", c.arg(0), c.arg(1), c.arg(2)))));
     }
 }

@@ -15,18 +15,17 @@
 package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.collect.ImmutableMap;
-import com.starrocks.connector.parser.spark.function.JavaDateTimePatternTranslator.Piece;
 import com.starrocks.connector.parser.spark.function.JavaDateTimePatternTranslator.UnsupportedPatternException;
-import com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.Call;
+import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.SlotRef;
+import com.starrocks.sql.ast.expression.TypeDef;
 import com.starrocks.type.DateType;
 import com.starrocks.type.IntegerType;
+import com.starrocks.type.Type;
 import com.starrocks.type.VarcharType;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -35,15 +34,21 @@ import static com.starrocks.connector.parser.spark.function.Spark2SRFunctionCall
 import static com.starrocks.connector.parser.spark.function.SparkExprs.cast;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.constStr;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.fn;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.list;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.nul;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.sparkFn;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.str;
 
 /**
  * Date and time functions of the Spark adapter, see {@link Spark2SRFunctionCallTransformer}.
  *
  * <p>Spark writes datetime patterns the Java way ({@code yyyy-MM-dd HH:mm:ss}), StarRocks the MySQL way
- * ({@code %Y-%m-%d %H:%i:%s}); a constant pattern is translated by {@link JavaDateTimePatternTranslator}, anything
- * else is rejected.
+ * ({@code %Y-%m-%d %H:%i:%s}). A constant pattern of letters that have an exactly equal MySQL letter keeps the
+ * {@code %} translation: {@code date_format} then still matches the shape that
+ * {@code SimplifiedDateColumnPredicateRule} uses for partition pruning. Every other pattern, including a pattern
+ * that is not a constant, runs on the Spark backend functions {@code spark_date_format}, {@code spark_to_date},
+ * {@code spark_to_timestamp} and {@code spark_unix_timestamp}, which implement the Spark 3.5
+ * {@code timeParserPolicy=LEGACY} rules.
  */
 final class SparkDateTimeFunctions {
     private static final String DEFAULT_PATTERN = "yyyy-MM-dd HH:mm:ss";
@@ -97,6 +102,7 @@ final class SparkDateTimeFunctions {
         registerTruncation();
         registerTimeZones();
         registerEpoch();
+        registerCurrentTime();
     }
 
     private static IntLiteral intLit(long value) {
@@ -115,41 +121,55 @@ final class SparkDateTimeFunctions {
         return text == null ? null : text.toLowerCase(Locale.ROOT);
     }
 
-    /** date_format of the expression with a Java pattern; a fraction of seconds is cut to the digits asked for. */
-    private static Expr formatWith(Expr ts, String javaPattern) {
-        List<Piece> pieces = JavaDateTimePatternTranslator.toMysqlFormatPieces(javaPattern);
-        if (pieces.size() == 1 && !pieces.get(0).isFraction()) {
-            return fn("date_format", ts, str(pieces.get(0).getMysql()));
+    /**
+     * The MySQL format of an exactly equivalent Java-style pattern, or null when the pattern cannot be translated
+     * or contains a fraction of seconds. The caller then maps the call to the Spark backend function.
+     */
+    private static String exactMysqlFormat(String pattern) {
+        try {
+            return JavaDateTimePatternTranslator.toMysqlFormatIfPlain(pattern);
+        } catch (UnsupportedPatternException e) {
+            return null;
         }
-        List<Expr> parts = new ArrayList<>();
-        for (Piece piece : pieces) {
-            if (piece.isFraction()) {
-                Expr micros = fn("date_format", ts.clone(), str("%f"));
-                int digits = piece.getFractionDigits();
-                parts.add(digits <= 6 ? fn("substr", micros, intLit(1), intLit(digits))
-                        : fn("rpad", micros, intLit(digits), str("0")));
-            } else {
-                parts.add(fn("date_format", ts.clone(), str(piece.getMysql())));
-            }
+    }
+
+    /** The same for a pattern used for parsing; the pattern must also name the year, month and day fields. */
+    private static String exactMysqlParseFormat(String pattern) {
+        try {
+            return JavaDateTimePatternTranslator.toMysqlParseFormatIfExact(pattern);
+        } catch (UnsupportedPatternException e) {
+            return null;
         }
-        return fn("concat", parts);
+    }
+
+    /**
+     * A DATETIME argument for {@code spark_date_format}. A known DATE or DATETIME is already accepted; anything else,
+     * including a string column, is cast explicitly because Spark parses a string with the session time zone.
+     */
+    private static Expr asDatetime(Expr e) {
+        Type type = e.getType();
+        // the type is null on an unanalyzed expression, a column of the parse time tree included
+        if (type != null && type.isValid() && type.isDateType()) {
+            return e;
+        }
+        return new CastExpr(new TypeDef(DateType.DATETIME), e);
     }
 
     private static void registerFormatting() {
-        // trap 4: Java patterns instead of MySQL formats
+        // trap 4: Java patterns instead of MySQL formats. The % translation is kept for the exactly equivalent
+        // patterns only, so that a partitioned column keeps the normal date_format shape; anything else, including
+        // a non-constant pattern, is row dependent and runs on the Spark backend function.
         register("date_format", c -> {
             if (c.size() != 2) {
                 return null;
             }
             String pattern = constStr(c.arg(1));
-            if (pattern == null) {
-                return c.unsupported("the pattern of date_format must be a constant");
+            String mysql = pattern == null ? null : exactMysqlFormat(pattern);
+            if (mysql != null) {
+                // kept because SimplifiedDateColumnPredicateRule prunes partitions from date_format(t, '%Y...')
+                return fn("date_format", c.arg(0), str(mysql));
             }
-            try {
-                return formatWith(c.arg(0), pattern);
-            } catch (UnsupportedPatternException e) {
-                return c.unsupported(e.getMessage());
-            }
+            return fn("spark_date_format", asDatetime(c.arg(0)), c.arg(1));
         });
         register("from_unixtime", c -> {
             if (c.size() == 1) {
@@ -159,43 +179,27 @@ final class SparkDateTimeFunctions {
                 return null;
             }
             String pattern = constStr(c.arg(1));
-            if (pattern == null) {
-                return c.unsupported("the pattern of from_unixtime must be a constant");
-            }
             if (DEFAULT_PATTERN.equals(pattern)) {
                 return fn("from_unixtime", c.arg(0));
             }
-            try {
-                return formatWith(cast(DateType.DATETIME, fn("from_unixtime", c.arg(0))), pattern);
-            } catch (UnsupportedPatternException e) {
-                return c.unsupported(e.getMessage());
+            String mysql = pattern == null ? null : exactMysqlFormat(pattern);
+            if (mysql != null) {
+                return fn("date_format", cast(DateType.DATETIME, fn("from_unixtime", c.arg(0))), str(mysql));
             }
+            return fn("spark_date_format", cast(DateType.DATETIME, fn("from_unixtime", c.arg(0))), c.arg(1));
         });
         for (String name : new String[] {"unix_timestamp", "to_unix_timestamp"}) {
             register(name, c -> {
                 if (c.size() == 2) {
                     String pattern = constStr(c.arg(1));
-                    if (pattern == null) {
-                        return c.unsupported("the pattern of " + c.name() + " must be a constant");
+                    String mysql = pattern == null ? null : exactMysqlParseFormat(pattern);
+                    if (mysql != null) {
+                        return fn("unix_timestamp", c.arg(0), str(mysql));
                     }
-                    try {
-                        return fn("unix_timestamp", c.arg(0),
-                                str(JavaDateTimePatternTranslator.toMysqlParseFormat(pattern)));
-                    } catch (UnsupportedPatternException e) {
-                        return c.unsupported(e.getMessage());
-                    }
+                    return fn("spark_unix_timestamp", c.arg(0), c.arg(1));
                 }
                 return fn("unix_timestamp", c.args());
             });
-        }
-    }
-
-    /** The datetime of a string by a Java pattern. */
-    private static Expr parseWith(Call c, Expr text, String pattern) {
-        try {
-            return fn("str_to_date", text, str(JavaDateTimePatternTranslator.toMysqlParseFormat(pattern)));
-        } catch (UnsupportedPatternException e) {
-            return c.unsupported(e.getMessage());
         }
     }
 
@@ -208,15 +212,11 @@ final class SparkDateTimeFunctions {
                 return null;
             }
             String pattern = constStr(c.arg(1));
-            if (pattern == null) {
-                return c.unsupported("the pattern of to_date must be a constant");
+            String mysql = pattern == null ? null : exactMysqlParseFormat(pattern);
+            if (mysql != null) {
+                return cast(DateType.DATE, fn("str_to_date", c.arg(0), str(mysql)));
             }
-            try {
-                return cast(DateType.DATE, fn("str_to_date", c.arg(0),
-                        str(JavaDateTimePatternTranslator.toMysqlParseFormat(pattern))));
-            } catch (UnsupportedPatternException e) {
-                return c.unsupported(e.getMessage());
-            }
+            return fn("spark_to_date", c.arg(0), c.arg(1));
         });
         for (String name : new String[] {"to_timestamp", "try_to_timestamp"}) {
             register(name, c -> {
@@ -227,10 +227,11 @@ final class SparkDateTimeFunctions {
                     return null;
                 }
                 String pattern = constStr(c.arg(1));
-                if (pattern == null) {
-                    return c.unsupported("the pattern of " + c.name() + " must be a constant");
+                String mysql = pattern == null ? null : exactMysqlParseFormat(pattern);
+                if (mysql != null) {
+                    return fn("str_to_date", c.arg(0), str(mysql));
                 }
-                return parseWith(c, c.arg(0), pattern);
+                return fn("spark_to_timestamp", c.arg(0), c.arg(1));
             });
         }
         for (String name : new String[] {"timestamp", "to_timestamp_ntz", "to_timestamp_ltz"}) {
@@ -357,5 +358,13 @@ final class SparkDateTimeFunctions {
         register("timestamp_seconds", c -> c.size() == 1
                 ? cast(DateType.DATETIME, fn("from_unixtime", c.arg(0))) : null);
         register("unix_seconds", c -> c.size() == 1 ? fn("unix_timestamp", c.arg(0)) : null);
+    }
+
+    private static void registerCurrentTime() {
+        // Spark reads the clock at microsecond precision, StarRocks defaults to seconds; the value is the same
+        // wall clock time of the session time zone, see the time zone model in the alignment catalog (D3)
+        register("now", c -> c.size() == 0 ? fn("now", intLit(6)) : null);
+        register("current_timestamp", c -> c.size() == 0 ? fn("current_timestamp", intLit(6)) : null);
+        register("localtimestamp", c -> c.size() == 0 ? fn("now", intLit(6)) : null);
     }
 }

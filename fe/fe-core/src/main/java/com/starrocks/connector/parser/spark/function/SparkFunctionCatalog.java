@@ -247,8 +247,6 @@ public final class SparkFunctionCatalog {
                 "no StarRocks equivalent yet (rewrite)");
         put(map, "timestamp_millis",
                 "no StarRocks equivalent yet (rewrite)");
-        put(map, "to_char",
-                "no StarRocks equivalent yet (BE or rewrite w/ format translation)");
         put(map, "to_csv",
                 "no StarRocks equivalent yet (skip)");
         put(map, "to_json",
@@ -257,8 +255,6 @@ public final class SparkFunctionCatalog {
                 "no StarRocks equivalent yet (Java UDF)");
         put(map, "to_time",
                 "no StarRocks equivalent yet (rewrite)");
-        put(map, "to_varchar",
-                "no StarRocks equivalent yet");
         put(map, "to_variant_object",
                 "no StarRocks equivalent yet (skip)");
         put(map, "to_xml",

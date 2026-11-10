@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include <algorithm>
+#include <limits>
 
 #include "column/binary_column.h"
 #include "column/column_builder.h"
@@ -20,6 +21,7 @@
 #include "column/column_viewer.h"
 #include "exprs/function_context.h"
 #include "exprs/string_functions.h"
+#include "runtime/exception.h"
 #include "util/utf8.h"
 
 namespace starrocks {
@@ -181,6 +183,100 @@ StatusOr<ColumnPtr> StringFunctions::split_part(FunctionContext* context, const 
                 } else {
                     res.append("");
                 }
+            }
+        }
+    }
+    return res.build(ColumnHelper::is_all_const(columns));
+}
+
+// Spark 3.5.2 implements split_part as a RuntimeReplaceable over
+// ElementAt(StringSplitSQL(str, delimiter), part_number, "", false). ElementAt rejects an index of 0 with the
+// INVALID_INDEX_OF_ZERO condition, rendered by SparkThrowableHelper as the message below.
+static constexpr char kSparkSplitPartIndexZeroError[] =
+        "[INVALID_INDEX_OF_ZERO] The index 0 is invalid. An index shall be either < 0 or > 0 "
+        "(the first element has index 1). SQLSTATE: 22003";
+
+// Number of parts in Spark's literal left-to-right split (Java String.split with limit -1).
+// Delimiters are matched non-overlapping, left to right.
+static int64_t split_part_count(const Slice& haystack, const Slice& delimiter) {
+    int64_t parts = 1;
+    size_t offset = 0;
+    while (offset + delimiter.size <= haystack.size) {
+        const char* pos = static_cast<const char*>(
+                memmem(haystack.data + offset, haystack.size - offset, delimiter.data, delimiter.size));
+        if (pos == nullptr) {
+            break;
+        }
+        ++parts;
+        offset = static_cast<size_t>(pos - haystack.data) + delimiter.size;
+    }
+    return parts;
+}
+
+/**
+ * Spark dialect variant of split_part.
+ * Any NULL argument returns NULL, a part number of 0 raises Spark's error, and an empty delimiter does not
+ * split the string (part 1 and -1 return the whole string, everything else returns an empty string).
+ * The non-empty delimiter path uses the same split_index helper as StarRocks' split_part, with a negative part
+ * resolved against Spark's left-to-right split.
+ * @param: [haystack, delimiter, part_number]
+ * @paramType: [BinaryColumn, BinaryColumn, IntColumn]
+ * @return: BinaryColumn
+ */
+StatusOr<ColumnPtr> StringFunctions::spark_split_part(FunctionContext* context, const Columns& columns) {
+    DCHECK_EQ(columns.size(), 3);
+
+    ColumnViewer haystack_viewer = ColumnViewer<TYPE_VARCHAR>(columns[0]);
+    ColumnViewer delimiter_viewer = ColumnViewer<TYPE_VARCHAR>(columns[1]);
+    ColumnViewer part_number_viewer = ColumnViewer<TYPE_INT>(columns[2]);
+
+    size_t size = columns[0]->size();
+    ColumnBuilder<TYPE_VARCHAR> res(size);
+    Slice slice;
+    for (size_t i = 0; i < size; ++i) {
+        if (haystack_viewer.is_null(i) || delimiter_viewer.is_null(i) || part_number_viewer.is_null(i)) {
+            res.append_null();
+            continue;
+        }
+
+        int32_t part_number = part_number_viewer.value(i);
+        if (part_number == 0) {
+            throw RuntimeException(kSparkSplitPartIndexZeroError);
+        }
+
+        Slice haystack = haystack_viewer.value(i);
+        Slice delimiter = delimiter_viewer.value(i);
+        if (delimiter.empty()) {
+            // Spark's UTF8String.splitSQL returns the input as a single part when the delimiter is empty.
+            if (part_number == 1 || part_number == -1) {
+                res.append(haystack);
+            } else {
+                res.append("");
+            }
+        } else {
+            // Spark indexes the left-to-right split. split_index's backward scan can disagree with Java's split
+            // for a negative part when a multi-byte delimiter overlaps itself, so convert a negative part to the
+            // equivalent positive index first.
+            int32_t index = part_number;
+            if (index < 0) {
+                int64_t parts = split_part_count(haystack, delimiter);
+                if (static_cast<int64_t>(index) < -parts) {
+                    res.append("");
+                    continue;
+                }
+                int64_t positive = parts + index + 1;
+                if (positive > std::numeric_limits<int32_t>::max()) {
+                    res.append("");
+                    continue;
+                }
+                index = static_cast<int32_t>(positive);
+            }
+            if (split_index(haystack, delimiter, index, slice)) {
+                res.append(slice);
+            } else if (index == 1) {
+                res.append(haystack);
+            } else {
+                res.append("");
             }
         }
     }

@@ -403,6 +403,8 @@ public class FunctionSet {
     // Spark collect_list/collect_set: native one-pass aggregates behind the Spark dialect rewriting.
     public static final String SPARK_COLLECT_LIST = "spark_collect_list";
     public static final String SPARK_COLLECT_SET = "spark_collect_set";
+    // Spark to_char/to_varchar on a number: formats with the DECIMAL's own precision and scale.
+    public static final String SPARK_TO_CHAR = "spark_to_char";
     public static final String ARRAY_CONCAT = "array_concat";
     public static final String ARRAY_DIFFERENCE = "array_difference";
     public static final String ARRAY_INTERSECT = "array_intersect";

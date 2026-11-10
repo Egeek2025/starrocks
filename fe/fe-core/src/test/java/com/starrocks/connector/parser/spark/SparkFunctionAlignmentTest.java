@@ -14,9 +14,14 @@
 
 package com.starrocks.connector.parser.spark;
 
+import com.starrocks.connector.parser.spark.function.SparkFunctionCatalog;
+import com.starrocks.server.GlobalStateMgr;
+import com.starrocks.sql.analyzer.Analyzer;
+import com.starrocks.sql.ast.CreateViewStmt;
 import com.starrocks.sql.ast.QueryStatement;
 import com.starrocks.sql.ast.SelectRelation;
 import com.starrocks.sql.ast.StatementBase;
+import com.starrocks.sql.parser.SqlParser;
 import com.starrocks.sql.ast.expression.AnalyticExpr;
 import com.starrocks.sql.ast.expression.BinaryPredicate;
 import com.starrocks.sql.ast.expression.CastExpr;
@@ -24,6 +29,8 @@ import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.SlotRef;
+import com.starrocks.type.BooleanType;
+import com.starrocks.type.DateType;
 import com.starrocks.type.FloatType;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
@@ -83,7 +90,9 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
         assertPlanNotContains("select locate('', 'abc', 1) from t0", "locate");
         assertPlanContains("select locate('', null, 1) from t0", "NULL");
         assertPlanContains("select locate(null, 'abc', 1) from t0", "NULL");
-        assertPlanContains("select locate('b', 'abc', null) from t0", "NULL");
+        // a NULL start is 0 in Spark, even when the needle and the string are not NULL
+        assertPlanContains("select locate('b', 'abc', null) from t0", "0");
+        assertPlanNotContains("select locate('b', 'abc', null) from t0", "NULL");
         // the two argument form already agrees, it is left as it is
         assertPlanContains("select locate(ta, 'abc') from tall", "locate");
         assertPlanNotContains("select locate(ta, 'abc') from tall", "if(");
@@ -138,4 +147,5 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
         analyzeSuccess("select if(null, 'a', 'b') from t0");
         analyzeSuccess("select if(v1 > 0, 'a', 'b') from t0");
     }
+
 }

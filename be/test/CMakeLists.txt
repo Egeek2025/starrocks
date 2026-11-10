@@ -219,6 +219,7 @@ set(EXEC_FILES
         ./exprs/table_function/multi_unnest_core_test.cpp
         ./exprs/null_if_expr_test.cpp
         ./exprs/percentile_functions_test.cpp
+        ./exprs/spark_ceil_floor_test.cpp
         ./exprs/string_fn_concat_test.cpp
         ./exprs/string_fn_field.cpp
         ./exprs/string_fn_format_bytes_test.cpp

@@ -1,0 +1,165 @@
+// Copyright 2021-present StarRocks, Inc. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package com.starrocks.connector.parser.spark;
+
+import com.starrocks.sql.analyzer.AstToStringBuilder;
+import com.starrocks.sql.ast.QueryStatement;
+import com.starrocks.sql.ast.SelectRelation;
+import com.starrocks.sql.ast.StatementBase;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Pins the rewritten text of the Spark date format and number format functions. A constant pattern of exactly
+ * equivalent letters keeps the MySQL % format (for partition pruning); every other pattern is rewritten to a
+ * spark_* backend function.
+ */
+public class SparkDateTimeFormatAlignmentTest extends SparkTestBase {
+    @BeforeAll
+    public static void beforeClass() throws Exception {
+        SparkTestBase.beforeClass();
+    }
+
+    /** The first output expression after the parse time rewrite, as SQL text. */
+    private static String rewritten(String sql) {
+        StatementBase statement = parseOne(sql);
+        SelectRelation relation = (SelectRelation) ((QueryStatement) statement).getQueryRelation();
+        return AstToStringBuilder.toString(relation.getSelectList().getItems().get(0).getExpr());
+    }
+
+    @Test
+    public void testDateFormatFractionUsesSparkFunction() {
+        // S is the number of milliseconds padded to the requested digits in Spark LEGACY, so the %f translation
+        // (microseconds cut to a length) is not equivalent; the whole pattern moves to the backend function
+        Assertions.assertEquals(
+                "spark_date_format(CAST(th AS DATETIME), 'yyyy-MM-dd HH:mm:ss.SSSSSS')",
+                rewritten("select date_format(th, 'yyyy-MM-dd HH:mm:ss.SSSSSS') from tall"));
+    }
+
+    @Test
+    public void testDateFormatColumnPatternUsesSparkFunction() {
+        // a non-constant pattern is row dependent, which the old adapter rejected
+        Assertions.assertEquals(
+                "spark_date_format(CAST(th AS DATETIME), ta)",
+                rewritten("select date_format(th, ta) from tall"));
+        // a string column is cast to DATETIME, because Spark parses it with the session time zone; a fraction
+        // keeps this call on the backend function rather than on the exact MySQL translation
+        Assertions.assertEquals(
+                "spark_date_format(CAST(ta AS DATETIME), 'yyyy-MM-dd HH:mm:ss.SSS')",
+                rewritten("select date_format(ta, 'yyyy-MM-dd HH:mm:ss.SSS') from tall"));
+    }
+
+    @Test
+    public void testDateFormatPurePatternKeepsMysqlFormat() {
+        // only the exactly equivalent letters keep the MySQL format: the partition pruning rule matches this shape
+        Assertions.assertEquals(
+                "date_format(th, '%Y-%m-%d %H:%i:%s')",
+                rewritten("select date_format(th, 'yyyy-MM-dd HH:mm:ss') from tall"));
+        Assertions.assertEquals(
+                "date_format(th, '%Y%m%d')",
+                rewritten("select date_format(th, 'yyyyMMdd') from tall"));
+    }
+
+    @Test
+    public void testToDateTwoArgumentUsesSparkFunction() {
+        // mm is the minute in Spark, and the missing month defaults to January; MySQL str_to_date returns NULL,
+        // so this pattern needs the backend parser
+        Assertions.assertEquals(
+                "spark_to_date(ta, 'yyyy-mm-dd')",
+                rewritten("select to_date(ta, 'yyyy-mm-dd') from tall"));
+        // a complete date pattern is exactly equivalent and keeps str_to_date; the DATE result cast is implicit,
+        // so it does not show in the text
+        Assertions.assertEquals(
+                "str_to_date(ta, '%Y-%m-%d')",
+                rewritten("select to_date(ta, 'yyyy-MM-dd') from tall"));
+        // a non-constant pattern is accepted
+        Assertions.assertEquals(
+                "spark_to_date(ta, ta)",
+                rewritten("select to_date(ta, ta) from tall"));
+    }
+
+    @Test
+    public void testToDateParsingLettersThatAcceptDifferentInputGoToTheBackend() {
+        // a two-digit year has different pivots: SimpleDateFormat maps 46-99 to 19xx, MySQL %y maps 00-69 to 20xx
+        Assertions.assertEquals(
+                "spark_to_date(ta, 'yy-MM-dd')",
+                rewritten("select to_date(ta, 'yy-MM-dd') from tall"));
+        // SimpleDateFormat accepts a short or a long month and day name with either letter count, MySQL only
+        // one form per letter
+        Assertions.assertEquals(
+                "spark_to_timestamp(ta, 'MMMM d, yyyy')",
+                rewritten("select to_timestamp(ta, 'MMMM d, yyyy') from tall"));
+        Assertions.assertEquals(
+                "spark_to_timestamp(ta, 'MMM d, yyyy')",
+                rewritten("select to_timestamp(ta, 'MMM d, yyyy') from tall"));
+        Assertions.assertEquals(
+                "spark_to_timestamp(ta, 'E, yyyy-MM-dd')",
+                rewritten("select to_timestamp(ta, 'E, yyyy-MM-dd') from tall"));
+    }
+
+    @Test
+    public void testToTimestampTwoArgumentUsesSparkFunction() {
+        Assertions.assertEquals(
+                "spark_to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss.SSSSSS')",
+                rewritten("select to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss.SSSSSS') from tall"));
+        Assertions.assertEquals(
+                "str_to_date(ta, '%Y-%m-%d %H:%i:%s')",
+                rewritten("select to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss') from tall"));
+        Assertions.assertEquals(
+                "spark_to_timestamp(ta, ta)",
+                rewritten("select try_to_timestamp(ta, ta) from tall"));
+    }
+
+    @Test
+    public void testUnixTimestampPatternUsesSparkFunction() {
+        Assertions.assertEquals(
+                "spark_unix_timestamp(ta, ta)",
+                rewritten("select unix_timestamp(ta, ta) from tall"));
+        Assertions.assertEquals(
+                "unix_timestamp(ta, '%Y-%m-%d')",
+                rewritten("select to_unix_timestamp(ta, 'yyyy-MM-dd') from tall"));
+    }
+
+    @Test
+    public void testToCharUsesSparkFunctionWithDecimalCast() {
+        // Spark's input type is DecimalType, so a double literal is explicitly cast to DECIMAL(38, 18)
+        Assertions.assertEquals(
+                "spark_to_char(CAST(1.5 AS DECIMAL128(38,18)), '9,999.99')",
+                rewritten("select to_char(1.5E0, '9,999.99') from tall"));
+        // a DECIMAL literal and a DECIMAL argument keep their own precision and scale; the function signature
+        // widens them, so no explicit cast is written
+        Assertions.assertEquals(
+                "spark_to_char(1234.5, '9,999.99')",
+                rewritten("select to_char(1234.5, '9,999.99') from tall"));
+        Assertions.assertEquals(
+                "spark_to_char(tj, '9,999.99')",
+                rewritten("select to_char(tj, '9,999.99') from tall"));
+        // Spark requires the format to be foldable (DATATYPE_MISMATCH.NON_FOLDABLE_INPUT): a pattern column is
+        // rejected instead of formatted per row
+        analyzeFail("select to_char(1234.5, ta) from tall", "requires a constant format string");
+        // a foldable pattern that is not a literal is accepted, as Spark folds it before checking the format
+        Assertions.assertEquals(
+                "spark_to_char(1234.5, concat('9', '9'))",
+                rewritten("select to_char(1234.5, concat('9', '9')) from tall"));
+    }
+
+    @Test
+    public void testToVarcharIsAnAliasOfToChar() {
+        Assertions.assertEquals(
+                "spark_to_char(CAST(12 AS DECIMAL128(38,18)), '000')",
+                rewritten("select to_varchar(12, '000') from tall"));
+    }
+}

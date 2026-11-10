@@ -1,0 +1,66 @@
+// Copyright 2021-present StarRocks, Inc. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#pragma once
+
+#include "column/vectorized_fwd.h"
+#include "exprs/function_context.h"
+#include "exprs/function_helper.h"
+
+namespace starrocks {
+
+// Spark SQL dialect date functions:
+//
+//   spark_date_format(DATETIME, VARCHAR)    -> VARCHAR
+//   spark_to_date(VARCHAR, VARCHAR)         -> DATE
+//   spark_to_timestamp(VARCHAR, VARCHAR)    -> DATETIME
+//   spark_unix_timestamp(VARCHAR, VARCHAR)  -> BIGINT
+//
+// The second argument is a java.text.SimpleDateFormat pattern interpreted the way Spark 3.5
+// does with timeParserPolicy=LEGACY: formatting and non-lenient parsing use
+// SimpleDateFormat(pattern, Locale.US). Supported letters:
+//
+//   G y Y M L w W D d F E u a H k K h m s S z Z X
+//
+// plus quoted literals and '' for a literal apostrophe. Any other ASCII letter is rejected with
+// SimpleDateFormat's "Illegal pattern character 'x'" error. `S` is the millisecond value padded
+// to the number of S characters (so `ss.SSSSSS` prints `.000123` for 123456 microseconds).
+//
+// Week letters follow java.util.Calendar's Locale.US defaults actually used by
+// SimpleDateFormat: Sunday is the first day of the week and minimalDaysInFirstWeek is 1.
+// `u` is the ISO day of week (Monday=1 .. Sunday=7). The timezone letters read the session
+// timezone (`FunctionContext::state()->timezone_obj()`): `X`/`Z` format the session offset and
+// `z` prints its abbreviation (Asia/Shanghai -> CST). A host without a runtime state falls back
+// to UTC, matching other BE date functions.
+//
+// Parsing starts at the first character, ignores trailing text, follows SimpleDateFormat's
+// digit-width rules (the width is obeyed only when the next pattern token is a numeric field),
+// defaults missing fields to 1970-01-01 00:00:00 and returns NULL on failure (ansi=false).
+//
+// NULL input or NULL pattern yields NULL. A pattern that cannot be compiled fails the query with
+// Status::InvalidArgument, matching Spark's IllegalArgumentException for invalid patterns.
+//
+// Constant patterns are compiled once per evaluation through a thread-local last-pattern cache.
+// The current functions.py registration does not declare prepare/close callbacks, so the cache
+// (not a prepare step) is what makes constant and column patterns cheap. Nothing is cached by
+// pattern *value* across rows: a column pattern that changes on every row compiles per row.
+class SparkDateFunctions {
+public:
+    DEFINE_VECTORIZED_FN(date_format);
+    DEFINE_VECTORIZED_FN(to_date);
+    DEFINE_VECTORIZED_FN(to_timestamp);
+    DEFINE_VECTORIZED_FN(unix_timestamp);
+};
+
+} // namespace starrocks
