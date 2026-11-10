@@ -505,8 +505,9 @@ StarRocks 解析器，此时该语句不经过 Spark 改写规则——`slice([1
   派生字段，无条件做一次 `cctz::convert` + `timezone.lookup`（格式里并没有 `z/Z/X`），以及每行新建一个
   `std::string`；原生 `date_format` 有常量格式快路径。`yyyy-MM-dd HH:mm:ss.SSS` 含 `S`，没有精确等价的
   MySQL 格式，所以不能保留原生函数。列格式 327.8 → 484.8 ms（1.48x）同源。
-- 次一级：`sum_dec` 按查询 13.1 → 33.1 ms（2.52x，整句 1.07x），原生 `sum` 在 DECIMAL 上有专用快路径；
-  `substr_idx` 2.70x、`locate3` 1.76x（整句 1.06 / 1.10）来自空值保护包装；`ceil_double` 1.29x 接近噪声。
+- 次一级：`sum_dec` 按查询 13.1 → 33.1 ms（2.52x，整句 1.07x）。这个差距**不是**聚合函数实现慢，而是两个
+  方言执行了两个不同的计划：默认方言的 `MergeTwoAggRule` 把 `sum(sum(d) GROUP BY g)` 合并成对 `d` 的一次
+  无分组 `sum`，Spark 侧保留了内层分组聚合。详见 §18.5。
 - 后续：按 §18.4 已实现"只算模式用到的字段 + 无时区字母跳过时区查找 + 复用输出缓冲"，常量格式退化从 5.49x
   降到 3.10x；剩余差距是逐字段格式化本身没有原生常量格式快路径。随后仍需按 Q34 的 ≥1000 万行数据重跑，
   确认退化不超过 5%。在此之前不对外宣称"函数对齐没有性能代价"。
@@ -545,4 +546,40 @@ StarRocks 解析器，此时该语句不经过 Spark 改写规则——`slice([1
   要再往下压只能为常见格式做常量快路径，属于另一轮工作，本轮不做。
 - 列格式 Spark 侧已略快于原生（0.88x）：Spark 侧对"上次用过的模式"有 thread-local 缓存，
   原生 `date_format` 遇到非常量格式每行都要编译。
-- `sum_dec` 2.52x、`locate` / `substring_index` 的空值保护开销未变，见 §18.3。
+- `sum_dec` 2.52x 的原因见 §18.5；`locate` / `substring_index` 的空值保护开销未变，见 §18.3。
+
+### 18.5 复核：`sum_dec` 的 2.52x 是计划形态，不是聚合函数慢（2026-11-10）
+
+§18.2 的 `sum_dec` 探针是 `SELECT sum(x) FROM (SELECT sum(d) x FROM perf_t GROUP BY g) t`。
+把这一句拆成三种形态，两个方言交替测量（N=20、5 轮交错、各自启动基线相减）：
+
+| 形态 | 默认 ms | Spark ms | 比 |
+|---|---:|---:|---:|
+| `sum(d)` 无分组 | 10.54 | 13.35 | 1.27 |
+| `sum(d) ... GROUP BY g`（100 组） | 30.86 | 30.69 | 0.99 |
+| 两级 `sum(sum(d) GROUP BY g)` | 13.99 | 32.09 | 2.29 |
+
+`EXPLAIN` 对比给出了原因：
+
+- 默认方言被 `MergeTwoAggRule` 改写，内层 `GROUP BY g` 的聚合整个消失，计划里只有一次
+  `AGGREGATE (update serialize) output: sum(3: d)` 的无分组扫描；Spark 侧保留了
+  `AGGREGATE (update finalize) GROUP BY g` → `Project` → `AGGREGATE (update serialize)` 的两级结构。
+- `MergeTwoAggRule` 的白名单是 `{sum, max, min, bitmap_union, hll_union, percentile_union, any_value}`，
+  不含 `spark_sum`，所以改写不触发。这个不改写是**必要的**：Spark 语义下内层 `sum` 的结果类型是
+  `DECIMAL(28,4)`（p+10），外层是 `DECIMAL(38,4)`，而且内层某一组溢出会变 NULL、外层会把它当 NULL 跳过，
+  直接合并成对 `d` 的 `sum` 会同时改变返回类型和溢出行为。
+
+因此 `sum_dec` 的 2.52x 是两个计划之间的差，不是同一计划下两个实现之间的差。同计划对比：
+
+- 无分组：10.54 → 13.35 ms，每行多约 0.9 ns。来源是 `spark_sum` 每行要做
+  `count++`、带溢出检查的加法、与 `10^min(p+10,38)` 比较、粘性溢出标记，而且状态是 40 字节
+  （两个 int128 + int64 + bool）而不是原生 `sum` 的单个 int128；另外原生 `sum` 重写了
+  `update_batch_single_state` 的紧凑循环，`spark_sum` 走基类的逐行 `update()`。
+- 分组：30.69 vs 30.86 ms，哈希/探测开销占主导，上述差异被掩盖。
+- 累加器宽度不是原因：`d` 是 `DECIMAL(18,4)`，原生 `sum` 返回 `DECIMAL(38,4)`（int128），
+  `spark_sum` 返回 `DECIMAL(28,4)`（也是 int128）。只有输入是 `DECIMAL32` 时原生会退到 8 字节
+  `DECIMAL64`，Spark 侧仍一律 int128。
+
+可选优化（未做）：给 `spark_sum` / `spark_avg` 补一个 `update_batch_single_state` 紧凑循环，
+无分组聚合可以少掉逐行虚调用和每行的元数据分支；分组聚合不受影响。收益上限约 3 ms/查询（无分组形态），
+优先级低于数据规模更大的 Q34 复测。
