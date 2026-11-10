@@ -1587,4 +1587,22 @@ vectorized_functions = [
     [400043, 'spark_sec', True, False, 'DOUBLE', ['DOUBLE'], 'MathFunctions::spark_sec'],
     [400044, 'spark_csc', True, False, 'DOUBLE', ['DOUBLE'], 'MathFunctions::spark_csc'],
     [400045, 'spark_hypot', True, False, 'DOUBLE', ['DOUBLE', 'DOUBLE'], 'MathFunctions::spark_hypot'],
+    # months_between counts whole calendar months plus a fraction of a 31 day month; Spark's two argument
+    # form rounds to 8 decimal places, the three argument form makes the rounding explicit.
+    [400046, 'spark_months_between', True, False, 'DOUBLE', ['DATETIME', 'DATETIME'],
+     'SparkDateFunctions::months_between'],
+    [400047, 'spark_months_between', True, False, 'DOUBLE', ['DATETIME', 'DATETIME', 'BOOLEAN'],
+     'SparkDateFunctions::months_between'],
+    # CAST(string AS INT/BIGINT) in the Spark dialect follows Spark's UTF8String.toInt/toLong parser:
+    # trim, optional sign, reject scientific notation, and (in the lenient form) truncate one fractional
+    # part toward zero. The _ansi variants reject any fractional part and raise an error on invalid input
+    # instead of returning NULL.
+    [400048, 'spark_string_to_int', True, False, 'INT', ['VARCHAR'],
+     'SparkStringFunctions::string_to_int'],
+    [400049, 'spark_string_to_int_ansi', True, False, 'INT', ['VARCHAR'],
+     'SparkStringFunctions::string_to_int_ansi'],
+    [400050, 'spark_string_to_bigint', True, False, 'BIGINT', ['VARCHAR'],
+     'SparkStringFunctions::string_to_bigint'],
+    [400051, 'spark_string_to_bigint_ansi', True, False, 'BIGINT', ['VARCHAR'],
+     'SparkStringFunctions::string_to_bigint_ansi'],
 ]

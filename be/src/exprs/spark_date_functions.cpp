@@ -1472,6 +1472,99 @@ StatusOr<ColumnPtr> SparkDateFunctions::unix_timestamp(FunctionContext* context,
     return builder.build(all_const);
 }
 
+// Spark 3.5.2 months_between(timestamp1, timestamp2[, roundOff]), see DateTimeUtils.monthsBetween.
+//
+// The wall clock fields of the two DATETIME arguments are used as they are: Spark derives them from the
+// microseconds and the session time zone, and parsing a TIMESTAMP in that same zone already produces these
+// fields, so no further time zone conversion is needed here.
+//
+// The whole months between the two dates are counted first:
+//
+//   months      = year * 12 + month
+//   monthDiff   = months1 - months2
+//
+// The result is monthDiff when the day of month is equal, or when both dates are the last day of their
+// month (Spark's splitDate reports daysToMonthEnd == 0 for such a date). Otherwise the day difference and
+// the time of day are folded into the fraction of a 31 day month:
+//
+//   secondsDiff = (day1 - day2) * 86400 + secondsOfDay1 - secondsOfDay2
+//   diff        = monthDiff + secondsDiff / (31 * 86400)
+//
+// The time of day keeps whole seconds only: Spark's MICROSECONDS.toSeconds on the non-negative remainder
+// of the day truncates the microseconds, so they are dropped rather than rounded.
+//
+// roundOff = true (the default of the two argument form) rounds the result like
+// Java Math.round(diff * 1e8) / 1e8. Math.round is floor(x + 0.5), which rounds a negative half up to
+// zero instead of away from zero, so std::floor is used with the exact same operation order. With
+// roundOff = false the unrounded double is returned.
+//
+// A NULL in any argument (roundOff included) and an invalid timestamp yield NULL.
+StatusOr<ColumnPtr> SparkDateFunctions::months_between(FunctionContext* context, const Columns& columns) {
+    if (columns.size() != 2 && columns.size() != 3) {
+        return Status::InvalidArgument("spark_months_between requires 2 or 3 arguments");
+    }
+    ColumnViewer<TYPE_DATETIME> left(columns[0]);
+    ColumnViewer<TYPE_DATETIME> right(columns[1]);
+    const bool has_round_off = columns.size() == 3;
+    std::optional<ColumnViewer<TYPE_BOOLEAN>> round_off;
+    if (has_round_off) {
+        round_off.emplace(columns[2]);
+    }
+    const auto [all_const, num_rows] = ColumnHelper::num_packed_rows(columns);
+
+    ColumnBuilder<TYPE_DOUBLE> builder(num_rows);
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (left.is_null(row) || right.is_null(row) || (has_round_off && round_off->is_null(row))) {
+            builder.append_null();
+            continue;
+        }
+        const TimestampValue timestamp1 = left.value(row);
+        const TimestampValue timestamp2 = right.value(row);
+        if (!timestamp1.is_valid() || !timestamp2.is_valid()) {
+            builder.append_null();
+            continue;
+        }
+        int year1 = 0;
+        int month1 = 0;
+        int day1 = 0;
+        int hour1 = 0;
+        int minute1 = 0;
+        int second1 = 0;
+        int microsecond1 = 0;
+        timestamp1.to_timestamp(&year1, &month1, &day1, &hour1, &minute1, &second1, &microsecond1);
+        int year2 = 0;
+        int month2 = 0;
+        int day2 = 0;
+        int hour2 = 0;
+        int minute2 = 0;
+        int second2 = 0;
+        int microsecond2 = 0;
+        timestamp2.to_timestamp(&year2, &month2, &day2, &hour2, &minute2, &second2, &microsecond2);
+
+        const double month_diff = static_cast<double>((year1 * 12 + month1) - (year2 * 12 + month2));
+        const int days_to_month_end1 = days_in_month(year1, month1) - day1;
+        const int days_to_month_end2 = days_in_month(year2, month2) - day2;
+
+        double diff = month_diff;
+        if (day1 != day2 && (days_to_month_end1 != 0 || days_to_month_end2 != 0)) {
+            const int64_t seconds_in_day1 =
+                    static_cast<int64_t>(hour1) * 3600 + static_cast<int64_t>(minute1) * 60 + second1;
+            const int64_t seconds_in_day2 =
+                    static_cast<int64_t>(hour2) * 3600 + static_cast<int64_t>(minute2) * 60 + second2;
+            const int64_t seconds_diff =
+                    (static_cast<int64_t>(day1) - day2) * 86400 + seconds_in_day1 - seconds_in_day2;
+            constexpr int64_t kSecondsInMonth = 31 * 86400;
+            diff = month_diff + static_cast<double>(seconds_diff) / static_cast<double>(kSecondsInMonth);
+        }
+
+        if (!has_round_off || round_off->value(row)) {
+            diff = std::floor(diff * 1e8 + 0.5) / 1e8;
+        }
+        builder.append(diff);
+    }
+    return builder.build(all_const);
+}
+
 } // namespace starrocks
 
 #include "gen_cpp/opcode/SparkDateFunctions.inc"

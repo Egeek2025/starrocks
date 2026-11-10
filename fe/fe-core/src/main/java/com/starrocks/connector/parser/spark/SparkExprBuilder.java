@@ -56,6 +56,7 @@ import com.starrocks.sql.ast.expression.LambdaArgument;
 import com.starrocks.sql.ast.expression.LambdaFunctionExpr;
 import com.starrocks.sql.ast.expression.LargeIntLiteral;
 import com.starrocks.sql.ast.expression.LikePredicate;
+import com.starrocks.sql.ast.expression.LiteralExpr;
 import com.starrocks.sql.ast.expression.MapExpr;
 import com.starrocks.sql.ast.expression.NamedArgument;
 import com.starrocks.sql.ast.expression.NullLiteral;
@@ -703,6 +704,17 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             return foldStringCast(((StringLiteral) value).getValue(), targetType, ansiEnabled || tryCast,
                     ansiEnabled && !tryCast, pos(ctx));
         }
+        if (!tryCast && !(value instanceof LiteralExpr)
+                && (targetType.getPrimitiveType() == PrimitiveType.INT
+                || targetType.getPrimitiveType() == PrimitiveType.BIGINT)) {
+            // A non-constant source needs the Spark parser at runtime: the source type is not known until analysis,
+            // so the call is only marked here and rewritten by SparkFunctionRewriter once the types are known.
+            String marker = targetType.getPrimitiveType() == PrimitiveType.INT
+                    ? "spark_cast_int_source" : "spark_cast_bigint_source";
+            FunctionCallExpr source = new FunctionCallExpr(marker, Lists.newArrayList(value), pos(ctx));
+            source.setSparkDialect(true);
+            return new CastExpr(new TypeDef(targetType), source, pos(ctx));
+        }
         return new CastExpr(new TypeDef(targetType), value, pos(ctx));
     }
 
@@ -711,8 +723,8 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
      * zero; scientific notation is rejected. The result is the value itself (a constant, so it can be folded here).
      * In ANSI mode, and for TRY_CAST in either mode, only the strict integer form is accepted; the lenient form
      * ({@code '1.5'}) is malformed there. An invalid or out-of-range string gives NULL, or an error when
-     * {@code raiseOnFailure} is set. Only the constant form is folded: an implicit conversion such as
-     * {@code '1.5' = 1} keeps the StarRocks rules, as does a cast of a column, and both remain a known difference.
+     * {@code raiseOnFailure} is set. Only the constant form is folded; a non-constant source is rewritten at
+     * analysis time to one of the {@code spark_string_to_int/bigint} functions, see {@link #visitCast}.
      */
     private ParseNode foldStringCast(String value, Type targetType, boolean strictFormat, boolean raiseOnFailure,
                                      NodePosition pos) {

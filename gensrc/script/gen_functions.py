@@ -234,6 +234,9 @@ def generate_cpp(path):
 
     modules = [
         "MathFunctions",
+        # Must precede "StringFunctions": module dispatch uses substring matching, and
+        # "StringFunctions" is a substring of "SparkStringFunctions".
+        "SparkStringFunctions",
         "StringFunctions",
         "LikePredicate",
         "BinaryFunctions",

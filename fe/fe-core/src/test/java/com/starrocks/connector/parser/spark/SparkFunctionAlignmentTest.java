@@ -156,6 +156,60 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
     }
 
     @Test
+    public void testCastOfStringColumnUsesTheSparkIntegerParser() throws Exception {
+        // Spark parses cast(string as int) with UTF8String.toInt: '1.5' is 1, scientific notation is invalid.
+        // The constant form is folded at parse time (SparkParserTest), the column form is rewritten here.
+        assertPlanContains("select cast(ta as int) from tall", "spark_string_to_int");
+        assertPlanContains("select cast(ta as bigint) from tall", "spark_string_to_bigint");
+        // the non ANSI form is lenient, so the plain name is selected
+        assertPlanNotContains("select cast(ta as int) from tall", "_ansi");
+        // the constant form keeps the parse time fold and does not need the backend function
+        assertPlanNotContains("select cast('1.5' as int) from t0", "spark_string");
+        // TRY_CAST already returns NULL for every value that Spark rejects; the StarRocks cast agrees there
+        assertPlanNotContains("select try_cast(ta as int) from tall", "spark_string");
+    }
+
+    @Test
+    public void testCastOfNonStringColumnKeepsTheStarRocksCast() throws Exception {
+        // the marker is type dependent: only a string source takes the Spark parser
+        assertPlanNotContains("select cast(tc as bigint) from tall", "spark_string");
+        assertPlanNotContains("select cast(td as int) from tall", "spark_string");
+    }
+
+    @Test
+    public void testCastInAnsiModeSelectsTheStrictVariant() throws Exception {
+        connectContext.getSessionVariable().setSparkAnsiEnabled(true);
+        try {
+            // ANSI mode only accepts the strict integer form and raises on malformed or out-of-range input
+            assertPlanContains("select cast(ta as int) from tall", "spark_string_to_int_ansi");
+            assertPlanContains("select cast(ta as bigint) from tall", "spark_string_to_bigint_ansi");
+        } finally {
+            connectContext.getSessionVariable().setSparkAnsiEnabled(false);
+        }
+        assertPlanContains("select cast(ta as int) from tall", "spark_string_to_int");
+        assertPlanNotContains("select cast(ta as int) from tall", "_ansi");
+    }
+
+    @Test
+    public void testViewKeepsTheSparkCastRewrite() throws Exception {
+        // the rewrite is an explicit function call, so the view definition keeps it and a later query in the
+        // default dialect still runs the Spark parser instead of the StarRocks cast. starRocksAssert.withView
+        // parses with the StarRocks grammar only (SqlParser.parse(sql, sqlMode)), so the statement is parsed
+        // here with the session (Spark) dialect and then handed to the metastore like withView does.
+        CreateViewStmt createView = (CreateViewStmt) SqlParser.parse(
+                "CREATE VIEW v_spark_cast AS SELECT cast(ta AS int) AS c FROM tall",
+                connectContext.getSessionVariable()).get(0);
+        Analyzer.analyze(createView, connectContext);
+        GlobalStateMgr.getCurrentState().getLocalMetastore().createView(createView);
+        connectContext.getSessionVariable().setSqlDialect("");
+        try {
+            assertPlanContains("select c from v_spark_cast", "spark_string_to_int");
+        } finally {
+            connectContext.getSessionVariable().setSqlDialect("spark");
+        }
+    }
+
+    @Test
     public void testMathFunctionsKeepNanAndInfinity() throws Exception {
         // D1: Spark 3.5 (ansi=false) keeps NaN and +/-Infinity as values, the StarRocks functions return NULL at
         // the function boundary, so the Spark dialect maps the call to the spark_* variant. The default dialect
@@ -205,4 +259,46 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
         analyzeSuccess("select if(v1 > 0, 'a', 'b') from t0");
     }
 
+    /** The call of the first output column is the Spark backend function, with DATETIME arguments. */
+    private static void assertMonthsBetweenArgs(Expr expression, int arity) {
+        Assertions.assertTrue(expression instanceof FunctionCallExpr);
+        FunctionCallExpr call = (FunctionCallExpr) expression;
+        Assertions.assertEquals("spark_months_between", call.getFunctionName());
+        Assertions.assertEquals(arity, call.getChildren().size());
+        for (int i = 0; i < 2; i++) {
+            Assertions.assertEquals(DateType.DATETIME, call.getChild(i).getType());
+        }
+    }
+
+    @Test
+    public void testMonthsBetweenRunsTheSparkFormula() {
+        // Spark counts whole calendar months and adds the remaining days as a fraction of a 31 day month
+        // (two last days of month are whole months). The catalog used to reject the function; it now runs the
+        // Spark backend function that implements that formula.
+        Assertions.assertNull(SparkFunctionCatalog.unsupportedReason("months_between"));
+        assertMonthsBetweenArgs(output("select months_between('2021-03-01', '2021-01-02') from t0"), 2);
+
+        // The third argument is passed through, not cast: Spark requires BOOLEAN.
+        FunctionCallExpr call =
+                (FunctionCallExpr) output("select months_between('2021-03-01', '2021-01-02', false) from t0");
+        assertMonthsBetweenArgs(call, 3);
+        Assertions.assertEquals(BooleanType.BOOLEAN, call.getChild(2).getType());
+
+        // String literals, DATE and TIMESTAMP casts, and DATE/DATETIME columns all bind (Spark casts the
+        // two arguments to TIMESTAMP).
+        assertMonthsBetweenArgs(output("select months_between(cast('2021-03-01' as date), "
+                + "cast('2021-01-02' as date)) from t0"), 2);
+        assertMonthsBetweenArgs(output("select months_between(cast('2021-03-01 12:00:00' as timestamp), "
+                + "cast('2021-01-01 23:59:59' as timestamp)) from t0"), 2);
+        assertMonthsBetweenArgs(output("select months_between(th, ti) from tall"), 2);
+        assertMonthsBetweenArgs(output("select months_between(ti, th, true) from tall"), 3);
+
+        // A numeric or string third argument is an analysis error in Spark ("Parameter 3 requires the
+        // BOOLEAN type"), and StarRocks must not accept it through an implicit BOOLEAN cast.
+        analyzeFail("select months_between('2021-03-01', '2021-01-02', 0) from t0", "BOOLEAN");
+        analyzeFail("select months_between('2021-03-01', '2021-01-02', v1) from t0", "BOOLEAN");
+        analyzeFail("select months_between('2021-03-01', '2021-01-02', 'false') from t0", "BOOLEAN");
+        // NULL is a valid roundOff in Spark (it is cast to BOOLEAN) and yields NULL.
+        analyzeSuccess("select months_between('2021-03-01', '2021-01-02', null) from t0");
+    }
 }

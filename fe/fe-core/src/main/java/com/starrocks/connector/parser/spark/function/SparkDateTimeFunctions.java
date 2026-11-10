@@ -99,6 +99,7 @@ final class SparkDateTimeFunctions {
         registerFormatting();
         registerConversions();
         registerArithmetic();
+        registerMonthsBetween();
         registerTruncation();
         registerTimeZones();
         registerEpoch();
@@ -299,6 +300,26 @@ final class SparkDateTimeFunctions {
                 return fn("next_day", c.arg(0), str(normalized));
             }
             return fn("next_day", c.arg(0), fn("initcap", fn("lower", c.arg(1))));
+        });
+    }
+
+    private static void registerMonthsBetween() {
+        // Spark counts whole calendar months between the two dates and adds the remaining days as a fraction
+        // of a 31 day month; a pair of last days of month (including February) is a whole number of months.
+        // StarRocks has no equivalent, so the call runs the Spark backend function. The third argument is not
+        // cast: Spark requires BOOLEAN and rejects a numeric value ("Parameter 3 requires the BOOLEAN type").
+        // The call is marked as a Spark call so the analysis time rewrite can enforce that rule, because
+        // StarRocks would otherwise implicitly cast an integer or a string to BOOLEAN.
+        register("months_between", c -> {
+            if (c.size() != 2 && c.size() != 3) {
+                return null;
+            }
+            Expr first = cast(DateType.DATETIME, c.arg(0));
+            Expr second = cast(DateType.DATETIME, c.arg(1));
+            if (c.size() == 2) {
+                return fn("spark_months_between", first, second);
+            }
+            return sparkFn("spark_months_between", list(first, second, c.arg(2)), c.pos());
         });
     }
 

@@ -1,0 +1,41 @@
+// Copyright 2021-present StarRocks, Inc. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#pragma once
+
+#include "common/status.h"
+#include "exprs/function_context.h"
+#include "exprs/function_helper.h"
+
+namespace starrocks {
+
+// Spark dialect CAST(VARCHAR AS INT/BIGINT). Spark 3.5.2 parses the string with UTF8String.toInt/toLong:
+// leading and trailing whitespace/ISO-control bytes are trimmed, one optional sign is accepted, scientific
+// notation is rejected, and a single fractional part is either truncated towards zero (CAST in non ANSI mode)
+// or rejected (CAST in ANSI mode and TRY_CAST). An invalid or out-of-range string is NULL in the lenient forms
+// and an error in the ANSI form. The FE rewrites a non-constant string source to these functions at analysis
+// time, so the explicit call is what a view definition keeps; any other source keeps the StarRocks cast.
+class SparkStringFunctions {
+public:
+    // spark_string_to_int(VARCHAR) -> INT, lenient: NULL on invalid input.
+    static StatusOr<ColumnPtr> string_to_int(FunctionContext* context, const Columns& columns);
+    // spark_string_to_int_ansi(VARCHAR) -> INT, strict: an error on invalid input.
+    static StatusOr<ColumnPtr> string_to_int_ansi(FunctionContext* context, const Columns& columns);
+    // spark_string_to_bigint(VARCHAR) -> BIGINT, lenient: NULL on invalid input.
+    static StatusOr<ColumnPtr> string_to_bigint(FunctionContext* context, const Columns& columns);
+    // spark_string_to_bigint_ansi(VARCHAR) -> BIGINT, strict: an error on invalid input.
+    static StatusOr<ColumnPtr> string_to_bigint_ansi(FunctionContext* context, const Columns& columns);
+};
+
+} // namespace starrocks

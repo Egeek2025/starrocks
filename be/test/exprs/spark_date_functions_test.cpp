@@ -1,0 +1,534 @@
+// Copyright 2021-present StarRocks, Inc. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include "exprs/spark_date_functions.h"
+
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "column/binary_column.h"
+#include "column/column.h"
+#include "column/column_helper.h"
+#include "column/const_column.h"
+#include "column/fixed_length_column.h"
+#include "column/nullable_column.h"
+#include "exprs/function_context.h"
+#include "gen_cpp/InternalService_types.h"
+#include "runtime/runtime_state.h"
+#include "testutil/function_utils.h"
+#include "types/date_value.h"
+#include "types/timestamp_value.h"
+
+namespace starrocks {
+
+namespace {
+
+ColumnPtr string_column(const std::vector<std::string>& values, const std::vector<uint8_t>& null_rows = {}) {
+    auto data = BinaryColumn::create();
+    auto nulls = NullColumn::create();
+    for (size_t i = 0; i < values.size(); ++i) {
+        data->append(Slice(values[i]));
+        nulls->append(i < null_rows.size() ? null_rows[i] : 0);
+    }
+    if (null_rows.empty()) {
+        return data;
+    }
+    return NullableColumn::create(std::move(data), std::move(nulls));
+}
+
+ColumnPtr datetime_column(const std::vector<TimestampValue>& values, const std::vector<uint8_t>& null_rows = {}) {
+    auto data = TimestampColumn::create();
+    auto nulls = NullColumn::create();
+    for (size_t i = 0; i < values.size(); ++i) {
+        data->append(values[i]);
+        nulls->append(i < null_rows.size() ? null_rows[i] : 0);
+    }
+    if (null_rows.empty()) {
+        return data;
+    }
+    return NullableColumn::create(std::move(data), std::move(nulls));
+}
+
+ColumnPtr boolean_column(const std::vector<uint8_t>& values, const std::vector<uint8_t>& null_rows = {}) {
+    auto data = BooleanColumn::create();
+    auto nulls = NullColumn::create();
+    for (size_t i = 0; i < values.size(); ++i) {
+        data->append(values[i]);
+        nulls->append(i < null_rows.size() ? null_rows[i] : 0);
+    }
+    if (null_rows.empty()) {
+        return data;
+    }
+    return NullableColumn::create(std::move(data), std::move(nulls));
+}
+
+TimestampValue ts(int year, int month, int day, int hour = 0, int minute = 0, int second = 0,
+                  int microsecond = 0) {
+    return TimestampValue::create(year, month, day, hour, minute, second, microsecond);
+}
+
+ColumnPtr constant(ColumnPtr data, size_t size) {
+    return ConstColumn::create(std::move(data), size);
+}
+
+// A VARCHAR constant whose value is NULL.
+ColumnPtr varchar_const_null(size_t size) {
+    auto data = NullableColumn::create(BinaryColumn::create(), NullColumn::create());
+    data->append_nulls(1);
+    return ConstColumn::create(std::move(data), size);
+}
+
+std::string string_at(const ColumnPtr& column, size_t row) {
+    return column->get(row).get_slice().to_string();
+}
+
+} // namespace
+
+class SparkDateFunctionsTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        TQueryGlobals globals;
+        globals.__set_now_string("2026-11-09 00:00:00");
+        globals.__set_timestamp_ms(1794182400000);
+        globals.__set_time_zone("Asia/Shanghai");
+        _state = std::make_shared<RuntimeState>(globals);
+        _utils = std::make_unique<FunctionUtils>(_state.get());
+    }
+
+    FunctionContext* ctx() { return _utils->get_fn_ctx(); }
+
+    std::optional<std::string> format_one(const TimestampValue& value, const std::string& pattern) {
+        Columns columns;
+        columns.emplace_back(datetime_column({value}));
+        columns.emplace_back(constant(string_column({pattern}), 1));
+        auto result = SparkDateFunctions::date_format(ctx(), columns);
+        EXPECT_TRUE(result.ok()) << result.status();
+        if (!result.ok()) {
+            return std::nullopt;
+        }
+        if (result.value()->is_null(0)) {
+            return std::nullopt;
+        }
+        return string_at(result.value(), 0);
+    }
+
+    std::optional<DateValue> to_date_one(const std::string& input, const std::string& pattern) {
+        Columns columns;
+        columns.emplace_back(string_column({input}));
+        columns.emplace_back(constant(string_column({pattern}), 1));
+        auto result = SparkDateFunctions::to_date(ctx(), columns);
+        EXPECT_TRUE(result.ok()) << result.status();
+        if (!result.ok()) {
+            return std::nullopt;
+        }
+        if (result.value()->is_null(0)) {
+            return std::nullopt;
+        }
+        return result.value()->get(0).get_date();
+    }
+
+    std::optional<TimestampValue> to_timestamp_one(const std::string& input, const std::string& pattern) {
+        Columns columns;
+        columns.emplace_back(string_column({input}));
+        columns.emplace_back(constant(string_column({pattern}), 1));
+        auto result = SparkDateFunctions::to_timestamp(ctx(), columns);
+        EXPECT_TRUE(result.ok()) << result.status();
+        if (!result.ok()) {
+            return std::nullopt;
+        }
+        if (result.value()->is_null(0)) {
+            return std::nullopt;
+        }
+        return result.value()->get(0).get_timestamp();
+    }
+
+    std::optional<int64_t> unix_timestamp_one(const std::string& input, const std::string& pattern) {
+        Columns columns;
+        columns.emplace_back(string_column({input}));
+        columns.emplace_back(constant(string_column({pattern}), 1));
+        auto result = SparkDateFunctions::unix_timestamp(ctx(), columns);
+        EXPECT_TRUE(result.ok()) << result.status();
+        if (!result.ok()) {
+            return std::nullopt;
+        }
+        if (result.value()->is_null(0)) {
+            return std::nullopt;
+        }
+        return result.value()->get(0).get_int64();
+    }
+
+    void expect_format(const TimestampValue& value, const std::string& pattern, const std::string& expected) {
+        auto actual = format_one(value, pattern);
+        ASSERT_TRUE(actual.has_value()) << pattern;
+        EXPECT_EQ(expected, *actual) << pattern;
+    }
+
+    void expect_date(const std::string& input, const std::string& pattern, const DateValue& expected) {
+        auto actual = to_date_one(input, pattern);
+        ASSERT_TRUE(actual.has_value()) << input << " / " << pattern;
+        EXPECT_EQ(expected, *actual) << input << " / " << pattern;
+    }
+
+    void expect_date_null(const std::string& input, const std::string& pattern) {
+        EXPECT_FALSE(to_date_one(input, pattern).has_value()) << input << " / " << pattern;
+    }
+
+    void expect_timestamp(const std::string& input, const std::string& pattern, const TimestampValue& expected) {
+        auto actual = to_timestamp_one(input, pattern);
+        ASSERT_TRUE(actual.has_value()) << input << " / " << pattern;
+        EXPECT_EQ(expected, *actual) << input << " / " << pattern;
+    }
+
+    void expect_timestamp_null(const std::string& input, const std::string& pattern) {
+        EXPECT_FALSE(to_timestamp_one(input, pattern).has_value()) << input << " / " << pattern;
+    }
+
+    void expect_unix(const std::string& input, const std::string& pattern, int64_t expected) {
+        auto actual = unix_timestamp_one(input, pattern);
+        ASSERT_TRUE(actual.has_value()) << input << " / " << pattern;
+        EXPECT_EQ(expected, *actual) << input << " / " << pattern;
+    }
+
+    void expect_unix_null(const std::string& input, const std::string& pattern) {
+        EXPECT_FALSE(unix_timestamp_one(input, pattern).has_value()) << input << " / " << pattern;
+    }
+
+    // round_off == std::nullopt is the two argument form (which rounds); it is not a NULL third argument.
+    std::optional<double> months_between_one(const TimestampValue& first, const TimestampValue& second,
+                                             std::optional<bool> round_off = std::nullopt) {
+        Columns columns;
+        columns.emplace_back(datetime_column({first}));
+        columns.emplace_back(datetime_column({second}));
+        if (round_off.has_value()) {
+            columns.emplace_back(constant(boolean_column({static_cast<uint8_t>(*round_off ? 1 : 0)}), 1));
+        }
+        auto result = SparkDateFunctions::months_between(ctx(), columns);
+        EXPECT_TRUE(result.ok()) << result.status();
+        if (!result.ok() || result.value()->is_null(0)) {
+            return std::nullopt;
+        }
+        return result.value()->get(0).get_double();
+    }
+
+    std::optional<double> months_between_null_round_off(const TimestampValue& first, const TimestampValue& second) {
+        Columns columns;
+        columns.emplace_back(datetime_column({first}));
+        columns.emplace_back(datetime_column({second}));
+        columns.emplace_back(constant(boolean_column({0}, {1}), 1));
+        auto result = SparkDateFunctions::months_between(ctx(), columns);
+        EXPECT_TRUE(result.ok()) << result.status();
+        if (!result.ok() || result.value()->is_null(0)) {
+            return std::nullopt;
+        }
+        return result.value()->get(0).get_double();
+    }
+
+    void expect_months(const TimestampValue& first, const TimestampValue& second, double expected,
+                       std::optional<bool> round_off = std::nullopt) {
+        auto actual = months_between_one(first, second, round_off);
+        ASSERT_TRUE(actual.has_value()) << first.to_string() << " / " << second.to_string();
+        EXPECT_DOUBLE_EQ(expected, *actual) << first.to_string() << " / " << second.to_string();
+    }
+
+    void expect_months_null(const TimestampValue& first, const TimestampValue& second,
+                            std::optional<bool> round_off = std::nullopt) {
+        EXPECT_FALSE(months_between_one(first, second, round_off).has_value())
+                << first.to_string() << " / " << second.to_string();
+    }
+
+    std::shared_ptr<RuntimeState> _state;
+    std::unique_ptr<FunctionUtils> _utils;
+};
+
+TEST_F(SparkDateFunctionsTest, formatGoldenTable) {
+    // 2026-01-05 is a Monday; the session timezone is Asia/Shanghai (UTC+8, abbreviation CST).
+    const TimestampValue monday = TimestampValue::create(2026, 1, 5, 13, 0, 0, 123456);
+
+    // Rows pinned by the Spark LEGACY measurement table.
+    expect_format(monday, "u", "1");
+    expect_format(monday, "D F W", "5 1 2");
+    expect_format(monday, "a h k K", "PM 1 13 1");
+    expect_format(monday, "z XXX Z", "CST +08:00 +0800");
+    // S is the millisecond field padded to the letter count: 123456us -> 123ms -> 000123.
+    expect_format(monday, "yyyy-MM-dd HH:mm:ss.SSSSSS", "2026-01-05 13:00:00.000123");
+
+    const TimestampValue year_end = TimestampValue::create(2026, 12, 29, 0, 0, 0);
+    expect_format(year_end, "YYYY-ww", "2027-01");
+
+    const TimestampValue epoch = TimestampValue::create(1970, 1, 1, 0, 0, 0);
+    expect_format(epoch, "YYYY-MM-dd u", "1970-01-01 4");
+    expect_format(epoch, "HH:mm:ss k h K", "00:00:00 24 12 0");
+}
+
+TEST_F(SparkDateFunctionsTest, formatLettersAndLiterals) {
+    const TimestampValue monday = TimestampValue::create(2026, 1, 5, 13, 0, 0, 123456);
+
+    expect_format(monday, "yyyy", "2026");
+    expect_format(monday, "yy", "26");
+    expect_format(monday, "MMM MMMM E EEEE", "Jan January Mon Monday");
+    expect_format(monday, "G y", "AD 2026");
+    // SimpleDateFormat(Locale.US) uses the short era name for every G count.
+    expect_format(monday, "GGGG", "AD");
+    expect_format(monday, "'year' yyyy 'o''clock'", "year 2026 o'clock");
+    expect_format(monday, "yyyy''MM", "2026'01");
+    // S is a minimum width: more letters only add zero padding.
+    expect_format(monday, "S", "123");
+    expect_format(monday, "SSSS", "0123");
+}
+
+TEST_F(SparkDateFunctionsTest, invalidPatternReportsSparkError) {
+    auto run = [&](const std::string& pattern) {
+        Columns columns;
+        columns.emplace_back(datetime_column({TimestampValue::create(2026, 1, 5, 0, 0, 0)}));
+        columns.emplace_back(constant(string_column({pattern}), 1));
+        return SparkDateFunctions::date_format(ctx(), columns);
+    };
+
+    auto illegal = run("Q");
+    ASSERT_FALSE(illegal.ok());
+    EXPECT_NE(std::string::npos, illegal.status().message().find("Illegal pattern character 'Q'"));
+
+    auto unterminated = run("yyyy 'oops");
+    ASSERT_FALSE(unterminated.ok());
+    EXPECT_NE(std::string::npos, unterminated.status().message().find("Unterminated quote"));
+
+    auto iso = run("XXXX");
+    ASSERT_FALSE(iso.ok());
+    EXPECT_NE(std::string::npos, iso.status().message().find("ISO 8601"));
+}
+
+TEST_F(SparkDateFunctionsTest, invalidConstantPatternFailsEvenWhenAllRowsNull) {
+    // Spark builds the formatter eagerly, so an invalid pattern fails even if no row is parsed.
+    Columns columns;
+    columns.emplace_back(ColumnHelper::create_const_null_column(4));
+    columns.emplace_back(constant(string_column({"Q"}), 4));
+    auto result = SparkDateFunctions::to_date(ctx(), columns);
+    ASSERT_FALSE(result.ok());
+    EXPECT_NE(std::string::npos, result.status().message().find("Illegal pattern character 'Q'"));
+}
+
+TEST_F(SparkDateFunctionsTest, nullArgumentsYieldNull) {
+    Columns columns;
+    columns.emplace_back(string_column({"2026-01-05", "2026-01-06"}, {1, 0}));
+    columns.emplace_back(constant(string_column({"yyyy-MM-dd"}), 2));
+    auto result = SparkDateFunctions::to_date(ctx(), columns);
+    ASSERT_TRUE(result.ok()) << result.status();
+    ASSERT_TRUE(result.value()->is_nullable());
+    EXPECT_TRUE(result.value()->is_null(0));
+    EXPECT_FALSE(result.value()->is_null(1));
+    EXPECT_EQ(DateValue::create(2026, 1, 6), result.value()->get(1).get_date());
+
+    Columns null_pattern;
+    null_pattern.emplace_back(string_column({"2026-01-05"}));
+    null_pattern.emplace_back(varchar_const_null(1));
+    auto null_pattern_result = SparkDateFunctions::to_date(ctx(), null_pattern);
+    ASSERT_TRUE(null_pattern_result.ok()) << null_pattern_result.status();
+    EXPECT_TRUE(null_pattern_result.value()->is_null(0));
+}
+
+TEST_F(SparkDateFunctionsTest, variablePatternColumnCompilesPerRow) {
+    Columns columns;
+    columns.emplace_back(datetime_column(
+            {TimestampValue::create(2026, 1, 5, 13, 0, 0), TimestampValue::create(2026, 12, 29, 0, 0, 0)}));
+    columns.emplace_back(string_column({"yyyy", "YYYY-ww"}));
+    auto result = SparkDateFunctions::date_format(ctx(), columns);
+    ASSERT_TRUE(result.ok()) << result.status();
+    ASSERT_FALSE(result.value()->is_constant());
+    EXPECT_EQ("2026", string_at(result.value(), 0));
+    EXPECT_EQ("2027-01", string_at(result.value(), 1));
+}
+
+TEST_F(SparkDateFunctionsTest, constantInputFoldsToConstant) {
+    Columns columns;
+    columns.emplace_back(constant(datetime_column({TimestampValue::create(2026, 1, 5, 13, 0, 0)}), 3));
+    columns.emplace_back(constant(string_column({"yyyy-MM-dd"}), 3));
+    auto result = SparkDateFunctions::date_format(ctx(), columns);
+    ASSERT_TRUE(result.ok()) << result.status();
+    ASSERT_TRUE(result.value()->is_constant());
+    EXPECT_EQ("2026-01-05", string_at(result.value(), 0));
+}
+
+TEST_F(SparkDateFunctionsTest, toDateLegacyParsing) {
+    // `mm` is the minute field, so the month is missing and defaults to January.
+    expect_date("2026-03-05", "yyyy-mm-dd", DateValue::create(2026, 1, 5));
+    expect_date("2026-01-05abc", "yyyy-MM-dd", DateValue::create(2026, 1, 5));
+    expect_date("2026-1-5", "yyyy-MM-dd", DateValue::create(2026, 1, 5));
+    expect_date("05", "dd", DateValue::create(1970, 1, 5));
+    // Textual month/day names parse in both short and long form regardless of the letter count.
+    expect_date("January 5, 2026", "MMMM d, yyyy", DateValue::create(2026, 1, 5));
+    expect_date("Jan 5, 2026", "MMMM d, yyyy", DateValue::create(2026, 1, 5));
+    expect_date("Monday, January 5, 2026", "EEEE, MMMM d, yyyy", DateValue::create(2026, 1, 5));
+    expect_date("Mon, Jan 5, 2026", "EEEE, MMMM d, yyyy", DateValue::create(2026, 1, 5));
+
+    expect_date_null("2026-13-01", "yyyy-MM-dd");
+    expect_date_null("2026-02-30", "yyyy-MM-dd");
+    expect_date_null("bad", "yyyy-MM-dd");
+    expect_date_null("", "yyyy-MM-dd");
+
+    // Week/day-name fields follow SimpleDateFormat Locale.US: Sunday-first weeks, minimalDays=1.
+    expect_date("2026-04-Wed", "yyyy-MM-E", DateValue::create(2026, 4, 1));
+    expect_date("2026-04-2", "yyyy-MM-W", DateValue::create(2026, 4, 5));
+    expect_date_null("2026-04-1", "yyyy-MM-W");
+    expect_date_null("2026-04-6", "yyyy-MM-W");
+    expect_date("2027-01-1", "Y-ww-u", DateValue::create(2026, 12, 28));
+    // A missing weekday defaults to Sunday (Locale.US first day of week).
+    expect_date("2026-1", "Y-ww", DateValue::create(2025, 12, 28));
+    expect_date("2026-04-2", "yyyy-MM-F", DateValue::create(2026, 4, 12));
+    expect_date("7", "u", DateValue::create(1970, 1, 4));
+    expect_date_null("0", "u");
+    expect_date_null("8", "u");
+
+    // Two-digit years use the 80-year window; these values are far from its boundary.
+    expect_date("99-12-31", "yy-MM-dd", DateValue::create(1999, 12, 31));
+    expect_date("00-01-01", "yy-MM-dd", DateValue::create(2000, 1, 1));
+}
+
+TEST_F(SparkDateFunctionsTest, toTimestampLegacyParsing) {
+    expect_timestamp("2026-01-05 13:00:00", "yyyy-MM-dd HH:mm:ss", TimestampValue::create(2026, 1, 5, 13, 0, 0));
+    expect_timestamp("2026-01-05", "yyyy-MM-dd", TimestampValue::create(2026, 1, 5, 0, 0, 0));
+    expect_timestamp("2026-03-05", "yyyy-mm-dd", TimestampValue::create(2026, 1, 5, 0, 3, 0));
+    expect_timestamp("2026-01-05 13:00:00 trailing", "yyyy-MM-dd HH:mm:ss",
+                     TimestampValue::create(2026, 1, 5, 13, 0, 0));
+
+    // S parses as the literal millisecond field; six digits overflow it and fail (LEGACY, ansi=false -> NULL).
+    expect_timestamp("2026-01-05 00:00:00.123", "yyyy-MM-dd HH:mm:ss.SSS",
+                     TimestampValue::create(2026, 1, 5, 0, 0, 0, 123000));
+    expect_timestamp_null("2026-01-05 00:00:00.123456", "yyyy-MM-dd HH:mm:ss.SSSSSS");
+
+    // A timezone in the pattern is converted to the session timezone (Asia/Shanghai).
+    expect_timestamp("2026-01-05 13:00:00 +0000", "yyyy-MM-dd HH:mm:ss Z",
+                     TimestampValue::create(2026, 1, 5, 21, 0, 0));
+    // "GMT+hh:mm" is the one form that accepts a single hour digit (Java's subParseNumericZone).
+    expect_timestamp("2026-01-05 13:00:00 GMT+8:00", "yyyy-MM-dd HH:mm:ss Z",
+                     TimestampValue::create(2026, 1, 5, 13, 0, 0));
+    expect_timestamp("2026-01-05 13:00:00 +08:00", "yyyy-MM-dd HH:mm:ss XXX",
+                     TimestampValue::create(2026, 1, 5, 13, 0, 0));
+    expect_timestamp("2026-01-05T05:00:00Z", "yyyy-MM-dd'T'HH:mm:ssXXX",
+                     TimestampValue::create(2026, 1, 5, 13, 0, 0));
+}
+
+TEST_F(SparkDateFunctionsTest, monthsBetweenSparkReferenceValues) {
+    // The values measured with Spark 3.5.2 (ansi=false, timeParserPolicy=LEGACY).
+    expect_months(ts(2021, 3, 1), ts(2021, 1, 1), 2.0);
+    expect_months(ts(2021, 3, 1), ts(2021, 1, 2), 1.96774194);
+    expect_months(ts(2021, 3, 31), ts(2021, 1, 31), 2.0);
+    expect_months(ts(2021, 3, 1, 12, 0, 0), ts(2021, 1, 1, 23, 59, 59), 2.0);
+    expect_months(ts(2021, 1, 2), ts(2021, 3, 1), -1.96774194);
+    // DATE arguments are the same timestamps at midnight.
+    expect_months(ts(2021, 3, 1), ts(2021, 1, 2), 1.96774194);
+    expect_months(ts(2020, 2, 29), ts(2020, 1, 31), 1.0);
+    expect_months(ts(2021, 2, 28), ts(2020, 2, 28), 12.0);
+    expect_months(ts(2021, 2, 28), ts(2021, 1, 31), 1.0);
+    expect_months(ts(2021, 3, 31), ts(2020, 2, 29), 13.0);
+    expect_months(ts(2021, 3, 1, 12, 0, 0), ts(2021, 1, 1), 2.0);
+    // A year boundary with a partial month.
+    expect_months(ts(2021, 1, 15), ts(2020, 12, 31), 0.48387097);
+    expect_months(ts(2021, 1, 1), ts(2020, 1, 1), 12.0);
+
+    // The third argument makes the rounding explicit: true is the two argument result, false is unrounded.
+    expect_months(ts(2021, 3, 1), ts(2021, 1, 2), 1.96774194, true);
+    expect_months(ts(2021, 3, 1), ts(2021, 1, 2), 1.967741935483871, false);
+    expect_months(ts(2021, 1, 2), ts(2021, 3, 1), -1.967741935483871, false);
+}
+
+TEST_F(SparkDateFunctionsTest, monthsBetweenSameDayAndLastDayRules) {
+    // The same day of month is a whole number of months, whatever the time of day.
+    expect_months(ts(2021, 3, 1, 23, 59, 59), ts(2021, 1, 1), 2.0);
+    expect_months(ts(2021, 3, 1), ts(2021, 1, 1, 23, 59, 59), 2.0);
+    // Two last days of month are a whole number of months as well (leap February included).
+    expect_months(ts(2021, 3, 31, 23, 59, 59), ts(2021, 1, 31), 2.0);
+    expect_months(ts(2020, 2, 29), ts(2020, 1, 31, 12, 0, 0), 1.0);
+    expect_months(ts(2021, 3, 31), ts(2020, 2, 29, 23, 59, 59), 13.0);
+    // A last day against a non-last day keeps the fractional part: 1 - 2/31 = 0.93548387.
+    expect_months(ts(2021, 2, 28), ts(2021, 1, 30), 0.93548387);
+}
+
+TEST_F(SparkDateFunctionsTest, monthsBetweenFractionOfA31DayMonth) {
+    // 43200 seconds out of 31 days is 1/62: 2 - 1/62 = 1.9838709677419355.
+    expect_months(ts(2021, 3, 1, 12, 0, 0), ts(2021, 1, 2), 1.98387097);
+    expect_months(ts(2021, 3, 1, 12, 0, 0), ts(2021, 1, 2), 1.9838709677419355, false);
+    // Microseconds are dropped (Spark truncates the time of day to whole seconds).
+    expect_months(ts(2021, 3, 1, 12, 0, 0, 999999), ts(2021, 1, 2), 1.98387097);
+    // A later time on the first date adds to the fraction: 2 - 1/2678400 rounds to 1.99999963.
+    expect_months(ts(2021, 3, 1, 23, 59, 59), ts(2021, 1, 2), 1.99999963);
+}
+
+TEST_F(SparkDateFunctionsTest, monthsBetweenNullAndInvalidArguments) {
+    // A NULL third argument (roundOff) yields NULL, unlike an absent third argument.
+    EXPECT_FALSE(months_between_null_round_off(ts(2021, 3, 1), ts(2021, 1, 2)).has_value());
+
+    // A NULL first or second argument yields NULL.
+    {
+        Columns columns;
+        columns.emplace_back(datetime_column({ts(2021, 3, 1)}, {1}));
+        columns.emplace_back(datetime_column({ts(2021, 1, 2)}));
+        auto result = SparkDateFunctions::months_between(ctx(), columns);
+        ASSERT_TRUE(result.ok()) << result.status();
+        EXPECT_TRUE(result.value()->is_null(0));
+    }
+    {
+        Columns columns;
+        columns.emplace_back(datetime_column({ts(2021, 3, 1)}));
+        columns.emplace_back(datetime_column({ts(2021, 1, 2)}, {1}));
+        auto result = SparkDateFunctions::months_between(ctx(), columns);
+        ASSERT_TRUE(result.ok()) << result.status();
+        EXPECT_TRUE(result.value()->is_null(0));
+    }
+
+    // An invalid timestamp yields NULL on either side.
+    TimestampValue invalid;
+    invalid.set_timestamp(0);
+    ASSERT_FALSE(invalid.is_valid());
+    expect_months_null(invalid, ts(2021, 1, 2));
+    expect_months_null(ts(2021, 1, 2), invalid);
+}
+
+TEST_F(SparkDateFunctionsTest, monthsBetweenRequiresTwoOrThreeArguments) {
+    Columns one;
+    one.emplace_back(datetime_column({ts(2021, 3, 1)}));
+    auto too_few = SparkDateFunctions::months_between(ctx(), one);
+    ASSERT_FALSE(too_few.ok());
+    EXPECT_NE(std::string::npos, too_few.status().message().find("2 or 3"));
+
+    Columns four;
+    four.emplace_back(datetime_column({ts(2021, 3, 1)}));
+    four.emplace_back(datetime_column({ts(2021, 1, 2)}));
+    four.emplace_back(constant(boolean_column({1}), 1));
+    four.emplace_back(constant(boolean_column({1}), 1));
+    auto too_many = SparkDateFunctions::months_between(ctx(), four);
+    ASSERT_FALSE(too_many.ok());
+    EXPECT_NE(std::string::npos, too_many.status().message().find("2 or 3"));
+}
+
+TEST_F(SparkDateFunctionsTest, unixTimestampUsesSessionTimezone) {
+    // 2026-01-05 13:00 Asia/Shanghai == 2026-01-05 05:00 UTC.
+    expect_unix("2026-01-05 13:00:00", "yyyy-MM-dd HH:mm:ss", 1767589200);
+    // The epoch in the session timezone is 1970-01-01 08:00, not midnight.
+    expect_unix("1970-01-01 00:00:00", "yyyy-MM-dd HH:mm:ss", -28800);
+    expect_unix("1970-01-01 08:00:00", "yyyy-MM-dd HH:mm:ss", 0);
+    // The result is the instant that the input names: 16:00 at +0800 is 08:00 UTC, which is
+    // 28800 seconds after the epoch. An explicit offset therefore replaces the session timezone
+    // instead of shifting it a second time.
+    expect_unix("1970-01-01 16:00:00 +0800", "yyyy-MM-dd HH:mm:ss Z", 28800);
+    expect_unix("1970-01-01 08:00:00 +0000", "yyyy-MM-dd HH:mm:ss Z", 28800);
+    expect_unix_null("bad", "yyyy-MM-dd");
+}
+
+} // namespace starrocks

@@ -26,6 +26,7 @@ namespace starrocks {
 //   spark_to_date(VARCHAR, VARCHAR)         -> DATE
 //   spark_to_timestamp(VARCHAR, VARCHAR)    -> DATETIME
 //   spark_unix_timestamp(VARCHAR, VARCHAR)  -> BIGINT
+//   spark_months_between(DATETIME, DATETIME[, BOOLEAN]) -> DOUBLE
 //
 // The second argument is a java.text.SimpleDateFormat pattern interpreted the way Spark 3.5
 // does with timeParserPolicy=LEGACY: formatting and non-lenient parsing use
@@ -61,6 +62,7 @@ public:
     DEFINE_VECTORIZED_FN(to_date);
     DEFINE_VECTORIZED_FN(to_timestamp);
     DEFINE_VECTORIZED_FN(unix_timestamp);
+    DEFINE_VECTORIZED_FN(months_between);
 };
 
 } // namespace starrocks

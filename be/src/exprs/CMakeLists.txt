@@ -93,6 +93,7 @@ set(EXPR_FILES
   regexp_split.cpp
   spark_date_functions.cpp
   spark_number_format_functions.cpp
+  spark_string_functions.cpp
   split_part.cpp
   str_to_map.cpp
   string_functions.cpp

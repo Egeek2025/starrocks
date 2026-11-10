@@ -175,8 +175,6 @@ public final class SparkFunctionCatalog {
                 "no StarRocks equivalent yet (rewrite via subquery/window or UDAF)");
         put(map, "monotonically_increasing_id",
                 "monotonically_increasing_id is not supported");
-        put(map, "months_between",
-                "months_between uses a 31 day month and rounding that StarRocks does not have");
         put(map, "nth_value",
                 "no StarRocks equivalent yet (FE window rewrite: first_value over frame? or new BE window fn)");
         put(map, "overlay",

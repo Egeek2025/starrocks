@@ -112,6 +112,12 @@ public final class SparkFunctionRewriter {
                 return rewriteFirstLast(node, name);
             case "sequence":
                 return rewriteSequence(node, args, ctx);
+            case "spark_months_between":
+                return checkMonthsBetweenRoundOff(args);
+            case "spark_cast_int_source":
+                return rewriteCastSource(node, args, ctx, "spark_string_to_int");
+            case "spark_cast_bigint_source":
+                return rewriteCastSource(node, args, ctx, "spark_string_to_bigint");
             default:
                 return false;
         }
@@ -121,6 +127,41 @@ public final class SparkFunctionRewriter {
         String function = ((StringLiteral) node.getChild(0)).getStringValue();
         String reason = ((StringLiteral) node.getChild(1)).getStringValue();
         return new SemanticException("Function %s is not supported in the Spark dialect: %s", function, reason);
+    }
+
+    // Spark's MonthsBetween input types are (TIMESTAMP, TIMESTAMP, BOOLEAN): a NULL is cast to BOOLEAN, an
+    // integer or a string is an analysis error. StarRocks implicitly casts both to BOOLEAN, so the rule is
+    // checked here, where the argument types are known. The call itself is not changed.
+    private static boolean checkMonthsBetweenRoundOff(List<Expr> args) {
+        if (args.size() != 3) {
+            return false;
+        }
+        Type roundOff = args.get(2).getType();
+        if (roundOff != null && !roundOff.isBoolean() && !roundOff.isNull()) {
+            throw new SemanticException(
+                    "Parameter 3 of function months_between requires the BOOLEAN type, however the argument has "
+                            + "the type %s", roundOff.toSql());
+        }
+        return false;
+    }
+
+    /**
+     * Rewrites the marker an unanalyzable {@code CAST(source AS INT/BIGINT)} leaves at parse time (see the Spark
+     * expression builder): the source type decides the target. A string source is parsed by Spark's own integer
+     * parser in the backend, in the strict ANSI form when the session has ANSI mode on. Any other source keeps
+     * the StarRocks cast semantics: the marker becomes an identity {@code coalesce(source)}, so the enclosing
+     * CAST still applies, and a single argument means the source is evaluated only once.
+     */
+    private static boolean rewriteCastSource(FunctionCallExpr node, List<Expr> args, Context ctx, String target) {
+        if (args.size() != 1) {
+            throw new SemanticException("Spark CAST source marker expects exactly one argument");
+        }
+        Expr source = args.get(0);
+        if (source.getType() != null && source.getType().isStringType()) {
+            String name = ctx.session().getSessionVariable().isSparkAnsiEnabled() ? target + "_ansi" : target;
+            return replace(node, name, args);
+        }
+        return replace(node, FunctionSet.COALESCE, args);
     }
 
     /** Replaces the name and the arguments of the call; the call stays the same node. */
