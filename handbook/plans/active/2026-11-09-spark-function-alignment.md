@@ -96,11 +96,11 @@ Spark 方言的目标是让 Spark SQL 在 StarRocks 上"无需修改即可运行
 | 14 | `json_tuple` 嵌套对象/数组 | 原始紧凑文本 `{"b":1}` | 重新序列化 `{"b": 1}` | 接受并记录（1,139 次，第 88）；若业务用字符串比较 JSON，升为 Batch 2 必做。**口径已定**：与 #20 一致，放行并记录，Batch 2 可选补紧凑输出 | 1 记录 / 2 可选 |
 | 15 | `abs(INT_MIN)` / `abs(BIGINT_MIN)` | 溢出回绕（负数） | 返回真实绝对值（BIGINT/LARGEINT） | 接受并记录（极值输入）；常量可 FE 折叠 | 1 记录 |
 | 16 | DECIMAL 算术（`sum`、算术、溢出） | Spark 精度/溢出规则 | StarRocks 规则 | **明确排除**，维持原设计"接受并文档化"。`sum` 排第 2，属 §3 已确认例外 | — |
-| 17 | `months_between` | `1.0`（31 天月规则） | 显式拒绝 | 保持拒绝（需要 BE 新函数） | — |
+| 17 | `months_between` | `1.0`（31 天月规则） | 显式拒绝 | **已实现（2026-11-10）**：BE `spark_months_between` + FE 解析期改写，2/3 参，`roundOff` 默认 true，第三参必须 BOOLEAN（整数/字符串按 Spark 报错），拒绝名单移除；见执行计划 §12 | 3 |
 | 18 | `version()` | Spark 版本 | `8.0.33` | 已记录的接受差异 | — |
 | 19 | `regexp_*` 非常量 pattern | Java 正则 | RE2 | 已记录限制（常量 pattern 编译期检查，非常量放行）。`regexp_replace` 排第 15，属 §3 已确认例外 | — |
 | 20 | `get_json_object` | 原始紧凑文本 | 重新序列化（11-05 文档 `reconciliation.md:50` 因此拒绝） | **口径已定（人已确认）**：调用 162,458 次、排第 21，整体拒绝会让大量热点 SQL 无法运行；与 #14 统一为放行并记录差异，Batch 2 可选补紧凑输出。这推翻 11-05 文档对 `get_json_object` 的拒绝，须回写 handover Decision Log | 1 |
-| 21 | `months_between` | `1.0`（31 天月规则） | 显式拒绝 | 同 #17，补入拒绝名单并写明调用量 28,040 次（第 39） | — |
+| 21 | `months_between` | `1.0`（31 天月规则） | 显式拒绝 | 同 #17，调用量 28,040 次（第 39）；2026-11-10 改为实现，不再拒绝 | 3 |
 | 22 | `db.f` 限定调用 | `d1.f` 库内无 f → `UNRESOLVED_ROUTINE`，**不回落内置**（3.5.2/4.2.0）`[实测]` | 方言对 `db.f` 原样放行（`SparkFunctionCallTranslator.java:44-48`），随后 FunctionAnalyzer 按裸名命中内置：库不存在的 `nodb.upper('a')` 返回内置结果 `A` `[实测]`；库内同名 UDF 也被内置压住 `[实测]` | **本方案不改 `db.f` 的解析行为**，记录为已知限制（`db.substr(...)` 会静默走 StarRocks 语义），并加一条测试固定当前行为，防止之后被无意改变 | 1 记录 |
 
 **实测一致、无需处理**（同一批探针逐条通过）：
@@ -144,7 +144,7 @@ PR① 在 4.1 分支上独立可回滚；main 暂不做，之后按同一套适�
 ## 10. 风险与未决
 
 1. **`json_tuple` 嵌套 JSON 的字符串比较**：若业务方对 JSON 文本做等值比较，Batch 1 的"记录"不够，需要把 Batch 2 的紧凑 JSON 提前。
-2. **`cast` 列数据**：Batch 1 之后仍存在残留差异（Spark 截断、SR NULL），必须在文档中醒目提示；Batch 2 之前不要对外宣称"cast 已完全对齐"。
+2. **`cast` 列数据**：Batch 1 之后仍存在残留差异（Spark 截断、SR NULL），必须在文档中醒目提示；Batch 2 之前不要对外宣称"cast 已完全对齐"。[2026-11-10 已做 Batch 2：INT/BIGINT 列数据改写为 `spark_string_to_int`；`TINYINT`/`SMALLINT` 与隐式转换仍是残留，见 §17.1]
 3. **BE 混部门控**：Batch 2 的方言门控行为依赖 BE 版本；旧 BE 没有该行为时，同一 SQL 在不同 BE 上结果不同，需要版本门控或要求全量升级。
 4. **FE 改写带来的性能代价**：`collect_*` 的 `array_remove` 多一次数组遍历；`substring_index`/`locate` 包装多一两次比较。均在高频路径上，需在 Batch 1 的验收里做一次基准确认。
 5. **`avg` scale 的 spark-only 推导**：会改变 Spark 会话里的 DECIMAL 结果类型，属于有意的对齐；需在文档中说明。
@@ -272,6 +272,7 @@ PR① 在 4.1 分支上独立可回滚；main 暂不做，之后按同一套适�
 统计（2026-11-09）：`aligned` 81、`rewrite` 11、`accept_documented` 8、`external_contract` 14、`reject` 7、`pending_audit` 10；
 证据 `measured` 70、`code` 51、`none` 10；`kind`：builtin 113、udf 14、table_function 4。
 top 20 中不在 `aligned`/`reject` 的仅三项，均为 §3 已确认例外：`sum`（DECIMAL 算术）、`cast`（列数据 Batch 2）、`gl_date_delta`（业务 UDF/内置，见 §5）。
+（2026-11-10 更新：`sum` 与 `cast` 在 CSV 中已改为 `aligned`，top 20 仅剩 `gl_date_delta` 不在 `aligned`/`reject`。）
 `pending_audit` 的 10 项：6 个 UDF-kind 内置名（`to_json`/`get`/`now`/`percentile_cont`/`slice`/`regexp_like`，须补差分探针）+ 4 个表函数
 （`files`/`snapshots`/`table_changes`/`iceberg_version`，须逐个定"拒绝并说明"或"直通"）。
 
@@ -420,3 +421,35 @@ StarRocks 解析器，此时该语句不经过 Spark 改写规则——`slice([1
 
 `function_status.csv` 计数：`aligned` 95、`accept_documented` 8、`external_contract` 13、`pending_audit` 8、`reject` 6、
 `rewrite` 1（`cast` 列数据）。`regexp_extract` 证据级别由 `code` 提升为 `measured`。
+
+## 17. Batch 2 续：`cast` 列数据与运行期保险（2026-11-10）
+
+### 17.1 `cast` 列数据
+
+- 解析期 `SparkExprBuilder.visitCast` 对非常量、非 `TRY_CAST` 的 `CAST(x AS INT/BIGINT)` 打标记
+  （`spark_cast_int_source` / `spark_cast_bigint_source`），分析期 `SparkFunctionRewriter.rewriteCastSource`
+  按源类型改写：字符串源 → `spark_string_to_int` / `spark_string_to_bigint`（ANSI 开启时 `_ansi` 变体，
+  fn_id 400048-400051），其他源 → 单参 `coalesce(source)` 恒等包装以保留外层 CAST 语义且只求值一次。
+  改写结果是显式函数调用，随视图定义持久化；ANSI 选择在分析期固化，不按会话门控。
+- BE 解析器（`be/src/exprs/spark_string_functions.{h,cpp}`）按 Spark `UTF8String.toInt/toLong` 实现：
+  trim 0x00-0x20/0x7F、可选正负号、单个小数点向零截断、拒绝科学计数法、负累积 + 宽类型检测溢出；
+  ANSI 严格形式拒绝小数并置错误。
+- Spark 3.5.2 实测：`'1.5'`=1、`'.5'`=0、`'1.'`=1、`'1e3'`=NULL、`'2147483648'`(INT)=NULL、
+  `'9223372036854775808'`(BIGINT)=NULL、`'  -12.75 '`=-12、`'abc'`=NULL；ANSI 开时非法值报错。
+- 验证：BE `SparkStringFunctionsTest` 5/5；FE 联合回归 111/111；e2e 三组列数据查询与 Spark 3.5.2 逐项一致，
+  `EXPLAIN` 含 `spark_string_to_int`，Spark 方言建的视图在默认方言查询仍走该函数，默认方言行为不变。
+- 已记录残留：`TINYINT`/`SMALLINT` 目标（Spark `cast('1.5' as tinyint)`=1、SR=NULL）与分析器插入的隐式转换；
+  `TRY_CAST` 实测两边一致。`function_status.csv` 的 `cast` 行由 `rewrite` 改为 `aligned` 并写明残留。
+
+### 17.2 运行期保险（§5.2）
+
+- 新增生产类 `SparkFunctionAlignment`：证明等价白名单 88、接受项 9、Spark 3.5.2 函数名单 424 条
+  （从测试资源迁到 `fe/fe-core/src/main/resources/spark/`），`isAligned` 由改写注册表、拒绝目录、
+  等价白名单与接受项求并集。
+- `ExpressionAnalyzer.visitFunctionCall` 在 Spark 改写之后对 `isSparkDialect()` 节点检查：名字在 Spark 名单、
+  StarRocks 有同名内置、且没有任何处置时抛 `SemanticException`（带 catalog 原因）；`spark_*` 目标、
+  StarRocks 不存在的名字、窗口/聚合直通名短路；只看解析期标记，不看会话变量。
+- 验证：`SparkFunctionAlignmentGuardTest` 6/6（含合成未分类名、catalog 原因拼装、默认方言视图在 Spark 会话
+  可用且计划无 `spark_*`）；FE 联合回归 111/111；e2e 验证 catalog 拒绝仍带原因、`json_object_keys` 仍报
+  "No matching function"、默认方言 `ceil` 视图在 Spark 会话返回 2。
+- 分类分区仍为 192 = `spark_*` 29 + 改写 57 + 拒绝 9 + 等价 88 + 接受 9（测试打印并断言分区和等于 192）。

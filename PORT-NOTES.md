@@ -121,3 +121,182 @@ implies. Three 4.1-specific points to keep in mind when porting further aggregat
 - **`[1,2,3]` is not Spark syntax.** The Spark parser rejects it, the statement falls back to the
   StarRocks parser under the existing downgrade policy, and a statement parsed that way does not
   pass through the Spark rewrite rules. Spark-dialect SQL and tests must use `array(1,2,3)`.
+
+## Spark function alignment backend functions (added 2026-11-10)
+
+Backend functions carry the Spark rules that a StarRocks expression cannot reproduce:
+`spark_avg` / `spark_sum` (aggregates, `be/src/exprs/agg/spark_{avg,sum}.h`), the eight composite
+math functions `spark_acosh` … `spark_hypot` (`be/src/exprs/math_functions.{h,cpp}`),
+`spark_ceil` / `spark_floor`, `spark_split_part`, `spark_date_format` / `spark_to_date` /
+`spark_to_timestamp` / `spark_unix_timestamp` / `spark_months_between`
+(`be/src/exprs/spark_date_functions.{h,cpp}`) and `spark_to_char`
+(`be/src/exprs/spark_number_format_functions.{h,cpp}`). The FE maps the Spark name
+to the backend function in the parse-time or analysis-time rewrite, and the default dialect keeps
+every original name.
+
+Points that cost time when extending this set:
+
+- **A new `*.inc` module needs three registrations.** `gen_functions.py` maps each function to an
+  `.inc` file by matching the `fn` symbol against a hardcoded module list; an unknown module fails
+  the generator (`KeyError: 'Unknown'`). Add the module name to that list, add the `.inc` to
+  `GEN_FUNCTIONS_OUTPUT` in `gensrc/script/Makefile`, and `#include` the generated `.inc` at the
+  bottom of the implementing `.cpp` (after the closing namespace brace).
+- **A `DECIMAL128(-1,-1)` catalog signature resolves to the argument's own type only if the FE
+  rebinds it.** The wildcard matches any DECIMAL width, but the resolved `Function` keeps the
+  wildcard arguments, and the implicit cast rule then binds the argument to `DECIMAL(38,18)`.
+  `spark_to_char` formats with the argument's own precision and scale, so
+  `DecimalV3FunctionAnalyzer` copies the function and calls `setArgsType(argumentTypes)` (the same
+  shape as `SPARK_CEIL_FLOOR_FUNCTIONS`).
+- **`spark_avg` widens the argument in the FE, not the BE.** `rectifyAggregationFunction` widens a
+  `DECIMAL(p,s)` input to `DECIMAL128(38,s)`, so the backend reads the original scale from
+  `get_arg_type(0)->scale`, scales the sum by `10^(to-from)` and divides once, HALF_UP, at
+  `min(s+4,38)`.
+- **`spark_avg` / `spark_sum` implement Spark's DECIMAL overflow checks.** Spark's sum buffer is
+  `DECIMAL(min(p+10,38), s)`; the buffer write nulls a sum that does not fit, so `sum` of two
+  `DECIMAL(38,0)` values of `7.5e37` is NULL. Both aggregates check every add against
+  `|sum| >= 10^min(p+10,38)` and against int128 overflow, set a sticky overflow flag, and carry the
+  flag plus a row count through the two-phase boundary in the 25-byte state (`int128 sum + int64
+  count + uint8 overflowed`), so a partial stage that overflowed cannot contribute its meaningless
+  sum and an empty partial stage is distinguishable from a zero sum. `spark_avg` divides before
+  scaling (`sum/count`, then `10^(result_scale-arg_scale)` with a checked multiply), rounds HALF_UP
+  at `min(s+4,38)`, and returns NULL unless the quotient fits
+  `DECIMAL(min(p+4,38), min(s+4,38))`; empty and all-NULL groups are NULL for both aggregates.
+  Spark 3.5.2 agrees end to end after the production rebuild: `avg(DECIMAL(10,2))` is 0.166667 as
+  `decimal(14,6)`; `avg` of one `9e37`, two `9e37` and two `7.5e37` is NULL; `avg` of two `1e30` is
+  `1000000000000000000000000000000.0000`; `sum` of one `9e37` is
+  `90000000000000000000000000000000000000` as `decimal(38,0)`, two `9e37` is NULL, and
+  `10^38-1` is kept. The default dialect keeps StarRocks behavior: `avg(DECIMAL(10,2))` is
+  0.16666667 as `decimal(38,8)` and DECIMAL `ceil` is still BIGINT.
+- **`spark_months_between` needs an analysis-time guard for its third argument.** Spark's
+  `roundOff` is BOOLEAN only (a numeric argument is `DATATYPE_MISMATCH`), but StarRocks casts any
+  BASIC type to BOOLEAN implicitly, so the parse-time rule leaves the third argument uncast and
+  `SparkFunctionRewriter.checkMonthsBetweenRoundOff` rejects a non-BOOLEAN, non-NULL type with
+  Spark's message. The two arities are two `functions.py` entries (400046/400047) that share one
+  C++ symbol. Java's `Math.round` used by Spark is `floor(x + 0.5)`, not "half away from zero", so
+  a negative half rounds toward +Infinity; the implementation uses the same expression. Spark
+  also truncates the microseconds through `MICROSECONDS.toSeconds`, so they never contribute to
+  the fraction. The last-day rule is evaluated per argument: both days equal, or both at month
+  end (February included), gives an integer result. Spark 3.5.2 agrees end to end after the
+  production rebuild: `('2021-03-01','2021-01-02')` is 1.96774194, `roundOff=false` is
+  1.967741935483871, `('2021-03-31','2021-01-31')` is 2.0, `('2021-03-31','2020-02-29')` is 13.0,
+  `('2021-01-15','2020-12-31')` is 0.48387097, and a NULL in any argument is NULL. The default
+  dialect still has no `months_between`.
+- **A Spark `CAST` is not a `FunctionCallExpr`, so the cast rule needs a marker.** Spark's
+  parse-time adapter sees the target type (and the ANSI flag) but not the source type, which is
+  only known after analysis. A non-constant, non-`TRY_CAST` `CAST(x AS INT/BIGINT)` is therefore
+  built as a throw-away call named `spark_cast_int_source` / `spark_cast_bigint_source` marked as
+  a Spark node, and `SparkFunctionRewriter.rewriteCastSource` replaces the marker with
+  `spark_string_to_int` / `spark_string_to_bigint` (or `_ansi` variants) once the source type is
+  known; a non-string source becomes the identity `coalesce(source)`, so the enclosing `CAST`
+  still runs and the source is evaluated once. The function call is an ordinary StarRocks AST
+  node, so it survives in a view definition; the ANSI choice is baked in at analysis time and is
+  not re-decided when the view is queried later. The backend parser (`spark_string_functions.cpp`)
+  mirrors `UTF8String.toInt/toLong`: trim `0x00-0x20`/`0x7F`, one optional sign, one decimal
+  separator with the fraction truncated toward zero, no scientific notation, and negative
+  accumulation in a wider type so `INT_MIN` fits and overflow is detected (Spark 3.5.2 measured
+  `'1.5'`=1, `'.5'`=0, `'1.'`=1, `'1e3'`=NULL, `'2147483648'`(INT)=NULL, `'9223372036854775808'`
+  (BIGINT)=NULL, `'  -12.75\t'`=-12). Residual: `TINYINT`/`SMALLINT` targets and the implicit
+  coercion the analyzer inserts (`'1.5' = 1`) still use StarRocks rules; `TRY_CAST` measured equal
+  in both engines. Use `try_cast`, never `cast` in Spark, when writing the e2e probes.
+- **The Spark alignment guard reads a checked-in Spark function name list.** The runtime check
+  (`SparkFunctionAlignment`) needs to know which names Spark has, and the adapter registries
+  cannot tell an unmentioned name, so `spark_3_5_2_function_names.txt` (424 names) moved from the
+  test resources to `fe/fe-core/src/main/resources/spark/` and loads once. A name is rejected only
+  when it is in that list, StarRocks resolves a builtin of the same name, and no disposition
+  covers it; `spark_*` targets, names StarRocks does not have, and window/aggregate pass-through
+  names short-circuit. The check runs on the parse-time `isSparkDialect()` marker, never on the
+  session variable, so views stay safe. When moving the aligned sets out of
+  `SparkFunctionDispositionTest`, keep the test's partition assertion: it prints
+  `192 (spark_*: 29, rewrite: 57, reject: 9, equivalent: 88, accepted: 9)` and asserts the sum.
+- **`build.sh --be` does not build `be_test`** (`-DMAKE_TEST=OFF`). Backend unit tests must be
+  built in `be/ut_build_Release`, and a direct `make` there needs `source ./env.sh` first for the
+  cmake reconfigure to find `STARROCKS_GCC_HOME`.
+- **Use the `starrocks/dev-env-ubuntu:4.1.7` image for backend builds.** `:latest` carries protoc
+  3.16, Python 3.12, fmt v10 and ninja, none of which match a `build_Release` / `ut_build_Release`
+  cache created with 4.1.7 (protoc 3.14, Python 3.10, fmt v8, Unix Makefiles); the mismatch fails
+  as a protoc version `#error` and a cmake generator error.
+- **Never point two concurrent docker builds at one log file.** Two clients redirecting to the same
+  path write at independent offsets and corrupt the log.
+- **A build log that reports `fmt::v10` came from a different thirdparty than the 4.1.7 image.**
+  The image installs fmt 8.1.1 at `/var/local/thirdparty`; a compile error in
+  `fmt::v10::basic_format_context` therefore means the container saw another thirdparty (for
+  example a mounted one). Check an existing object with `strings <obj> | grep -o 'fmt::v[0-9]*'`
+  before deciding whether a build directory is reusable.
+- **Running `starrocks_test` by hand needs the `run-be-ut.sh` environment.** Outside the script the
+  binary fails with `libjvm.so` / `libjemalloc.so.2` missing or with
+  `Invalid default value of config 'local_library_dir'`. The minimum is: export every `UPPER_CASE`
+  setting of `conf/be_test.conf` (the values reference `$UDF_RUNTIME_DIR` and `$LOG_DIR`, so `eval`
+  them), set `UDF_RUNTIME_DIR=$STARROCKS_HOME/lib/udf-runtime`, and put
+  `$STARROCKS_THIRDPARTY/installed/{jemalloc/lib-shared,lib64,llvm/lib}`, the build dir's `.so`
+  directories, and `$JAVA_HOME/lib{,/server}` on `LD_LIBRARY_PATH`.
+- **Spark's `unix_timestamp` with a zone letter returns the instant, not a session-local value.**
+  `unix_timestamp('1970-01-01 16:00:00 +0800', 'yyyy-MM-dd HH:mm:ss Z')` is `28800` and the same
+  input at `+0000` is also `28800`, because Spark parses to an instant and then converts it back to
+  epoch seconds; there is no second timezone shift. The parse family (`spark_to_date` /
+  `spark_to_timestamp`) keeps the local wall-clock value instead.
+- **`mvn test` deletes `fe-core/target` and the packaged jar.** `fe/fe-core/pom.xml` binds
+  `maven-clean-plugin` to the `initialize` phase (`auto-clean`), so every lifecycle run wipes
+  `target/` first. Any `mvn test` after `mvn package` removes `target/fe-core-4.1.jar`; package
+  last, then copy the jar.
+- **`database()` needs an explicit mapping in the Spark dialect.** StarRocks implements `database()` as an
+  `InformationFunction`, not as a builtin, so the Spark grammar builds a plain `FunctionCallExpr` that the
+  analyzer cannot resolve (`No matching function with signature: database()`). Every mysql client sends
+  `SELECT DATABASE()` after `USE`, so a Spark session was dropped from the client's point of view. Spark 3.5
+  has `current_database()` only, so `database()` is kept as a StarRocks-only name:
+  `register("database", c -> c.size() == 0 ? new InformationFunction("DATABASE", c.pos()) : null)`.
+- **A StarRocks type name in a Spark-dialect statement silently downgrades the whole statement.** The
+  Spark parser rejects `DATETIME` (Spark has `TIMESTAMP`/`DATE`), and `DialectDowngradePolicy` re-parses
+  the statement with the StarRocks parser, which does not apply the Spark function rules. Measured:
+  `date_format(CAST('2026-12-29 10:00:00' AS TIMESTAMP), 'YYYY-ww')` is `2027-01` through
+  `spark_date_format`, while the same call with `AS DATETIME` returns the pattern text through the
+  native `date_format`. `SHOW FUNCTIONS` lists user defined functions only, so a builtin such as
+  `spark_date_format` is visible through `EXPLAIN` and the query profile, not there.
+- **`to_char` with a constant NULL format is a constant NULL.** `ColumnHelper::is_all_const` alone
+  is not enough (the value argument is often a column), so the function short-circuits on a constant
+  NULL format and returns `create_const_null_column(size)` without compiling a pattern; Spark treats
+  the foldable NULL format as a NULL literal.
+- **A Spark function name list must come from Spark itself.** The SQL corpus and the function mapping
+  table mix in MySQL names that Spark 3.5.2 does not have (`dayname` and `monthname` do not resolve
+  there), so the coverage test uses names generated by `SHOW FUNCTIONS` on the local Spark 3.5.2
+  (420 function names, operators excluded), checked in at
+  `fe/fe-core/src/test/resources/spark/spark_3_5_2_function_names.txt`.
+  `SparkFunctionDispositionTest` intersects that list with the `FunctionSet` builtins: 192 shared
+  names, each in exactly one of `spark_*` mapping (28), a parse or analysis rewrite (57), a catalog
+  rejection (9), the proven equivalent list (88) or the documented accepted set (10). The accepted
+  set holds only the differences the plan records instead of fixing (the measured D1 residue of
+  `ln`/`log10`, the narrower Spark types of `sum`/`abs`, the pending probes of catalog 2.4 #24, the
+  re-serialized `get_json_object` text and `version`), so a new shared name has to be classified
+  explicitly.
+  Several names that look shared are not builtins of this line: `to_char`, `to_varchar`,
+  `to_timestamp`, `collect_list` and `collect_set` are Spark-only names, while `current_user`,
+  `user`, `session_user`, `ilike`, `transform_keys` and `transform_values` are resolved without a
+  `FunctionSet` entry.
+- **`CAST('NaN' AS DOUBLE)` and `CAST('Infinity' AS DOUBLE)` are NULL in StarRocks.** Probing the
+  NaN/Infinity differences with those casts reports a difference for functions that actually
+  propagate non-finite values; use arithmetic (`1e308*10` is `inf`, `1e308*10 - 1e308*10` is `nan`)
+  to produce the probe input. Re-measured that way, the D1 first level is 20 `spark_*` functions
+  (fn_ids 400018-400037 in `gensrc/script/functions.py`, implementations without the exit checks in
+  `be/src/exprs/math_functions.cpp`): `sqrt`, `asin`, `acos`, `sin`, `cos`, `tan`, `atan`, `sinh`,
+  `cosh`, `tanh`, `cbrt`, `exp`, `pow`/`power`, `atan2`, `cot`, `log2`, two-argument `log`,
+  `sign`/`signum`, and `ceil`/`floor` of a FLOAT/DOUBLE argument. The FE maps them only for a Spark
+  dialect call (parse time for the unary/binary names, analysis time for `ceil`/`floor`, which
+  depends on the argument type), so the default dialect keeps the StarRocks NULL behavior.
+  `ln`/`log10` already agree and are not remapped. Tests: `VecMathFunctionsTest.Spark*` in
+  `be/test/exprs/math_functions_test.cpp` and the FE disposition/alignment tests. Verified end to
+  end after rebuilding the production BE and FE jars and restarting the cluster: the Spark dialect
+  returns the Spark 3.5.2 boundary values, the default dialect returns the previous StarRocks values,
+  and a view created in the default dialect keeps the native functions when queried from a Spark
+  session. The composite Spark-only rewrites (`acosh`/`asinh`/`atanh`/`expm1`/`log1p`/`sec`/`csc`/
+  `hypot`, fn_ids 400038-400045) are now implemented: the BE runs the Spark 3.5.2 formula
+  (`be/src/exprs/math_functions.cpp`) and the FE maps them only in the Spark dialect
+  (`SparkMathAggFunctions`), so the NaN/Infinity and domain-boundary results match Spark
+  (`log1p(x <= -1)` is NULL). Tests: `VecMathFunctionsTest.Spark*` (including
+  `SparkCompositeMathUsesTheSparkFormula`) and
+  `SparkFunctionAlignmentTest.testCompositeMathFunctionsRunTheSparkFormula`. Verified end to end
+  after the production rebuild: `EXPLAIN` shows `spark_acosh` … `spark_hypot`, and every case
+  matches Spark 3.5.2 (`acosh(0.5)` is NaN, `asinh(-Inf)` is `-Inf`, `atanh(2)` is NaN,
+  `expm1(1e-20)` is `1e-20`, `log1p(-2)` is NULL, `sec(NaN)` is NaN, `csc(0)` is `Inf`,
+  `hypot(Inf,NaN)` is `Inf`). Feed non-finite inputs with `sqrt(-1)` / `exp(710)` / `-exp(710)`:
+  `CAST('NaN' AS DOUBLE)` and `CAST('Infinity' AS DOUBLE)` are NULL in StarRocks, and the client
+  prints the values as `nan` / `inf` where Spark prints `NaN` / `Infinity`. Still open: the `NaN`
+  comparison/ordering/grouping semantics (D1 level 2).
