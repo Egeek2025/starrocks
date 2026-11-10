@@ -80,8 +80,23 @@ struct PatternItem {
     std::string literal;
 };
 
+// Bits of the derived values a pattern spells out. Values read through cheap direct getters
+// (month, day, hour, minute, second, millisecond) are not tracked; these flags let
+// format_datetime skip the calendar and timezone work a pattern does not need.
+constexpr uint32_t kRequiresYear = 1U << 0;
+constexpr uint32_t kRequiresWeekYear = 1U << 1;
+constexpr uint32_t kRequiresWeekOfYear = 1U << 2;
+constexpr uint32_t kRequiresWeekOfMonth = 1U << 3;
+constexpr uint32_t kRequiresDayOfYear = 1U << 4;
+// DAY_NAME and ISO_DAY_OF_WEEK both need the day of week.
+constexpr uint32_t kRequiresDayOfWeek = 1U << 5;
+constexpr uint32_t kRequiresDayOfWeekInMonth = 1U << 6;
+// TZ_NAME, TZ_RFC822 and TZ_ISO8601 all need the timezone offset/abbreviation lookup.
+constexpr uint32_t kRequiresZone = 1U << 7;
+
 struct CompiledPattern {
     std::vector<PatternItem> items;
+    uint32_t required_fields = 0;
 };
 
 constexpr const char* kShortMonths[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -233,6 +248,47 @@ Status compile_pattern(std::string_view text, CompiledPattern* pattern) {
     return Status::OK();
 }
 
+uint32_t compute_required_fields(const std::vector<PatternItem>& items) {
+    uint32_t required = 0;
+    for (const PatternItem& item : items) {
+        if (item.kind != PatternItem::Kind::FIELD) {
+            continue;
+        }
+        switch (item.field) {
+        case Field::YEAR:
+            required |= kRequiresYear;
+            break;
+        case Field::WEEK_YEAR:
+            required |= kRequiresWeekYear;
+            break;
+        case Field::WEEK_OF_YEAR:
+            required |= kRequiresWeekOfYear;
+            break;
+        case Field::WEEK_OF_MONTH:
+            required |= kRequiresWeekOfMonth;
+            break;
+        case Field::DAY_OF_YEAR:
+            required |= kRequiresDayOfYear;
+            break;
+        case Field::DAY_NAME:
+        case Field::ISO_DAY_OF_WEEK:
+            required |= kRequiresDayOfWeek;
+            break;
+        case Field::DAY_OF_WEEK_IN_MONTH:
+            required |= kRequiresDayOfWeekInMonth;
+            break;
+        case Field::TZ_NAME:
+        case Field::TZ_RFC822:
+        case Field::TZ_ISO8601:
+            required |= kRequiresZone;
+            break;
+        default:
+            break;
+        }
+    }
+    return required;
+}
+
 struct LastPatternCache {
     std::string text;
     std::shared_ptr<const CompiledPattern> compiled;
@@ -246,6 +302,7 @@ StatusOr<std::shared_ptr<const CompiledPattern>> get_pattern(std::string_view te
     }
     auto compiled = std::make_shared<CompiledPattern>();
     RETURN_IF_ERROR(compile_pattern(text, compiled.get()));
+    compiled->required_fields = compute_required_fields(compiled->items);
     g_last_pattern.text.assign(text.data(), text.size());
     g_last_pattern.compiled = compiled;
     return compiled;
@@ -373,8 +430,8 @@ void append_year(std::string& out, int year, int count) {
     }
 }
 
-std::string format_datetime(const CompiledPattern& pattern, const DateTimeValue& value,
-                            const cctz::time_zone& timezone) {
+void format_datetime(const CompiledPattern& pattern, const DateTimeValue& value,
+                     const cctz::time_zone& timezone, std::string* out) {
     const int year = value.year();
     const int month = value.month();
     const int day = value.day();
@@ -383,20 +440,40 @@ std::string format_datetime(const CompiledPattern& pattern, const DateTimeValue&
     const int second = value.second();
     const int millisecond = value.microsecond() / 1000;
 
-    const uint64_t daynr = value.daynr();
-    const int day_of_year = value.day_of_year();
-    const int day_of_week = java_day_of_week(daynr);
-    const int iso_day_of_week = day_of_week == 1 ? 7 : day_of_week - 1;
+    const uint32_t required = pattern.required_fields;
 
+    int day_of_year = 0;
+    if ((required & kRequiresDayOfYear) != 0) {
+        day_of_year = value.day_of_year();
+    }
+
+    // daynr is only used to derive the day of week.
+    int day_of_week = 0;
+    int iso_day_of_week = 0;
+    if ((required & kRequiresDayOfWeek) != 0) {
+        day_of_week = java_day_of_week(value.daynr());
+        iso_day_of_week = day_of_week == 1 ? 7 : day_of_week - 1;
+    }
+
+    // week_of_year() fills both outputs, so run it when either Y or w is spelled out.
     int week_year = year;
     int week_of_year_value = 1;
-    week_of_year(year, month, day, &week_year, &week_of_year_value);
-    const int week_of_month_value = week_of_month(year, month, day);
-    const int day_of_week_in_month = (day - 1) / 7 + 1;
+    if ((required & (kRequiresWeekYear | kRequiresWeekOfYear)) != 0) {
+        week_of_year(year, month, day, &week_year, &week_of_year_value);
+    }
+    int week_of_month_value = 0;
+    if ((required & kRequiresWeekOfMonth) != 0) {
+        week_of_month_value = week_of_month(year, month, day);
+    }
+    int day_of_week_in_month = 0;
+    if ((required & kRequiresDayOfWeekInMonth) != 0) {
+        day_of_week_in_month = (day - 1) / 7 + 1;
+    }
 
+    // The cctz conversion and lookup only feed z/Z/X; skip them for every other pattern.
     int offset_seconds = 0;
     std::string abbreviation;
-    if (year >= 1 && year <= 9999) {
+    if ((required & kRequiresZone) != 0 && year >= 1 && year <= 9999) {
         const cctz::civil_second civil(year, month, day, hour, minute, second);
         const auto time_point = cctz::convert(civil, timezone);
         const auto lookup = timezone.lookup(time_point);
@@ -406,124 +483,125 @@ std::string format_datetime(const CompiledPattern& pattern, const DateTimeValue&
         }
     }
 
-    std::string out;
-    out.reserve(pattern.items.size() * 4);
+    // Reuse the caller's buffer row to row so the capacity is kept.
+    out->clear();
+    out->reserve(pattern.items.size() * 4);
+    std::string& buffer = *out;
 
     for (const PatternItem& item : pattern.items) {
         if (item.kind == PatternItem::Kind::LITERAL) {
-            out += item.literal;
+            buffer += item.literal;
             continue;
         }
         switch (item.field) {
         case Field::ERA:
             // SimpleDateFormat(Locale.US) formats every G count as the short era name.
-            out += kShortEras[year > 0 ? 1 : 0];
+            buffer += kShortEras[year > 0 ? 1 : 0];
             break;
         case Field::YEAR:
-            append_year(out, year, item.count);
+            append_year(buffer, year, item.count);
             break;
         case Field::WEEK_YEAR:
-            append_year(out, week_year, item.count);
+            append_year(buffer, week_year, item.count);
             break;
         case Field::MONTH:
         case Field::MONTH_STANDALONE:
             if (item.count >= 4) {
-                out += kLongMonths[month - 1];
+                buffer += kLongMonths[month - 1];
             } else if (item.count == 3) {
-                out += kShortMonths[month - 1];
+                buffer += kShortMonths[month - 1];
             } else {
-                append_number(out, month, item.count);
+                append_number(buffer, month, item.count);
             }
             break;
         case Field::WEEK_OF_YEAR:
-            append_number(out, week_of_year_value, item.count);
+            append_number(buffer, week_of_year_value, item.count);
             break;
         case Field::WEEK_OF_MONTH:
-            append_number(out, week_of_month_value, item.count);
+            append_number(buffer, week_of_month_value, item.count);
             break;
         case Field::DAY_OF_YEAR:
-            append_number(out, day_of_year, item.count);
+            append_number(buffer, day_of_year, item.count);
             break;
         case Field::DAY_OF_MONTH:
-            append_number(out, day, item.count);
+            append_number(buffer, day, item.count);
             break;
         case Field::DAY_OF_WEEK_IN_MONTH:
-            append_number(out, day_of_week_in_month, item.count);
+            append_number(buffer, day_of_week_in_month, item.count);
             break;
         case Field::DAY_NAME:
-            out += (item.count >= 4 ? kLongDays : kShortDays)[day_of_week - 1];
+            buffer += (item.count >= 4 ? kLongDays : kShortDays)[day_of_week - 1];
             break;
         case Field::ISO_DAY_OF_WEEK:
-            append_number(out, iso_day_of_week, item.count);
+            append_number(buffer, iso_day_of_week, item.count);
             break;
         case Field::AM_PM:
-            out += hour < 12 ? kAmPm[0] : kAmPm[1];
+            buffer += hour < 12 ? kAmPm[0] : kAmPm[1];
             break;
         case Field::HOUR_OF_DAY:
-            append_number(out, hour, item.count);
+            append_number(buffer, hour, item.count);
             break;
         case Field::HOUR_1_24:
-            append_number(out, hour == 0 ? 24 : hour, item.count);
+            append_number(buffer, hour == 0 ? 24 : hour, item.count);
             break;
         case Field::HOUR_0_11:
-            append_number(out, hour % 12, item.count);
+            append_number(buffer, hour % 12, item.count);
             break;
         case Field::HOUR_1_12:
-            append_number(out, hour % 12 == 0 ? 12 : hour % 12, item.count);
+            append_number(buffer, hour % 12 == 0 ? 12 : hour % 12, item.count);
             break;
         case Field::MINUTE:
-            append_number(out, minute, item.count);
+            append_number(buffer, minute, item.count);
             break;
         case Field::SECOND:
-            append_number(out, second, item.count);
+            append_number(buffer, second, item.count);
             break;
         case Field::MILLISECOND:
             // SimpleDateFormat exposes the millisecond field. With N pattern letters it is
             // zero padded to N digits: 123456us with `SSSSSS` prints 000123, not 123456.
-            append_number(out, millisecond, item.count);
+            append_number(buffer, millisecond, item.count);
             break;
         case Field::TZ_NAME:
             // cctz exposes abbreviations, not the long names Java uses for `zzzz`. The short
             // form is what LEGACY Spark produces for Locale.US zones like Asia/Shanghai (CST).
-            out += abbreviation.empty() ? "GMT" : abbreviation;
+            buffer += abbreviation.empty() ? "GMT" : abbreviation;
             break;
         case Field::TZ_RFC822: {
             // SimpleDateFormat 'Z' ignores count and always uses +/-hhmm.
             int total_minutes = offset_seconds / 60;
             if (total_minutes < 0) {
-                out.push_back('-');
+                buffer.push_back('-');
                 total_minutes = -total_minutes;
             } else {
-                out.push_back('+');
+                buffer.push_back('+');
             }
-            append_number(out, (total_minutes / 60) * 100 + total_minutes % 60, 4);
+            append_number(buffer, (total_minutes / 60) * 100 + total_minutes % 60, 4);
             break;
         }
         case Field::TZ_ISO8601: {
             if (offset_seconds == 0) {
-                out.push_back('Z');
+                buffer.push_back('Z');
                 break;
             }
             int total_minutes = offset_seconds / 60;
             if (total_minutes < 0) {
-                out.push_back('-');
+                buffer.push_back('-');
                 total_minutes = -total_minutes;
             } else {
-                out.push_back('+');
+                buffer.push_back('+');
             }
-            append_number(out, total_minutes / 60, 2);
+            append_number(buffer, total_minutes / 60, 2);
             if (item.count == 1) {
                 break;
             }
             if (item.count == 3) {
-                out.push_back(':');
+                buffer.push_back(':');
             }
-            append_number(out, total_minutes % 60, 2);
+            append_number(buffer, total_minutes % 60, 2);
             break;
         }
         }
     }
-    return out;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1318,6 +1396,7 @@ StatusOr<ColumnPtr> SparkDateFunctions::date_format(FunctionContext* context, co
     }
 
     ColumnBuilder<TYPE_VARCHAR> builder(num_rows);
+    std::string text;
     for (size_t row = 0; row < num_rows; ++row) {
         if (values.is_null(row) || patterns.is_null(row)) {
             builder.append_null();
@@ -1345,7 +1424,7 @@ StatusOr<ColumnPtr> SparkDateFunctions::date_format(FunctionContext* context, co
         int microsecond = 0;
         timestamp.to_timestamp(&year, &month, &day, &hour, &minute, &second, &microsecond);
         const DateTimeValue datetime(TIME_DATETIME, year, month, day, hour, minute, second, microsecond);
-        const std::string text = format_datetime(*pattern, datetime, timezone);
+        format_datetime(*pattern, datetime, timezone, &text);
         builder.append(Slice(text.data(), text.size()));
     }
     return builder.build(all_const);

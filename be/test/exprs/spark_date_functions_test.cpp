@@ -293,6 +293,41 @@ TEST_F(SparkDateFunctionsTest, formatLettersAndLiterals) {
     expect_format(monday, "SSSS", "0123");
 }
 
+TEST_F(SparkDateFunctionsTest, constantZoneFreePatternFormatsColumnRows) {
+    // A constant pattern without z/Z/X must not depend on any timezone lookup, and formatting
+    // several rows reuses one output buffer.
+    const std::vector<TimestampValue> values = {
+            TimestampValue::create(2026, 1, 5, 13, 14, 15, 123456),
+            TimestampValue::create(2026, 12, 29, 0, 0, 0, 0),
+            TimestampValue::create(2024, 2, 29, 23, 59, 59, 999999),
+    };
+    Columns columns;
+    columns.emplace_back(datetime_column(values));
+    columns.emplace_back(constant(string_column({"yyyy-MM-dd HH:mm:ss.SSS"}), values.size()));
+    auto result = SparkDateFunctions::date_format(ctx(), columns);
+    ASSERT_TRUE(result.ok()) << result.status();
+    ASSERT_FALSE(result.value()->is_constant());
+    ASSERT_EQ(values.size(), result.value()->size());
+    EXPECT_EQ("2026-01-05 13:14:15.123", string_at(result.value(), 0));
+    EXPECT_EQ("2026-12-29 00:00:00.000", string_at(result.value(), 1));
+    EXPECT_EQ("2024-02-29 23:59:59.999", string_at(result.value(), 2));
+}
+
+TEST_F(SparkDateFunctionsTest, derivedCalendarFieldsAtBoundaries) {
+    // Locale.US weeks start on Sunday and week 1 contains January 1, so the last days of 2026
+    // belong to week 1 of 2027.
+    const TimestampValue year_end = TimestampValue::create(2026, 12, 31, 0, 0, 0);
+    expect_format(year_end, "YYYY-ww W D F u E", "2027-01 5 365 5 4 Thu");
+
+    // First day of February 2026 is a Sunday, so it starts week 1 of the month.
+    const TimestampValue first_day = TimestampValue::create(2026, 2, 1, 0, 0, 0);
+    expect_format(first_day, "YYYY-ww W D F u E k K h a", "2026-06 1 32 1 7 Sun 24 0 12 AM");
+
+    // Last day of February 2026 is a Saturday, and the 23:59:59 hour exercises PM/12-hour forms.
+    const TimestampValue last_day = TimestampValue::create(2026, 2, 28, 23, 59, 59);
+    expect_format(last_day, "YYYY-ww W D F u E k K h a", "2026-09 4 59 4 6 Sat 23 11 11 PM");
+}
+
 TEST_F(SparkDateFunctionsTest, invalidPatternReportsSparkError) {
     auto run = [&](const std::string& pattern) {
         Columns columns;
