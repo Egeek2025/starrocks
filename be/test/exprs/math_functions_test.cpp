@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 
 #include "column/array_column.h"
 #include "column/column_helper.h"
@@ -2047,6 +2048,287 @@ TEST_F(VecMathFunctionsTest, cosineSimilarityDimMismatch) {
     std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context());
     auto result = MathFunctions::cosine_similarity<TYPE_FLOAT, false>(ctx.get(), columns);
     ASSERT_FALSE(result.ok());
+}
+
+TEST_F(VecMathFunctionsTest, SparkUnaryMathKeepsNanAndInfinity) {
+    const double nan = std::nan("");
+    const double inf = std::numeric_limits<double>::infinity();
+    Columns columns;
+    auto tc = DoubleColumn::create();
+    // the Spark 3.5 values of each function for these inputs: sqrt(-1) is NaN, sin(NaN) is NaN, ...
+    tc->append(-1.0);
+    tc->append(nan);
+    tc->append(inf);
+    columns.emplace_back(std::move(tc));
+
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context());
+    // a negative argument is NaN, not NULL; sqrt(+Infinity) is +Infinity
+    auto sa = MathFunctions::spark_sqrt(ctx.get(), columns).value();
+    auto sa_data = ColumnHelper::cast_to<TYPE_DOUBLE>(sa);
+    ASSERT_TRUE(std::isnan(sa_data->immutable_data()[0]));
+    ASSERT_TRUE(std::isnan(sa_data->immutable_data()[1]));
+    ASSERT_TRUE(std::isinf(sa_data->immutable_data()[2]));
+    // asin/acos of an out of domain value is NaN, not NULL
+    for (auto result : {MathFunctions::spark_asin(ctx.get(), columns).value(),
+                        MathFunctions::spark_acos(ctx.get(), columns).value(),
+                        MathFunctions::spark_sin(ctx.get(), columns).value(),
+                        MathFunctions::spark_cos(ctx.get(), columns).value(),
+                        MathFunctions::spark_tan(ctx.get(), columns).value(),
+                        MathFunctions::spark_atan(ctx.get(), columns).value(),
+                        MathFunctions::spark_sinh(ctx.get(), columns).value(),
+                        MathFunctions::spark_tanh(ctx.get(), columns).value(),
+                        MathFunctions::spark_cbrt(ctx.get(), columns).value()}) {
+        auto data = ColumnHelper::cast_to<TYPE_DOUBLE>(result);
+        ASSERT_TRUE(std::isnan(data->immutable_data()[1]));
+    }
+    // exp(Infinity) is Infinity and exp(NaN) is NaN
+    auto ex = MathFunctions::spark_exp(ctx.get(), columns).value();
+    auto ex_data = ColumnHelper::cast_to<TYPE_DOUBLE>(ex);
+    ASSERT_TRUE(std::isnan(ex_data->immutable_data()[1]));
+    ASSERT_TRUE(std::isinf(ex_data->immutable_data()[2]));
+    // log2(NaN) is NaN and log2(+Infinity) is +Infinity; log2(0) and log2(negative) are NULL
+    auto l2 = DoubleColumn::create();
+    l2->append(0.0);
+    l2->append(-1.0);
+    l2->append(nan);
+    l2->append(inf);
+    Columns l2_columns{std::move(l2)};
+    auto l2_result = MathFunctions::spark_log2(ctx.get(), l2_columns).value();
+    auto l2_nullable = ColumnHelper::as_raw_column<NullableColumn>(l2_result);
+    ASSERT_TRUE(l2_nullable->is_null(0));
+    ASSERT_TRUE(l2_nullable->is_null(1));
+    auto l2_data = ColumnHelper::cast_to<TYPE_DOUBLE>(l2_nullable->data_column());
+    ASSERT_TRUE(std::isnan(l2_data->immutable_data()[2]));
+    ASSERT_TRUE(std::isinf(l2_data->immutable_data()[3]));
+}
+
+TEST_F(VecMathFunctionsTest, SparkBinaryMathKeepsNanAndInfinity) {
+    const double nan = std::nan("");
+    const double inf = std::numeric_limits<double>::infinity();
+    Columns columns;
+    auto left = DoubleColumn::create();
+    left->append(nan);
+    left->append(2.0);
+    left->append(10.0);
+    auto right = DoubleColumn::create();
+    right->append(2.0);
+    right->append(nan);
+    right->append(400.0);
+    columns.emplace_back(std::move(left));
+    columns.emplace_back(std::move(right));
+
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context());
+    // pow(NaN, 2) and pow(2, NaN) are NaN, pow(10, 400) is Infinity
+    auto pow_result = MathFunctions::spark_pow(ctx.get(), columns).value();
+    auto pow_data = ColumnHelper::cast_to<TYPE_DOUBLE>(pow_result);
+    ASSERT_TRUE(std::isnan(pow_data->immutable_data()[0]));
+    ASSERT_TRUE(std::isnan(pow_data->immutable_data()[1]));
+    ASSERT_TRUE(std::isinf(pow_data->immutable_data()[2]));
+    // atan2(NaN, 2) is NaN
+    auto atan2_result = MathFunctions::spark_atan2(ctx.get(), columns).value();
+    auto atan2_data = ColumnHelper::cast_to<TYPE_DOUBLE>(atan2_result);
+    ASSERT_TRUE(std::isnan(atan2_data->immutable_data()[0]));
+
+    // cot(0) is Infinity in Spark
+    auto cot = DoubleColumn::create();
+    cot->append(0.0);
+    cot->append(nan);
+    Columns cot_columns{std::move(cot)};
+    auto cot_result = MathFunctions::spark_cot(ctx.get(), cot_columns).value();
+    auto cot_data = ColumnHelper::cast_to<TYPE_DOUBLE>(cot_result);
+    ASSERT_TRUE(std::isinf(cot_data->immutable_data()[0]));
+    ASSERT_TRUE(std::isnan(cot_data->immutable_data()[1]));
+}
+
+TEST_F(VecMathFunctionsTest, SparkLogAndCeilFloor) {
+    const double nan = std::nan("");
+    const double inf = std::numeric_limits<double>::infinity();
+
+    // log(base, v): NULL only for base <= 0 or v <= 0; base 1 is +/-Infinity and NaN is kept
+    Columns log_columns;
+    auto base = DoubleColumn::create();
+    base->append(0.0);
+    base->append(1.0);
+    base->append(2.0);
+    base->append(2.0);
+    auto value = DoubleColumn::create();
+    value->append(2.0);
+    value->append(2.0);
+    value->append(nan);
+    value->append(0.0);
+    log_columns.emplace_back(std::move(base));
+    log_columns.emplace_back(std::move(value));
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context());
+    auto log_result = MathFunctions::spark_log(ctx.get(), log_columns).value();
+    auto log_nullable = ColumnHelper::as_raw_column<NullableColumn>(log_result);
+    ASSERT_TRUE(log_nullable->is_null(0));
+    auto log_data = ColumnHelper::cast_to<TYPE_DOUBLE>(log_nullable->data_column());
+    ASSERT_TRUE(std::isinf(log_data->immutable_data()[1]));
+    ASSERT_TRUE(std::isnan(log_data->immutable_data()[2]));
+    ASSERT_TRUE(log_nullable->is_null(3));
+
+    // sign(NaN) is NaN; ceil/floor of NaN are 0 and an out of range value saturates
+    auto sign = DoubleColumn::create();
+    sign->append(nan);
+    sign->append(-0.0);
+    sign->append(inf);
+    Columns sign_columns{std::move(sign)};
+    auto sign_result = MathFunctions::spark_sign(ctx.get(), sign_columns).value();
+    auto sign_data = ColumnHelper::cast_to<TYPE_DOUBLE>(sign_result);
+    ASSERT_TRUE(std::isnan(sign_data->immutable_data()[0]));
+    ASSERT_EQ(0.0, sign_data->immutable_data()[1]);
+    ASSERT_EQ(1.0, sign_data->immutable_data()[2]);
+
+    auto round_col = DoubleColumn::create();
+    round_col->append(nan);
+    round_col->append(1e300);
+    round_col->append(-1e300);
+    round_col->append(1.5);
+    Columns round_columns{std::move(round_col)};
+    auto ceil_result = MathFunctions::spark_ceil_double(ctx.get(), round_columns).value();
+    auto ceil_data = ColumnHelper::cast_to<TYPE_BIGINT>(ceil_result);
+    ASSERT_EQ(0, ceil_data->immutable_data()[0]);
+    ASSERT_EQ(std::numeric_limits<int64_t>::max(), ceil_data->immutable_data()[1]);
+    ASSERT_EQ(std::numeric_limits<int64_t>::min(), ceil_data->immutable_data()[2]);
+    ASSERT_EQ(2, ceil_data->immutable_data()[3]);
+    auto floor_result = MathFunctions::spark_floor_double(ctx.get(), round_columns).value();
+    auto floor_data = ColumnHelper::cast_to<TYPE_BIGINT>(floor_result);
+    ASSERT_EQ(0, floor_data->immutable_data()[0]);
+    ASSERT_EQ(std::numeric_limits<int64_t>::max(), floor_data->immutable_data()[1]);
+    ASSERT_EQ(std::numeric_limits<int64_t>::min(), floor_data->immutable_data()[2]);
+    ASSERT_EQ(1, floor_data->immutable_data()[3]);
+}
+
+TEST_F(VecMathFunctionsTest, SparkCompositeMathUsesTheSparkFormula) {
+    const double nan = std::nan("");
+    const double inf = std::numeric_limits<double>::infinity();
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context());
+
+    // acosh: NaN below 1 and at -1, Infinity once x*x overflows (the Spark 3.5.2 formula)
+    auto acosh_col = DoubleColumn::create();
+    acosh_col->append(nan);
+    acosh_col->append(inf);
+    acosh_col->append(0.5);
+    acosh_col->append(-1.0);
+    acosh_col->append(1e200);
+    Columns acosh_columns{std::move(acosh_col)};
+    auto acosh_result = MathFunctions::spark_acosh(ctx.get(), acosh_columns).value();
+    auto acosh_data = ColumnHelper::cast_to<TYPE_DOUBLE>(acosh_result);
+    ASSERT_TRUE(std::isnan(acosh_data->immutable_data()[0]));
+    ASSERT_TRUE(std::isinf(acosh_data->immutable_data()[1]));
+    ASSERT_TRUE(std::isnan(acosh_data->immutable_data()[2]));
+    ASSERT_TRUE(std::isnan(acosh_data->immutable_data()[3]));
+    ASSERT_TRUE(std::isinf(acosh_data->immutable_data()[4]));
+
+    // asinh: -Infinity stays -Infinity, and a value whose square overflows is Infinity
+    auto asinh_col = DoubleColumn::create();
+    asinh_col->append(nan);
+    asinh_col->append(inf);
+    asinh_col->append(-inf);
+    asinh_col->append(-1e200);
+    Columns asinh_columns{std::move(asinh_col)};
+    auto asinh_result = MathFunctions::spark_asinh(ctx.get(), asinh_columns).value();
+    auto asinh_data = ColumnHelper::cast_to<TYPE_DOUBLE>(asinh_result);
+    ASSERT_TRUE(std::isnan(asinh_data->immutable_data()[0]));
+    ASSERT_TRUE(std::isinf(asinh_data->immutable_data()[1]));
+    ASSERT_TRUE(std::isinf(asinh_data->immutable_data()[2]));
+    ASSERT_LT(asinh_data->immutable_data()[2], 0.0);
+    ASSERT_TRUE(std::isinf(asinh_data->immutable_data()[3]));
+
+    // atanh: +/-Infinity at +/-1, NaN outside [-1, 1]
+    auto atanh_col = DoubleColumn::create();
+    atanh_col->append(nan);
+    atanh_col->append(1.0);
+    atanh_col->append(-1.0);
+    atanh_col->append(2.0);
+    atanh_col->append(inf);
+    Columns atanh_columns{std::move(atanh_col)};
+    auto atanh_result = MathFunctions::spark_atanh(ctx.get(), atanh_columns).value();
+    auto atanh_data = ColumnHelper::cast_to<TYPE_DOUBLE>(atanh_result);
+    ASSERT_TRUE(std::isnan(atanh_data->immutable_data()[0]));
+    ASSERT_TRUE(std::isinf(atanh_data->immutable_data()[1]));
+    ASSERT_GT(atanh_data->immutable_data()[1], 0.0);
+    ASSERT_TRUE(std::isinf(atanh_data->immutable_data()[2]));
+    ASSERT_LT(atanh_data->immutable_data()[2], 0.0);
+    ASSERT_TRUE(std::isnan(atanh_data->immutable_data()[3]));
+    ASSERT_TRUE(std::isnan(atanh_data->immutable_data()[4]));
+
+    // expm1: NaN/Infinity propagate and a small argument keeps its precision
+    auto expm1_col = DoubleColumn::create();
+    expm1_col->append(nan);
+    expm1_col->append(inf);
+    expm1_col->append(-inf);
+    expm1_col->append(710.0);
+    expm1_col->append(1e-20);
+    Columns expm1_columns{std::move(expm1_col)};
+    auto expm1_result = MathFunctions::spark_expm1(ctx.get(), expm1_columns).value();
+    auto expm1_data = ColumnHelper::cast_to<TYPE_DOUBLE>(expm1_result);
+    ASSERT_TRUE(std::isnan(expm1_data->immutable_data()[0]));
+    ASSERT_TRUE(std::isinf(expm1_data->immutable_data()[1]));
+    ASSERT_EQ(-1.0, expm1_data->immutable_data()[2]);
+    ASSERT_TRUE(std::isinf(expm1_data->immutable_data()[3]));
+    ASSERT_DOUBLE_EQ(1e-20, expm1_data->immutable_data()[4]);
+
+    // log1p: NULL for x <= -1, NaN/Infinity propagate and a small argument keeps its precision
+    auto log1p_col = DoubleColumn::create();
+    log1p_col->append(nan);
+    log1p_col->append(-2.0);
+    log1p_col->append(-1.0);
+    log1p_col->append(inf);
+    log1p_col->append(1e-20);
+    Columns log1p_columns{std::move(log1p_col)};
+    auto log1p_result = MathFunctions::spark_log1p(ctx.get(), log1p_columns).value();
+    auto log1p_nullable = ColumnHelper::as_raw_column<NullableColumn>(log1p_result);
+    ASSERT_FALSE(log1p_nullable->is_null(0));
+    ASSERT_TRUE(log1p_nullable->is_null(1));
+    ASSERT_TRUE(log1p_nullable->is_null(2));
+    auto log1p_data = ColumnHelper::cast_to<TYPE_DOUBLE>(log1p_nullable->data_column());
+    ASSERT_TRUE(std::isnan(log1p_data->immutable_data()[0]));
+    ASSERT_TRUE(std::isinf(log1p_data->immutable_data()[3]));
+    ASSERT_DOUBLE_EQ(1e-20, log1p_data->immutable_data()[4]);
+
+    // sec/csc use the IEEE division, so NaN/Infinity propagate and csc(0) is Infinity
+    auto sec_col = DoubleColumn::create();
+    sec_col->append(nan);
+    sec_col->append(inf);
+    sec_col->append(0.0);
+    sec_col->append(1.5707963267948966);
+    Columns sec_columns{std::move(sec_col)};
+    auto sec_result = MathFunctions::spark_sec(ctx.get(), sec_columns).value();
+    auto sec_data = ColumnHelper::cast_to<TYPE_DOUBLE>(sec_result);
+    ASSERT_TRUE(std::isnan(sec_data->immutable_data()[0]));
+    ASSERT_TRUE(std::isnan(sec_data->immutable_data()[1]));
+    ASSERT_EQ(1.0, sec_data->immutable_data()[2]);
+    ASSERT_DOUBLE_EQ(1.633123935319537e16, sec_data->immutable_data()[3]);
+
+    auto csc_col = DoubleColumn::create();
+    csc_col->append(nan);
+    csc_col->append(inf);
+    csc_col->append(0.0);
+    Columns csc_columns{std::move(csc_col)};
+    auto csc_result = MathFunctions::spark_csc(ctx.get(), csc_columns).value();
+    auto csc_data = ColumnHelper::cast_to<TYPE_DOUBLE>(csc_result);
+    ASSERT_TRUE(std::isnan(csc_data->immutable_data()[0]));
+    ASSERT_TRUE(std::isnan(csc_data->immutable_data()[1]));
+    ASSERT_TRUE(std::isinf(csc_data->immutable_data()[2]));
+
+    // hypot: an infinity wins over a NaN, like Math.hypot
+    Columns hypot_columns;
+    auto hx = DoubleColumn::create();
+    hx->append(inf);
+    hx->append(nan);
+    hx->append(inf);
+    auto hy = DoubleColumn::create();
+    hy->append(nan);
+    hy->append(1.0);
+    hy->append(1.0);
+    hypot_columns.emplace_back(std::move(hx));
+    hypot_columns.emplace_back(std::move(hy));
+    auto hypot_result = MathFunctions::spark_hypot(ctx.get(), hypot_columns).value();
+    auto hypot_data = ColumnHelper::cast_to<TYPE_DOUBLE>(hypot_result);
+    ASSERT_TRUE(std::isinf(hypot_data->immutable_data()[0]));
+    ASSERT_TRUE(std::isnan(hypot_data->immutable_data()[1]));
+    ASSERT_TRUE(std::isinf(hypot_data->immutable_data()[2]));
 }
 
 } // namespace starrocks

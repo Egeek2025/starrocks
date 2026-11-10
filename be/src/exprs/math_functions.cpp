@@ -21,6 +21,7 @@
 #include <util/decimal_types.h>
 
 #include <cmath>
+#include <limits>
 #include <random>
 
 #include "column/array_column.h"
@@ -69,6 +70,101 @@ bool iceberg_timestamptz_to_epoch_microseconds(FunctionContext* context, const T
     return true;
 }
 
+// Exact ceil/floor of a DECIMAL128 value whose unscaled representation is `value` with
+// `scale` fractional digits. Works on the int128 representation directly so that large
+// values never go through double.
+//
+// DecimalV3Cast::round_quotient cannot be reused here: its ROUND_FLOOR/ROUND_CEILING names
+// are inverted with respect to the mathematical meaning, and its sign test uses the
+// truncated quotient, which also misses values in (0, 1) and (-1, 0). E.g. ceil(0.3) would
+// round to 0 instead of 1. Mirror the null/constant/overflow handling of
+// MathFunctions::decimal_round with direct integer arithmetic instead.
+template <bool ceiling>
+bool spark_decimal_round_one(int128_t value, int32_t scale, int128_t* result) {
+    if (scale <= 0) {
+        *result = value;
+        return false;
+    }
+    const int128_t divisor = get_scale_factor<int128_t>(scale);
+    const int128_t quotient = value / divisor;
+    const int128_t remainder = value % divisor;
+    if constexpr (ceiling) {
+        if (remainder > 0) {
+            return DecimalV3Arithmetics<int128_t, true>::add(quotient, int128_t(1), result);
+        }
+    } else {
+        if (remainder < 0) {
+            return DecimalV3Arithmetics<int128_t, true>::sub(quotient, int128_t(1), result);
+        }
+    }
+    *result = quotient;
+    return false;
+}
+
+template <bool ceiling>
+StatusOr<ColumnPtr> spark_decimal_ceil_floor(FunctionContext* context, const Columns& columns) {
+    DCHECK_EQ(columns.size(), 1);
+    const auto& type = context->get_return_type();
+
+    ColumnPtr c0 = columns[0];
+    if (c0->only_null()) {
+        return ColumnHelper::create_const_null_column(c0->size());
+    }
+
+    NullColumn::MutablePtr null_flags;
+    bool has_null = false;
+    if (c0->has_null()) {
+        has_null = true;
+        auto zero_scale = ColumnHelper::create_const_column<LogicalType::TYPE_INT>(0, c0->size());
+        null_flags = FunctionHelper::union_nullable_column(c0, zero_scale);
+    } else {
+        null_flags = NullColumn::create();
+        null_flags->reserve(c0->size());
+        null_flags->append_default(c0->size());
+    }
+
+    const bool c0_is_const = c0->is_constant();
+    const int size = c0->size();
+    // Unpack const and nullable
+    c0 = FunctionHelper::get_data_column_of_const(c0);
+    c0 = FunctionHelper::get_data_column_of_nullable(c0);
+
+    MutableColumnPtr res = RunTimeColumnType<TYPE_DECIMAL128>::create(type.precision, type.scale);
+    res->resize_uninitialized(size);
+
+    auto* c0_col = ColumnHelper::cast_to_raw<TYPE_DECIMAL128>(c0);
+    auto* res_col = ColumnHelper::cast_to_raw<TYPE_DECIMAL128>(res.get());
+    const int32_t original_scale = c0_col->scale();
+
+    const int128_t* raw_c0 = c0_col->get_data().data();
+    int128_t* raw_res = res_col->get_data().data();
+    uint8_t* raw_null_flags = null_flags->get_data().data();
+
+    if (c0_is_const) {
+        bool is_over_flow = spark_decimal_round_one<ceiling>(raw_c0[0], original_scale, &raw_res[0]);
+        if (is_over_flow) {
+            DCHECK(!has_null);
+            res = ColumnHelper::create_const_null_column(size);
+        } else {
+            res->resize(1);
+            res = ConstColumn::create(std::move(res), size);
+        }
+    } else {
+        for (int i = 0; i < size; i++) {
+            bool is_over_flow = spark_decimal_round_one<ceiling>(raw_c0[i], original_scale, &raw_res[i]);
+            if (is_over_flow) {
+                has_null = true;
+                raw_null_flags[i] = 1;
+            }
+        }
+    }
+
+    if (has_null) {
+        return NullableColumn::create(std::move(res), std::move(null_flags));
+    }
+    return res;
+}
+
 } // namespace
 
 // ==== basic check rules =========
@@ -90,6 +186,10 @@ DEFINE_UNARY_FN_WITH_IMPL(InfNanCheck, value) {
 
 DEFINE_UNARY_FN_WITH_IMPL(ZeroCheck, value) {
     return value == 0;
+}
+
+DEFINE_UNARY_FN_WITH_IMPL(LessThanMinusOneCheck, value) {
+    return value <= -1;
 }
 
 // ====== evaluation + check rules ========
@@ -359,6 +459,137 @@ DEFINE_MATH_BINARY_WITH_OUTPUT_INF_NAN_CHECK_FN(pow, TYPE_DOUBLE, TYPE_DOUBLE, T
 DEFINE_MATH_BINARY_FN_WITH_NAN_CHECK(truncate, TYPE_DOUBLE, TYPE_INT, TYPE_DOUBLE);
 DEFINE_MATH_BINARY_FN(round_up_to, TYPE_DOUBLE, TYPE_INT, TYPE_DOUBLE);
 DEFINE_MATH_BINARY_WITH_OUTPUT_NAN_CHECK_FN_WITH_IMPL(atan2, TYPE_DOUBLE, TYPE_DOUBLE, TYPE_DOUBLE, std::atan2);
+
+// ====== D1: the Spark dialect keeps NaN and +/-Infinity as values ======
+// Spark 3.5 (ansi=false) returns NaN or +/-Infinity where the StarRocks functions above replace the result (or
+// the argument) with NULL. The spark_* functions are the same implementations without those checks. They are
+// registered in gensrc/script/functions.py and the FE maps a Spark dialect call to them; the StarRocks names
+// keep the StarRocks semantics for the default dialect.
+DEFINE_MATH_UNARY_FN_WITH_IMPL(spark_sqrt, TYPE_DOUBLE, TYPE_DOUBLE, std::sqrt);
+DEFINE_MATH_UNARY_FN_WITH_IMPL(spark_asin, TYPE_DOUBLE, TYPE_DOUBLE, std::asin);
+DEFINE_MATH_UNARY_FN_WITH_IMPL(spark_acos, TYPE_DOUBLE, TYPE_DOUBLE, std::acos);
+DEFINE_MATH_UNARY_FN_WITH_IMPL(spark_sin, TYPE_DOUBLE, TYPE_DOUBLE, std::sin);
+DEFINE_MATH_UNARY_FN_WITH_IMPL(spark_cos, TYPE_DOUBLE, TYPE_DOUBLE, std::cos);
+DEFINE_MATH_UNARY_FN_WITH_IMPL(spark_tan, TYPE_DOUBLE, TYPE_DOUBLE, std::tan);
+DEFINE_MATH_UNARY_FN_WITH_IMPL(spark_atan, TYPE_DOUBLE, TYPE_DOUBLE, std::atan);
+DEFINE_MATH_UNARY_FN_WITH_IMPL(spark_sinh, TYPE_DOUBLE, TYPE_DOUBLE, std::sinh);
+DEFINE_MATH_UNARY_FN_WITH_IMPL(spark_cosh, TYPE_DOUBLE, TYPE_DOUBLE, std::cosh);
+DEFINE_MATH_UNARY_FN_WITH_IMPL(spark_tanh, TYPE_DOUBLE, TYPE_DOUBLE, std::tanh);
+DEFINE_MATH_UNARY_FN_WITH_IMPL(spark_cbrt, TYPE_DOUBLE, TYPE_DOUBLE, std::cbrt);
+DEFINE_MATH_UNARY_FN_WITH_IMPL(spark_exp, TYPE_DOUBLE, TYPE_DOUBLE, std::exp);
+DEFINE_MATH_BINARY_FN_WITH_IMPL(spark_atan2, TYPE_DOUBLE, TYPE_DOUBLE, TYPE_DOUBLE, std::atan2);
+
+// pow keeps the fast paths of the StarRocks version, only the Inf/NaN check is dropped
+StatusOr<ColumnPtr> MathFunctions::spark_pow(FunctionContext* context, const Columns& columns) {
+    return VectorizedStrictBinaryFunction<powImpl>::evaluate<TYPE_DOUBLE, TYPE_DOUBLE, TYPE_DOUBLE>(
+            VECTORIZED_FN_ARGS(0), VECTORIZED_FN_ARGS(1));
+}
+
+// cot(0) is +Infinity in Spark, not NULL
+StatusOr<ColumnPtr> MathFunctions::spark_cot(FunctionContext* context, const Columns& columns) {
+    return VectorizedStrictUnaryFunction<cotImpl>::evaluate<TYPE_DOUBLE, TYPE_DOUBLE>(VECTORIZED_FN_ARGS(0));
+}
+
+// Spark's log2 returns NULL for a non-positive argument and keeps NaN/Infinity; the StarRocks log2 also
+// turns a NaN result into NULL (an output check), which Spark does not do.
+StatusOr<ColumnPtr> MathFunctions::spark_log2(FunctionContext* context, const Columns& columns) {
+    using VectorizedUnaryFunction = VectorizedInputCheckUnaryFunction<log2Impl, NonPositiveCheck>;
+    return VectorizedUnaryFunction::evaluate<TYPE_DOUBLE, TYPE_DOUBLE>(VECTORIZED_FN_ARGS(0));
+}
+
+// Spark's log(base, v) is NULL only for base <= 0 or v <= 0; a NaN argument is propagated and a base of 1
+// gives +/-Infinity (the StarRocks log returns NULL for a base of 1 and for a NaN value).
+DEFINE_BINARY_FUNCTION_WITH_IMPL(sparkLogProduceNullImpl, base, v) {
+    return base <= 0.0 || v <= 0.0;
+}
+DEFINE_BINARY_FUNCTION_WITH_IMPL(sparkLogImpl, base, v) {
+    return std::log(v) / std::log(base);
+}
+StatusOr<ColumnPtr> MathFunctions::spark_log(FunctionContext* context, const Columns& columns) {
+    const auto& l = VECTORIZED_FN_ARGS(0);
+    const auto& r = VECTORIZED_FN_ARGS(1);
+    return VectorizedUnstrictBinaryFunction<sparkLogProduceNullImpl, sparkLogImpl>::evaluate<TYPE_DOUBLE>(l, r);
+}
+
+// sign(NaN) is NaN in Spark, while the StarRocks sign returns 0 for NaN
+DEFINE_UNARY_FN_WITH_IMPL(spark_signImpl, v) {
+    if (std::isnan(v)) {
+        return v;
+    }
+    return v > 0 ? 1.0 : (v < 0 ? -1.0 : 0.0);
+}
+DEFINE_MATH_UNARY_FN(spark_sign, TYPE_DOUBLE, TYPE_DOUBLE);
+
+// Spark's ceil/floor of a DOUBLE returns BIGINT: NaN is 0, and a value outside the BIGINT range saturates to
+// the range end (the StarRocks conversion is an undefined float to integer cast, which gives LONG_MIN here).
+static int64_t spark_double_to_long(double v, bool is_ceil) {
+    if (std::isnan(v)) {
+        return 0;
+    }
+    const double r = is_ceil ? std::ceil(v) : std::floor(v);
+    // 2^63 is exactly representable as a double; LONG_MAX is not
+    if (r >= 9223372036854775808.0) {
+        return std::numeric_limits<int64_t>::max();
+    }
+    if (r < -9223372036854775808.0) {
+        return std::numeric_limits<int64_t>::min();
+    }
+    return static_cast<int64_t>(r);
+}
+DEFINE_UNARY_FN_WITH_IMPL(spark_ceil_doubleImpl, v) {
+    return spark_double_to_long(v, true);
+}
+DEFINE_MATH_UNARY_FN(spark_ceil_double, TYPE_DOUBLE, TYPE_BIGINT);
+DEFINE_UNARY_FN_WITH_IMPL(spark_floor_doubleImpl, v) {
+    return spark_double_to_long(v, false);
+}
+DEFINE_MATH_UNARY_FN(spark_floor_double, TYPE_DOUBLE, TYPE_BIGINT);
+
+// ====== D1: the composite Spark-only functions ======
+// Spark 3.5.2 expands these names to the formulas below (mathExpressions.scala at tag v3.5.2). Running the
+// formula in the backend keeps the IEEE intermediate results; an FE built expression would call the StarRocks
+// functions, whose exit checks turn the intermediate NaN/Infinity into NULL (and exp(x)-1, ln(1+x) lose the
+// precision of small arguments).
+DEFINE_UNARY_FN_WITH_IMPL(spark_acoshImpl, v) {
+    return std::log(v + std::sqrt(v * v - 1.0));
+}
+DEFINE_MATH_UNARY_FN(spark_acosh, TYPE_DOUBLE, TYPE_DOUBLE);
+
+DEFINE_UNARY_FN_WITH_IMPL(spark_asinhImpl, v) {
+    if (v == -std::numeric_limits<double>::infinity()) {
+        return v;
+    }
+    return std::log(v + std::sqrt(v * v + 1.0));
+}
+DEFINE_MATH_UNARY_FN(spark_asinh, TYPE_DOUBLE, TYPE_DOUBLE);
+
+DEFINE_UNARY_FN_WITH_IMPL(spark_atanhImpl, v) {
+    return 0.5 * (std::log1p(v) - std::log1p(-v));
+}
+DEFINE_MATH_UNARY_FN(spark_atanh, TYPE_DOUBLE, TYPE_DOUBLE);
+
+DEFINE_MATH_UNARY_FN_WITH_IMPL(spark_expm1, TYPE_DOUBLE, TYPE_DOUBLE, std::expm1);
+
+// Spark's UnaryLogExpression returns NULL for x <= -1 (an argument of -1 is NULL, not -Infinity)
+DEFINE_UNARY_FN_WITH_IMPL(spark_log1pImpl, v) {
+    return std::log1p(v);
+}
+StatusOr<ColumnPtr> MathFunctions::spark_log1p(FunctionContext* context, const Columns& columns) {
+    using VectorizedUnaryFunction = VectorizedInputCheckUnaryFunction<spark_log1pImpl, LessThanMinusOneCheck>;
+    return VectorizedUnaryFunction::evaluate<TYPE_DOUBLE, TYPE_DOUBLE>(VECTORIZED_FN_ARGS(0));
+}
+
+DEFINE_UNARY_FN_WITH_IMPL(spark_secImpl, v) {
+    return 1.0 / std::cos(v);
+}
+DEFINE_MATH_UNARY_FN(spark_sec, TYPE_DOUBLE, TYPE_DOUBLE);
+
+DEFINE_UNARY_FN_WITH_IMPL(spark_cscImpl, v) {
+    return 1.0 / std::sin(v);
+}
+DEFINE_MATH_UNARY_FN(spark_csc, TYPE_DOUBLE, TYPE_DOUBLE);
+
+DEFINE_MATH_BINARY_FN_WITH_IMPL(spark_hypot, TYPE_DOUBLE, TYPE_DOUBLE, TYPE_DOUBLE, std::hypot);
 
 // Iceberg truncate/bucket transforms use the second argument (truncate width /
 // number of buckets) directly as a modulo divisor. Iceberg requires it to be a
@@ -944,6 +1175,14 @@ StatusOr<ColumnPtr> MathFunctions::round_decimal128(FunctionContext* context, co
     new_columns.push_back(columns[0]);
     new_columns.push_back(ColumnHelper::create_const_column<LogicalType::TYPE_INT>(0, columns[0]->size()));
     return decimal_round<DecimalRoundRule::ROUND_HALF_UP>(context, new_columns);
+}
+
+StatusOr<ColumnPtr> MathFunctions::spark_ceil(FunctionContext* context, const Columns& columns) {
+    return spark_decimal_ceil_floor<true>(context, columns);
+}
+
+StatusOr<ColumnPtr> MathFunctions::spark_floor(FunctionContext* context, const Columns& columns) {
+    return spark_decimal_ceil_floor<false>(context, columns);
 }
 
 StatusOr<ColumnPtr> MathFunctions::round_up_to_decimal128(FunctionContext* context, const Columns& columns) {

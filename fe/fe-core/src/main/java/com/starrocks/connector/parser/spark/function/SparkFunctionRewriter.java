@@ -95,6 +95,11 @@ public final class SparkFunctionRewriter {
                 return rewriteNullif(node, args, ctx);
             case "round":
                 return rewriteRound(node, args);
+            case "ceil":
+            case "ceiling":
+                return rewriteCeilFloor(node, args, "spark_ceil");
+            case "floor":
+                return rewriteCeilFloor(node, args, "spark_floor");
             case "first":
             case "last":
             case "first_value":
@@ -254,6 +259,25 @@ public final class SparkFunctionRewriter {
             return false;
         }
         return replace(node, "round", Lists.newArrayList(args.get(0), lit(0)));
+    }
+
+    // ceil/floor(DECIMAL) is exact in Spark and returns DECIMAL(p - s + 1, 0); the StarRocks overload accepts
+    // DOUBLE only and loses precision for large decimals. ceil/floor of a DOUBLE returns BIGINT in both, but
+    // StarRocks turns a NaN into LONG_MIN and does not saturate an out of range value, so the Spark dialect
+    // uses the spark_*_double variant (D1). An integer argument keeps the StarRocks name: NaN is impossible
+    // there and the two agree on the value. The two argument form is rejected at parse time.
+    private static boolean rewriteCeilFloor(FunctionCallExpr node, List<Expr> args, String target) {
+        if (args.size() != 1) {
+            return false;
+        }
+        Type type = args.get(0).getType();
+        if (type.isDecimalV3() && !type.isDecimal256()) {
+            return replace(node, target, args);
+        }
+        if (type.isFloatingPointType()) {
+            return replace(node, target + "_double", args);
+        }
+        return false;
     }
 
     // first/last are aggregates or window functions; StarRocks has any_value and first_value/last_value

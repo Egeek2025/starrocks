@@ -203,6 +203,78 @@ public:
     DEFINE_VECTORIZED_FN(round_decimal128);
 
     /**
+    * @param columns: [DecimalV3Column<int128_t>], result scale is 0
+    * @return DecimalV3Column<int128_t>
+    */
+    DEFINE_VECTORIZED_FN(spark_ceil);
+
+    /**
+    * @param columns: [DecimalV3Column<int128_t>], result scale is 0
+    * @return DecimalV3Column<int128_t>
+    */
+    DEFINE_VECTORIZED_FN(spark_floor);
+
+    // D1 (Spark dialect): Spark treats NaN and +/-Infinity as values, while the StarRocks functions return
+    // NULL at the function boundary. These variants keep the IEEE result (or the Spark specific rule) and are
+    // mapped by the FE only for a statement parsed in the Spark dialect; the StarRocks names are unchanged.
+    /** @param columns: [DoubleColumn] @return DoubleColumn */
+    DEFINE_VECTORIZED_FN(spark_sqrt);
+    /** @param columns: [DoubleColumn] @return DoubleColumn */
+    DEFINE_VECTORIZED_FN(spark_asin);
+    /** @param columns: [DoubleColumn] @return DoubleColumn */
+    DEFINE_VECTORIZED_FN(spark_acos);
+    /** @param columns: [DoubleColumn] @return DoubleColumn */
+    DEFINE_VECTORIZED_FN(spark_sin);
+    /** @param columns: [DoubleColumn] @return DoubleColumn */
+    DEFINE_VECTORIZED_FN(spark_cos);
+    /** @param columns: [DoubleColumn] @return DoubleColumn */
+    DEFINE_VECTORIZED_FN(spark_tan);
+    /** @param columns: [DoubleColumn] @return DoubleColumn */
+    DEFINE_VECTORIZED_FN(spark_atan);
+    /** @param columns: [DoubleColumn] @return DoubleColumn */
+    DEFINE_VECTORIZED_FN(spark_sinh);
+    /** @param columns: [DoubleColumn] @return DoubleColumn */
+    DEFINE_VECTORIZED_FN(spark_cosh);
+    /** @param columns: [DoubleColumn] @return DoubleColumn */
+    DEFINE_VECTORIZED_FN(spark_tanh);
+    /** @param columns: [DoubleColumn] @return DoubleColumn */
+    DEFINE_VECTORIZED_FN(spark_cbrt);
+    /** @param columns: [DoubleColumn] @return DoubleColumn */
+    DEFINE_VECTORIZED_FN(spark_exp);
+    /** @param columns: [DoubleColumn, DoubleColumn] @return DoubleColumn */
+    DEFINE_VECTORIZED_FN(spark_pow);
+    /** @param columns: [DoubleColumn, DoubleColumn] @return DoubleColumn */
+    DEFINE_VECTORIZED_FN(spark_atan2);
+    /** @param columns: [DoubleColumn] @return DoubleColumn */
+    DEFINE_VECTORIZED_FN(spark_cot);
+    /** @param columns: [DoubleColumn] @return DoubleColumn, NaN for NaN input, NULL for a non-positive one */
+    DEFINE_VECTORIZED_FN(spark_log2);
+    /** Spark's log(base, v): NULL for base <= 0 or v <= 0, otherwise the IEEE result */
+    DEFINE_VECTORIZED_FN(spark_log);
+    /** @param columns: [DoubleColumn] @return DoubleColumn, NaN for NaN input */
+    DEFINE_VECTORIZED_FN(spark_sign);
+    /** @param columns: [DoubleColumn] @return BigIntColumn, NaN is 0 and out of range values saturate */
+    DEFINE_VECTORIZED_FN(spark_ceil_double);
+    /** @param columns: [DoubleColumn] @return BigIntColumn, NaN is 0 and out of range values saturate */
+    DEFINE_VECTORIZED_FN(spark_floor_double);
+    /** Spark's acosh: NaN below 1, Infinity once the formula overflows (the Spark 3.5.2 expression) */
+    DEFINE_VECTORIZED_FN(spark_acosh);
+    /** Spark's asinh: -Infinity for -Infinity, NaN and Infinity are kept as the formula gives them */
+    DEFINE_VECTORIZED_FN(spark_asinh);
+    /** Spark's atanh: +/-Infinity at +/-1, NaN outside the domain */
+    DEFINE_VECTORIZED_FN(spark_atanh);
+    /** Spark's expm1 (StrictMath.expm1): precise near zero, NaN/Infinity propagate */
+    DEFINE_VECTORIZED_FN(spark_expm1);
+    /** Spark's log1p: NULL for x <= -1, otherwise StrictMath.log1p */
+    DEFINE_VECTORIZED_FN(spark_log1p);
+    /** Spark's sec = 1 / cos(x): IEEE division, NaN/Infinity propagate */
+    DEFINE_VECTORIZED_FN(spark_sec);
+    /** Spark's csc = 1 / sin(x): IEEE division, csc(0) is Infinity */
+    DEFINE_VECTORIZED_FN(spark_csc);
+    /** Spark's hypot: sqrt(x*x + y*y) as Math.hypot, an infinity wins over a NaN */
+    DEFINE_VECTORIZED_FN(spark_hypot);
+
+    /**
     * @param: [DoubleColumn, IntColumn]
     * @return: DoubleColumn
     */

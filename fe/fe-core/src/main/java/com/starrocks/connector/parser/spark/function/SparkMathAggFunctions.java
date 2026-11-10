@@ -27,7 +27,6 @@ import com.starrocks.sql.ast.expression.FloatLiteral;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.InformationFunction;
 import com.starrocks.sql.ast.expression.IsNullPredicate;
-import com.starrocks.type.FloatType;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,7 +36,6 @@ import static com.starrocks.connector.parser.spark.function.Spark2SRFunctionCall
 import static com.starrocks.connector.parser.spark.function.SparkExprs.arith;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.bool;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.caseWhen;
-import static com.starrocks.connector.parser.spark.function.SparkExprs.cast;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.cmp;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.constInt;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.fn;
@@ -113,9 +111,9 @@ final class SparkMathAggFunctions {
     }
 
     private static void registerMath() {
-        // the double result of sign is DOUBLE in Spark, StarRocks returns FLOAT
-        register("signum", c -> c.size() == 1 ? cast(FloatType.DOUBLE, fn("sign", c.arg(0))) : null);
-        register("sign", c -> c.size() == 1 ? cast(FloatType.DOUBLE, fn("sign", c.arg(0))) : null);
+        // sign(NaN) is NaN in Spark and 0 in StarRocks; the result is DOUBLE in both (StarRocks returns FLOAT)
+        register("signum", c -> c.size() == 1 ? fn("spark_sign", c.arg(0)) : null);
+        register("sign", c -> c.size() == 1 ? fn("spark_sign", c.arg(0)) : null);
         register("try_divide", c -> c.size() == 2 ? arith(ArithmeticExpr.Operator.DIVIDE, c.arg(0), c.arg(1)) : null);
         // trap 16 is the return type of round(double), handled by the analyzer; the two argument ceil/floor
         // (scale) has no equivalent
@@ -123,25 +121,29 @@ final class SparkMathAggFunctions {
         register("ceiling", c -> c.size() == 2 ? c.unsupported("ceiling(expr, scale) is not supported") : null);
         register("floor", c -> c.size() == 2 ? c.unsupported("floor(expr, scale) is not supported") : null);
 
-        register("acosh", c -> c.size() == 1 ? fn("ln", arith(ArithmeticExpr.Operator.ADD, c.arg(0),
-                fn("sqrt", arith(ArithmeticExpr.Operator.SUBTRACT,
-                        arith(ArithmeticExpr.Operator.MULTIPLY, c.copy(0), c.copy(0)), lit(1))))) : null);
-        register("asinh", c -> c.size() == 1 ? fn("ln", arith(ArithmeticExpr.Operator.ADD, c.arg(0),
-                fn("sqrt", arith(ArithmeticExpr.Operator.ADD,
-                        arith(ArithmeticExpr.Operator.MULTIPLY, c.copy(0), c.copy(0)), lit(1))))) : null);
-        register("atanh", c -> c.size() == 1 ? arith(ArithmeticExpr.Operator.MULTIPLY, new FloatLiteral(0.5D),
-                fn("ln", arith(ArithmeticExpr.Operator.DIVIDE,
-                        arith(ArithmeticExpr.Operator.ADD, lit(1), c.arg(0)),
-                        arith(ArithmeticExpr.Operator.SUBTRACT, lit(1), c.copy(0))))) : null);
-        register("sec", c -> c.size() == 1 ? arith(ArithmeticExpr.Operator.DIVIDE, lit(1), fn("cos", c.arg(0))) : null);
-        register("csc", c -> c.size() == 1 ? arith(ArithmeticExpr.Operator.DIVIDE, lit(1), fn("sin", c.arg(0))) : null);
-        register("expm1", c -> c.size() == 1
-                ? arith(ArithmeticExpr.Operator.SUBTRACT, fn("exp", c.arg(0)), lit(1)) : null);
-        register("log1p", c -> c.size() == 1
-                ? fn("ln", arith(ArithmeticExpr.Operator.ADD, lit(1), c.arg(0))) : null);
-        register("hypot", c -> c.size() == 2 ? fn("sqrt", arith(ArithmeticExpr.Operator.ADD,
-                arith(ArithmeticExpr.Operator.MULTIPLY, c.arg(0), c.copy(0)),
-                arith(ArithmeticExpr.Operator.MULTIPLY, c.arg(1), c.copy(1)))) : null);
+        // D1: Spark 3.5 (ansi=false) keeps NaN and +/-Infinity as values, while the StarRocks functions turn
+        // them into NULL at the function boundary. The spark_* functions are the same implementations without
+        // that check; the FE maps the name only for a Spark dialect statement, the default dialect keeps the
+        // StarRocks name. ln/log10 are already aligned (only NaN/Infinity inputs differ from Spark, and they
+        // propagate there too, so no mapping is needed).
+        for (String name : new String[] {"sqrt", "asin", "acos", "exp", "cot", "log2", "sin", "cos", "tan",
+                "atan", "sinh", "cosh", "tanh", "cbrt"}) {
+            register(name, c -> c.size() == 1 ? fn("spark_" + name, c.args()) : null);
+        }
+        register("pow", c -> c.size() == 2 ? fn("spark_pow", c.args()) : null);
+        register("power", c -> c.size() == 2 ? fn("spark_pow", c.args()) : null);
+        register("atan2", c -> c.size() == 2 ? fn("spark_atan2", c.args()) : null);
+        // the two argument log is the one that differs (base 1 is +Infinity and a NaN value is kept in Spark);
+        // the one argument log is ln and already agrees
+        register("log", c -> c.size() == 2 ? fn("spark_log", c.args()) : null);
+
+        // Spark-only composite names: the backend runs the Spark 3.5.2 formula (D1), an expression built from
+        // the StarRocks functions would apply their NaN/Infinity exit checks and lose the precision of expm1 /
+        // log1p near zero.
+        for (String name : new String[] {"acosh", "asinh", "atanh", "expm1", "log1p", "sec", "csc"}) {
+            register(name, c -> c.size() == 1 ? fn("spark_" + name, c.args()) : null);
+        }
+        register("hypot", c -> c.size() == 2 ? fn("spark_hypot", c.args()) : null);
         // bit_get(x, pos): the bit at the position, counted from the least significant bit
         register("bit_get", c -> c.size() == 2 ? fn("bitand", fn("bit_shift_right", c.arg(0), c.arg(1)), lit(1)) : null);
         register("getbit", c -> c.size() == 2 ? fn("bitand", fn("bit_shift_right", c.arg(0), c.arg(1)), lit(1)) : null);

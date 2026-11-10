@@ -139,6 +139,63 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
     }
 
     @Test
+    public void testViewKeepsTheStarRocksSemanticsWhenQueriedInASparkSession() throws Exception {
+        // A view stores its SQL text and re-parses it with the default dialect when it is used, so a view that
+        // was created in the default dialect keeps the StarRocks rules even when a Spark session queries it.
+        connectContext.getSessionVariable().setSqlDialect("");
+        try {
+            starRocksAssert.withView("CREATE VIEW v_native_functions AS SELECT ceil(tj) AS c, avg(tj) AS a "
+                    + "FROM tall GROUP BY tj");
+        } finally {
+            connectContext.getSessionVariable().setSqlDialect("spark");
+        }
+        assertPlanContains("select c, a from v_native_functions", "ceil");
+        assertPlanNotContains("select c, a from v_native_functions", "spark_");
+        // the same calls written in the Spark session do take the Spark rule, so the check above is meaningful
+        assertPlanContains("select ceil(tj) from tall", "spark_ceil");
+    }
+
+    @Test
+    public void testMathFunctionsKeepNanAndInfinity() throws Exception {
+        // D1: Spark 3.5 (ansi=false) keeps NaN and +/-Infinity as values, the StarRocks functions return NULL at
+        // the function boundary, so the Spark dialect maps the call to the spark_* variant. The default dialect
+        // keeps the StarRocks name (see testViewKeepsTheStarRocksSemanticsWhenQueriedInASparkSession).
+        for (String name : new String[] {"sqrt", "asin", "acos", "exp", "cot", "log2", "sin", "cos", "tan",
+                "atan", "sinh", "cosh", "tanh", "cbrt"}) {
+            assertPlanContains("select " + name + "(v1) from t0", "spark_" + name);
+        }
+        assertPlanContains("select pow(v1, v2) from t0", "spark_pow");
+        assertPlanContains("select power(v1, v2) from t0", "spark_pow");
+        assertPlanContains("select atan2(v1, v2) from t0", "spark_atan2");
+        assertPlanContains("select log(2, v1) from t0", "spark_log");
+        // sign(NaN) is NaN in Spark and 0 in StarRocks
+        assertPlanContains("select sign(v1) from t0", "spark_sign");
+        assertPlanContains("select signum(v1) from t0", "spark_sign");
+        // ceil/floor of a DOUBLE: NaN is 0 and an out of range value saturates in Spark
+        assertPlanContains("select ceil(tf) from tall", "spark_ceil_double");
+        assertPlanContains("select floor(tf) from tall", "spark_floor_double");
+        // ceil(DECIMAL) keeps the DECIMAL variant, and an integer argument has no NaN: both keep the Spark rule
+        assertPlanContains("select ceil(tj) from tall", "spark_ceil");
+        assertPlanContains("select ceil(v1) from t0", "ceil");
+        assertPlanNotContains("select ceil(v1) from t0", "spark_");
+        // the one argument log is ln, and ln/log10 already propagate NaN/Infinity like Spark
+        assertPlanNotContains("select ln(v1) from t0", "spark_");
+        assertPlanNotContains("select log(v1) from t0", "spark_");
+        assertPlanNotContains("select log10(v1) from t0", "spark_");
+    }
+
+    @Test
+    public void testCompositeMathFunctionsRunTheSparkFormula() throws Exception {
+        // Spark-only names: Spark 3.5.2 expands them to a formula whose intermediate NaN/Infinity is kept and
+        // whose expm1/log1p are precise near zero, so the backend runs the formula instead of an expression
+        // built from the StarRocks functions.
+        for (String name : new String[] {"acosh", "asinh", "atanh", "expm1", "log1p", "sec", "csc"}) {
+            assertPlanContains("select " + name + "(v1) from t0", "spark_" + name);
+        }
+        assertPlanContains("select hypot(v1, v2) from t0", "spark_hypot");
+    }
+
+    @Test
     public void testIfConditionMustBeBoolean() {
         // Spark raises an analysis error, StarRocks converts the condition and runs the call
         analyzeFail("select if(1, 'a', 'b') from t0", "BOOLEAN");
