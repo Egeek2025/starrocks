@@ -492,7 +492,8 @@ StarRocks 解析器，此时该语句不经过 Spark 改写规则——`slice([1
 
 `EXPLAIN` 证据（Spark 会话）：`spark_split_part`、`spark_date_format`（常量与列两式）、`spark_to_char`、
 `spark_string_to_int`、`spark_ceil_double`、`spark_sqrt`、`spark_avg`、`spark_sum`；`to_date` 改写为
-`str_to_date(CAST(dt AS VARCHAR), '%Y-%m-%d')`；`slice` 改写为
+`str_to_date(CAST(dt AS VARCHAR), '%Y-%m-%d')`（本节数据测量于 2026-11-10；评审 I2 之后两参 `to_date` 一律改写为
+`spark_to_date`，故 `to_date` 一列是旧形状的基线，不是当前改写）；`slice` 改写为
 `ifnull(array_length(array_slice(regexp_split(s,'-'),2,2)),-1)`；`locate` / `substring_index` 只多了
 `if(s IS NULL, NULL, ...)` 空值保护；`regexp_replace` / `regexp_extract` 保持原生函数。
 
@@ -603,3 +604,250 @@ Spark 与原生一致，`SparkFunctionRewriter` 也不改写它们。两级聚�
 
 结论：若接受"返回精度由 38 变 28、极端溢出由 NULL 变错误值"，可以直接用原生 `sum`，顺带拿回
 §18.5 的 1.27x / 2.29x；否则保留 `spark_sum`，只做 batch 循环优化。倾向保留。
+
+### 18.7 差分对比工具、年位数修复与 pmod/concat_ws 对齐（2026-11-11）
+
+#### 工具位置与方法
+
+差分工具已落在仓库内：`tools/spark-compat/diff/`（README、`pom.xml`、`src/SparkDiff.java`、
+`gen_data.py`、`probes/`、`run.py`、`allowlist.csv`）。
+
+- `gen_data.py` 生成固定种子（20261110）的数据集：`diff_t` 1028 行、`diff_d38` 11 行；数据集写成 JSON，
+  避免 Spark CSV 读取把 `""` 变成 NULL。StarRocks 侧用 stream load 装载同一份数据。
+- `src/SparkDiff.java` 用本机离线 maven 的 Spark 3.5.2，`local[2]`、`Asia/Shanghai`、`ansi=false`，
+  逐条执行 probe，把每列按 token 输出；`DIFF_POLICY` 选择 `LEGACY` 或 `CORRECTED`。
+- `run.py` 先跑 StarRocks（127.0.0.1:9030，库 `spark_diff`），再并行跑两个 policy 的 Spark，
+  比较规则：DECIMAL 精确比较、浮点 1e-9 容差（聚合/窗口组 1e-7）、NULL 对齐、NaN/Infinity 独立 token。
+- `allowlist.csv` 的键是 `(probe, policy, side)`，支持 shell glob，但每条都必须写原因；工具拒绝
+  空原因和 `TODO`，存在任何未豁免差异时退出码非 0。`--update-allowlist` 只写 `TODO` 条目，必须人工复核。
+- 另有 `--only`、`--skip-load`、`--sequential-spark`、`--work-dir`、`--results-dir` 等开关；
+  `work/`、`results/`、`__pycache__/`、`*.class` 已在 `.gitignore` 中。
+
+#### 覆盖与结果
+
+- 535 条 probe、17 个组：`accept_documented`、`aggregates`、`cast`、`collect`、`complex`、
+  `conditional`、`date_format_matrix`、`date_parse_matrix`、`datetime`、`errors`、`json`、`math`、
+  `regexp`、`reject`、`sr_only`、`strings`、`window`。
+- 两个 policy（`LEGACY`、`CORRECTED`）全部 PASS：未豁免差异 0，schema 检查 7/7（`sum`/`avg` 的
+  `DECIMAL(28,4)`、`DECIMAL(22,8)`，`ceil`/`floor` 的 `DECIMAL(15,0)`，`sign`/`sum(double)`/`avg(double)` 的 DOUBLE）。
+- allowlist 309 行，全部带具体原因。日期/时间矩阵在 `LEGACY` 下几乎全部直接相等（109/110 条 format、
+  110 条 parse），`CORRECTED` 下的差异行全部由 policy 解释；聚合组 18 条中 17 条直接相等，
+  1 条为已记录的 `sum(d)/count(d)` 小数位差异。
+- 本轮新增的 probe：`math_pmod_dec`（DECIMAL 余数类型 + DECIMAL256 求和路径）、`math_pmod_nulls`
+  （NULL 侧与除数为 0）、`concat_ws_matrix`（NULL separator / NULL array / 全 NULL 元素）。当时放在
+  `accept_documented` 组的 `doc_concat_ws_multi_array`、`doc_pmod_boolean`、`doc_pmod_string` 在 §18.8
+  移到对应组（`concat_ws_multi_*`、`err_pmod_*`、`math_pmod_string`）。
+
+#### 已修复
+
+1. **年位数（`y` run）bug**。FE 常量格式快路径（`JavaDateTimePatternTranslator.letter`）原来把除 `yy`
+   之外的任意 `y` 连续段都映射为 `%Y`，于是 1/3/5/6/7 个字母输出错误（`yyyyy` 输出 `2024` 而非 `02024`），
+   5 个及以上解析为 NULL。现在只有 2 和 4 保持原生，其它长度回退到后端 `spark_date_format` /
+   `spark_to_timestamp`，与 Spark 的 `SimpleDateFormat` 语义一致（999 的 `yyy` 为 `999`、`yyyy` 为 `0999`）。
+   新增 FE 测试 `testDateFormatNonStandardYearRunUsesSparkFunction`、
+   `testToTimestampNonStandardYearRunUsesSparkFunction`（`SparkDateTimeFormatAlignmentTest` 11/11），
+   BE 测试 `SparkDateFunctionsTest.yearRunDigitsFollowSpark`（18/18）。线上 FE 实测 9 个取值与 Spark `LEGACY` 一致。
+2. **`pmod`**。原来在 `PROVEN_EQUIVALENT` 里，实际语义不同（Spark 对负数取模后回绕到同号，
+   StarRocks 原生直接返回 `%` 的符号）。现在 `SparkFunctionRewriter.rewritePmod` 在分析期改写成
+   `if(a IS NULL OR b IS NULL OR b = 0, CAST(NULL AS T), if(r < 0 AND b > 0, r + b, r))`，其中 `r = a MOD b`；
+   结果类型按 Spark 的 widening 规则（INT/FLOAT/DOUBLE/SMALLINT/TINYINT/BIGINT，裸整数字面量为 INT、
+   超出 INT 为 BIGINT），DECIMAL 按 Spark `Remainder` 的
+   `resultScale = max(s1,s2)`、`resultPrecision = min(p1-s1,p2-s2) + resultScale` 推导，
+   当 38 位 DECIMAL 的加法不能证明精确时用 `DECIMAL(76, maxScale)` 临时值再 CAST 回来，
+   避免在 128 位加法里溢出。单测覆盖改写形状、NULL 侧类型、完整类型矩阵（含 `pmod(5, tb)`→INT、
+   `pmod(5000000000,3)`→BIGINT、FLOAT/DOUBLE 提升）、原生 pmod 对照。差分：整数与 DECIMAL 全部相等，
+   另有 34 条定向 + 54 条随机 DECIMAL 用例与 Spark 对齐；`decimal(3,1)`、`decimal(5,2)`、`decimal(38,20)`
+   的 pmod 视图可正常建/读。
+3. **`concat_ws(sep, NULL array)`**。Spark 返回 `''`，原实现走原生函数返回 NULL。现在改写为
+   `if(sep IS NULL, NULL, if(array IS NULL, '', array_join(array, sep)))`：先判分隔符（NULL 分隔符仍为 NULL），
+   NULL 元素仍被 `array_join` 跳过。带数组且参数个数不为 2 的形式（如 `concat_ws(',', a1, a2)`）
+   在分析期显式报错，而不是静默用 StarRocks 语义执行。（§18.8 已把该限制放开为任意位置的多数组。）
+
+#### 本轮新确认并已写入文档的差异
+
+- `unix_timestamp` 的**单参形式**早于 1970 的瞬时被钳到 0（Spark 返回负秒数），`from_unixtime` 的负值同理；
+  带格式串的 `unix_timestamp(str, fmt)` 已与 Spark 一致（2026-11-11 评审 I3，见 18.2 的 `to_date` 改写说明）。
+- 列参数的 `upper`/`lower` 只做 ASCII 映射（常量表达式在 FE 折叠，与 Spark 一致）。
+- `abs(INT_MIN)` / `abs(BIGINT_MIN)` 返回正幅值而非回绕。
+- `explode(NULL array)` 报错（Spark 返回 0 行）。
+- `get_json_object` 的嵌套数组/对象重新序列化后带空格。
+- `cast` 边界：`'NaN'`/`'Infinity'` 字符串转 DOUBLE 为 NULL、超范围或非有限 DOUBLE/FLOAT 转 INT/BIGINT
+  为 NULL、超精度字符串转 DECIMAL 不为 NULL、纯年份字符串转 DATE 为 NULL。
+- 1582-10-15 之前的星期字母（儒略历 vs 前推格里历）与时区首次切换前的 `z`/`Z`（`LMT`/`+0805` vs `CST`/`+0800`）。
+- `pmod` 仍走原生的参数族：LARGEINT、字符串（`pmod(5,'3')` 为 BIGINT `2`，Spark 为 DOUBLE `2.0`）、
+  两个参数都为 NULL、以及 BOOLEAN/DATE/BINARY（StarRocks 返回值，Spark 报 `DATATYPE_MISMATCH`）。
+  （§18.8 已收窄为只剩 LARGEINT：字符串改走 DOUBLE，BOOLEAN/DATE/DATETIME/BINARY 改为分析期报错。）
+- `concat_ws` 多数组形式被显式拒绝。（§18.8 已放开。）
+
+#### 复现与验证
+
+```bash
+cd tools/spark-compat/diff && python3 run.py            # 差分：两 policy 全 PASS 才返回 0
+cd tools/spark-compat/diff && python3 run.py --only math  # 单组
+```
+
+FE 回归（本轮）：`Spark*Test,Trino*Test,ParserTest` 共 609 条、0 失败；FE 重新打包部署后
+（`fe-core-4.1.jar` sha256 `91ce7cdb…af9d1ae`）线上差分全部通过。BE：`SparkDateFunctionsTest` 18/18。
+
+未提交：本轮所有改动仍在工作区（本计划不涉及 push）。
+
+### 18.8 覆盖补齐、user 家族与 pmod/concat_ws 收口（2026-11-11）
+
+#### 覆盖补齐：97 个已对齐函数每个都有 probe
+
+- 审计 `tools/spark-compat/golden/function_status.csv`：81/97 个已对齐函数至少有 1 条 probe。本轮补齐
+  其余函数，并修正 `sort_array` probe（原 SQL 实际调用的是 `array_sort`；两者现在各有独立 probe）。
+- 新增 `environment` 组：`user()`/`current_user()` 解析为非空、`current_database()` 非空、
+  `current_date()` 等于 `current_timestamp()` 的日期、`rand()` 落在 `[0,1)`、`schema_rand` 为 DOUBLE。
+  登录身份（`env_user_value`）不比较值，只在 allowlist 里说明。
+- 聚合组补 `variance`/`var_samp`/`var_pop`/`stddev_samp`/`stddev_pop`（INT、DECIMAL、分组、空组、
+  全 NULL）、`median`/`percentile`（精确）、`percentile_approx`（INT/DECIMAL/三参数/截断用例）、
+  `GROUPING SETS` + `grouping()`；时间组补 `trunc`（date/timestamp/短单位）、`date_trunc`、`date_diff`
+  及三个 schema probe；字符串组补 `crc32`、`str_to_map`、`sort_array`/`array_sort`、`concat_ws` 多数组矩阵。
+- 现状：582 条 probe、18 个组、allowlist 315 行（含表头）。
+
+#### 修复
+
+1. **`user()` / `current_user()`**。Spark 语法把括号形式解析成普通函数调用，之前 `SELECT user()` 在
+   Spark 方言下报 `No matching function`。`SparkMathAggFunctions` 增加零参数规则，映射到
+   `InformationFunction(USER/CURRENT_USER)`，与裸关键字 `visitCurrentLike` 得到同一节点；带参数调用
+   仍报错。`session_user()` 不注册：Spark 3.5.2 没有这个函数（实测 `UNRESOLVED_ROUTINE`），
+   Spark 方言保持报错，默认方言不变。新增 `SparkInformationFunctionAlignmentTest`（5 条）。
+2. **`pmod` 参数族收口**。字符串按 Spark 数值提升转 DOUBLE（`pmod(5,'3')` = `2.0`，非数字字符串 =
+   NULL，字符串遇 DECIMAL 也是 DOUBLE）；BOOLEAN/DATE/DATETIME/BINARY 改为分析期报错（对应 Spark 的
+   `DATATYPE_MISMATCH`）；只剩 LARGEINT 走原生（Spark 无此类型）。`SparkFunctionAlignmentTest` 新增 2 条。
+3. **`concat_ws` 多数组与全空参数**。不再拒绝非两参数的数组形式：每个数组先 `array_remove(..., NULL)` +
+   `array_length` 判空，再 `array_join` 成单值；NULL/空/全 NULL 数组贡献空串（不占分隔符槽位），
+   空字符串元素保留槽位，NULL 分隔符优先；标量参数原样传给原生 `concat_ws`。实测又发现运行时差异：
+   StarRocks 原生 `concat_ws` 在“所有非分隔符参数都为 NULL/空数组”时返回 NULL，Spark 返回 `''`
+   （字面量 NULL 在 FE 被折叠，之前的 probe 没暴露）；`concat_ws(sep)` 单独一个参数在 StarRocks 直接报错，
+   Spark 返回 `''`。现在改写对所有 `concat_ws` 生效：单参数改写为 `if(sep IS NULL, NULL, '')`，
+   多参数把原生调用包一层 `coalesce(..., '')`，根节点仍是 `if(sep IS NULL, NULL, ...)`。
+   新增单测 `testConcatWsAllNullArgumentsReturnEmptyString`，差分新增 4 条运行时 probe
+   （`concat_ws_all_null_scalar`、`concat_ws_null_array_runtime`、`concat_ws_empty_array_runtime`、`concat_ws_only_sep`）。
+4. **`percentile_approx` 记录为 accepted difference，不改代码**。Spark 返回参数类型并截断非整数结果
+   （值 `1,2` 上 0.5：Spark `1`，StarRocks `1.5`；DECIMAL 参数 Spark 返回 DECIMAL、StarRocks 返回
+   DOUBLE），两者近似 sketch 不同，第三参数（accuracy）在 StarRocks 被忽略。分析期改写无法设置返回
+   类型（`ExpressionAnalyzer` 在改写后按解析到的函数重设类型，见 `ExpressionAnalyzer.java:1194-1221`），
+   即使套 CAST 也只能对齐类型、对不上值，因此写入文档和 `function_status.csv`（`accept_documented`）。
+
+#### 差分
+
+- 旧 FE（修复前，577 条基线）：9 个值差异 + 3 个 schema 差异，全部对应上面 1-3 项：
+  `concat_ws_multi_*` ×5、`env_user_not_null`、`err_pmod_boolean`、`err_pmod_date`、
+  `agg_approx_percentile_dec`；schema 为 `schema_pmod_string`、`schema_percentile_approx`、
+  `schema_percentile_approx_dec`。
+- `percentile_approx` 保留差异并 allowlist：`agg_approx_percentile_dec`、`agg_approx_percentile_truncation`
+  （值 1/2 上 0.5）、`schema_percentile_approx`、`schema_percentile_approx_dec`，每项 `LEGACY`/`CORRECTED`
+  各一行。`env_session_user_not_null` 因两端都报错改为 `errors` 组的 `err_session_user`（error parity），
+  删除原 allowlist 行。
+- 部署后结果见本节末的验证记录。
+
+#### 文档
+
+- `docs/en/sql-reference/Spark_sql_dialect.md`：删除 `concat_ws` 多数组的 Unsupported 条目；新增
+  `session_user()` 拒绝说明；`pmod` 差异收窄为只剩 LARGEINT；新增 `percentile_approx` 差异。
+- `tools/spark-compat/golden/function_status.csv`：`concat_ws`、`pmod`、`user` 的说明更新；
+  `percentile_approx` 改为 `accept_documented`。
+- `docs/zh`、`docs/ja` 未改（按 docs 规则由人工触发刷新）。
+
+#### 验证
+
+- FE 回归：`Spark*Test,Trino*Test,ParserTest` 617 条 0 失败（fe-core；另 spark-dpp 模块 6 条），含新增
+  `SparkInformationFunctionAlignmentTest` 5/5、`SparkFunctionAlignmentTest` 25/25、
+  `SparkDateTimeFormatAlignmentTest` 11/11。
+- 打包部署：`fe-core-4.1.jar` sha256 `1f2587a1…cffed7c1`，FE 重启后线上实测：
+  `user()`/`current_user()` 返回登录身份、`session_user()` 报错；`pmod(5,'3')` = 2（DOUBLE、
+  视图类型 `double`），BOOLEAN/DATE/DATETIME/BINARY 报错；`concat_ws` 多数组、单参数、全 NULL/空数组
+  运行时都返回 `''`，NULL 分隔符仍为 NULL；`percentile_approx(1,2; 0.5)` = 1.5；`sort_array` 正常。
+- 差分重跑（582 条、18 组、两个 policy）：全部 PASS，schema 14 pass / 2 allowlisted / 0 fail。
+  allowlist 命中 78 项/policy，其中本轮新增的只有 `agg_approx_percentile_dec`、
+  `agg_approx_percentile_truncation`、`schema_percentile_approx`、`schema_percentile_approx_dec`
+  （后两项为 schema 检查）和 `env_user_value`；`math`、`strings`、`environment`、`errors` 组的
+  pmod/concat_ws/user 修复项全部直接通过。
+
+### 18.9 `percentile_approx` 与 TINYINT/SMALLINT 字符串 cast 对齐（2026-11-11）
+
+#### 决策
+
+- §18.8 把 `percentile_approx` 记为 accepted difference 的原因是 FE 分析期改写无法设置返回类型；本轮改为
+  **BE 原生 `spark_percentile_approx`**，1:1 移植 Spark 3.5.2 `QuantileSummaries`，这样返回类型、截断和
+  sketch 都对齐，不再是文档差异。
+- 输入类型按讨论收口为 Spark 的 Numeric + DATE/DATETIME；`LARGEINT`（Spark 无此类型）与 `DECIMAL256`
+  继续走原生 `percentile_approx`（返回 DOUBLE）。
+- `percentage` 支持标量与 `ARRAY<DOUBLE>`（数组返回 `ARRAY<参数类型>`）；三参数 accuracy 是真参数，
+  相对误差 `1/accuracy`（默认 10000）。
+- cast 范围只做**显式** string→TINYINT/SMALLINT：`TRY_CAST` 与分析器隐式转换保持 StarRocks 规则
+  （`TRY_CAST('1.5' AS TINYINT)` 实测两端都为 NULL）；非 ANSI 复用宽松 INT 解析器再由外层窄化，
+  ANSI 走严格解析 + 目标范围检查。
+
+#### 实现
+
+- BE：`be/src/util/spark_percentile_digest.h`（GK 摘要逐操作移植：head buffer 50000、压缩阈值 10000、
+  `compressImmut` 的 `i>=1` 边界与回插最小样本、merge 的 `additionalSelfDelta`/`additionalOtherDelta`
+  规则、`targetError` 的 int64 除法、Java `Double.compare` 全序、稳定排序 percentile、未命中返回
+  `(last,0,last.value)`）；`be/src/exprs/agg/spark_percentile_approx.h`（状态/序列化/merge/finalize，
+  INT 截断、`DECIMAL(double)` 模拟、`toByte/toShort/toInt/toLong/toFloat/toDouble`、DATE/DATETIME 还原）；
+  `aggregate_resolver_others.cpp` 注册 11 种输入类型 × {标量, ARRAY} 两种形式。
+- BE cast：`spark_string_functions.{h,cpp}` 新增 `string_to_tinyint_ansi`/`string_to_smallint_ansi`
+  （严格解析后做目标范围检查并报错）。
+- gensrc：`spark_string_to_tinyint_ansi`/`spark_string_to_smallint_ansi`（400052/400053）。
+- FE：`SparkFunctionRewriter.rewritePercentileApprox`（LARGEINT/DECIMAL256 留原生；字符串/NULL 子节点
+  cast 成 DOUBLE；percentage/accuracy 定型）、`SparkExprBuilder.visitCast` 的窄整型标记与常量折叠、
+  `FunctionAnalyzer` 设置 `spark_percentile_approx` 的参数/返回类型、`TypeChecker` 的
+  `checkSparkPercentileApprox`（percentage 常量且非 NULL、在 [0,1]、数组可空但元素非 NULL；
+  accuracy 常量整数且在 (0, 2147483647]）、`FunctionSet` 注册 4 个重载。
+
+#### 验证
+
+- FE 单测：`SparkPercentileApproxAlignmentTest` 14/14、`SparkFunctionAlignmentTest` 25/25、
+  `SparkParserTest` 12/12、`SparkInformationFunctionAlignmentTest` 5/5（合计 56/56）；加宽批次
+  `Spark*Test,Trino*Test,ParserTest` 632/632，0 失败。
+- BE 单测：`starrocks_test --gtest_filter='*SparkPercentile*:*SparkStringFunctions*'` 20/20
+  （`SparkPercentileApproxTest` 14：INT/DECIMAL/DATE 结果类型、默认 accuracy、accuracy=1、INT 截断、
+  `ARRAY<DOUBLE>` percentage、空数组、空组、BIGINT>2^53、serialize/merge、
+  `convert_to_serialize_format`、digest 边界、Java `Double` 全序；`SparkStringFunctionsTest` 6，
+  含 TINYINT/SMALLINT ANSI 目标范围检查）。
+- 线上（`SET sql_dialect='spark'`）：`percentile_approx(x,0.5)` 对 1,2 返回 **1**（截断）；
+  DECIMAL(10,2) 返回 `1.00`；DATE/TIMESTAMP 保持原类型；`array(0.25,0.5,0.75)` 返回 `[1,2,3]`；
+  accuracy=1/10 生效；字符串子节点 cast 成 DOUBLE；空数组 → NULL；NULL 子节点 → NULL；
+  `DISTINCT`、分组、`approx_percentile` 别名正常；NULL percentage、accuracy=0、BOOLEAN/BINARY 子节点
+  分别报错；LARGEINT/DECIMAL256 仍返回 DOUBLE。
+- cast：`cast('1.5' as tinyint)`=1、`cast('128' as tinyint)`=NULL、`cast('  -12.75  ' as tinyint)`=-12、
+  `cast('1e3' as tinyint)`=NULL；`spark_ansi_enabled=true` 时常量与列路径分别对分数/越界报错
+  （常量在 FE 折叠期报，列值在 BE 运行期报，错误文本为 StarRocks 风格）。
+- 评审 I4 补充（2026-11-11 实机，`SET sql_dialect='spark'`）：DECIMAL 越界转 NULL 只有**可空输入**会生效。
+  `NOT NULL` 列或十进制常量输入时，BE 走非空快路径跳过 `SparkPercentileApproxNullPred`，`append_result`
+  落回 0。修复：把 `spark_percentile_approx` 加入 `ALWAYS_NULLABLE_RESULT_AGG_FUNCS`（`be/src/exec/aggregator.cpp`，
+  与 `spark_avg`/`spark_sum` 同一处理）。【实测】`percentile_approx(x,0.5)`，x 为 `DECIMAL(17,0) NOT NULL`
+  且值 99999999999999999：修复前 0，修复后 NULL；可空列、常量形式同样为 NULL；`array(0.5,0.9)` 为 `[null,null]`；
+  `DECIMAL(38,0)` 同值可容纳，返回 `100000000000000000`。
+- 评审 B1 补充（2026-11-11 实机）：只有**一个** Spark DISTINCT 聚合且带 `GROUP BY` 时，CTE 改写后的外层投影
+  仍引用原分组键 id，优化器报 `only found column statistics ..., but missing statistic of col`。修复：
+  `MultiDistinctByCTERewriter.buildSparkDistinctAggCTEConsume` 显式把原分组键映射到 CTE consume 的输出键
+  （多聚合的 join 路径原本在 join 循环里补这个映射，单聚合走不到）。【实测】`select g, sum(distinct cast(g as
+  decimal(10,2))) from diff_t group by g` 修复前报统计错误，修复后返回每组的去重和；`group by id % 3` 同样通过。
+  新增 `SparkDistinctAggregationTest` 两个用例（单 DISTINCT + GROUP BY、GROUP BY 表达式）。
+- 差分（611 条、18 组、两个 policy）：全部 PASS；schema 20 pass / 0 allowlisted / 0 fail；
+  `aggregates` 51 pass / 1 allow（只剩与本次无关的 `agg_decimal_div`），`cast` 17 pass / 6 allow
+  （均为原有 native 缺口），`errors` 组 17 条双端报错。删除了 allowlist 中 8 条 `percentile_approx`
+  条目（值 + schema × 两个 policy），allowlist 从 315 行降到 307 行（含表头）。
+- 评审 I7 复核（2026-11-11，真实 Spark 3.5.2 对照）：评审认为“SR 已能解析 `Y/W/w/F`、24 条条目应删除”，
+  该结论只对**格式化**成立（`date_format` 矩阵一致）。**解析**方向当时仍返回 NULL：`resolve_civil_fields`
+  把“显式日”和 `w/W/F/Y/DDD` 当成冲突，而 Spark 的 `SimpleDateFormat` 先用显式年-月-日定值、其余字段只做
+  校验。实测 LEGACY：`to_timestamp('2024-02-29 13:45:56 09','yyyy-MM-dd HH:mm:ss w')` = `2024-02-29 13:45:56`、
+  `to_date('2024-02-29 200','yyyy-MM-dd DDD')` = NULL（冲突）、`to_date('2023-12-31','Y-MM-dd')` = `2023-01-01`
+  （只有 `Y` 时按月周字段取周首日，忽略月日）。修复（`be/src/exprs/spark_date_functions.cpp`）：有 `y` 且解析到
+  日时，以年-月-日为准并逐项校验 `DDD/w/W/F/u`；只有 `Y` 时跳过月日校验。新增 BE 用例
+  `explicitDayOfMonthWinsOverWeekAndDayOfYearFields`。修复后 24 个 LEGACY 解析探针全部通过；CORRECTED
+  仍不同（Spark 直接拒绝这些字母），按真实差异保留 allowlist 条目并在 `docs/en` 的解析段落写明优先级规则。
+- 差分 harness 重跑（638 条、19 组、两个 policy，新增 `distinct` 组与 I2/I3 复核探针）另暴露两条真实差异：
+  `dist_double`（`sum/avg(DISTINCT f)`，f 含 `1e308` 与 `DBL_MAX`）在两种 policy 下 SR 得
+  `1.7976931348623157e+308`、Spark 溢出为 `Infinity`——这是累加顺序决定的溢出边界，不是 DISTINCT 问题；
+  `i2_review_date_year_zero`（`to_date('0000-01-05','yyyy-MM-dd')`）在 CORRECTED 下 Spark 得 `0001-01-05`、
+  SR（LEGACY 语义）得 NULL。两者都按真实差异写入 allowlist 并在 `docs/en` 补充说明。
+- 差分 harness 收口（2026-11-11，最终一次）：638 条探针、19 组、LEGACY 与 CORRECTED 两个 policy 全部
+  **PASS**（`RESULT: PASS`，退出码 0），schema 检查 20 pass / 0 fail；allowlist 292 条数据行。
+  LEGACY 侧 `date_parse_matrix` 135 pass / 0 allow / 33 双端报错、`distinct` 10 pass / 1 allow
+  （`dist_double`）；CORRECTED 侧 `date_parse_matrix` 42 pass / 97 allow / 29 双端报错、
+  `datetime` 47 pass / 10 allow（`i2_review_date_year_zero` 等真实差异）。

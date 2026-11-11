@@ -1716,7 +1716,7 @@ Used for compatibility with JDBC connection pool C3P0. No practical use.
 
 ### spark_ansi_enabled
 
-* **Description**: Whether Spark ANSI mode is enabled when `sql_dialect` is `spark`. Setting `spark.sql.ansi.enabled` with `SET` updates this variable and maps the value to the `ERROR_IF_OVERFLOW` and `ERROR_FOR_DIVISION_BY_ZERO` bits of `sql_mode`, so arithmetic overflow and division by zero raise an error instead of returning `NULL`.
+* **Description**: Whether Spark ANSI mode is enabled when `sql_dialect` is `spark`. Setting `spark.sql.ansi.enabled` with `SET` updates this variable and maps the value to the `ERROR_IF_OVERFLOW` and `ERROR_FOR_DIVISION_BY_ZERO` bits of `sql_mode`, so arithmetic overflow and division by zero raise an error instead of returning `NULL`. A strict ANSI cast of a string to an integer raises for the whole chunk, so it also rejects rows whose `CASE` or `IF` branch is not selected; see the cast difference in [Spark SQL dialect](Spark_sql_dialect.md#accepted-semantic-differences).
 * **Scope**: Session
 * **Default**: `false`
 * **Data Type**: boolean
