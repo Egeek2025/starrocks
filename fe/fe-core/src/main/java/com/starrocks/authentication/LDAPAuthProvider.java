@@ -375,9 +375,13 @@ public class LDAPAuthProvider implements AuthenticationProvider {
             if (!Strings.isNullOrEmpty(ldapBindDNPattern)) {
                 for (String dn : candidateDNsFromPattern(user)) {
                     try {
-                        // No attribute asked for: only whether the entry is there.
-                        readAttributesAsServiceAccount(dn, new String[0]);
-                        return true;
+                        // Ask for objectClass, which every entry has, and require something back:
+                        // FreeIPA (389ds) answers a read of a DN that does not exist with success and
+                        // no attributes, so a reply without an exception is not proof of existence.
+                        Attributes found = readAttributesAsServiceAccount(dn, new String[] {"objectClass"});
+                        if (found != null && found.size() > 0) {
+                            return true;
+                        }
                     } catch (Exception e) {
                         LOG.debug("no entry at dn '{}' for user '{}': {}", dn, user, e.getMessage());
                     }

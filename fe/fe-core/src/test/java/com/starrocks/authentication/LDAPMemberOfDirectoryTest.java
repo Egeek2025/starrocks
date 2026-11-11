@@ -468,4 +468,33 @@ class LDAPMemberOfDirectoryTest {
             Assertions.assertFalse(pattern.existsInDirectory(evil), "pattern mode matched " + evil);
         }
     }
+
+    /**
+     * Real FreeIPA (389ds) answers a base-scope read of a DN that does not exist with success and no
+     * attributes at all - captured with a JNDI probe on 2026-11-11 (od_ops_user: 1 attribute when
+     * `objectClass` is requested, od_ghost_zz: 0). The in-memory server raises NameNotFound instead,
+     * so this answer has to be simulated: an empty reply must mean "absent", and the read must ask
+     * for an attribute every entry has.
+     */
+    @Test
+    void testExistsInDirectoryTreatsAnEmptyReplyAsAbsent() {
+        List<List<String>> asked = new ArrayList<>();
+        LDAPAuthProvider p = new LDAPAuthProvider("localhost", directory.getListenPort(), false, null, null,
+                SERVICE_DN, SERVICE_PWD, BASE_DN, "uid", null, PEOPLE_PATTERN,
+                LdapGroupSource.GROUP_PROVIDER, "memberOf") {
+            @Override
+            protected javax.naming.directory.Attributes readAttributesAsServiceAccount(String dn,
+                                                                                      String[] requested) {
+                asked.add(List.of(requested));
+                javax.naming.directory.BasicAttributes attributes = new javax.naming.directory.BasicAttributes();
+                if (dn.startsWith("uid=real,")) {
+                    attributes.put(new javax.naming.directory.BasicAttribute("objectClass", "person"));
+                }
+                return attributes;
+            }
+        };
+        Assertions.assertTrue(p.existsInDirectory("real"));
+        Assertions.assertFalse(p.existsInDirectory("ghost"));
+        Assertions.assertEquals(List.of(List.of("objectClass"), List.of("objectClass")), asked);
+    }
 }
