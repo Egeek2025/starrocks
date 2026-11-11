@@ -25,6 +25,8 @@ import com.starrocks.sql.analyzer.DecimalV3FunctionAnalyzer;
 import com.starrocks.sql.ast.HintNode;
 import com.starrocks.sql.ast.JoinOperator;
 import com.starrocks.sql.ast.expression.BinaryType;
+import com.starrocks.sql.common.ErrorType;
+import com.starrocks.sql.common.StarRocksPlannerException;
 import com.starrocks.sql.optimizer.ExpressionContext;
 import com.starrocks.sql.optimizer.OptExpression;
 import com.starrocks.sql.optimizer.OptimizerContext;
@@ -351,9 +353,16 @@ public class MultiDistinctByCTERewriter {
         }
 
         // Deduplicate on the grouping keys and the distinct value. The aggregate has no aggregation functions,
-        // it only groups.
-        Preconditions.checkState(rewrittenCall.getChildren().size() == 1,
-                "spark distinct aggregate %s must have exactly one argument", aggDistinctCall.getFnName());
+        // it only groups. DISTINCT applies to the first argument only: the other arguments of
+        // spark_percentile_approx (the percentage and the accuracy) are constants that the analyzer has checked,
+        // and they are passed to the final call unchanged.
+        for (int i = 1; i < rewrittenCall.getChildren().size(); i++) {
+            if (!rewrittenCall.getChild(i).isConstant()) {
+                throw new StarRocksPlannerException(ErrorType.USER_ERROR,
+                        "%s(DISTINCT ...) requires constant arguments after the first one, got %s",
+                        aggDistinctCall.getFnName(), rewrittenCall.getChild(i));
+            }
+        }
         ScalarOperator distinctArgument = rewrittenCall.getChild(0);
         OptExpression dedupInput = OptExpression.create(cteConsume);
         ColumnRefOperator dedupValueRef;
@@ -381,8 +390,10 @@ public class MultiDistinctByCTERewriter {
                 setLimit(Operator.DEFAULT_LIMIT).build();
 
         // The Spark aggregate runs over the deduplicated values and no longer carries DISTINCT.
+        List<ScalarOperator> finalArguments = Lists.newArrayList(dedupValueRef);
+        finalArguments.addAll(rewrittenCall.getChildren().subList(1, rewrittenCall.getChildren().size()));
         CallOperator finalCall = new CallOperator(rewrittenCall.getFnName(), rewrittenCall.getType(),
-                Lists.newArrayList(dedupValueRef), rewrittenCall.getFunction(), false);
+                finalArguments, rewrittenCall.getFunction(), false);
         Map<ColumnRefOperator, CallOperator> aggregateFn = Maps.newHashMap();
         aggregateFn.put(aggDistinctRef, finalCall);
         LogicalAggregationOperator finalAggregate = new LogicalAggregationOperator.Builder().withOperator(aggregate).

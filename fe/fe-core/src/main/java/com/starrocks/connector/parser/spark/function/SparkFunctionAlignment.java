@@ -88,8 +88,9 @@ public final class SparkFunctionAlignment {
     /**
      * Measured differences that the plan accepts and records instead of rewriting: D1 (NaN and Infinity become
      * NULL in StarRocks, catalog 2.4 #12-#18), the narrower Spark types with the true value kept (catalog 2.6),
-     * the pending probes (2.4 #24), the re-serialized JSON text (2.4 #10), the ASCII-only case mapping of a
-     * column value (I6 of the 2026-11-11 review) and the engine identity (2.4 #19).
+     * the pending probes (2.4 #24), the re-serialized JSON text (2.4 #10) and the engine identity (2.4 #19).
+     * The case mapping of upper/lower/ucase/lcase is no longer accepted: it runs spark_upper/spark_lower (N-I3 of
+     * the second 2026-11-11 review).
      * A name here is a known difference, not a proof of equivalence, so it must not grow without a plan entry.
      */
     public static final Map<String, String> ACCEPT_DOCUMENTED;
@@ -111,15 +112,6 @@ public final class SparkFunctionAlignment {
         accepted.put("map_entries", "2.4 #24: the struct field names pending");
         // catalog 2.4 #10: the raw JSON text differs, the parsed values do not.
         accepted.put("get_json_object", "2.4 #10: the nested JSON text is re-serialized");
-        // I6 of the 2026-11-11 review: Spark maps the value with Java's Unicode case mapping (UTF8String falls
-        // back to String.toUpperCase/toLowerCase for a non ASCII string), while the StarRocks column path maps
-        // ASCII only unless the session enables lower_upper_support_utf8, which defaults to false. A constant is
-        // folded in the frontend with the Java mapping, so a column value and a constant of the same string can
-        // differ. Measured on the 4.1 build 2026-11-11: upper(concat(s, 'ß')) stays 'ß' and upper('ß') is 'SS'.
-        accepted.put("lower", "charset: a column value is mapped ASCII-only unless lower_upper_support_utf8 is on");
-        accepted.put("upper", "charset: a column value is mapped ASCII-only unless lower_upper_support_utf8 is on");
-        accepted.put("lcase", "charset: alias of lower, the same ASCII-only column mapping");
-        accepted.put("ucase", "charset: alias of upper, the same ASCII-only column mapping");
         // catalog 2.4 #19: the engine identity, accepted by the plan.
         accepted.put("version", "2.4 #19: engine identity");
         ACCEPT_DOCUMENTED = Collections.unmodifiableMap(accepted);

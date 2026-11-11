@@ -93,6 +93,7 @@ import java.time.temporal.TemporalUnit;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -1559,6 +1560,25 @@ public class ScalarOperatorFunctions {
     @ConstantFunction(name = "upper", argTypes = {VARCHAR}, returnType = VARCHAR)
     public static ConstantOperator upper(ConstantOperator str) {
         return ConstantOperator.createVarchar(StringUtils.upperCase(str.getVarchar()));
+    }
+
+    // Spark's UTF8String.toLowerCase/toUpperCase: the Java Unicode case mapping (Locale.ROOT, the mapping of the
+    // en_US default of a Spark cluster), the same mapping the spark_lower/spark_upper backend functions use
+    @ConstantFunction(name = "spark_lower", argTypes = {VARCHAR}, returnType = VARCHAR)
+    public static ConstantOperator sparkLower(ConstantOperator str) {
+        return ConstantOperator.createVarchar(str.getVarchar().toLowerCase(Locale.ROOT));
+    }
+
+    @ConstantFunction(name = "spark_upper", argTypes = {VARCHAR}, returnType = VARCHAR)
+    public static ConstantOperator sparkUpper(ConstantOperator str) {
+        return ConstantOperator.createVarchar(str.getVarchar().toUpperCase(Locale.ROOT));
+    }
+
+    // Spark's CAST(BOOLEAN AS STRING). spark_double_to_string/spark_float_to_string are deliberately not folded:
+    // their digits follow the JVM of the Spark cluster (the digit mode argument), not the JVM of this frontend.
+    @ConstantFunction(name = "spark_bool_to_string", argTypes = {BOOLEAN}, returnType = VARCHAR)
+    public static ConstantOperator sparkBoolToString(ConstantOperator value) {
+        return ConstantOperator.createVarchar(value.getBoolean() ? "true" : "false");
     }
 
     @ConstantFunction(name = "replace", argTypes = {VARCHAR, VARCHAR, VARCHAR}, returnType = VARCHAR)

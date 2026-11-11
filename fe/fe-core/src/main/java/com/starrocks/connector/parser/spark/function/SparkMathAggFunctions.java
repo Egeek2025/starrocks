@@ -333,9 +333,13 @@ final class SparkMathAggFunctions {
         // that both spellings agree. A call with an argument is left as written, so the resolver reports it
         // instead of silently resolving it as the zero argument information function. session_user is not a
         // Spark 3.5.2 function (it fails as an unresolved routine), so it is deliberately not registered.
+        // Spark returns the bare user name ("app"), the StarRocks USER/CURRENT_USER the MySQL form
+        // 'user'@'host', which a row filter such as current_user() = 'alice' never matches (N-I2 of the second
+        // 2026-11-11 review): both names run SPARK_CURRENT_USER, folded at analysis to the user the statement
+        // runs as.
         register("user", c -> c.size() == 0
-                ? new InformationFunction(FunctionSet.USER.toUpperCase(), c.pos()) : null);
+                ? new InformationFunction(FunctionSet.SPARK_CURRENT_USER.toUpperCase(), c.pos()) : null);
         register("current_user", c -> c.size() == 0
-                ? new InformationFunction(FunctionSet.CURRENT_USER.toUpperCase(), c.pos()) : null);
+                ? new InformationFunction(FunctionSet.SPARK_CURRENT_USER.toUpperCase(), c.pos()) : null);
     }
 }

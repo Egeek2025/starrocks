@@ -60,7 +60,8 @@ public final class PlanValidator {
                 ConstInPredicateChecker.getInstance(),
                 CTEUniqueChecker.getInstance(),
                 InputDependenciesChecker.getInstance(),
-                ColumnReuseChecker.getInstance());
+                ColumnReuseChecker.getInstance(),
+                DistinctAggChecker.getInstance());
     }
 
     public void validatePlan(OptExpression optExpression, TaskContext taskContext) {

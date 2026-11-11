@@ -73,7 +73,7 @@ public class BaseScalarOperatorShuttle extends ScalarOperatorVisitor<ScalarOpera
                 .put(CallOperator.class, (op, childOps) -> {
                     CallOperator call = (CallOperator) op;
                     return new CallOperator(call.getFnName(), call.getType(), childOps, call.getFunction(), call.isDistinct(),
-                            call.isRemovedDistinct()); })
+                            call.isRemovedDistinct()).withSparkDialectOf(call); })
                 .put(PredicateOperator.class, (op, childOps) -> op)
                 .put(BetweenPredicateOperator.class, (op, childOps) -> {
                     BetweenPredicateOperator between = (BetweenPredicateOperator) op;

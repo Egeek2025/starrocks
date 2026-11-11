@@ -753,6 +753,7 @@ public final class SqlToScalarOperatorTranslator {
                     node.getFn(),
                     node.getParams().isDistinct());
             callOperator.setHints(node.getHints());
+            callOperator.setSparkDialect(node.isSparkDialect());
             return callOperator;
         }
 

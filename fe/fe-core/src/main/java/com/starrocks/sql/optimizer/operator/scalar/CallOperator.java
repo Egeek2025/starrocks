@@ -55,6 +55,11 @@ public class CallOperator extends ArgsScalarOperator {
     // Ignore nulls.
     private boolean ignoreNulls = false;
 
+    // The call was written in the Spark dialect (FunctionCallExpr#isSparkDialect). DistinctAggChecker rejects such
+    // a DISTINCT aggregate when no rule removed the DISTINCT. Not part of equals/hashCode: two calls that differ
+    // only in the dialect compute the same value with the same function.
+    private boolean sparkDialect = false;
+
     public CallOperator(String fnName, Type returnType, List<ScalarOperator> arguments) {
         this(fnName, returnType, arguments, null);
     }
@@ -85,6 +90,20 @@ public class CallOperator extends ArgsScalarOperator {
 
     public boolean getIgnoreNulls() {
         return ignoreNulls;
+    }
+
+    public boolean isSparkDialect() {
+        return sparkDialect;
+    }
+
+    public void setSparkDialect(boolean sparkDialect) {
+        this.sparkDialect = sparkDialect;
+    }
+
+    /** Takes over the dialect marker of the call this call replaces; returns this call. */
+    public CallOperator withSparkDialectOf(CallOperator source) {
+        this.sparkDialect = source.sparkDialect;
+        return this;
     }
 
     public String getFnName() {
@@ -238,6 +257,7 @@ public class CallOperator extends ArgsScalarOperator {
         operator.fnName = this.fnName;
         operator.isDistinct = this.isDistinct;
         operator.ignoreNulls = this.ignoreNulls;
+        operator.sparkDialect = this.sparkDialect;
         return operator;
     }
 

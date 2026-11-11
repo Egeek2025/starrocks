@@ -71,7 +71,7 @@ public class SparkFunctionTest extends SparkTestBase {
         assertPlanContains("select to_date(ta, 'yyyy-MM-dd') from tall", "spark_to_date", "yyyy-MM-dd");
         assertPlanContains("select unix_timestamp(ta, 'yyyy-MM-dd') from tall", "spark_unix_timestamp",
                 "yyyy-MM-dd");
-        assertPlanContains("select from_unixtime(v1, 'yyyy') from t0", "%Y");
+        assertPlanContains("select from_unixtime(v1, 'yyyy') from t0", "spark_from_unixtime", "yyyy");
         // trap 17: trunc(date, format) is date_trunc(format, date)
         assertPlanContains("select trunc(ti, 'month') from tall", "date_trunc", "month");
         assertPlanContains("select date_trunc('day', th) from tall", "date_trunc");

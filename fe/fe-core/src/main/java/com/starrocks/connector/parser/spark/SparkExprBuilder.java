@@ -18,6 +18,7 @@ import com.google.common.collect.Lists;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.util.DateUtils;
 import com.starrocks.connector.parser.spark.function.SparkFunctionCallTranslator;
+import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
 import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.OrderByElement;
 import com.starrocks.sql.ast.ParseNode;
@@ -665,9 +666,11 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
                 return functionTranslator.translate(
                         new FunctionCallExpr("current_timestamp", new ArrayList<>(), pos));
             case SparkSqlBaseLexer.CURRENT_USER:
-                return new InformationFunction(FunctionSet.CURRENT_USER.toUpperCase(), pos);
             default:
-                return new InformationFunction("USER", pos);
+                // CURRENT_USER and USER: Spark returns the bare user name, while the StarRocks USER and
+                // CURRENT_USER information functions return the MySQL form 'user'@'host' (N-I2 of the second
+                // 2026-11-11 review), so both run the Spark variant
+                return new InformationFunction(FunctionSet.SPARK_CURRENT_USER.toUpperCase(), pos);
         }
     }
 
@@ -702,7 +705,9 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             return foldStringCast(((StringLiteral) value).getValue(), targetType, ansiEnabled || tryCast,
                     ansiEnabled && !tryCast, pos(ctx));
         }
-        if (!tryCast && !(value instanceof LiteralExpr) && isSparkStringParsedIntegral(targetType.getPrimitiveType())) {
+        // A DECIMAL literal is marked as well: CAST(12345678901.9 AS INT) wraps in Spark like a DECIMAL column (N-S4)
+        boolean markedSource = !(value instanceof LiteralExpr) || value instanceof DecimalLiteral;
+        if (!tryCast && markedSource && isSparkStringParsedIntegral(targetType.getPrimitiveType())) {
             // A non-constant source needs the Spark parser at runtime: the source type is not known until analysis,
             // so the call is only marked here and rewritten by SparkFunctionRewriter once the types are known.
             String marker = castSourceMarker(targetType.getPrimitiveType());
@@ -710,7 +715,17 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             source.setSparkDialect(true);
             return new CastExpr(new TypeDef(targetType), source, pos(ctx));
         }
-        return new CastExpr(new TypeDef(targetType), value, pos(ctx));
+        CastExpr cast = new CastExpr(new TypeDef(targetType), value, pos(ctx));
+        if (targetType.isStringType() && !(value instanceof StringLiteral) && !(value instanceof NullLiteral)) {
+            // Spark renders a BOOLEAN as true/false and a DOUBLE/FLOAT with Java's toString (N-I7, N-I8), for
+            // CAST and TRY_CAST alike. The source type is known at analysis time only, so the cast is wrapped in a
+            // marker that SparkFunctionRewriter turns into the Spark backend function or into an identity coalesce.
+            FunctionCallExpr marker = new FunctionCallExpr(SparkFunctionRewriter.CAST_STRING_SOURCE_MARKER,
+                    Lists.newArrayList(cast), pos(ctx));
+            marker.setSparkDialect(true);
+            return marker;
+        }
+        return cast;
     }
 
     /**

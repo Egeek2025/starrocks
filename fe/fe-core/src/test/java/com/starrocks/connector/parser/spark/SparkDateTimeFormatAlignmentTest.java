@@ -233,4 +233,41 @@ public class SparkDateTimeFormatAlignmentTest extends SparkTestBase {
                 "spark_to_char(CAST(12 AS DECIMAL128(38,18)), '000')",
                 rewritten("select to_varchar(12, '000') from tall"));
     }
+
+    @Test
+    public void testOneArgUnixTimestampUsesSparkFunction() throws Exception {
+        // N-I1 of the second 2026-11-11 review, measured with time_zone Asia/Shanghai: Spark 3.5.2 returns
+        // -302472000, -315648000, -28860 and -28860 for the four conversions below and '1969-12-31 23:59:00' for
+        // from_unixtime(-28860); the native one argument unix_timestamp clamps to 0 and from_unixtime is NULL.
+        Assertions.assertEquals(
+                "spark_unix_timestamp(CAST('1960-06-01 12:00:00' AS DATETIME))",
+                rewritten("select unix_timestamp(cast('1960-06-01 12:00:00' as timestamp)) from tall"));
+        Assertions.assertEquals(
+                "spark_unix_timestamp(CAST('1960-01-01' AS DATE))",
+                rewritten("select unix_timestamp(cast('1960-01-01' as date)) from tall"));
+        Assertions.assertEquals(
+                "spark_unix_timestamp('1969-12-31 23:59:00')",
+                rewritten("select unix_timestamp('1969-12-31 23:59:00') from tall"));
+        Assertions.assertEquals(
+                "spark_unix_timestamp(th)",
+                rewritten("select to_unix_timestamp(th) from tall"));
+        Assertions.assertEquals("spark_from_unixtime(-28860)", rewritten("select from_unixtime(-28860) from tall"));
+        // the DATETIME, DATE and VARCHAR overloads all resolve
+        assertPlanContains("select unix_timestamp(th), unix_timestamp(ti), unix_timestamp(ta) from tall",
+                "spark_unix_timestamp(");
+        assertPlanContains("select from_unixtime(td) from tall", "spark_from_unixtime(");
+        // the zero argument form is the current time and stays native
+        Assertions.assertEquals("unix_timestamp()", rewritten("select unix_timestamp() from tall"));
+    }
+
+    @Test
+    public void testFromUnixtimeWithPatternUsesSparkFunction() {
+        // the old % translation formatted the native from_unixtime, which is NULL for a negative epoch, so every
+        // pattern goes to the backend function (Spark: from_unixtime(-28860, 'yyyy-MM-dd') is '1969-12-31')
+        Assertions.assertEquals("spark_from_unixtime(td, 'yyyy-MM-dd')",
+                rewritten("select from_unixtime(td, 'yyyy-MM-dd') from tall"));
+        Assertions.assertEquals("spark_from_unixtime(td, 'yyyy-MM-dd HH:mm:ss')",
+                rewritten("select from_unixtime(td, 'yyyy-MM-dd HH:mm:ss') from tall"));
+        Assertions.assertEquals("spark_from_unixtime(td, ta)", rewritten("select from_unixtime(td, ta) from tall"));
+    }
 }

@@ -411,6 +411,25 @@ public class FunctionSet {
     public static final String SPARK_PERCENTILE_APPROX = "spark_percentile_approx";
     // Spark to_char/to_varchar on a number: formats with the DECIMAL's own precision and scale.
     public static final String SPARK_TO_CHAR = "spark_to_char";
+    // Spark dialect scalar functions of the second 2026-11-11 review (registered in gensrc/script/functions.py).
+    // pmod with the dividend's sign eliminated, each argument evaluated once (N-B1).
+    public static final String SPARK_PMOD = "spark_pmod";
+    // epoch conversions with an instant before 1970 (N-I1); spark_unix_timestamp also has the pattern form.
+    public static final String SPARK_UNIX_TIMESTAMP = "spark_unix_timestamp";
+    public static final String SPARK_FROM_UNIXTIME = "spark_from_unixtime";
+    // Unicode case mapping independent of lower_upper_support_utf8 (N-I3).
+    public static final String SPARK_UPPER = "spark_upper";
+    public static final String SPARK_LOWER = "spark_lower";
+    // Spark's string cast of BOOLEAN (true/false) and of DOUBLE/FLOAT (Java Double/Float.toString) (N-I7, N-I8);
+    // the DOUBLE/FLOAT functions take a constant TINYINT digit mode, see SparkFunctionRewriter.SPARK_DIGIT_MODE.
+    public static final String SPARK_BOOL_TO_STRING = "spark_bool_to_string";
+    public static final String SPARK_DOUBLE_TO_STRING = "spark_double_to_string";
+    public static final String SPARK_FLOAT_TO_STRING = "spark_float_to_string";
+    // Spark's non ANSI DECIMAL to integer cast: truncation toward zero, then the low bits of the integer (N-S4).
+    public static final String SPARK_DECIMAL_TO_TINYINT = "spark_decimal_to_tinyint";
+    public static final String SPARK_DECIMAL_TO_SMALLINT = "spark_decimal_to_smallint";
+    public static final String SPARK_DECIMAL_TO_INT = "spark_decimal_to_int";
+    public static final String SPARK_DECIMAL_TO_BIGINT = "spark_decimal_to_bigint";
     public static final String ARRAY_CONCAT = "array_concat";
     public static final String ARRAY_DIFFERENCE = "array_difference";
     public static final String ARRAY_INTERSECT = "array_intersect";
@@ -637,6 +656,8 @@ public class FunctionSet {
     public static final String SESSION_USER = "session_user";
 
     public static final String CURRENT_USER = "current_user";
+    // Spark's current_user()/user(): the bare user name, an information function folded at analysis (N-I2)
+    public static final String SPARK_CURRENT_USER = "spark_current_user";
     public static final String CURRENT_ROLE = "current_role";
     public static final String CURRENT_GROUP = "current_group";
     public static final String CURRENT_WAREHOUSE = "current_warehouse";
@@ -920,6 +941,7 @@ public class FunctionSet {
             .add(USER)
             .add(SESSION_USER)
             .add(CURRENT_USER)
+            .add(SPARK_CURRENT_USER)
             .add(CURRENT_ROLE)
             .add(CURRENT_GROUP)
             .add(CURRENT_WAREHOUSE)

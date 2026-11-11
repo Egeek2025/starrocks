@@ -15,6 +15,7 @@
 package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.collect.ImmutableMap;
+import com.starrocks.catalog.FunctionSet;
 import com.starrocks.connector.parser.spark.function.JavaDateTimePatternTranslator.UnsupportedPatternException;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
@@ -55,10 +56,15 @@ import static com.starrocks.connector.parser.spark.function.SparkExprs.str;
  * {@code to_unix_timestamp} call with a pattern therefore runs on {@code spark_to_date},
  * {@code spark_to_timestamp} or {@code spark_unix_timestamp}, which implement the Spark 3.5
  * {@code timeParserPolicy=LEGACY} rules.
+ *
+ * <p>The epoch conversions have no instant before 1970 in StarRocks: the one argument {@code unix_timestamp}
+ * clamps it to 0 and {@code from_unixtime} returns NULL for a negative value, while Spark returns the negative
+ * second count and the pre-1970 wall time. The one argument {@code unix_timestamp}/{@code to_unix_timestamp}
+ * therefore runs on {@code spark_unix_timestamp} as well (its DATETIME, DATE and VARCHAR overloads), and every
+ * {@code from_unixtime} call runs on {@code spark_from_unixtime}, which formats with the
+ * {@code spark_date_format} rules.
  */
 final class SparkDateTimeFunctions {
-    private static final String DEFAULT_PATTERN = "yyyy-MM-dd HH:mm:ss";
-
     // timestampadd units to the StarRocks function that adds them
     private static final Map<String, String> ADD_FUNCTIONS = ImmutableMap.<String, String>builder()
             .put("year", "years_add").put("quarter", "quarters_add").put("month", "months_add")
@@ -169,27 +175,17 @@ final class SparkDateTimeFunctions {
             }
             return fn("spark_date_format", asDatetime(c.arg(0)), c.arg(1));
         });
-        register("from_unixtime", c -> {
-            if (c.size() == 1) {
-                return fn("from_unixtime", c.arg(0));
-            }
-            if (c.size() != 2) {
-                return null;
-            }
-            String pattern = constStr(c.arg(1));
-            if (DEFAULT_PATTERN.equals(pattern)) {
-                return fn("from_unixtime", c.arg(0));
-            }
-            String mysql = pattern == null ? null : exactMysqlFormat(pattern);
-            if (mysql != null) {
-                return fn("date_format", cast(DateType.DATETIME, fn("from_unixtime", c.arg(0))), str(mysql));
-            }
-            return fn("spark_date_format", cast(DateType.DATETIME, fn("from_unixtime", c.arg(0))), c.arg(1));
-        });
+        // N-I1 of the second 2026-11-11 review: the native from_unixtime returns NULL for a negative epoch, and
+        // the old % translation formatted the native result, so it was wrong for the same values. Every form runs
+        // on the Spark backend function; the one argument form uses the default pattern yyyy-MM-dd HH:mm:ss.
+        register("from_unixtime", c -> c.size() == 1 || c.size() == 2
+                ? fn(FunctionSet.SPARK_FROM_UNIXTIME, c.args()) : null);
+        // the one and two argument forms are Spark conversions with a pre-1970 instant; the zero argument form is
+        // the current time, which the native function already returns
         for (String name : new String[] {"unix_timestamp", "to_unix_timestamp"}) {
             register(name, c -> {
-                if (c.size() == 2) {
-                    return fn("spark_unix_timestamp", c.arg(0), c.arg(1));
+                if (c.size() == 1 || c.size() == 2) {
+                    return fn(FunctionSet.SPARK_UNIX_TIMESTAMP, c.args());
                 }
                 return fn("unix_timestamp", c.args());
             });

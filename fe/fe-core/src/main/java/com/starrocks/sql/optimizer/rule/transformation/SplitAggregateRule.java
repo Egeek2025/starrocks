@@ -186,7 +186,8 @@ public abstract class SplitAggregateRule extends TransformationRule {
         String fnName = distinctCall.getFnName();
         if (FunctionSet.GROUP_CONCAT.equalsIgnoreCase(fnName) || FunctionSet.AVG.equalsIgnoreCase(fnName)
                 || FunctionSet.SPARK_AVG.equalsIgnoreCase(fnName)
-                || FunctionSet.SPARK_SUM.equalsIgnoreCase(fnName)) {
+                || FunctionSet.SPARK_SUM.equalsIgnoreCase(fnName)
+                || FunctionSet.SPARK_PERCENTILE_APPROX.equalsIgnoreCase(fnName)) {
             return false;
         } else if (FunctionSet.ARRAY_AGG.equalsIgnoreCase(fnName)) {
             AggregateFunction aggregateFunction = (AggregateFunction) distinctCall.getFunction();

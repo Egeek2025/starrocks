@@ -1762,6 +1762,12 @@ public class ExpressionAnalyzer {
             } else if (funcType.equalsIgnoreCase(FunctionSet.CURRENT_USER)) {
                 node.setType(VarcharType.VARCHAR);
                 node.setStrValue(session.getCurrentUserIdentity().toString());
+            } else if (funcType.equalsIgnoreCase(FunctionSet.SPARK_CURRENT_USER)) {
+                // Spark's current_user()/user(): the bare name of the user the statement runs as, without the
+                // 'user'@'host' form of the MySQL functions above. A view stores SPARK_CURRENT_USER() and folds it
+                // again for the user who queries it, as Spark does.
+                node.setType(VarcharType.VARCHAR);
+                node.setStrValue(session.getCurrentUserIdentity().getUser());
             } else if (funcType.equalsIgnoreCase(FunctionSet.CURRENT_ROLE)) {
                 node.setType(VarcharType.VARCHAR);
                 AuthorizationMgr manager = GlobalStateMgr.getCurrentState().getAuthorizationMgr();

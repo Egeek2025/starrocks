@@ -84,4 +84,23 @@ public class SparkDistinctAggregationTest extends SparkTestBase {
         String plan = getFragmentPlan("select sum(" + DECIMAL_COLUMN + ") from t0");
         Assertions.assertTrue(plan.contains("spark_sum"), plan);
     }
+
+    @Test
+    public void testPercentileApproxDistinctIsDeduplicated() throws Exception {
+        // N-I5 of the second 2026-11-11 review, measured on Spark 3.5.2: percentile_approx(DISTINCT x, 0.5) over
+        // (1,1,2,2,3,3,100,100,100,100) is 2, and with the percentage array (0.25, 0.5, 0.75) and accuracy 100 it is
+        // [1, 2, 3]; per group, k=1 over (1,1,5,5,5,9) is 5 and k=2 over (4,4,4,7) is 4. StarRocks rejected the
+        // grouped form ("unsupported distinct agg functions ... in two phase agg"). The dedup aggregation runs
+        // first and the percentage and accuracy are passed to the Spark aggregate unchanged.
+        assertDeduplicated("select percentile_approx(distinct tc, 0.5) from tall", "spark_percentile_approx");
+        assertDeduplicated("select td, percentile_approx(distinct tc, 0.5) from tall group by td",
+                "spark_percentile_approx");
+        assertDeduplicated("select percentile_approx(distinct tc, array(0.25, 0.5, 0.75), 100) from tall",
+                "spark_percentile_approx", "100");
+        assertDeduplicated("select td, percentile_approx(distinct tc, 0.5), sum(distinct "
+                + "cast(td as decimal(10, 2))) from tall group by td", "spark_percentile_approx", "spark_sum");
+        // the deduplication groups by the value: a group-by on tc below the Spark aggregate
+        String plan = getFragmentPlan("select td, percentile_approx(distinct tc, 0.5) from tall group by td");
+        Assertions.assertTrue(plan.contains("group by: ") && plan.contains("tc"), plan);
+    }
 }

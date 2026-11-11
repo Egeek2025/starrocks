@@ -8192,6 +8192,11 @@ public class AstBuilder extends com.starrocks.sql.parser.StarRocksBaseVisitor<Pa
             return new InformationFunction(FunctionSet.SESSION_USER.toUpperCase());
         }
 
+        // the stored text of the Spark current_user()/user() (a view created in the Spark dialect)
+        if (functionName.equalsIgnoreCase(FunctionSet.SPARK_CURRENT_USER) && context.expression().isEmpty()) {
+            return new InformationFunction(FunctionSet.SPARK_CURRENT_USER.toUpperCase(), pos);
+        }
+
         if (functionName.equalsIgnoreCase(FunctionSet.SESSION_ID)) {
             return new InformationFunction(FunctionSet.SESSION_ID.toUpperCase());
         }

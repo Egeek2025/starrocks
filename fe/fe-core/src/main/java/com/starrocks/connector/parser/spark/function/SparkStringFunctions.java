@@ -14,6 +14,7 @@
 
 package com.starrocks.connector.parser.spark.function;
 
+import com.starrocks.catalog.FunctionSet;
 import com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.Call;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.ArrayExpr;
@@ -68,6 +69,14 @@ final class SparkStringFunctions {
         alias("endswith", "ends_with");
         alias("base64", "to_base64");
         alias("unbase64", "from_base64");
+        // N-I3 of the second 2026-11-11 review: Spark maps the case with the Java Unicode mapping for every value
+        // (UTF8String.toUpperCase/toLowerCase), while the StarRocks column path maps ASCII only unless the session
+        // enables lower_upper_support_utf8. A session variable must not decide the semantics of a persisted call,
+        // so the Spark dialect runs the backend functions that always map Unicode.
+        alias("upper", FunctionSet.SPARK_UPPER);
+        alias("ucase", FunctionSet.SPARK_UPPER);
+        alias("lower", FunctionSet.SPARK_LOWER);
+        alias("lcase", FunctionSet.SPARK_LOWER);
         // regexp_like/rlike are the boolean regexp of Spark; the pattern runs on RE2, so a constant Java-only
         // construct has to be rejected here as well
         for (String name : new String[] {"regexp_like", "rlike", "regexp"}) {

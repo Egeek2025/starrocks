@@ -107,9 +107,12 @@ public class RewriteMultiDistinctRule extends TransformationRule {
         }
     }
 
+    // spark_percentile_approx (N-I5 of the second 2026-11-11 review) is deduplicated the same way: its summary
+    // has no multi_distinct form, and the backend aggregate ignores the DISTINCT marker
     static boolean isSparkDistinctAggregate(CallOperator call) {
         return call.isDistinct() && (FunctionSet.SPARK_SUM.equalsIgnoreCase(call.getFnName())
-                || FunctionSet.SPARK_AVG.equalsIgnoreCase(call.getFnName()));
+                || FunctionSet.SPARK_AVG.equalsIgnoreCase(call.getFnName())
+                || FunctionSet.SPARK_PERCENTILE_APPROX.equalsIgnoreCase(call.getFnName()));
     }
 
     private static boolean containsSparkDistinctAggregate(LogicalAggregationOperator agg) {

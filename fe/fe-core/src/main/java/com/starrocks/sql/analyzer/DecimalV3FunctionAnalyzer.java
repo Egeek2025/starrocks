@@ -111,6 +111,13 @@ public class DecimalV3FunctionAnalyzer {
             new ImmutableSortedSet.Builder<>(String::compareTo)
                     .add("spark_ceil").add("spark_floor").build();
 
+    // Spark's non ANSI DECIMAL to integer cast, N-S4 of the second 2026-11-11 review (registered in
+    // gensrc/script/functions.py as DECIMAL128 input and target integer output).
+    private static final Set<String> SPARK_DECIMAL_TO_INTEGRAL_FUNCTIONS =
+            new ImmutableSortedSet.Builder<>(String::compareTo)
+                    .add(FunctionSet.SPARK_DECIMAL_TO_TINYINT).add(FunctionSet.SPARK_DECIMAL_TO_SMALLINT)
+                    .add(FunctionSet.SPARK_DECIMAL_TO_INT).add(FunctionSet.SPARK_DECIMAL_TO_BIGINT).build();
+
     private static final ScalarType DECIMAL128P38S0 = TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, 38, 0);
     private static final ScalarType DECIMAL256P76S0 = TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL256, 76, 0);
 
@@ -620,6 +627,41 @@ public class DecimalV3FunctionAnalyzer {
             newFn = fn.copy();
             newFn.setRetType(returnType);
             newFn.setArgsType(argTypes.toArray(new Type[0]));
+        } else if (FunctionSet.SPARK_PMOD.equals(fnName) && argumentTypes.length == 2
+                && argumentTypes[0].isDecimalV3() && argumentTypes[1].isDecimalV3()) {
+            // Spark pmod of two DECIMALs: the Spark dialect casts each operand once to its Spark operand type
+            // (SparkFunctionRewriter.rewritePmod), and the result is Pmod.resultDecimalType, the Remainder rule:
+            // the scale is the wider scale and the precision the narrower integer width plus that scale. Both
+            // operands are Spark DECIMALs (at most 38 digits), so the precision never exceeds 38. Each operand
+            // keeps its own precision and scale (the backend aligns the scales itself), in DECIMAL128: the result
+            // can need more digits than a DECIMAL32/64 operand allows (the resolver would otherwise bind the
+            // narrowest overload and the wider result would not fit it), so the overload is re-resolved with both
+            // arguments normalized to DECIMAL128, the same normalization the ceil/floor branch does.
+            ScalarType left = (ScalarType) argumentTypes[0];
+            ScalarType right = (ScalarType) argumentTypes[1];
+            int scale = Math.max(left.getScalarScale(), right.getScalarScale());
+            int precision = Math.min(left.getScalarPrecision() - left.getScalarScale(),
+                    right.getScalarPrecision() - right.getScalarScale()) + scale;
+            Type[] wideArgs = new Type[] {
+                    TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                            left.getScalarPrecision(), left.getScalarScale()),
+                    TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                            right.getScalarPrecision(), right.getScalarScale())};
+            Function wide = ExprUtils.getBuiltinFunction(fnName, wideArgs,
+                    Function.CompareMode.IS_NONSTRICT_SUPERTYPE_OF);
+            newFn = wide.copy();
+            newFn.setArgsType(wideArgs);
+            newFn.setRetType(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, precision, scale));
+        } else if (SPARK_DECIMAL_TO_INTEGRAL_FUNCTIONS.contains(fnName) && argumentTypes.length == 1
+                && argumentTypes[0].isDecimalV3() && !argumentTypes[0].isDecimal256()) {
+            // Spark's non ANSI DECIMAL to integer cast (N-S4 of the second 2026-11-11 review): the backend
+            // function reads a DECIMAL128 and returns the target integer type. The argument keeps its own
+            // precision and scale, normalized to DECIMAL128 so the signature has no wildcard decimal and the
+            // implicit cast rule only widens (the same normalization the ceil/floor branch does).
+            ScalarType argType = (ScalarType) argumentTypes[0];
+            newFn = fn.copy();
+            newFn.setArgsType(new Type[] {TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                    argType.getScalarPrecision(), argType.getScalarScale())});
         } else if (FunctionSet.SPARK_TO_CHAR.equals(fnName)) {
             // The backend formats with the argument's own precision and scale, so the normalized
             // DECIMAL128(p, s) from normalizeDecimalArgTypes has to reach the function signature: with the

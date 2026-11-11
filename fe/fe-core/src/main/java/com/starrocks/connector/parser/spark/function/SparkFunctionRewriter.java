@@ -19,7 +19,9 @@ import com.starrocks.catalog.FunctionSet;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
+import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.BinaryType;
+import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
@@ -31,6 +33,7 @@ import com.starrocks.type.IntegerType;
 import com.starrocks.type.ScalarType;
 import com.starrocks.type.Type;
 import com.starrocks.type.TypeFactory;
+import com.starrocks.type.VarcharType;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -41,18 +44,13 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 
-import static com.starrocks.connector.parser.spark.function.SparkExprs.and;
-import static com.starrocks.connector.parser.spark.function.SparkExprs.arith;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.cast;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.cmp;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.constInt;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.fn;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.iff;
-import static com.starrocks.connector.parser.spark.function.SparkExprs.isNull;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.lit;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.nul;
-import static com.starrocks.connector.parser.spark.function.SparkExprs.or;
-import static com.starrocks.connector.parser.spark.function.SparkExprs.str;
 
 /**
  * The analysis time part of the Spark function adapter (L2b): rewrites that depend on the type of the arguments,
@@ -71,6 +69,25 @@ public final class SparkFunctionRewriter {
     public static final String UNSUPPORTED_MARKER = "spark_unsupported_function";
 
     /**
+     * The parse time marker of a Spark {@code CAST(x AS STRING/VARCHAR/CHAR)}: it wraps the StarRocks cast,
+     * {@code spark_cast_string_source(CAST(x AS STRING))}, because the source type is known at analysis time only.
+     * See {@link #rewriteCastStringSource}.
+     */
+    public static final String CAST_STRING_SOURCE_MARKER = "spark_cast_string_source";
+
+    /**
+     * The digit generation of {@code spark_double_to_string} / {@code spark_float_to_string}: the backend renders
+     * the value with the Java rules of Double.toString/Float.toString, and the digits come either from the
+     * FloatingDecimal algorithm of Java 8 through 17 (JDK-4511638, not always the shortest) or from the shortest
+     * round-trip algorithm of Java 19 and later. Spark 3.5.2 runs on Java 8/11/17 only, so the dialect writes
+     * {@link #DIGIT_MODE_JDK17}. The mode is a constant argument written at analysis time, so a persisted view keeps
+     * it whatever the session or the frontend JVM; Spark 4.2 on Java 21 will only change {@link #SPARK_DIGIT_MODE}.
+     */
+    public static final int DIGIT_MODE_JDK17 = 0;
+    public static final int DIGIT_MODE_SHORTEST = 1;
+    static final int SPARK_DIGIT_MODE = DIGIT_MODE_JDK17;
+
+    /**
      * The names handled by the switch of {@link #rewriteInPlace}, kept in sync with it. A rewrite is conditional:
      * a name in this set is not rewritten for every argument type, so most of these calls are left as StarRocks
      * calls for the types where the two engines already agree.
@@ -79,7 +96,7 @@ public final class SparkFunctionRewriter {
             "size", "concat", "concat_ws", "length", "if", "nullif", "round", "pmod", "avg", "sum", "ceil",
             "ceiling", "floor", "percentile_approx", "first", "last", "first_value", "last_value", "sequence",
             "spark_months_between", "spark_cast_tinyint_source", "spark_cast_smallint_source",
-            "spark_cast_int_source", "spark_cast_bigint_source")));
+            "spark_cast_int_source", "spark_cast_bigint_source", CAST_STRING_SOURCE_MARKER)));
 
     private SparkFunctionRewriter() {
     }
@@ -114,7 +131,7 @@ public final class SparkFunctionRewriter {
             case "size":
                 return rewriteSize(node, args, ctx);
             case "concat":
-                return rewriteConcat(node, args);
+                return rewriteConcat(node, args, ctx);
             case "concat_ws":
                 return rewriteConcatWs(node, args, ctx);
             case "length":
@@ -150,13 +167,19 @@ public final class SparkFunctionRewriter {
             case "spark_cast_tinyint_source":
                 // the non ANSI parser returns an INT and the enclosing TINYINT cast narrows it to NULL when the
                 // value is out of range; the ANSI variant has to check the TINYINT range itself and raise instead
-                return rewriteCastSource(node, args, ctx, "spark_string_to_int", "spark_string_to_tinyint");
+                return rewriteCastSource(node, args, ctx, "spark_string_to_int", "spark_string_to_tinyint",
+                        FunctionSet.SPARK_DECIMAL_TO_TINYINT);
             case "spark_cast_smallint_source":
-                return rewriteCastSource(node, args, ctx, "spark_string_to_int", "spark_string_to_smallint");
+                return rewriteCastSource(node, args, ctx, "spark_string_to_int", "spark_string_to_smallint",
+                        FunctionSet.SPARK_DECIMAL_TO_SMALLINT);
             case "spark_cast_int_source":
-                return rewriteCastSource(node, args, ctx, "spark_string_to_int", "spark_string_to_int");
+                return rewriteCastSource(node, args, ctx, "spark_string_to_int", "spark_string_to_int",
+                        FunctionSet.SPARK_DECIMAL_TO_INT);
             case "spark_cast_bigint_source":
-                return rewriteCastSource(node, args, ctx, "spark_string_to_bigint", "spark_string_to_bigint");
+                return rewriteCastSource(node, args, ctx, "spark_string_to_bigint", "spark_string_to_bigint",
+                        FunctionSet.SPARK_DECIMAL_TO_BIGINT);
+            case CAST_STRING_SOURCE_MARKER:
+                return rewriteCastStringSource(node, args);
             default:
                 return false;
         }
@@ -188,21 +211,97 @@ public final class SparkFunctionRewriter {
      * Rewrites the marker an unanalyzable {@code CAST(source AS TINYINT/SMALLINT/INT/BIGINT)} leaves at parse time
      * (see the Spark expression builder): the source type decides the target. A string source is parsed by Spark's
      * own integer parser in the backend: the lenient parser in non ANSI mode (whose INT result the enclosing cast
-     * narrows, giving NULL out of range) and the strict ANSI variant when the session has ANSI mode on. Any other
-     * source keeps the StarRocks cast semantics: the marker becomes an identity {@code coalesce(source)}, so the
-     * enclosing CAST still applies, and a single argument means the source is evaluated only once.
+     * narrows, giving NULL out of range) and the strict ANSI variant when the session has ANSI mode on. A DECIMAL
+     * source (DECIMAL32/64/128, the Spark DECIMALs) runs {@code fromDecimal} in non ANSI mode: Spark truncates the
+     * value toward zero and keeps the low bits of the integer (Decimal.toLong, then toInt/toShort/toByte), so an
+     * out of range value wraps (12345678901.9 AS INT is -539222987) where the StarRocks cast returns NULL. In ANSI
+     * mode the DECIMAL source keeps the StarRocks cast, which returns NULL out of range (Spark raises
+     * CAST_OVERFLOW there; not emulated). Any other source keeps the StarRocks cast semantics: the marker becomes
+     * an identity {@code coalesce(source)}, so the enclosing CAST still applies, and a single argument means the
+     * source is evaluated only once. The choice is made here, at analysis time, so a view keeps it.
      */
     private static boolean rewriteCastSource(FunctionCallExpr node, List<Expr> args, Context ctx, String lenient,
-                                             String ansi) {
+                                             String ansi, String fromDecimal) {
         if (args.size() != 1) {
             throw new SemanticException("Spark CAST source marker expects exactly one argument");
         }
-        Expr source = args.get(0);
-        if (source.getType() != null && source.getType().isStringType()) {
-            String name = ctx.session().getSessionVariable().isSparkAnsiEnabled() ? ansi + "_ansi" : lenient;
-            return replace(node, name, args);
+        Type type = args.get(0).getType();
+        boolean ansiEnabled = ctx.session().getSessionVariable().isSparkAnsiEnabled();
+        if (type != null && type.isStringType()) {
+            return replace(node, ansiEnabled ? ansi + "_ansi" : lenient, args);
+        }
+        if (type != null && type.isDecimalV3() && !type.isDecimal256() && !ansiEnabled) {
+            // the backend function returns the target type itself, so the enclosing CAST is an identity
+            return replace(node, fromDecimal, args);
         }
         return replace(node, FunctionSet.COALESCE, args);
+    }
+
+    /**
+     * Rewrites the marker of a Spark CAST to a string type, {@code spark_cast_string_source(CAST(x AS STRING))}.
+     * Spark renders a BOOLEAN as {@code true}/{@code false} and a DOUBLE/FLOAT with Java's Double.toString and
+     * Float.toString ({@code 1.0}, {@code 1.0E7}, {@code 4.35E-5}); the StarRocks cast renders {@code 1}/{@code 0}
+     * and the shortest decimal form without an exponent. For those sources the call becomes the Spark backend
+     * function of the source (the StarRocks cast is dropped; a CHAR(n)/VARCHAR(n) target is a plain string in a
+     * Spark CAST, so no length applies). Any other source keeps the StarRocks cast under an identity coalesce of
+     * its string value: the argument of the coalesce is the cast, which has a string type for every source type
+     * (a coalesce of a VARBINARY source itself does not resolve in StarRocks), and a single argument coalesce is
+     * simplified away by the optimizer, so predicate pushdown and pruning see the plain cast.
+     */
+    private static boolean rewriteCastStringSource(FunctionCallExpr node, List<Expr> args) {
+        if (args.size() != 1) {
+            throw new SemanticException("Spark CAST source marker expects exactly one argument");
+        }
+        Expr cast = args.get(0);
+        if (cast instanceof CastExpr) {
+            Expr source = cast.getChild(0);
+            String function = sparkToStringFunction(source.getType());
+            if (function != null) {
+                return replace(node, function, sparkToStringArgs(function, source));
+            }
+        }
+        return replace(node, FunctionSet.COALESCE, args);
+    }
+
+    /** The backend function that renders a value of the type as Spark's string cast does, or null if they agree. */
+    private static String sparkToStringFunction(Type type) {
+        if (type == null) {
+            return null;
+        }
+        if (type.isBoolean()) {
+            return FunctionSet.SPARK_BOOL_TO_STRING;
+        }
+        if (type.isDouble()) {
+            return FunctionSet.SPARK_DOUBLE_TO_STRING;
+        }
+        if (type.isFloat()) {
+            return FunctionSet.SPARK_FLOAT_TO_STRING;
+        }
+        return null;
+    }
+
+    /** The arguments of a spark_*_to_string call: the DOUBLE/FLOAT functions take the constant digit mode. */
+    private static List<Expr> sparkToStringArgs(String function, Expr source) {
+        List<Expr> args = Lists.newArrayList(source);
+        if (!FunctionSet.SPARK_BOOL_TO_STRING.equals(function)) {
+            args.add(new IntLiteral(SPARK_DIGIT_MODE, IntegerType.TINYINT));
+        }
+        return args;
+    }
+
+    /**
+     * A scalar argument in the string form of Spark's implicit string cast: a BOOLEAN, DOUBLE or FLOAT is wrapped
+     * in the Spark backend function (a parameter level rewrite, the argument is used once); any other argument is
+     * returned unchanged and keeps the StarRocks implicit cast.
+     */
+    private static Expr sparkString(Expr arg, Context ctx) {
+        String function = sparkToStringFunction(arg.getType());
+        if (function == null) {
+            return arg;
+        }
+        FunctionCallExpr rendered = fn(function, sparkToStringArgs(function, arg));
+        ctx.analyze(rendered);
+        return rendered;
     }
 
     /** Replaces the name and the arguments of the call; the call stays the same node. */
@@ -244,8 +343,11 @@ public final class SparkFunctionRewriter {
         return replace(node, "ifnull", Lists.newArrayList(lengthCall, lit(-1)));
     }
 
-    // concatenation of arrays: concat for strings, array_concat for arrays
-    private static boolean rewriteConcat(FunctionCallExpr node, List<Expr> args) {
+    // concatenation of arrays: concat for strings, array_concat for arrays. In the string form Spark casts a
+    // BOOLEAN, DOUBLE or FLOAT argument to a string with its own rendering (concat('a', true) is 'atrue'), so such
+    // an argument is wrapped in the Spark backend function; the call is renamed to itself, and the second visit
+    // finds only string arguments and leaves it.
+    private static boolean rewriteConcat(FunctionCallExpr node, List<Expr> args, Context ctx) {
         boolean anyArray = false;
         for (Expr arg : args) {
             if (arg.getType().isArrayType()) {
@@ -253,7 +355,14 @@ public final class SparkFunctionRewriter {
             }
         }
         if (!anyArray) {
-            return false;
+            List<Expr> rendered = new ArrayList<>(args.size());
+            boolean changed = false;
+            for (Expr arg : args) {
+                Expr spark = sparkString(arg, ctx);
+                changed |= spark != arg;
+                rendered.add(spark);
+            }
+            return changed && replace(node, "concat", rendered);
         }
         for (Expr arg : args) {
             if (!arg.getType().isArrayType() && !arg.getType().isNull()) {
@@ -266,70 +375,109 @@ public final class SparkFunctionRewriter {
     // concat_ws(sep, ...) joins every element of every array argument and every non-NULL scalar argument with
     // the separator, skipping NULL elements and contributing nothing for a NULL scalar, a NULL array, an empty
     // array or an array of NULLs only. Spark returns NULL only for a NULL separator: when no element is left the
-    // result is the empty string, and a call with only the separator is the empty string too. StarRocks' native
-    // concat_ws skips a NULL argument but returns NULL when every argument after the separator is NULL, and it
-    // requires at least one such argument; a literal NULL is folded to the empty string before the function runs,
-    // which is why the difference only shows on a column or an expression. array_join has the element semantics,
-    // but it contributes one separator slot for an empty or all-NULL array and returns NULL for a NULL array, so
-    // an array argument becomes array_join only when it has a non-NULL element and NULL otherwise. The native
-    // call is wrapped in coalesce(..., '') to turn an all-NULL result into the empty string. The separator is
-    // tested first because a NULL separator wins even when every argument is NULL too.
+    // result is the empty string, and a call with only the separator is the empty string too. The call becomes
+    //     array_join(array_concat(coalesce(a1, []), [s1, s2], coalesce(a2, []), ...), sep)
+    // array_join skips NULL elements, returns '' for an empty or all-NULL array and NULL for a NULL separator,
+    // which is exactly that rule (measured on the 4.1 build 2026-11-11); an array argument is coalesced to an
+    // empty array because array_concat is NULL as soon as one array is NULL, and consecutive scalar arguments
+    // share one array constructor. Every argument and the separator appear once, so a non-deterministic argument
+    // is evaluated once (N-S3 of the second 2026-11-11 review: the old if/coalesce/array_remove form evaluated an
+    // array three times and the separator twice or more). A scalar goes through Spark's implicit string cast
+    // (BOOLEAN, DOUBLE and FLOAT by the spark_*_to_string functions, N-I7/N-I8); a non-string array is cast to
+    // ARRAY<VARCHAR> with the StarRocks element cast.
     private static boolean rewriteConcatWs(FunctionCallExpr node, List<Expr> args, Context ctx) {
         if (args.isEmpty()) {
             return false;
         }
-        Expr separatorNull = isNull(ctx.copyOf(args.get(0)));
-        ctx.analyze(separatorNull);
-        if (args.size() == 1) {
-            return replace(node, "if", Lists.newArrayList(separatorNull, nul(), str("")));
-        }
         List<Expr> parts = new ArrayList<>();
-        parts.add(ctx.copyOf(args.get(0)));
+        List<Expr> scalars = new ArrayList<>();
         for (int i = 1; i < args.size(); i++) {
-            if (!args.get(i).getType().isArrayType()) {
-                parts.add(ctx.copyOf(args.get(i)));
-                continue;
+            Expr arg = args.get(i);
+            if (arg.getType().isArrayType()) {
+                addScalarPart(parts, scalars, ctx);
+                parts.add(concatWsArray(arg, ctx));
+            } else {
+                scalars.add(sparkString(arg, ctx));
             }
-            Expr arrayNull = isNull(ctx.copyOf(args.get(i)));
-            ctx.analyze(arrayNull);
-            FunctionCallExpr nonNullElements = fn("array_remove", ctx.copyOf(args.get(i)), nul());
-            ctx.analyze(nonNullElements);
-            FunctionCallExpr elementCount = fn("array_length", nonNullElements);
-            ctx.analyze(elementCount);
-            Expr empty = cmp(BinaryType.EQ, elementCount, lit(0));
-            ctx.analyze(empty);
-            Expr noElement = or(arrayNull, empty);
-            ctx.analyze(noElement);
-            FunctionCallExpr joined = fn("array_join", ctx.copyOf(args.get(i)), ctx.copyOf(args.get(0)));
-            ctx.analyze(joined);
-            Expr part = iff(noElement, nul(), joined);
-            ctx.analyze(part);
-            parts.add(part);
         }
-        FunctionCallExpr concatenated = fn("concat_ws", parts);
-        ctx.analyze(concatenated);
-        FunctionCallExpr emptyWhenAllNull = fn("coalesce", concatenated, str(""));
-        ctx.analyze(emptyWhenAllNull);
-        return replace(node, "if", Lists.newArrayList(separatorNull, nul(), emptyWhenAllNull));
+        addScalarPart(parts, scalars, ctx);
+        Expr elements;
+        if (parts.isEmpty()) {
+            elements = emptyStringArray(ctx);
+        } else if (parts.size() == 1) {
+            elements = parts.get(0);
+        } else {
+            FunctionCallExpr concatenated = fn("array_concat", parts);
+            ctx.analyze(concatenated);
+            elements = concatenated;
+        }
+        return replace(node, "array_join", Lists.newArrayList(elements, concatWsSeparator(args.get(0), ctx)));
+    }
+
+    /** Moves the pending scalar arguments of concat_ws into one ARRAY&lt;VARCHAR&gt; constructor. */
+    private static void addScalarPart(List<Expr> parts, List<Expr> scalars, Context ctx) {
+        if (scalars.isEmpty()) {
+            return;
+        }
+        // the typed constructor casts every element to VARCHAR (ExpressionAnalyzer.visitArrayExpr)
+        ArrayExpr array = new ArrayExpr(new ArrayType(VarcharType.VARCHAR), new ArrayList<>(scalars));
+        ctx.analyze(array);
+        parts.add(array);
+        scalars.clear();
+    }
+
+    /** An array argument of concat_ws as a non-NULL ARRAY&lt;VARCHAR&gt;: a NULL array contributes nothing. */
+    private static Expr concatWsArray(Expr arg, Context ctx) {
+        Expr array = arg;
+        Type itemType = ((ArrayType) arg.getType()).getItemType();
+        if (!itemType.isStringType()) {
+            // Spark casts ARRAY<INT> and the like to ARRAY<STRING> implicitly
+            array = cast(new ArrayType(VarcharType.VARCHAR), arg);
+            ctx.analyze(array);
+        }
+        FunctionCallExpr nonNull = fn(FunctionSet.COALESCE, array, emptyStringArray(ctx));
+        ctx.analyze(nonNull);
+        return nonNull;
+    }
+
+    /** The separator of concat_ws as a string: a BOOLEAN, DOUBLE or FLOAT renders as in Spark, NULL stays NULL. */
+    private static Expr concatWsSeparator(Expr separator, Context ctx) {
+        Expr rendered = sparkString(separator, ctx);
+        if (rendered.getType().isStringType()) {
+            return rendered;
+        }
+        Expr casted = cast(VarcharType.VARCHAR, rendered);
+        ctx.analyze(casted);
+        return casted;
+    }
+
+    private static Expr emptyStringArray(Context ctx) {
+        ArrayExpr empty = new ArrayExpr(null, new ArrayList<>());
+        ctx.analyze(empty);
+        Expr casted = cast(new ArrayType(VarcharType.VARCHAR), empty);
+        ctx.analyze(casted);
+        return casted;
     }
 
     // Spark's pmod is the remainder with the dividend's sign eliminated: r = a % b, replaced by (r + b) % b
-    // when r < 0; a NULL, b NULL or b = 0 is NULL. StarRocks' pmod follows the sign of b (MySQL semantics),
-    // so the call is rebuilt from the MOD and ADD operators and the result is cast to the Spark result type.
-    // For DECIMAL the adjusted value is r + b when b > 0 and r when b < 0: because |r| < |b|, (r + b) % b is
-    // r + b itself in the first case (0 < r + b < b) and r in the second, so the intermediate sum is never
-    // wider than the narrower of the two operands; see pmodDecimalSum when StarRocks' DECIMAL ADD would cap
-    // the precision at 38.
+    // when r < 0; a NULL, b NULL or b = 0 is NULL. StarRocks' pmod follows the sign of b (MySQL semantics), so
+    // the Spark dialect runs spark_pmod, which computes that rule per row. The call used to be rebuilt from the
+    // MOD and ADD operators, which needs each argument four to six times: the analyzer has no let-binding, so a
+    // non-deterministic argument (rand(), uuid()) gave the sign test and the returned value different draws and
+    // the result left [0, b) (N-B1 of the second 2026-11-11 review). The rewrite now only casts each argument once
+    // to its Spark operand type and renames the call. The numeric result type is the common operand type; the
+    // DECIMAL result type (Pmod.resultDecimalType, the Remainder rule) is set by DecimalV3FunctionAnalyzer from
+    // the two operand types, which keep their own precision and scale.
     // A string operand is converted to DOUBLE by Spark's numeric coercion, and any other argument type is a
-    // DATATYPE_MISMATCH in Spark while the native function would silently accept it: LARGEINT has no Spark type
-    // and keeps the native function, see sparkPmodPlan.
+    // DATATYPE_MISMATCH in Spark while the native function would silently accept it: LARGEINT and DECIMAL256
+    // have no Spark type and keep the native function, see sparkPmodPlan.
     private static boolean rewritePmod(FunctionCallExpr node, List<Expr> args, Context ctx) {
         if (args.size() != 2) {
             return false;
         }
         for (Expr arg : args) {
             Type type = sparkPmodArgType(arg);
-            if (type.isLargeint()) {
+            if (type.isLargeint() || type.isDecimal256()) {
                 return false;
             }
             if (!type.isNull() && !type.isStringType() && !isPmodType(type)) {
@@ -341,57 +489,15 @@ public final class SparkFunctionRewriter {
         if (plan == null) {
             return false;
         }
-        Type resultType = plan.resultType;
-        // the analyzer has no let-binding, so a deterministic argument is evaluated once per occurrence
-        Expr remainder = arith(ArithmeticExpr.Operator.MOD, pmodOperand(args.get(0), plan.left, plan, ctx),
-                pmodOperand(args.get(1), plan.right, plan, ctx));
-        ctx.analyze(remainder);
-        Expr negative = cmp(BinaryType.LT, ctx.copyOf(remainder), lit(0));
-        ctx.analyze(negative);
-        Expr adjusted;
-        if (plan.left != null) {
-            // DECIMAL: a positive divisor turns r into r + b, a negative one keeps r
-            Expr sum = pmodDecimalSum(remainder, args.get(1), plan, ctx);
-            Expr positiveDivisor = cmp(BinaryType.GT, pmodOperand(args.get(1), plan.right, plan, ctx), lit(0));
-            ctx.analyze(positiveDivisor);
-            Expr adjust = and(negative, positiveDivisor);
-            ctx.analyze(adjust);
-            adjusted = iff(adjust, pmodCast(resultType, sum, ctx),
-                    pmodCast(resultType, ctx.copyOf(remainder), ctx));
-        } else {
-            Expr sum = arith(ArithmeticExpr.Operator.ADD, ctx.copyOf(remainder),
-                    pmodOperand(args.get(1), plan.right, plan, ctx));
-            ctx.analyze(sum);
-            Expr adjustedMod = arith(ArithmeticExpr.Operator.MOD, sum,
-                    pmodOperand(args.get(1), plan.right, plan, ctx));
-            ctx.analyze(adjustedMod);
-            adjusted = iff(negative, pmodCast(resultType, adjustedMod, ctx),
-                    pmodCast(resultType, ctx.copyOf(remainder), ctx));
-        }
-        ctx.analyze(adjusted);
-        // analyze each IS NULL before combining: a compound predicate expects analyzed children
-        Expr dividendNull = isNull(pmodOperand(args.get(0), plan.left, plan, ctx));
-        ctx.analyze(dividendNull);
-        Expr divisorNull = isNull(pmodOperand(args.get(1), plan.right, plan, ctx));
-        ctx.analyze(divisorNull);
-        Expr nullArg = or(dividendNull, divisorNull);
-        ctx.analyze(nullArg);
-        Expr zero = cmp(BinaryType.EQ, pmodOperand(args.get(1), plan.right, plan, ctx), lit(0));
-        ctx.analyze(zero);
-        Expr noResult = or(nullArg, zero);
-        ctx.analyze(noResult);
-        Expr nullTyped = pmodCast(resultType, nul(), ctx);
-        return replace(node, "if", Lists.newArrayList(noResult, nullTyped, adjusted));
+        // each argument appears exactly once: a non-deterministic argument is drawn once per row
+        Expr dividend = pmodOperand(args.get(0), plan.left, plan, ctx);
+        Expr divisor = pmodOperand(args.get(1), plan.right, plan, ctx);
+        return replace(node, FunctionSet.SPARK_PMOD, Lists.newArrayList(dividend, divisor));
     }
 
-    /** DecimalType.MAX_PRECISION and DecimalType.MINIMUM_ADJUSTED_SCALE in Spark. */
-    private static final int PMOD_MAX_DECIMAL_PRECISION = 38;
-    private static final int PMOD_MINIMUM_ADJUSTED_SCALE = 6;
-    /** The widest StarRocks DECIMAL, DECIMAL256, holds the exact DECIMAL sum r + b of two Spark operands. */
-    private static final int PMOD_EXACT_ADD_PRECISION = 76;
-
-    /** The Spark result type of a pmod call and, for DECIMAL, the promoted types of its two arguments. */
+    /** The Spark operand types of a pmod call: the common numeric type, or the two promoted DECIMAL types. */
     private static final class PmodPlan {
+        // null for the DECIMAL rewrite, whose result type DecimalV3FunctionAnalyzer derives from the operands
         private final Type resultType;
         // null for the integer and floating point rewrites, where both arguments are cast to the result type
         private final PmodDecimal left;
@@ -456,7 +562,7 @@ public final class SparkFunctionRewriter {
             if (leftDecimal == null || rightDecimal == null) {
                 return null;
             }
-            return new PmodPlan(pmodDecimalResultType(leftDecimal, rightDecimal), leftDecimal, rightDecimal);
+            return new PmodPlan(null, leftDecimal, rightDecimal);
         }
         if (left.isBigint() || right.isBigint()) {
             return new PmodPlan(IntegerType.BIGINT, null, null);
@@ -500,65 +606,22 @@ public final class SparkFunctionRewriter {
         return null;
     }
 
-    /**
-     * Pmod.resultDecimalType, the Remainder rule: the scale is the wider scale and the precision is the
-     * narrower integer width plus that scale, adjusted with DecimalType.adjustPrecisionScale when needed.
-     */
-    private static Type pmodDecimalResultType(PmodDecimal left, PmodDecimal right) {
-        int scale = Math.max(left.scale, right.scale);
-        int precision = Math.min(left.precision - left.scale, right.precision - right.scale) + scale;
-        if (precision > PMOD_MAX_DECIMAL_PRECISION) {
-            // the rule never exceeds the wider operand precision, so this branch is unreachable in Spark;
-            // it mirrors adjustPrecisionScale for completeness
-            int intDigits = precision - scale;
-            int minScale = Math.min(scale, PMOD_MINIMUM_ADJUSTED_SCALE);
-            scale = Math.max(PMOD_MAX_DECIMAL_PRECISION - intDigits, minScale);
-            precision = PMOD_MAX_DECIMAL_PRECISION;
-        }
-        return TypeFactory.createDecimalV3NarrowestType(precision, scale);
-    }
-
     private static boolean isPmodType(Type type) {
         return isPmodNumeric(type) || type.isDecimalV3();
     }
 
     /**
-     * An independent copy of an argument at its Spark type: the DECIMAL operand type for the DECIMAL rewrite,
-     * the result type for the integer and floating point rewrites.
+     * The argument itself at its Spark type, cast once when the type differs: the DECIMAL operand type for the
+     * DECIMAL rewrite, the result type for the integer and floating point rewrites. The argument is not copied,
+     * it is used once.
      */
     private static Expr pmodOperand(Expr arg, PmodDecimal decimal, PmodPlan plan, Context ctx) {
-        if (decimal == null) {
-            return pmodArg(arg, plan.resultType, ctx);
+        Type type = decimal == null ? plan.resultType
+                : TypeFactory.createDecimalV3NarrowestType(decimal.precision, decimal.scale);
+        if (arg.getType().equals(type)) {
+            return arg;
         }
-        Expr copy = ctx.copyOf(arg);
-        Type type = TypeFactory.createDecimalV3NarrowestType(decimal.precision, decimal.scale);
-        if (copy.getType().equals(type)) {
-            return copy;
-        }
-        return pmodCast(type, copy, ctx);
-    }
-
-    /**
-     * The DECIMAL adjustment r + b. When the sum fits the precision StarRocks' DECIMAL ADD can hold, the sum
-     * fits the declared type and is computed directly. Otherwise the ADD caps the precision at 38 and can
-     * round the value, so the sum is computed in DECIMAL256: casting both operands to decimal(76, max scale)
-     * is exact, and the cast to the Spark result type then reproduces Spark's NULL on overflow.
-     */
-    private static Expr pmodDecimalSum(Expr remainder, Expr divisor, PmodPlan plan, Context ctx) {
-        int sumScale = Math.max(plan.left.scale, plan.right.scale);
-        int maxIntWidth = Math.max(plan.left.precision - plan.left.scale,
-                plan.right.precision - plan.right.scale);
-        Expr sum;
-        if (maxIntWidth + sumScale + 1 <= PMOD_MAX_DECIMAL_PRECISION) {
-            sum = arith(ArithmeticExpr.Operator.ADD, ctx.copyOf(remainder),
-                    pmodOperand(divisor, plan.right, plan, ctx));
-        } else {
-            Type exactType = TypeFactory.createDecimalV3NarrowestType(PMOD_EXACT_ADD_PRECISION, sumScale);
-            sum = arith(ArithmeticExpr.Operator.ADD, pmodCast(exactType, ctx.copyOf(remainder), ctx),
-                    pmodCast(exactType, pmodOperand(divisor, plan.right, plan, ctx), ctx));
-        }
-        ctx.analyze(sum);
-        return sum;
+        return pmodCast(type, arg, ctx);
     }
 
     /**
@@ -577,15 +640,6 @@ public final class SparkFunctionRewriter {
 
     private static boolean isPmodNumeric(Type type) {
         return type.isIntegerType() || type.isFloatingPointType();
-    }
-
-    /** An independent copy of an already analyzed argument, cast to the common type when Spark would cast it. */
-    private static Expr pmodArg(Expr arg, Type type, Context ctx) {
-        Expr copy = ctx.copyOf(arg);
-        if (copy.getType().equals(type)) {
-            return copy;
-        }
-        return pmodCast(type, copy, ctx);
     }
 
     private static Expr pmodCast(Type type, Expr expr, Context ctx) {
@@ -794,6 +848,12 @@ public final class SparkFunctionRewriter {
             Expr widened = cast(IntegerType.BIGINT, args.get(0));
             ctx.analyze(widened);
             return replace(node, FunctionSet.COALESCE, Lists.newArrayList(widened));
+        }
+        if (type.isLargeint()) {
+            // LARGEINT has no Spark type; like an integral argument it has nothing to round, so it is returned
+            // unchanged as LARGEINT. The StarRocks DOUBLE overload turned a value above 2^63 into BIGINT_MIN
+            // (N-S5 of the second 2026-11-11 review).
+            return replace(node, FunctionSet.COALESCE, args);
         }
         return false;
     }

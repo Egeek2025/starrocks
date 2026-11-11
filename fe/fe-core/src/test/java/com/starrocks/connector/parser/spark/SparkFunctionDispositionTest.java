@@ -76,8 +76,14 @@ public class SparkFunctionDispositionTest extends SparkTestBase {
         SPARK_MAPPED.put("floor", "spark_floor");
         SPARK_MAPPED.put("split_part", "spark_split_part");
         SPARK_MAPPED.put("date_format", "spark_date_format");
-        SPARK_MAPPED.put("from_unixtime", "spark_date_format");
+        SPARK_MAPPED.put("from_unixtime", "spark_from_unixtime");
         SPARK_MAPPED.put("unix_timestamp", "spark_unix_timestamp");
+        // N-B1 and N-I3 of the second 2026-11-11 review
+        SPARK_MAPPED.put("pmod", "spark_pmod");
+        SPARK_MAPPED.put("upper", "spark_upper");
+        SPARK_MAPPED.put("ucase", "spark_upper");
+        SPARK_MAPPED.put("lower", "spark_lower");
+        SPARK_MAPPED.put("lcase", "spark_lower");
         SPARK_MAPPED.put("to_date", "spark_to_date");
         // D1: the StarRocks functions turn NaN and +/-Infinity into NULL, Spark keeps them as values
         SPARK_MAPPED.put("sqrt", "spark_sqrt");
@@ -242,14 +248,27 @@ public class SparkFunctionDispositionTest extends SparkTestBase {
         Assertions.assertTrue(contradictions.isEmpty(),
                 "the function status csv and SparkFunctionAlignment disagree: " + contradictions);
 
-        // The case mapping is an accepted difference, not a proven equivalence: Spark maps the value with the Java
-        // (Unicode) case mapping, the StarRocks column path maps ASCII only unless the session enables
-        // lower_upper_support_utf8, which defaults to false. Measured on the 4.1 build 2026-11-11:
-        // upper(concat(s, 'ß')) stays 'ß' while the constant upper('ß') is folded to 'SS'.
+        // The case mapping is neither an accepted difference nor a proven equivalence any more: the Spark dialect
+        // runs spark_upper/spark_lower, which map Unicode whatever lower_upper_support_utf8 is (N-I3 of the second
+        // 2026-11-11 review; the StarRocks column path maps ASCII only by default, so upper(concat(s, 'ß')) stayed
+        // 'ß' while Spark returns 'SS').
         for (String name : Arrays.asList("upper", "lower", "lcase", "ucase")) {
             Assertions.assertFalse(PROVEN_EQUIVALENT.contains(name), name + " is not proven equivalent");
-            Assertions.assertTrue(ACCEPT_DOCUMENTED.containsKey(name), name + " is a recorded difference");
+            Assertions.assertFalse(ACCEPT_DOCUMENTED.containsKey(name), name + " is no longer an accepted difference");
+            Assertions.assertTrue(SPARK_MAPPED.containsKey(name), name + " runs the Spark backend function");
         }
+    }
+
+    @Test
+    public void testCaseMappingRunsTheSparkFunctions() throws Exception {
+        // measured on Spark 3.5.2: upper(concat(k, 'ß')) / lower(concat(k, 'Ä')) / upper(concat(k, 'é')) /
+        // lower(concat(k, 'İ')) of 'b' are BSS / bä / BÉ / bi̇, which the backend matched only with
+        // lower_upper_support_utf8 = true; the names and the aliases run the Unicode backend functions
+        assertPlanContains("select upper(ta), ucase(ta) from tall", "spark_upper(");
+        assertPlanContains("select lower(ta), lcase(ta) from tall", "spark_lower(");
+        assertPlanNotContains("select upper(ta) from tall", " upper(");
+        // a constant is folded in the frontend with the Java mapping: Spark returns SS / STRASSE / àéî
+        assertPlanContains("select upper('ß'), ucase('straße'), lcase('ÀÉÎ') from t0", "'SS'", "'STRASSE'", "'àéî'");
     }
 
     private static Path findRepoFile(String relative) {

@@ -14,6 +14,7 @@
 
 package com.starrocks.connector.parser.spark;
 
+import com.starrocks.catalog.FunctionSet;
 import com.starrocks.connector.parser.spark.function.SparkFunctionCatalog;
 import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.analyzer.Analyzer;
@@ -23,25 +24,31 @@ import com.starrocks.sql.ast.QueryStatement;
 import com.starrocks.sql.ast.SelectRelation;
 import com.starrocks.sql.ast.StatementBase;
 import com.starrocks.sql.ast.expression.AnalyticExpr;
+import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.BinaryPredicate;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.IntLiteral;
-import com.starrocks.sql.ast.expression.IsNullPredicate;
-import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.sql.ast.expression.SlotRef;
-import com.starrocks.sql.ast.expression.StringLiteral;
+import com.starrocks.sql.optimizer.rewrite.ConstantFunction;
+import com.starrocks.sql.optimizer.rewrite.ScalarOperatorFunctions;
 import com.starrocks.sql.parser.SqlParser;
 import com.starrocks.type.BooleanType;
 import com.starrocks.type.DateType;
 import com.starrocks.type.FloatType;
 import com.starrocks.type.IntegerType;
-import com.starrocks.type.TypeFactory;
+import com.starrocks.type.ScalarType;
+import com.starrocks.type.Type;
+import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.lang.annotation.Annotation;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -71,18 +78,33 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
     }
 
     @Test
-    public void testPmodIsRebuiltFromTheModOperator() throws Exception {
-        // StarRocks pmod follows the sign of the divisor (MySQL); Spark keeps a negative remainder positive.
-        // The rewrite leaves no pmod call, only the MOD operator and the conditional adjustment.
-        assertPlanNotContains("select pmod(v1, v2) as r from t0", "pmod");
-        assertPlanContains("select pmod(v1, v2) as r from t0", "if(");
+    public void testPmodRunsTheSparkFunction() throws Exception {
+        // StarRocks pmod follows the sign of the divisor (MySQL); Spark keeps a negative remainder positive. The
+        // Spark dialect runs spark_pmod with each argument cast once to its Spark operand type.
+        assertPlanContains("select pmod(v1, v2) as r from t0", "spark_pmod(");
+        assertPlanNotContains("select pmod(v1, v2) as r from t0", "if(", "%");
         // the rewritten name stays unqualified, so a view definition that embeds it can be re-parsed
         Expr rebuilt = output("select pmod(v1, v2) from t0");
-        Assertions.assertEquals("if", ((FunctionCallExpr) rebuilt).getFunctionName());
+        Assertions.assertEquals(FunctionSet.SPARK_PMOD, ((FunctionCallExpr) rebuilt).getFunctionName());
         Assertions.assertNull(((FunctionCallExpr) rebuilt).getDbName());
         // A NULL argument becomes NULL in both engines
         Assertions.assertEquals(IntegerType.INT, output("select pmod(null, 3) from t0").getType());
         Assertions.assertEquals(IntegerType.BIGINT, output("select pmod(v1, null) from t0").getType());
+    }
+
+    @Test
+    public void testPmodEvaluatesEachArgumentOnce() throws Exception {
+        // N-B1 of the second 2026-11-11 review: the old MOD/ADD rebuild repeated each argument four to six times,
+        // so the sign test and the returned value of pmod(rand() ..., 7) came from different draws and the result
+        // left [0, 7) (Spark 3.5.2: min 0 / max 6 over 200000 rows; the old rewrite: -6 / 6)
+        for (String sql : new String[] {
+                "select pmod(cast(rand() * 100 as int) - 50, 7) from t0",
+                "select pmod(rand() * 100 - 50, 7) from t0",
+                "select pmod(cast(rand() * 100 as decimal(10, 2)), cast(7 as decimal(3, 1))) from t0"}) {
+            String plan = getFragmentPlan(sql);
+            Assertions.assertTrue(plan.contains("spark_pmod("), plan);
+            Assertions.assertEquals(1, StringUtils.countMatches(plan, "rand("), plan);
+        }
     }
 
     @Test
@@ -109,50 +131,51 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
         Assertions.assertEquals(FloatType.DOUBLE, output("select pmod(tc, tf) from tall").getType());
     }
 
+    /**
+     * The Spark DECIMAL(p, s) of a result: spark_pmod returns the width of its resolved overload (DECIMAL128 when
+     * the backend registers only that one), so the precision and scale are compared, not the storage width.
+     */
+    private static void assertDecimal(int precision, int scale, Type type) {
+        Assertions.assertTrue(type.isDecimalV3(), type.toSql());
+        Assertions.assertEquals(precision, ((ScalarType) type).getScalarPrecision(), type.toSql());
+        Assertions.assertEquals(scale, ((ScalarType) type).getScalarScale(), type.toSql());
+    }
+
     @Test
     public void testPmodDecimalResultTypesMatchSpark() {
         // measured against Spark 3.5.2: Pmod.resultDecimalType, the Remainder rule
-        Assertions.assertEquals(TypeFactory.createDecimalV3NarrowestType(3, 1),
-                output("select pmod(cast(5.5 as decimal(3,1)), cast(2.0 as decimal(3,1))) from t0").getType());
-        Assertions.assertEquals(TypeFactory.createDecimalV3NarrowestType(5, 2),
-                output("select pmod(cast(12.34 as decimal(5,2)), cast(-3.1 as decimal(4,1))) from t0").getType());
-        Assertions.assertEquals(TypeFactory.createDecimalV3NarrowestType(9, 3),
-                output("select pmod(tj, tj) from tall").getType());
+        assertDecimal(3, 1, output("select pmod(cast(5.5 as decimal(3,1)), cast(2.0 as decimal(3,1))) from t0").getType());
+        assertDecimal(5, 2, output("select pmod(cast(12.34 as decimal(5,2)), cast(-3.1 as decimal(4,1))) from t0").getType());
+        assertDecimal(9, 3, output("select pmod(tj, tj) from tall").getType());
         // a non-decimal argument is promoted with DecimalPrecision: a literal uses the digits of its value
         // (an integer literal is a Decimal(1, 0) for 2 and 3, also when it is negative), and an integral
         // expression uses the decimal of its type
-        Assertions.assertEquals(TypeFactory.createDecimalV3NarrowestType(2, 1),
-                output("select pmod(cast(5.5 as decimal(3,1)), 2) from t0").getType());
-        Assertions.assertEquals(TypeFactory.createDecimalV3NarrowestType(2, 1),
-                output("select pmod(cast(5.5 as decimal(3,1)), -2) from t0").getType());
-        Assertions.assertEquals(TypeFactory.createDecimalV3NarrowestType(3, 1),
-                output("select pmod(cast(5.5 as decimal(3,1)), 2 * 3) from t0").getType());
-        Assertions.assertEquals(TypeFactory.createDecimalV3NarrowestType(4, 3),
-                output("select pmod(tj, 3) from tall").getType());
-        Assertions.assertEquals(TypeFactory.createDecimalV3NarrowestType(6, 3),
-                output("select pmod(tj, cast(2 as tinyint)) from tall").getType());
-        Assertions.assertEquals(TypeFactory.createDecimalV3NarrowestType(8, 3),
-                output("select pmod(tj, tb) from tall").getType());
-        Assertions.assertEquals(TypeFactory.createDecimalV3NarrowestType(9, 3),
-                output("select pmod(tj, tc) from tall").getType());
-        Assertions.assertEquals(TypeFactory.createDecimalV3NarrowestType(9, 3),
-                output("select pmod(tj, td) from tall").getType());
+        assertDecimal(2, 1, output("select pmod(cast(5.5 as decimal(3,1)), 2) from t0").getType());
+        assertDecimal(2, 1, output("select pmod(cast(5.5 as decimal(3,1)), -2) from t0").getType());
+        assertDecimal(3, 1, output("select pmod(cast(5.5 as decimal(3,1)), 2 * 3) from t0").getType());
+        assertDecimal(4, 3, output("select pmod(tj, 3) from tall").getType());
+        assertDecimal(6, 3, output("select pmod(tj, cast(2 as tinyint)) from tall").getType());
+        assertDecimal(8, 3, output("select pmod(tj, tb) from tall").getType());
+        assertDecimal(9, 3, output("select pmod(tj, tc) from tall").getType());
+        assertDecimal(9, 3, output("select pmod(tj, td) from tall").getType());
         // a NULL argument takes the type of the other argument
-        Assertions.assertEquals(TypeFactory.createDecimalV3NarrowestType(3, 1),
-                output("select pmod(cast(5.5 as decimal(3,1)), cast(null as decimal(3,1))) from t0").getType());
-        Assertions.assertEquals(TypeFactory.createDecimalV3NarrowestType(9, 3),
-                output("select pmod(null, tj) from tall").getType());
+        assertDecimal(3, 1, output("select pmod(cast(5.5 as decimal(3,1)), cast(null as decimal(3,1))) from t0").getType());
+        assertDecimal(9, 3, output("select pmod(null, tj) from tall").getType());
         // a FLOAT or DOUBLE next to a DECIMAL turns the decimal into a DOUBLE
         Assertions.assertEquals(FloatType.DOUBLE, output("select pmod(tj, te) from tall").getType());
         Assertions.assertEquals(FloatType.DOUBLE, output("select pmod(tj, tf) from tall").getType());
     }
 
     @Test
-    public void testPmodDecimalIsRebuiltFromTheModOperator() throws Exception {
-        assertPlanNotContains("select pmod(tj, cast(-3.0 as decimal(9,3))) as r from tall", "pmod");
-        assertPlanContains("select pmod(tj, cast(-3.0 as decimal(9,3))) as r from tall", "if(");
+    public void testPmodDecimalRunsTheSparkFunction() throws Exception {
+        assertPlanContains("select pmod(tj, cast(-3.0 as decimal(9,3))) as r from tall", "spark_pmod(");
+        assertPlanNotContains("select pmod(tj, cast(-3.0 as decimal(9,3))) as r from tall", "if(");
         Expr rebuilt = output("select pmod(tj, cast(-3.0 as decimal(9,3))) from tall");
-        Assertions.assertEquals("if", ((FunctionCallExpr) rebuilt).getFunctionName());
+        Assertions.assertEquals(FunctionSet.SPARK_PMOD, ((FunctionCallExpr) rebuilt).getFunctionName());
+        // the decimal(38,0) / decimal(38,20) pair of the old DECIMAL256 sum path: the operands keep their own
+        // types and the result is the Remainder rule, decimal(38,20)
+        assertDecimal(38, 20, output("select pmod(cast(-1.23456789012345678901 as decimal(38,20)), "
+                + "cast(10000000000000000000000000000000000000 as decimal(38,0))) from t0").getType());
         Assertions.assertNull(((FunctionCallExpr) rebuilt).getDbName());
         // LARGEINT has no Spark type and keeps the native function, like the two NULL arguments
         Expr largeint = output("select pmod(tj, cast(5 as largeint)) from tall");
@@ -170,7 +193,7 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
         Assertions.assertEquals(FloatType.DOUBLE, output("select pmod(tj, '3') from tall").getType());
         Assertions.assertEquals(FloatType.DOUBLE, output("select pmod(null, '3') from t0").getType());
         Expr rebuilt = output("select pmod(5, '3') from t0");
-        Assertions.assertEquals("if", ((FunctionCallExpr) rebuilt).getFunctionName());
+        Assertions.assertEquals(FunctionSet.SPARK_PMOD, ((FunctionCallExpr) rebuilt).getFunctionName());
         Assertions.assertNull(((FunctionCallExpr) rebuilt).getDbName());
     }
 
@@ -197,66 +220,53 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
         });
     }
 
-    @Test
-    public void testConcatWsNullArrayIsEmptyAndNullSeparatorWins() throws Exception {
-        // Spark: a NULL array contributes nothing and a NULL element is skipped; a NULL separator is NULL even
-        // when every argument is NULL too. array_join returns NULL for a NULL array and one separator slot for
-        // an empty or all-NULL array, so each array argument is guarded; a constant case is folded by the
-        // optimizer, so its structure is checked on the analyzed expression only.
-        Expr constantNullArray = output("select concat_ws(',', cast(null as array<string>)) from t0");
-        Assertions.assertEquals("if", ((FunctionCallExpr) constantNullArray).getFunctionName());
-        Assertions.assertTrue(constantNullArray.getType().isStringType());
-        assertPlanContains("select concat_ws(',', c1) from test_array", "if(", "array_join");
-        assertPlanContains("select concat_ws(ta, array(1, 2, 3)) from tall", "if(", "array_join");
-        // an ordinary non-NULL array still runs through array_join
-        assertPlanContains("select concat_ws('-', array(ta, ta)) from tall", "array_join");
-        Expr rebuilt = output("select concat_ws('-', c1) from test_array");
-        Assertions.assertEquals("if", ((FunctionCallExpr) rebuilt).getFunctionName());
-        Assertions.assertNull(((FunctionCallExpr) rebuilt).getDbName());
+    /** The analyzed call of the first output column, which has to be a function call. */
+    private static FunctionCallExpr outputCall(String sql) {
+        Expr expr = output(sql);
+        Assertions.assertTrue(expr instanceof FunctionCallExpr, AstToStringBuilder.toString(expr));
+        return (FunctionCallExpr) expr;
     }
 
     @Test
-    public void testConcatWsSeveralArraysAndScalars() throws Exception {
-        // Spark flattens every array argument and every non-NULL scalar argument into one list with the
-        // separator in between; each array is guarded on its own so an empty or all-NULL array adds nothing
-        assertPlanContains("select concat_ws('-', c1, array('a', 'b'), 'x', c2) from test_array",
-                "if(", "array_join", "array_remove", "array_length", "concat_ws");
-        assertPlanContains("select concat_ws('-', c1, c2) from test_array", "array_join");
-        Expr nullSeparator = output("select concat_ws(cast(null as string), c1, 'x') from test_array");
-        Assertions.assertEquals("if", ((FunctionCallExpr) nullSeparator).getFunctionName());
-        // the whole call keeps a string result and a view-safe name
-        Assertions.assertTrue(output("select concat_ws('-', c1, c2) from test_array").getType().isStringType());
-        Expr rebuilt = output("select concat_ws('-', c1, 'x', c2) from test_array");
-        Assertions.assertEquals("if", ((FunctionCallExpr) rebuilt).getFunctionName());
-        Assertions.assertNull(((FunctionCallExpr) rebuilt).getDbName());
-    }
-
-    @Test
-    public void testConcatWsAllNullArgumentsReturnEmptyString() throws Exception {
-        // Spark returns the empty string, not NULL, when no element is left after a non-NULL separator: a NULL
-        // scalar column, an empty or NULL array, or no argument after the separator at all. The native
-        // concat_ws returns NULL at runtime in that case (a literal NULL is folded before the function runs),
-        // so the rewrite wraps it in coalesce(..., '').
-        Expr scalar = output("select concat_ws('-', ta) from tall");
-        Assertions.assertEquals("if", ((FunctionCallExpr) scalar).getFunctionName());
-        Assertions.assertTrue(scalar.getType().isStringType());
-        FunctionCallExpr coalesced = (FunctionCallExpr) scalar.getChild(2);
-        Assertions.assertEquals("coalesce", coalesced.getFunctionName());
-        assertPlanContains("select concat_ws('-', ta, tb) from tall", "coalesce");
-
-        // only the separator: the native function has no such form, while Spark returns the empty string
-        Expr onlySeparator = output("select concat_ws(',') from t0");
-        Assertions.assertEquals("if", ((FunctionCallExpr) onlySeparator).getFunctionName());
+    public void testConcatWsJoinsOneArrayOfAllArguments() throws Exception {
+        // Spark: every element of every array and every non-NULL scalar, NULL elements skipped, '' when nothing is
+        // left, NULL only for a NULL separator. array_join over one concatenated array has exactly that rule, so
+        // the call is array_join(array_concat(coalesce(array, []), [scalars...]), sep) and the view-safe name
+        // stays unqualified. Measured values (Spark 3.5.2 and this rewrite on 4.1): concat_ws(',', 'a', '', 'b') is
+        // 'a,,b', concat_ws(',', array('a', null, ''), null, 'x') is 'a,,x', concat_ws(',') and
+        // concat_ws(',', cast(null as array<string>)) are '', concat_ws('-', array(1, 2), 3) is '1-2-3'.
+        FunctionCallExpr mixed = outputCall("select concat_ws('-', c1, array('a', 'b'), 'x', c2) from test_array");
+        Assertions.assertEquals("array_join", mixed.getFunctionName());
+        Assertions.assertNull(mixed.getDbName());
+        Assertions.assertTrue(mixed.getType().isStringType());
+        Assertions.assertEquals("array_concat", ((FunctionCallExpr) mixed.getChild(0)).getFunctionName());
+        String plan = getFragmentPlan("select concat_ws('-', c1, array('a', 'b'), 'x', c2) from test_array");
+        Assertions.assertTrue(plan.contains("array_join("), plan);
+        for (String removed : new String[] {"array_remove", "array_length", "concat_ws", "if("}) {
+            Assertions.assertFalse(plan.contains(removed), removed + " in " + plan);
+        }
+        // only scalars: one array constructor, no array_concat
+        FunctionCallExpr scalars = outputCall("select concat_ws('-', ta, tb) from tall");
+        Assertions.assertEquals("array_join", scalars.getFunctionName());
+        Assertions.assertTrue(scalars.getChild(0) instanceof ArrayExpr, AstToStringBuilder.toString(scalars));
+        // only the separator: array_join of an empty array is ''
+        FunctionCallExpr onlySeparator = outputCall("select concat_ws(',') from t0");
+        Assertions.assertEquals("array_join", onlySeparator.getFunctionName());
         Assertions.assertTrue(onlySeparator.getType().isStringType());
-        Assertions.assertTrue(onlySeparator.getChild(0) instanceof IsNullPredicate);
-        Assertions.assertEquals("", ((StringLiteral) onlySeparator.getChild(2)).getValue());
+        // a NULL separator wins even when every argument is NULL: array_join returns NULL for it
+        FunctionCallExpr nullSeparator =
+                outputCall("select concat_ws(cast(null as string), ta, cast(null as array<string>)) from tall");
+        Assertions.assertEquals("array_join", nullSeparator.getFunctionName());
+    }
 
-        // the separator is still tested first, so a NULL separator wins even when every argument is NULL
-        Expr nullSeparator =
-                output("select concat_ws(cast(null as string), ta, cast(null as array<string>)) from tall");
-        Assertions.assertEquals("if", ((FunctionCallExpr) nullSeparator).getFunctionName());
-        Assertions.assertTrue(nullSeparator.getChild(0) instanceof IsNullPredicate);
-        Assertions.assertTrue(nullSeparator.getChild(1) instanceof NullLiteral);
+    @Test
+    public void testConcatWsEvaluatesEachArgumentOnce() throws Exception {
+        // N-S3 of the second 2026-11-11 review: the old form evaluated an array argument three times and the
+        // separator twice or more, which breaks a non-deterministic argument the same way as N-B1
+        String plan = getFragmentPlan("select concat_ws(cast(rand() as string), split(ta, ','), "
+                + "cast(rand() as string)) from tall");
+        Assertions.assertEquals(1, StringUtils.countMatches(plan, "split("), plan);
+        Assertions.assertEquals(2, StringUtils.countMatches(plan, "rand("), plan);
     }
 
     @Test
@@ -605,5 +615,176 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
         analyzeFail("select months_between('2021-03-01', '2021-01-02', 'false') from t0", "BOOLEAN");
         // NULL is a valid roundOff in Spark (it is cast to BOOLEAN) and yields NULL.
         analyzeSuccess("select months_between('2021-03-01', '2021-01-02', null) from t0");
+    }
+
+    @Test
+    public void testBooleanToStringIsTrueFalse() throws Exception {
+        // N-I7 of the second 2026-11-11 review, measured on Spark 3.5.2: cast(true as string) is 'true',
+        // concat('a', true) is 'atrue', concat_ws(',', true, false) is 'true,false' and
+        // concat_ws(',', 1, 2.5, true) is '1,2.5,true'; StarRocks' BOOLEAN cast renders 1/0.
+        assertPlanContains("select cast(tc > 0 as string) from tall", "spark_bool_to_string(");
+        assertPlanContains("select concat('a', tc > 0) from tall", "spark_bool_to_string(");
+        assertPlanContains("select concat_ws(',', tc > 0, tc < 0) from tall", "spark_bool_to_string(");
+        assertPlanContains("select concat_ws(',', 1, 2.5, tc > 0) from tall", "spark_bool_to_string(");
+        assertPlanContains("select (tc > 0) || 'x' from tall", "spark_bool_to_string(");
+        // a constant is folded in the frontend to the Spark text (spark_bool_to_string has a constant function)
+        assertPlanContains("select cast(true as string), cast(false as string) from t0", "'true'", "'false'");
+        // the folded plan still names the slot after the backend function, so only the call form is checked
+        assertPlanNotContains("select cast(true as string) from t0", "spark_bool_to_string(", "'1'");
+        assertPlanContains("select concat('a', true) from t0", "'atrue'");
+        // TRY_CAST renders the same text
+        assertPlanContains("select try_cast(tc > 0 as string) from tall", "spark_bool_to_string(");
+        // the call node is the backend function itself, so a view stores it
+        FunctionCallExpr cast = outputCall("select cast(tc > 0 as string) from tall");
+        Assertions.assertEquals(FunctionSet.SPARK_BOOL_TO_STRING, cast.getFunctionName());
+        Assertions.assertNull(cast.getDbName());
+        Assertions.assertTrue(cast.getType().isStringType());
+    }
+
+    @Test
+    public void testDoubleToStringUsesJavaFormat() throws Exception {
+        // N-I8: Spark 3.5.2 on Java 17 renders 1.0 / 1.23456789E8 / 2.7077721722573128E18 / 9.999999999999999E22 /
+        // 4.35E-5 / 1.5 for the six expressions below, StarRocks 1 / 123456789 / 2707772172257312800 /
+        // 99999999999999990000000 / 0.0000435 / 1.5. The digit mode argument is the constant JDK17 mode (0).
+        String sql = "select cast(cast(1.0 as double) as string), cast(cast(123456789.0 as double) as string), "
+                + "cast(2707772172257312768D as string), cast(1.0E23D as string), "
+                + "cast(cast(4.35E-5 as double) as string), concat('', 1.5D) from t0";
+        String plan = getFragmentPlan(sql);
+        Assertions.assertEquals(6, StringUtils.countMatches(plan, "spark_double_to_string("), plan);
+        assertPlanContains("select cast(tf as string) from tall", "spark_double_to_string(", ", 0)");
+        assertPlanContains("select cast(te as string) from tall", "spark_float_to_string(", ", 0)");
+        assertPlanContains("select concat('f', te, tf) from tall", "spark_float_to_string(",
+                "spark_double_to_string(");
+        assertPlanContains("select concat_ws('-', tf, te, tc > 0) from tall", "spark_double_to_string(",
+                "spark_float_to_string(", "spark_bool_to_string(");
+        FunctionCallExpr cast = outputCall("select cast(tf as string) from tall");
+        Assertions.assertEquals(FunctionSet.SPARK_DOUBLE_TO_STRING, cast.getFunctionName());
+        Assertions.assertEquals(2, cast.getChildren().size());
+        Assertions.assertEquals(IntegerType.TINYINT, cast.getChild(1).getType());
+        Assertions.assertEquals(0L, ((IntLiteral) cast.getChild(1)).getLongValue());
+    }
+
+    @Test
+    public void testDoubleToStringIsNotFoldedInTheFrontend() throws Exception {
+        // the digits of Double.toString depend on the JVM (Java 8-17 FloatingDecimal, Java 19+ shortest), and the
+        // frontend does not run on the JVM of the Spark cluster: a constant keeps the backend call
+        assertPlanContains("select cast(1.0D as string) from t0", "spark_double_to_string(1.0, 0)");
+        assertPlanContains("select cast(cast(0.1 as float) as string) from t0", "spark_float_to_string(");
+        List<String> folded = new ArrayList<>();
+        for (Method method : ScalarOperatorFunctions.class.getDeclaredMethods()) {
+            for (ConstantFunction function : constantFunctions(method)) {
+                folded.add(function.name().toLowerCase(Locale.ROOT));
+            }
+        }
+        Assertions.assertTrue(folded.contains("upper"), "no constant function found: " + folded);
+        Assertions.assertFalse(folded.contains(FunctionSet.SPARK_DOUBLE_TO_STRING), folded.toString());
+        Assertions.assertFalse(folded.contains(FunctionSet.SPARK_FLOAT_TO_STRING), folded.toString());
+    }
+
+    /** The constant functions a method declares, directly or in the ConstantFunction.List container. */
+    private static List<ConstantFunction> constantFunctions(Method method) throws Exception {
+        List<ConstantFunction> functions = new ArrayList<>();
+        for (Annotation annotation : method.getDeclaredAnnotations()) {
+            if (annotation instanceof ConstantFunction) {
+                functions.add((ConstantFunction) annotation);
+            } else if (annotation.annotationType().getName().equals(ConstantFunction.class.getName() + "$List")) {
+                Method list = annotation.annotationType().getDeclaredMethod("list");
+                list.setAccessible(true);
+                for (ConstantFunction function : (ConstantFunction[]) list.invoke(annotation)) {
+                    functions.add(function);
+                }
+            }
+        }
+        return functions;
+    }
+
+    @Test
+    public void testCastToStringOfOtherTypesKeepsTheStarRocksCast() throws Exception {
+        // any other source keeps the StarRocks cast under an identity coalesce of the cast itself, which has a
+        // string type for every source (a coalesce of a VARBINARY source does not resolve)
+        for (String sql : new String[] {"select cast(tc as string) from tall", "select cast(tj as string) from tall",
+                "select cast(th as string) from tall", "select cast(tk as string) from tall",
+                "select cast(ta as varchar(10)) from tall"}) {
+            FunctionCallExpr marker = outputCall(sql);
+            Assertions.assertEquals(FunctionSet.COALESCE, marker.getFunctionName(), sql);
+            Assertions.assertTrue(marker.getChild(0) instanceof CastExpr, sql);
+            getFragmentPlan(sql);
+        }
+        // the single argument coalesce is simplified away: the plan shows the plain cast
+        assertPlanContains("select cast(tc as string) from tall", "CAST(");
+        // the simplified plan still names the slot after the erased call, so only the call form is checked
+        assertPlanNotContains("select cast(tc as string) from tall", "coalesce(", "spark_");
+        // a string literal source needs no marker
+        Assertions.assertFalse(output("select cast('x' as string) from t0") instanceof FunctionCallExpr);
+    }
+
+    @Test
+    public void testStringCastsKeepTheirMeaningInTheDefaultDialect() {
+        withDefaultDialect(() -> {
+            Expr cast = output("select cast(tf as string) from tall");
+            Assertions.assertTrue(cast instanceof CastExpr, cast.getClass().getSimpleName());
+            Expr concat = output("select concat('a', tf) from tall");
+            Assertions.assertFalse(AstToStringBuilder.toString(concat).contains("spark_"),
+                    AstToStringBuilder.toString(concat));
+        });
+    }
+
+    @Test
+    public void testCastOfDecimalToIntegerWrapsLikeSpark() throws Exception {
+        // N-S4, measured on Spark 3.5.2 (ansi=false): cast(cast('12345678901.9' as decimal(20,1)) as int) is
+        // -539222987, as smallint 7221, as tinyint 53, and cast(cast('99999999999999999999.9' as decimal(21,1))
+        // as bigint) is 7766279631452241919; StarRocks returns NULL for all four
+        assertPlanContains("select cast(tj as int) from tall", "spark_decimal_to_int(");
+        assertPlanContains("select cast(tj as bigint) from tall", "spark_decimal_to_bigint(");
+        assertPlanContains("select cast(tj as smallint) from tall", "spark_decimal_to_smallint(");
+        assertPlanContains("select cast(tj as tinyint) from tall", "spark_decimal_to_tinyint(");
+        assertPlanContains("select cast(cast('12345678901.9' as decimal(20,1)) as int) from t0",
+                "spark_decimal_to_int(");
+        // a DECIMAL literal is a DECIMAL source in Spark as well
+        assertPlanContains("select cast(12345678901.9 as int) from t0", "spark_decimal_to_int(");
+        Assertions.assertEquals(IntegerType.TINYINT, output("select cast(tj as tinyint) from tall").getType());
+        // TRY_CAST and the other sources keep the StarRocks cast
+        assertPlanNotContains("select try_cast(tj as int) from tall", "spark_decimal");
+        assertPlanNotContains("select cast(tf as int) from tall", "spark_decimal");
+        connectContext.getSessionVariable().setSparkAnsiEnabled(true);
+        try {
+            // ANSI mode keeps the StarRocks cast (NULL out of range; Spark raises CAST_OVERFLOW, not emulated)
+            assertPlanNotContains("select cast(tj as int) from tall", "spark_decimal");
+        } finally {
+            connectContext.getSessionVariable().setSparkAnsiEnabled(false);
+        }
+    }
+
+    @Test
+    public void testCeilFloorOfLargeintReturnsTheValue() throws Exception {
+        // N-S5: LARGEINT has no Spark type and nothing to round; the StarRocks DOUBLE overload returned BIGINT_MIN
+        // for 170141183460469231731687303715884105727. The Spark dialect cannot spell LARGEINT, so the column is
+        // created with the default dialect.
+        connectContext.getSessionVariable().setSqlDialect("StarRocks");
+        try {
+            starRocksAssert.withTable("CREATE TABLE `tlargeint` (\n" +
+                    "  `k` int NULL COMMENT \"\",\n" +
+                    "  `l` largeint NULL COMMENT \"\"\n" +
+                    ") ENGINE=OLAP\n" +
+                    "DUPLICATE KEY(`k`)\n" +
+                    "DISTRIBUTED BY HASH(`k`) BUCKETS 1\n" +
+                    "PROPERTIES (\"replication_num\" = \"1\");");
+        } finally {
+            connectContext.getSessionVariable().setSqlDialect("spark");
+        }
+        try {
+            for (String sql : new String[] {"select ceil(l) from tlargeint", "select ceiling(l) from tlargeint",
+                    "select floor(l) from tlargeint"}) {
+                Expr result = output(sql);
+                String text = AstToStringBuilder.toString(result);
+                Assertions.assertEquals(IntegerType.LARGEINT, result.getType(), sql);
+                Assertions.assertFalse(containsDouble(result), sql + " goes through DOUBLE: " + text);
+                Assertions.assertFalse(containsFunction(result, "ceil"), sql + " keeps ceil: " + text);
+                Assertions.assertFalse(containsFunction(result, "floor"), sql + " keeps floor: " + text);
+            }
+            assertPlanNotContains("select ceil(l) from tlargeint", "ceil(", "DOUBLE");
+        } finally {
+            starRocksAssert.dropTable("tlargeint");
+        }
     }
 }
