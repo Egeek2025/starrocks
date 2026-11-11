@@ -175,6 +175,19 @@ public class SparkParserTest {
         assertCastNull("", "int", false);
         assertCastNull("  ", "int", false);
         assertCastNull("9223372036854775808", "bigint", false);
+        // measured on Spark 3.5.2: the same parser narrows to TINYINT/SMALLINT, so a fraction is truncated and
+        // an out-of-range value is NULL
+        assertCastValue("1.5", "tinyint", false, 1, PrimitiveType.TINYINT);
+        assertCastValue("-1.5", "tinyint", false, -1, PrimitiveType.TINYINT);
+        assertCastValue("127.9", "tinyint", false, 127, PrimitiveType.TINYINT);
+        assertCastValue("-128", "tinyint", false, -128, PrimitiveType.TINYINT);
+        assertCastNull("128", "tinyint", false);
+        assertCastNull("-129", "tinyint", false);
+        assertCastValue("32767.9", "smallint", false, 32767, PrimitiveType.SMALLINT);
+        assertCastValue("-32768", "smallint", false, -32768, PrimitiveType.SMALLINT);
+        assertCastNull("32768", "smallint", false);
+        assertCastNull("-32769", "smallint", false);
+        assertCastNull("1.5e0", "tinyint", false);
     }
 
     @Test
@@ -192,6 +205,15 @@ public class SparkParserTest {
         assertCastError("", "int", true);
         assertCastError("2147483648", "int", true);
         assertCastError("9223372036854775808", "bigint", true);
+        // measured on Spark 3.5.2: ANSI mode narrows to the target range and raises out of range
+        assertCastValue("127", "tinyint", true, 127, PrimitiveType.TINYINT);
+        assertCastValue("-128", "tinyint", true, -128, PrimitiveType.TINYINT);
+        assertCastValue("32767", "smallint", true, 32767, PrimitiveType.SMALLINT);
+        assertCastError("128", "tinyint", true);
+        assertCastError("-129", "tinyint", true);
+        assertCastError("32768", "smallint", true);
+        assertCastError("-32769", "smallint", true);
+        assertCastError("1.5", "tinyint", true);
     }
 
     @Test
@@ -202,6 +224,12 @@ public class SparkParserTest {
         Assertions.assertTrue(parseSparkExpr("select try_cast('1.5' as int)", true) instanceof NullLiteral);
         Assertions.assertTrue(parseSparkExpr("select try_cast('1.5' as int)", false) instanceof NullLiteral);
         Assertions.assertTrue(parseSparkExpr("select try_cast('2147483648' as int)", false) instanceof NullLiteral);
+        // measured on Spark 3.5.2: TRY_CAST to TINYINT/SMALLINT is strict and returns NULL on overflow
+        Assertions.assertEquals(127L,
+                ((IntLiteral) parseSparkExpr("select try_cast('127' as tinyint)", true)).getLongValue());
+        Assertions.assertTrue(parseSparkExpr("select try_cast('1.5' as tinyint)", false) instanceof NullLiteral);
+        Assertions.assertTrue(parseSparkExpr("select try_cast('128' as tinyint)", false) instanceof NullLiteral);
+        Assertions.assertTrue(parseSparkExpr("select try_cast('32768' as smallint)", false) instanceof NullLiteral);
     }
 
     @Test

@@ -51,6 +51,7 @@
 #include "exprs/agg/percentile_union.h"
 #include "exprs/agg/retention.h"
 #include "exprs/agg/spark_avg.h"
+#include "exprs/agg/spark_percentile_approx.h"
 #include "exprs/agg/spark_sum.h"
 #include "exprs/agg/stream/retract_maxmin.h"
 #include "exprs/agg/sum.h"
@@ -138,6 +139,12 @@ public:
     template <LogicalType LT>
     static auto MakeSparkSumAggregateFunction() {
         return new SparkSumAggregateFunction<LT>();
+    }
+
+    // Spark percentile_approx: exact Greenwald-Khanna port, result type = argument type (or ARRAY<LT>).
+    template <LogicalType LT, bool IsArrayPct>
+    static auto MakeSparkPercentileApproxAggregateFunction() {
+        return new SparkPercentileApproxAggregateFunction<LT, IsArrayPct>();
     }
 
     static AggregateFunctionPtr MakeGroupConcatAggregateFunctionV2() { return new GroupConcatAggregateFunctionV2(); }

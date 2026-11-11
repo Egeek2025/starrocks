@@ -24,10 +24,11 @@ import java.util.List;
  * <p>The translation never guesses: a pattern letter without an exact equivalent raises
  * {@link UnsupportedPatternException}, so the caller reports it instead of returning a different string.
  *
- * <p>Formatting and parsing differ in two places. A fraction of seconds is {@code %f} (always 6 digits) when
- * formatting, so a fraction of n digits becomes a separate {@link Piece} that the caller cuts down to n digits;
- * when parsing {@code %f} reads any number of digits. An unpadded minute or second ({@code m}, {@code s}) cannot be
- * produced by MySQL formats, but both parse one or two digits.
+ * <p>The translation is used for formatting only. A fraction of seconds is {@code %f} (always 6 digits), so a
+ * fraction of n digits becomes a separate {@link Piece} that the caller cuts down to n digits. Parsing never uses
+ * it: MySQL's {@code str_to_date} tolerates a value that does not supply every field of the pattern, accepts year 0
+ * and clamps a pre-1970 epoch, while Spark's LEGACY parser returns NULL for the first two and a negative epoch for
+ * the third, so every parsing pattern runs on the {@code spark_*} backend functions.
  */
 public final class JavaDateTimePatternTranslator {
     private JavaDateTimePatternTranslator() {
@@ -64,110 +65,17 @@ public final class JavaDateTimePatternTranslator {
     }
 
     /**
-     * Translates a pattern for parsing (str_to_date, unix_timestamp(str, fmt), ...). The result is a single MySQL
-     * format string.
-     */
-    public static String toMysqlParseFormat(String pattern) {
-        StringBuilder out = new StringBuilder();
-        for (Piece piece : translate(pattern, false)) {
-            out.append(piece.getMysql());
-        }
-        return out.toString();
-    }
-
-    /**
-     * Translates a pattern for parsing only when a Java {@code SimpleDateFormat} and MySQL {@code str_to_date}
-     * return the same value. The year, month and day fields must all be present, because a missing field defaults
-     * to 1970-01-01 in Spark but makes the MySQL result invalid (NULL). A fraction of seconds has no exact
-     * equivalent either: Spark's {@code S} is the number of milliseconds, MySQL's {@code %f} is microseconds.
-     * The same holds for the constructs whose accepted input differs: a two-digit year ({@code yy}, different
-     * pivots), a textual month name ({@code MMM} / {@code MMMM}, MySQL accepts one form per letter) and a
-     * day name ({@code E}).
-     *
-     * @return the MySQL format, or null when the pattern must be parsed by the Spark backend function
-     * @throws UnsupportedPatternException when a pattern letter has no MySQL equivalent at all
-     */
-    public static String toMysqlParseFormatIfExact(String pattern) {
-        boolean year = false;
-        boolean month = false;
-        boolean day = false;
-        int n = pattern.length();
-        int i = 0;
-        while (i < n) {
-            char c = pattern.charAt(i);
-            if (c == '\'') {
-                // skip a quoted literal; '' inside it is an escaped quote
-                i++;
-                while (i < n) {
-                    if (pattern.charAt(i) == '\'') {
-                        if (i + 1 < n && pattern.charAt(i + 1) == '\'') {
-                            i += 2;
-                            continue;
-                        }
-                        i++;
-                        break;
-                    }
-                    i++;
-                }
-                continue;
-            }
-            if (!isLetter(c)) {
-                i++;
-                continue;
-            }
-            int j = i;
-            while (j < n && pattern.charAt(j) == c) {
-                j++;
-            }
-            switch (c) {
-                case 'y':
-                    // A two-digit year has different pivots: SimpleDateFormat maps 46-99 to 19xx and 00-45 to
-                    // 20xx from today, MySQL %y maps 70-99 to 19xx and 00-69 to 20xx.
-                    if (j - i == 2) {
-                        return null;
-                    }
-                    year = true;
-                    break;
-                case 'M':
-                case 'L':
-                    // A textual month name parses in both the short and the long form in SimpleDateFormat, while
-                    // %b accepts only the short form and %M only the long one.
-                    if (j - i >= 3) {
-                        return null;
-                    }
-                    month = true;
-                    break;
-                case 'd':
-                    day = true;
-                    break;
-                case 'S':
-                    return null;
-                case 'E':
-                    // Same for the day name: %a accepts only Mon, %W only Monday, SimpleDateFormat both.
-                    return null;
-                default:
-                    break;
-            }
-            i = j;
-        }
-        if (!year || !month || !day) {
-            return null;
-        }
-        return toMysqlParseFormat(pattern);
-    }
-
-    /**
      * Translates a pattern for formatting (date_format, from_unixtime(n, fmt)). A fraction of seconds is a piece of
      * its own.
      */
     public static List<Piece> toMysqlFormatPieces(String pattern) {
-        return translate(pattern, true);
+        return translate(pattern);
     }
 
     /** The MySQL format of a pattern without a fraction of seconds; null when the pattern has one. */
     public static String toMysqlFormatIfPlain(String pattern) {
         StringBuilder out = new StringBuilder();
-        for (Piece piece : translate(pattern, true)) {
+        for (Piece piece : translate(pattern)) {
             if (piece.isFraction()) {
                 return null;
             }
@@ -176,7 +84,7 @@ public final class JavaDateTimePatternTranslator {
         return out.toString();
     }
 
-    private static List<Piece> translate(String pattern, boolean forFormatting) {
+    private static List<Piece> translate(String pattern) {
         List<Piece> pieces = new ArrayList<>();
         StringBuilder chunk = new StringBuilder();
         int n = pattern.length();
@@ -222,17 +130,13 @@ public final class JavaDateTimePatternTranslator {
                 }
                 int count = j - i;
                 if (c == 'S') {
-                    if (forFormatting) {
-                        if (chunk.length() > 0) {
-                            pieces.add(new Piece(chunk.toString(), 0));
-                            chunk.setLength(0);
-                        }
-                        pieces.add(new Piece("%f", count));
-                    } else {
-                        chunk.append("%f");
+                    if (chunk.length() > 0) {
+                        pieces.add(new Piece(chunk.toString(), 0));
+                        chunk.setLength(0);
                     }
+                    pieces.add(new Piece("%f", count));
                 } else {
-                    chunk.append(letter(c, count, forFormatting, pattern));
+                    chunk.append(letter(c, count, pattern));
                 }
                 i = j;
                 continue;
@@ -264,10 +168,17 @@ public final class JavaDateTimePatternTranslator {
         }
     }
 
-    private static String letter(char c, int count, boolean forFormatting, String pattern) {
+    private static String letter(char c, int count, String pattern) {
         switch (c) {
             case 'y':
-                return count == 2 ? "%y" : "%Y";
+                if (count == 2) {
+                    return "%y";
+                } else if (count == 4) {
+                    return "%Y";
+                }
+                // MySQL %Y always renders four digits, while Spark renders a year run of any other length with
+                // exactly that many digits: 'y' of 999 is 999 (not 0999) and 'yyyyy' of 2024 is 02024
+                break;
             case 'M':
             case 'L':
                 if (count == 1) {
@@ -302,12 +213,12 @@ public final class JavaDateTimePatternTranslator {
                 }
                 break;
             case 'm':
-                if (count == 2 || (count == 1 && !forFormatting)) {
+                if (count == 2) {
                     return "%i";
                 }
                 break;
             case 's':
-                if (count == 2 || (count == 1 && !forFormatting)) {
+                if (count == 2) {
                     return "%s";
                 }
                 break;

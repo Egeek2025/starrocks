@@ -65,10 +65,12 @@ public class SparkFunctionTest extends SparkTestBase {
         assertPlanContains("select date_add(ti, 1) from tall", "days_add", "CAST");
         assertPlanContains("select date_sub(ti, 1) from tall", "days_sub", "CAST");
         assertPlanContains("select add_months(ti, 1) from tall", "add_months", "CAST");
-        // trap 4: the pattern of date_format is a Java pattern
+        // trap 4: the pattern of date_format is a Java pattern; formatting keeps the % translation when it is
+        // exactly equivalent, while parsing always runs the Spark backend parser
         assertPlanContains("select date_format(th, 'yyyy-MM-dd HH:mm:ss') from tall", "%Y-%m-%d %H:%i:%s");
-        assertPlanContains("select to_date(ta, 'yyyy-MM-dd') from tall", "%Y-%m-%d");
-        assertPlanContains("select unix_timestamp(ta, 'yyyy-MM-dd') from tall", "%Y-%m-%d");
+        assertPlanContains("select to_date(ta, 'yyyy-MM-dd') from tall", "spark_to_date", "yyyy-MM-dd");
+        assertPlanContains("select unix_timestamp(ta, 'yyyy-MM-dd') from tall", "spark_unix_timestamp",
+                "yyyy-MM-dd");
         assertPlanContains("select from_unixtime(v1, 'yyyy') from t0", "%Y");
         // trap 17: trunc(date, format) is date_trunc(format, date)
         assertPlanContains("select trunc(ti, 'month') from tall", "date_trunc", "month");

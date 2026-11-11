@@ -172,6 +172,7 @@ set(EXEC_FILES
         ./exprs/agg/agg_compressed_key_test.cpp
         ./exprs/agg/agg_state_functions_test.cpp
         ./exprs/agg/spark_avg_test.cpp
+        ./exprs/agg/spark_percentile_approx_test.cpp
         ./exprs/agg/spark_sum_test.cpp
         ./exprs/ai_functions_test.cpp
         ./exprs/arithmetic_expr_test.cpp

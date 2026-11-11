@@ -43,11 +43,17 @@ import static com.starrocks.connector.parser.spark.function.SparkExprs.str;
  * Date and time functions of the Spark adapter, see {@link Spark2SRFunctionCallTransformer}.
  *
  * <p>Spark writes datetime patterns the Java way ({@code yyyy-MM-dd HH:mm:ss}), StarRocks the MySQL way
- * ({@code %Y-%m-%d %H:%i:%s}). A constant pattern of letters that have an exactly equal MySQL letter keeps the
- * {@code %} translation: {@code date_format} then still matches the shape that
- * {@code SimplifiedDateColumnPredicateRule} uses for partition pruning. Every other pattern, including a pattern
- * that is not a constant, runs on the Spark backend functions {@code spark_date_format}, {@code spark_to_date},
- * {@code spark_to_timestamp} and {@code spark_unix_timestamp}, which implement the Spark 3.5
+ * ({@code %Y-%m-%d %H:%i:%s}). Formatting keeps the {@code %} translation for a constant pattern of letters that
+ * have an exactly equal MySQL letter: {@code date_format} then still matches the shape that
+ * {@code SimplifiedDateColumnPredicateRule} uses for partition pruning. Every other formatting pattern, including
+ * a pattern that is not a constant, runs on {@code spark_date_format}.
+ *
+ * <p>Parsing never uses the translation: {@code str_to_date} and {@code unix_timestamp(str, fmt)} tolerate a value
+ * that does not supply every field of the pattern, and they accept year 0 and clamp a pre-1970 result to the
+ * epoch, while Spark's LEGACY parser returns NULL for the first two and a negative epoch for the third. Every
+ * {@code to_date}, {@code to_timestamp}, {@code try_to_timestamp}, {@code unix_timestamp} and
+ * {@code to_unix_timestamp} call with a pattern therefore runs on {@code spark_to_date},
+ * {@code spark_to_timestamp} or {@code spark_unix_timestamp}, which implement the Spark 3.5
  * {@code timeParserPolicy=LEGACY} rules.
  */
 final class SparkDateTimeFunctions {
@@ -134,15 +140,6 @@ final class SparkDateTimeFunctions {
         }
     }
 
-    /** The same for a pattern used for parsing; the pattern must also name the year, month and day fields. */
-    private static String exactMysqlParseFormat(String pattern) {
-        try {
-            return JavaDateTimePatternTranslator.toMysqlParseFormatIfExact(pattern);
-        } catch (UnsupportedPatternException e) {
-            return null;
-        }
-    }
-
     /**
      * A DATETIME argument for {@code spark_date_format}. A known DATE or DATETIME is already accepted; anything else,
      * including a string column, is cast explicitly because Spark parses a string with the session time zone.
@@ -192,11 +189,6 @@ final class SparkDateTimeFunctions {
         for (String name : new String[] {"unix_timestamp", "to_unix_timestamp"}) {
             register(name, c -> {
                 if (c.size() == 2) {
-                    String pattern = constStr(c.arg(1));
-                    String mysql = pattern == null ? null : exactMysqlParseFormat(pattern);
-                    if (mysql != null) {
-                        return fn("unix_timestamp", c.arg(0), str(mysql));
-                    }
                     return fn("spark_unix_timestamp", c.arg(0), c.arg(1));
                 }
                 return fn("unix_timestamp", c.args());
@@ -212,11 +204,6 @@ final class SparkDateTimeFunctions {
             if (c.size() != 2) {
                 return null;
             }
-            String pattern = constStr(c.arg(1));
-            String mysql = pattern == null ? null : exactMysqlParseFormat(pattern);
-            if (mysql != null) {
-                return cast(DateType.DATE, fn("str_to_date", c.arg(0), str(mysql)));
-            }
             return fn("spark_to_date", c.arg(0), c.arg(1));
         });
         for (String name : new String[] {"to_timestamp", "try_to_timestamp"}) {
@@ -226,11 +213,6 @@ final class SparkDateTimeFunctions {
                 }
                 if (c.size() != 2) {
                     return null;
-                }
-                String pattern = constStr(c.arg(1));
-                String mysql = pattern == null ? null : exactMysqlParseFormat(pattern);
-                if (mysql != null) {
-                    return fn("str_to_date", c.arg(0), str(mysql));
                 }
                 return fn("spark_to_timestamp", c.arg(0), c.arg(1));
             });

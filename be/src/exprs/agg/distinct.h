@@ -28,7 +28,6 @@
 #include "exprs/agg/aggregate.h"
 #include "exprs/agg/aggregate_state_allocator.h"
 #include "exprs/agg/avg.h"
-#include "exprs/agg/spark_avg.h"
 #include "exprs/agg/sum.h"
 #include "exprs/function_context.h"
 #include "gen_cpp/Data_types.h"
@@ -833,13 +832,7 @@ struct TFusedMultiDistinctFunction final
             } else if constexpr (lt_is_decimal<LT>) {
                 static_assert(lt_is_decimal128<AvgLT> || lt_is_decimal256<AvgLT>,
                               "Result type of avg on decimal32/64/128/256 is decimal 128 or 256");
-                // Divide once at the scale declared by the consumer of the "avg" struct field. For the
-                // regular avg aggregate that scale equals decimal_div_integer's target scale, so the
-                // result is unchanged; for spark_avg it is min(arg_scale + 4, 38), which avoids the
-                // double rounding of a separate round/cast.
-                const int arg_scale = ctx->get_arg_type(0)->scale;
-                const int result_scale = avg_data_column->scale();
-                avg = spark_avg_divide<AvgCppType>(AvgCppType(sum), count, arg_scale, result_scale);
+                avg = decimal_div_integer<AvgCppType>(AvgCppType(sum), AvgCppType(count), ctx->get_arg_type(0)->scale);
             } else {
                 DCHECK(false) << "Invalid LogicalTypes for avg function";
             }

@@ -110,6 +110,9 @@ public class SparkFunctionSemanticsTest extends SparkTestBase {
     @Test
     public void testSplitPartBoundaries() throws Exception {
         analyzeFail("select split_part(ta, ',', 0) from tall", "part number 0");
+        // a part number computed per row is not rejected: the backend returns NULL for a row whose part is 0
+        // rather than failing the whole query, since an unselected CASE/IF branch would fail with it
+        assertPlanContains("select split_part(ta, ',', tc) from tall", "spark_split_part");
         // NULL arguments and an empty delimiter are handled by the backend function: Spark returns NULL for a
         // NULL argument and does not split on an empty delimiter, while StarRocks returns an empty string
         assertPlanContains("select split_part(ta, ',', 2) from tall", "spark_split_part");

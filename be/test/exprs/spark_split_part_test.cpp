@@ -24,16 +24,10 @@
 #include "column/column_helper.h"
 #include "exprs/function_context.h"
 #include "exprs/string_functions.h"
-#include "runtime/exception.h"
 
 namespace starrocks {
 
 namespace {
-
-// Spark 3.5.2's rendered INVALID_INDEX_OF_ZERO message (ElementAt rejects part 0).
-constexpr char kSparkIndexZeroError[] =
-        "[INVALID_INDEX_OF_ZERO] The index 0 is invalid. An index shall be either < 0 or > 0 "
-        "(the first element has index 1). SQLSTATE: 22003";
 
 ColumnPtr make_varchar_column(const std::vector<std::string>& values, const std::vector<bool>& nulls = {}) {
     ColumnBuilder<TYPE_VARCHAR> builder(static_cast<int32_t>(values.size()));
@@ -176,33 +170,33 @@ TEST_F(SparkSplitPartTest, negativePartUsesForwardSplit) {
     assert_row(result, 3, "");
 }
 
-TEST_F(SparkSplitPartTest, partZeroFromColumnThrows) {
+TEST_F(SparkSplitPartTest, partZeroFromColumnReturnsNull) {
+    // Spark raises INVALID_INDEX_OF_ZERO per row. Vectorized evaluation has no way to skip an unselected
+    // CASE/IF branch, so the backend returns NULL for a 0 part number instead of failing the whole query;
+    // the frontend rejects a constant 0 at analysis time. See the Spark dialect documentation.
     Columns columns;
     columns.emplace_back(make_varchar_column({"a,b", "a,b", "a,b"}));
     columns.emplace_back(make_varchar_column({",", ",", ","}));
     columns.emplace_back(make_int_column({1, 0, -1}));
 
-    try {
-        (void)StringFunctions::spark_split_part(_ctx.get(), columns);
-        FAIL() << "expected a RuntimeException for a part number of 0";
-    } catch (const RuntimeException& e) {
-        ASSERT_STREQ(kSparkIndexZeroError, e.what());
-    }
+    auto result = StringFunctions::spark_split_part(_ctx.get(), columns).value();
+
+    assert_row(result, 0, "a");
+    assert_null_row(result, 1);
+    assert_row(result, 2, "b");
 }
 
-TEST_F(SparkSplitPartTest, constantPartZeroThrows) {
-    // The FE rejects a constant 0 before execution; the BE function is still defensive about it.
+TEST_F(SparkSplitPartTest, constantPartZeroReturnsNull) {
+    // The FE rejects a constant 0 before execution; the BE function stays defensive and returns NULL.
     Columns columns;
     columns.emplace_back(ColumnHelper::create_const_column<TYPE_VARCHAR>(Slice("a,b"), 1));
     columns.emplace_back(ColumnHelper::create_const_column<TYPE_VARCHAR>(Slice(","), 1));
     columns.emplace_back(ColumnHelper::create_const_column<TYPE_INT>(0, 1));
 
-    try {
-        (void)StringFunctions::spark_split_part(_ctx.get(), columns);
-        FAIL() << "expected a RuntimeException for a part number of 0";
-    } catch (const RuntimeException& e) {
-        ASSERT_STREQ(kSparkIndexZeroError, e.what());
-    }
+    auto result = StringFunctions::spark_split_part(_ctx.get(), columns).value();
+
+    ASSERT_TRUE(result->is_constant());
+    ASSERT_TRUE(result->only_null());
 }
 
 TEST_F(SparkSplitPartTest, constantArgumentsStayConstant) {

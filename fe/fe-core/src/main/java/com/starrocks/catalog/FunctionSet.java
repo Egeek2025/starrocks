@@ -407,6 +407,8 @@ public class FunctionSet {
     public static final String SPARK_AVG = "spark_avg";
     // Spark sum(DECIMAL) aggregate: returns DECIMAL(min(p + 10, 38), s) and NULL on overflow.
     public static final String SPARK_SUM = "spark_sum";
+    // Spark percentile_approx aggregate: Spark's own Greenwald-Khanna summary, result keeps the child type.
+    public static final String SPARK_PERCENTILE_APPROX = "spark_percentile_approx";
     // Spark to_char/to_varchar on a number: formats with the DECIMAL's own precision and scale.
     public static final String SPARK_TO_CHAR = "spark_to_char";
     public static final String ARRAY_CONCAT = "array_concat";
@@ -1342,6 +1344,23 @@ public class FunctionSet {
                     Lists.newArrayList(type), DecimalType.DECIMAL128, VarbinaryType.VARBINARY,
                     false, true, false));
         }
+
+        // Spark percentile_approx keeps the child type, so the child is a wildcard and the concrete argument
+        // and return types are filled in by FunctionAnalyzer once the actual child type is known. The result
+        // is NULL when the percentage array is empty or when the group has no value, and DISTINCT is left to
+        // the aggregate node of the plan.
+        addBuiltin(AggregateFunction.createBuiltin(SPARK_PERCENTILE_APPROX,
+                Lists.newArrayList(AnyElementType.ANY_ELEMENT, FloatType.DOUBLE), AnyElementType.ANY_ELEMENT,
+                VarbinaryType.VARBINARY, false, false, false));
+        addBuiltin(AggregateFunction.createBuiltin(SPARK_PERCENTILE_APPROX,
+                Lists.newArrayList(AnyElementType.ANY_ELEMENT, new ArrayType(FloatType.DOUBLE)),
+                AnyArrayType.ANY_ARRAY, VarbinaryType.VARBINARY, false, false, false));
+        addBuiltin(AggregateFunction.createBuiltin(SPARK_PERCENTILE_APPROX,
+                Lists.newArrayList(AnyElementType.ANY_ELEMENT, FloatType.DOUBLE, IntegerType.BIGINT),
+                AnyElementType.ANY_ELEMENT, VarbinaryType.VARBINARY, false, false, false));
+        addBuiltin(AggregateFunction.createBuiltin(SPARK_PERCENTILE_APPROX,
+                Lists.newArrayList(AnyElementType.ANY_ELEMENT, new ArrayType(FloatType.DOUBLE),
+                        IntegerType.BIGINT), AnyArrayType.ANY_ARRAY, VarbinaryType.VARBINARY, false, false, false));
 
         addBuiltin(AggregateFunction.createBuiltin(GROUP_CONCAT,
                 Lists.newArrayList(AnyElementType.ANY_ELEMENT), VarcharType.VARCHAR, AnyStructType.ANY_STRUCT, true,

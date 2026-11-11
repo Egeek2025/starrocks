@@ -1542,7 +1542,7 @@ vectorized_functions = [
 
     # Spark dialect alignment (B plan, see handbook/plans/active/2026-11-09-spark-function-alignment-execution.md).
     # The original functions stay registered and keep the StarRocks semantics; the FE maps a call to these names
-    # only when the statement runs in the Spark dialect. 400010-400051 are inside the 400000-409999 block.
+    # only when the statement runs in the Spark dialect. 400010-400053 are inside the 400000-409999 block.
     [400010, 'spark_split_part', True, False, 'VARCHAR', ['VARCHAR', 'VARCHAR', 'INT'],
      'StringFunctions::spark_split_part'],
     [400011, 'spark_ceil', True, False, 'DECIMAL128', ['DECIMAL128'], 'MathFunctions::spark_ceil'],
@@ -1605,4 +1605,10 @@ vectorized_functions = [
      'SparkStringFunctions::string_to_bigint'],
     [400051, 'spark_string_to_bigint_ansi', True, False, 'BIGINT', ['VARCHAR'],
      'SparkStringFunctions::string_to_bigint_ansi'],
+    # TINYINT/SMALLINT only need an ANSI variant: the lenient form reuses spark_string_to_int and lets the
+    # enclosing TINYINT/SMALLINT cast return NULL out of range, while the ANSI form has to raise the error.
+    [400052, 'spark_string_to_tinyint_ansi', True, False, 'TINYINT', ['VARCHAR'],
+     'SparkStringFunctions::string_to_tinyint_ansi'],
+    [400053, 'spark_string_to_smallint_ansi', True, False, 'SMALLINT', ['VARCHAR'],
+     'SparkStringFunctions::string_to_smallint_ansi'],
 ]

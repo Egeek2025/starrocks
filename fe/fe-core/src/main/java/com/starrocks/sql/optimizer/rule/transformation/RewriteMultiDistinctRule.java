@@ -68,6 +68,14 @@ public class RewriteMultiDistinctRule extends TransformationRule {
             return true;
         }
 
+        // The Spark aggregates keep Spark semantics, so they cannot become multi_distinct_* functions and the
+        // two stage aggregate rule refuses them: the DISTINCT marker would survive into a single phase
+        // aggregate whose backend implementation ignores it. The CTE rewriter removes DISTINCT into an
+        // explicit deduplication aggregation instead.
+        if (containsSparkDistinctAggregate(agg)) {
+            return true;
+        }
+
         // if have multiple distinct functions and their distinct input cols are not exactly same
         Optional<List<ColumnRefOperator>> distinctCols = Utils.extractCommonDistinctCols(agg.getAggregations().values());
         if (distinctCols.isEmpty()) {
@@ -97,6 +105,16 @@ public class RewriteMultiDistinctRule extends TransformationRule {
             MultiDistinctByMultiFuncRewriter rewriter = new MultiDistinctByMultiFuncRewriter();
             return rewriter.transformImpl(input, context);
         }
+    }
+
+    static boolean isSparkDistinctAggregate(CallOperator call) {
+        return call.isDistinct() && (FunctionSet.SPARK_SUM.equalsIgnoreCase(call.getFnName())
+                || FunctionSet.SPARK_AVG.equalsIgnoreCase(call.getFnName()));
+    }
+
+    private static boolean containsSparkDistinctAggregate(LogicalAggregationOperator agg) {
+        return agg.getAggregations().values().stream()
+                .anyMatch(RewriteMultiDistinctRule::isSparkDistinctAggregate);
     }
 
     private boolean isComplexConstantCountDistinct(OptExpression input) {
@@ -137,6 +155,17 @@ public class RewriteMultiDistinctRule extends TransformationRule {
         LogicalAggregationOperator agg = (LogicalAggregationOperator) input.getOp();
         List<CallOperator> distinctAggOperatorList = agg.getAggregations().values().stream()
                 .filter(CallOperator::isDistinct).collect(Collectors.toList());
+
+        // Spark distinct aggregates have to go through the CTE rewriter regardless of the one tablet shortcuts,
+        // because the multi function rewriter has no fused equivalent for them.
+        if (containsSparkDistinctAggregate(agg)) {
+            if (!context.getSessionVariable().isCboCteReuse()) {
+                throw new StarRocksPlannerException(ErrorType.USER_ERROR,
+                        "%s is unsupported when cbo_cte_reuse is disabled", distinctAggOperatorList);
+            }
+            return true;
+        }
+
         boolean hasMultiColumns = distinctAggOperatorList.stream().anyMatch(f -> f.getColumnRefs().size() > 1);
         // exist multiple distinct columns should enable cte use
         if (hasMultiColumns) {

@@ -293,6 +293,24 @@ TEST_F(SparkDateFunctionsTest, formatLettersAndLiterals) {
     expect_format(monday, "SSSS", "0123");
 }
 
+TEST_F(SparkDateFunctionsTest, yearRunDigitsFollowSpark) {
+    // SimpleDateFormat: `yy` is the two-digit year, every other `y` count renders exactly that
+    // many digits with zero padding rather than truncating or widening to four digits.
+    const TimestampValue year_2024 = TimestampValue::create(2024, 2, 29, 0, 0, 0);
+    const TimestampValue year_999 = TimestampValue::create(999, 1, 1, 0, 0, 0);
+    expect_format(year_2024, "yyyyy", "02024");
+    expect_format(year_2024, "yy", "24");
+    expect_format(year_999, "y", "999");
+    expect_format(year_999, "yyy", "999");
+    expect_format(year_999, "yyyy", "0999");
+    expect_format(year_999, "yyyyyy", "000999");
+
+    // Parsing consumes the run of digits and resolves the same years.
+    expect_timestamp("00999-02-03", "yyyyy-MM-dd", TimestampValue::create(999, 2, 3, 0, 0, 0));
+    expect_timestamp("000999-02-03", "yyyyyy-MM-dd", TimestampValue::create(999, 2, 3, 0, 0, 0));
+    expect_date("999-02-03", "yyy-MM-dd", DateValue::create(999, 2, 3));
+}
+
 TEST_F(SparkDateFunctionsTest, constantZoneFreePatternFormatsColumnRows) {
     // A constant pattern without z/Z/X must not depend on any timezone lookup, and formatting
     // several rows reuses one output buffer.
@@ -435,6 +453,29 @@ TEST_F(SparkDateFunctionsTest, toDateLegacyParsing) {
     expect_date("00-01-01", "yy-MM-dd", DateValue::create(2000, 1, 1));
 }
 
+// The review (I7) dates. A calendar resolves the time from the explicit year and day of month, so a week,
+// day-of-year or day-of-week-in-month letter that accompanies `MM-dd` is only validated against that date
+// (Spark 3.5.2 LEGACY; simpleDateFormat with lenient=false). A pattern that names only the week-year `Y`
+// builds the date from the week fields and ignores the month and day of month entirely.
+TEST_F(SparkDateFunctionsTest, explicitDayOfMonthWinsOverWeekAndDayOfYearFields) {
+    expect_date("2024-02-29 09", "yyyy-MM-dd w", DateValue::create(2024, 2, 29));
+    expect_date("2024-02-29 5", "yyyy-MM-dd W", DateValue::create(2024, 2, 29));
+    expect_date("2024-02-29 5", "yyyy-MM-dd F", DateValue::create(2024, 2, 29));
+    expect_date("2024-02-29 060", "yyyy-MM-dd DDD", DateValue::create(2024, 2, 29));
+    expect_timestamp("2024-02-29 13:45:56 09", "yyyy-MM-dd HH:mm:ss w",
+                     TimestampValue::create(2024, 2, 29, 13, 45, 56));
+
+    // The remaining letters still reject a value that contradicts the explicit date.
+    expect_date_null("2024-02-29 08", "yyyy-MM-dd w");
+    expect_date_null("2024-02-29 200", "yyyy-MM-dd DDD");
+    expect_date_null("2024-02-29 2", "yyyy-MM-dd u");
+    expect_date_null("2024-02-29 09 5", "yyyy-MM-dd w u");
+
+    // `Y` without `y`: the date is the start of week 1 of the week-year, whatever month and day say.
+    expect_date("2023-12-31", "Y-MM-dd", DateValue::create(2023, 1, 1));
+    expect_date("2024-02-29", "Y-MM-dd", DateValue::create(2023, 12, 31));
+}
+
 TEST_F(SparkDateFunctionsTest, toTimestampLegacyParsing) {
     expect_timestamp("2026-01-05 13:00:00", "yyyy-MM-dd HH:mm:ss", TimestampValue::create(2026, 1, 5, 13, 0, 0));
     expect_timestamp("2026-01-05", "yyyy-MM-dd", TimestampValue::create(2026, 1, 5, 0, 0, 0));
@@ -457,6 +498,28 @@ TEST_F(SparkDateFunctionsTest, toTimestampLegacyParsing) {
                      TimestampValue::create(2026, 1, 5, 13, 0, 0));
     expect_timestamp("2026-01-05T05:00:00Z", "yyyy-MM-dd'T'HH:mm:ssXXX",
                      TimestampValue::create(2026, 1, 5, 13, 0, 0));
+}
+
+// The review (I2/I3) expressions. Spark 3.5.2 with timeParserPolicy=LEGACY parses an explicit pattern with
+// SimpleDateFormat, which needs every field of the pattern and a year >= 1, so these inputs are NULL; a
+// pre-1970 timestamp is a negative epoch second count. MySQL's str_to_date accepts the first four inputs and
+// clamps the pre-1970 one to 0, which is why the FE rewrite must not use it for parsing.
+TEST_F(SparkDateFunctionsTest, parsingRejectsIncompleteInputAndKeepsNegativeEpoch) {
+    expect_timestamp_null("2024-01-05", "yyyy-MM-dd HH:mm:ss");
+    expect_unix_null("2024-01-05", "yyyy-MM-dd HH:mm:ss");
+    expect_date_null("2024-01-05 xx", "yyyy-MM-dd HH");
+    expect_timestamp_null("2024-01-5 10:00", "yyyy-MM-dd HH:mm:ss");
+    expect_date_null("0000-01-05", "yyyy-MM-dd");
+    // SimpleDateFormat is lenient about the number of digits, but it still consumes the whole pattern, and
+    // trailing text after the last field is allowed.
+    expect_date("2026-1-5", "yyyy-MM-dd", DateValue::create(2026, 1, 5));
+    expect_timestamp("2024-01-05 10:00:00 trailing", "yyyy-MM-dd HH:mm:ss",
+                     TimestampValue::create(2024, 1, 5, 10, 0, 0));
+    // The empty pattern consumes no character, which SimpleDateFormat rejects as unparseable.
+    expect_date_null("", "");
+
+    expect_unix("1969-12-31 23:59:00", "yyyy-MM-dd HH:mm:ss", -28860);
+    expect_unix("1900-01-01 00:00:00", "yyyy-MM-dd HH:mm:ss", -2209017943);
 }
 
 TEST_F(SparkDateFunctionsTest, monthsBetweenSparkReferenceValues) {

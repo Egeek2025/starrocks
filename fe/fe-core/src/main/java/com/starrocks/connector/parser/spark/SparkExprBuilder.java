@@ -696,21 +696,16 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         Type targetType = toType(ctx.dataType());
         Expr value = expr(ctx.expression());
         boolean tryCast = ctx.name.getType() == SparkSqlBaseLexer.TRY_CAST;
-        if (value instanceof StringLiteral
-                && (targetType.getPrimitiveType() == PrimitiveType.INT
-                || targetType.getPrimitiveType() == PrimitiveType.BIGINT)) {
+        if (value instanceof StringLiteral && isSparkStringParsedIntegral(targetType.getPrimitiveType())) {
             // TRY_CAST always parses the strict integer form, while CAST parses the lenient form in non ANSI mode
             // and the strict form in ANSI mode; a parse failure is an error only for CAST in ANSI mode.
             return foldStringCast(((StringLiteral) value).getValue(), targetType, ansiEnabled || tryCast,
                     ansiEnabled && !tryCast, pos(ctx));
         }
-        if (!tryCast && !(value instanceof LiteralExpr)
-                && (targetType.getPrimitiveType() == PrimitiveType.INT
-                || targetType.getPrimitiveType() == PrimitiveType.BIGINT)) {
+        if (!tryCast && !(value instanceof LiteralExpr) && isSparkStringParsedIntegral(targetType.getPrimitiveType())) {
             // A non-constant source needs the Spark parser at runtime: the source type is not known until analysis,
             // so the call is only marked here and rewritten by SparkFunctionRewriter once the types are known.
-            String marker = targetType.getPrimitiveType() == PrimitiveType.INT
-                    ? "spark_cast_int_source" : "spark_cast_bigint_source";
+            String marker = castSourceMarker(targetType.getPrimitiveType());
             FunctionCallExpr source = new FunctionCallExpr(marker, Lists.newArrayList(value), pos(ctx));
             source.setSparkDialect(true);
             return new CastExpr(new TypeDef(targetType), source, pos(ctx));
@@ -724,7 +719,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
      * In ANSI mode, and for TRY_CAST in either mode, only the strict integer form is accepted; the lenient form
      * ({@code '1.5'}) is malformed there. An invalid or out-of-range string gives NULL, or an error when
      * {@code raiseOnFailure} is set. Only the constant form is folded; a non-constant source is rewritten at
-     * analysis time to one of the {@code spark_string_to_int/bigint} functions, see {@link #visitCast}.
+     * analysis time to one of the {@code spark_string_to_*} functions, see {@link #visitCast}.
      */
     private ParseNode foldStringCast(String value, Type targetType, boolean strictFormat, boolean raiseOnFailure,
                                      NodePosition pos) {
@@ -763,10 +758,26 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         if (negative) {
             number = number.negate();
         }
-        BigInteger min = targetType.getPrimitiveType() == PrimitiveType.INT
-                ? BigInteger.valueOf(Integer.MIN_VALUE) : BigInteger.valueOf(Long.MIN_VALUE);
-        BigInteger max = targetType.getPrimitiveType() == PrimitiveType.INT
-                ? BigInteger.valueOf(Integer.MAX_VALUE) : BigInteger.valueOf(Long.MAX_VALUE);
+        BigInteger min;
+        BigInteger max;
+        switch (targetType.getPrimitiveType()) {
+            case TINYINT:
+                min = BigInteger.valueOf(Byte.MIN_VALUE);
+                max = BigInteger.valueOf(Byte.MAX_VALUE);
+                break;
+            case SMALLINT:
+                min = BigInteger.valueOf(Short.MIN_VALUE);
+                max = BigInteger.valueOf(Short.MAX_VALUE);
+                break;
+            case INT:
+                min = BigInteger.valueOf(Integer.MIN_VALUE);
+                max = BigInteger.valueOf(Integer.MAX_VALUE);
+                break;
+            default:
+                min = BigInteger.valueOf(Long.MIN_VALUE);
+                max = BigInteger.valueOf(Long.MAX_VALUE);
+                break;
+        }
         if (number.compareTo(min) < 0 || number.compareTo(max) > 0) {
             if (raiseOnFailure) {
                 throw new SemanticException("Spark ANSI mode: value '" + value + "' is out of range for CAST AS "
@@ -775,6 +786,26 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             return new NullLiteral(pos);
         }
         return new IntLiteral(number.longValue(), targetType);
+    }
+
+    /** The integer targets whose string form Spark parses with UTF8String.toInt/toLong/toByte/toShort. */
+    private static boolean isSparkStringParsedIntegral(PrimitiveType type) {
+        return type == PrimitiveType.TINYINT || type == PrimitiveType.SMALLINT
+                || type == PrimitiveType.INT || type == PrimitiveType.BIGINT;
+    }
+
+    /** The parse time marker of an unanalyzable {@code CAST(source AS TINYINT/SMALLINT/INT/BIGINT)}. */
+    private static String castSourceMarker(PrimitiveType type) {
+        switch (type) {
+            case TINYINT:
+                return "spark_cast_tinyint_source";
+            case SMALLINT:
+                return "spark_cast_smallint_source";
+            case INT:
+                return "spark_cast_int_source";
+            default:
+                return "spark_cast_bigint_source";
+        }
     }
 
     private ParseNode invalidStringCast(String value, Type targetType, boolean raiseOnFailure, NodePosition pos) {

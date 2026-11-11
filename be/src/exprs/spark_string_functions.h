@@ -20,7 +20,8 @@
 
 namespace starrocks {
 
-// Spark dialect CAST(VARCHAR AS INT/BIGINT). Spark 3.5.2 parses the string with UTF8String.toInt/toLong:
+// Spark dialect CAST(VARCHAR AS TINYINT/SMALLINT/INT/BIGINT). Spark 3.5.2 parses the string with
+// UTF8String.toByte/toShort/toInt/toLong:
 // leading and trailing whitespace/ISO-control bytes are trimmed, one optional sign is accepted, scientific
 // notation is rejected, and a single fractional part is either truncated towards zero (CAST in non ANSI mode)
 // or rejected (CAST in ANSI mode and TRY_CAST). An invalid or out-of-range string is NULL in the lenient forms
@@ -36,6 +37,12 @@ public:
     static StatusOr<ColumnPtr> string_to_bigint(FunctionContext* context, const Columns& columns);
     // spark_string_to_bigint_ansi(VARCHAR) -> BIGINT, strict: an error on invalid input.
     static StatusOr<ColumnPtr> string_to_bigint_ansi(FunctionContext* context, const Columns& columns);
+    // The TINYINT/SMALLINT ANSI forms differ from string_to_int_ansi in the range check: the value has to fit the
+    // target type, because the enclosing TINYINT/SMALLINT cast would return NULL instead of raising an error.
+    // spark_string_to_tinyint_ansi(VARCHAR) -> TINYINT, strict: an error on invalid or out-of-range input.
+    static StatusOr<ColumnPtr> string_to_tinyint_ansi(FunctionContext* context, const Columns& columns);
+    // spark_string_to_smallint_ansi(VARCHAR) -> SMALLINT, strict: an error on invalid or out-of-range input.
+    static StatusOr<ColumnPtr> string_to_smallint_ansi(FunctionContext* context, const Columns& columns);
 };
 
 } // namespace starrocks

@@ -23,9 +23,9 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * Pins the rewritten text of the Spark date format and number format functions. A constant pattern of exactly
- * equivalent letters keeps the MySQL % format (for partition pruning); every other pattern is rewritten to a
- * spark_* backend function.
+ * Pins the rewritten text of the Spark date format and number format functions. A constant formatting pattern of
+ * exactly equivalent letters keeps the MySQL % format (for partition pruning); every other formatting pattern and
+ * every parsing pattern is rewritten to a spark_* backend function.
  */
 public class SparkDateTimeFormatAlignmentTest extends SparkTestBase {
     @BeforeAll
@@ -74,16 +74,87 @@ public class SparkDateTimeFormatAlignmentTest extends SparkTestBase {
     }
 
     @Test
+    public void testDateFormatNonStandardYearRunUsesSparkFunction() {
+        // MySQL %Y always renders four digits, while Spark renders a year run of any other length with exactly
+        // that many digits: 'yyyyy' of 2024 is 02024, 'yyy' of 999 is 999 and 'yyyyyy' of 999 is 000999, so only
+        // 'yy' and 'yyyy' can keep the MySQL format
+        Assertions.assertEquals(
+                "spark_date_format(CAST(th AS DATETIME), 'yyyyy')",
+                rewritten("select date_format(th, 'yyyyy') from tall"));
+        Assertions.assertEquals(
+                "spark_date_format(CAST(th AS DATETIME), 'yyyyyy')",
+                rewritten("select date_format(th, 'yyyyyy') from tall"));
+        Assertions.assertEquals(
+                "spark_date_format(CAST(th AS DATETIME), 'yyy')",
+                rewritten("select date_format(th, 'yyy') from tall"));
+        // a single y is not %Y either: %Y would left-pad year 999 to 0999 while Spark prints 999
+        Assertions.assertEquals(
+                "spark_date_format(CAST(th AS DATETIME), 'y')",
+                rewritten("select date_format(th, 'y') from tall"));
+        // controls: the two exactly equivalent year runs still keep the MySQL format for partition pruning
+        Assertions.assertEquals(
+                "date_format(th, '%Y')",
+                rewritten("select date_format(th, 'yyyy') from tall"));
+        Assertions.assertEquals(
+                "date_format(th, '%y')",
+                rewritten("select date_format(th, 'yy') from tall"));
+    }
+
+    @Test
+    public void testParsingAlwaysUsesTheSparkBackend() {
+        // Under timeParserPolicy=LEGACY Spark parses an explicit pattern with SimpleDateFormat, which needs the
+        // value to supply every field of the pattern and rejects year 0, so these five expressions are NULL in
+        // Spark. MySQL's str_to_date tolerates the shorter value, accepts year 0 and clamps a pre-1970 instant to
+        // 0, so no pattern is safe for the % translation. The results are pinned by
+        // be/test/exprs/spark_date_functions_test.cpp.
+        Assertions.assertEquals(
+                "spark_to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss')",
+                rewritten("select to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss') from tall"));
+        Assertions.assertEquals(
+                "spark_unix_timestamp(ta, 'yyyy-MM-dd HH:mm:ss')",
+                rewritten("select unix_timestamp(ta, 'yyyy-MM-dd HH:mm:ss') from tall"));
+        Assertions.assertEquals(
+                "spark_to_date(ta, 'yyyy-MM-dd HH')",
+                rewritten("select to_date(ta, 'yyyy-MM-dd HH') from tall"));
+        Assertions.assertEquals(
+                "spark_to_date(ta, 'yyyy-MM-dd')",
+                rewritten("select to_date(ta, 'yyyy-MM-dd') from tall"));
+        Assertions.assertEquals(
+                "spark_to_timestamp(ta, 'yyyy-MM-dd')",
+                rewritten("select try_to_timestamp(ta, 'yyyy-MM-dd') from tall"));
+        Assertions.assertEquals(
+                "spark_unix_timestamp(ta, 'yyyy-MM-dd')",
+                rewritten("select to_unix_timestamp(ta, 'yyyy-MM-dd') from tall"));
+    }
+
+    @Test
+    public void testToTimestampNonStandardYearRunUsesSparkFunction() {
+        // the same holds for parsing, whatever the year run length is
+        Assertions.assertEquals(
+                "spark_to_timestamp(ta, 'yyyyy-MM-dd')",
+                rewritten("select to_timestamp(ta, 'yyyyy-MM-dd') from tall"));
+        Assertions.assertEquals(
+                "spark_to_timestamp(ta, 'yyyyyy-MM-dd')",
+                rewritten("select to_timestamp(ta, 'yyyyyy-MM-dd') from tall"));
+        Assertions.assertEquals(
+                "spark_to_timestamp(ta, 'yyy-MM-dd')",
+                rewritten("select to_timestamp(ta, 'yyy-MM-dd') from tall"));
+        Assertions.assertEquals(
+                "spark_to_timestamp(ta, 'yyyy-MM-dd')",
+                rewritten("select to_timestamp(ta, 'yyyy-MM-dd') from tall"));
+    }
+
+    @Test
     public void testToDateTwoArgumentUsesSparkFunction() {
         // mm is the minute in Spark, and the missing month defaults to January; MySQL str_to_date returns NULL,
         // so this pattern needs the backend parser
         Assertions.assertEquals(
                 "spark_to_date(ta, 'yyyy-mm-dd')",
                 rewritten("select to_date(ta, 'yyyy-mm-dd') from tall"));
-        // a complete date pattern is exactly equivalent and keeps str_to_date; the DATE result cast is implicit,
-        // so it does not show in the text
+        // even a complete date pattern needs the Spark parser, because str_to_date tolerates a value that does
+        // not supply every field and accepts year 0, where Spark returns NULL
         Assertions.assertEquals(
-                "str_to_date(ta, '%Y-%m-%d')",
+                "spark_to_date(ta, 'yyyy-MM-dd')",
                 rewritten("select to_date(ta, 'yyyy-MM-dd') from tall"));
         // a non-constant pattern is accepted
         Assertions.assertEquals(
@@ -116,7 +187,7 @@ public class SparkDateTimeFormatAlignmentTest extends SparkTestBase {
                 "spark_to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss.SSSSSS')",
                 rewritten("select to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss.SSSSSS') from tall"));
         Assertions.assertEquals(
-                "str_to_date(ta, '%Y-%m-%d %H:%i:%s')",
+                "spark_to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss')",
                 rewritten("select to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss') from tall"));
         Assertions.assertEquals(
                 "spark_to_timestamp(ta, ta)",
@@ -129,7 +200,7 @@ public class SparkDateTimeFormatAlignmentTest extends SparkTestBase {
                 "spark_unix_timestamp(ta, ta)",
                 rewritten("select unix_timestamp(ta, ta) from tall"));
         Assertions.assertEquals(
-                "unix_timestamp(ta, '%Y-%m-%d')",
+                "spark_unix_timestamp(ta, 'yyyy-MM-dd')",
                 rewritten("select to_unix_timestamp(ta, 'yyyy-MM-dd') from tall"));
     }
 

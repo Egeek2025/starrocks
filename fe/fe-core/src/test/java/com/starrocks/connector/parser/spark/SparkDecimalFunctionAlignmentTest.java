@@ -203,7 +203,7 @@ public class SparkDecimalFunctionAlignmentTest extends SparkTestBase {
     }
 
     @Test
-    public void testCeilFloorDoubleUsesSparkVariantIntegerKeepsStarRocksName() {
+    public void testCeilFloorDoubleUsesSparkVariantAndIntegerKeepsExactValue() {
         // D1: a DOUBLE argument is renamed to the spark_* variant, which turns a NaN into 0 and saturates an
         // out of range value to the INTEGER boundary like Spark; the result type stays BIGINT
         FunctionCallExpr ceilDouble = call("select ceil(cast(v1 as double)) from t0");
@@ -214,10 +214,14 @@ public class SparkDecimalFunctionAlignmentTest extends SparkTestBase {
         Assertions.assertEquals("spark_floor_double", floorDouble.getFunctionName());
         Assertions.assertEquals(IntegerType.BIGINT, floorDouble.getType());
 
-        // an integer argument has no NaN, the two engines agree on the value and the name is kept
+        // An integral argument is widened to BIGINT and returned unchanged. Neither the StarRocks function nor the
+        // DOUBLE variant may run: both take the DOUBLE path, which rounds a value above 2^53 and overflows at the
+        // BIGINT boundary. The call node is kept, so the value is an identity coalesce of the BIGINT cast.
         FunctionCallExpr ceilInteger = call("select ceil(v1) from t0");
-        Assertions.assertEquals("ceil", ceilInteger.getFunctionName());
+        Assertions.assertEquals("coalesce", ceilInteger.getFunctionName());
         Assertions.assertEquals(IntegerType.BIGINT, ceilInteger.getType());
+        Assertions.assertEquals(IntegerType.BIGINT, ceilInteger.getChild(0).getType());
+        Assertions.assertEquals("coalesce", call("select floor(v1) from t0").getFunctionName());
     }
 
     @Test

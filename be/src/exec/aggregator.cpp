@@ -45,7 +45,11 @@ namespace starrocks {
 static const std::unordered_set<std::string> ALWAYS_NULLABLE_RESULT_AGG_FUNCS = {
         "variance_samp", "var_samp", "stddev_samp", "covar_samp", "corr", "max_by_v2", "min_by_v2",
         // Spark avg/sum(DECIMAL) can return NULL on overflow even when the input is non-nullable.
-        "spark_avg", "spark_sum"};
+        "spark_avg", "spark_sum",
+        // Spark percentile_approx(DECIMAL) returns NULL when the percentile does not fit the argument
+        // precision; like avg/sum this is only observable through the nullable wrapper, which the
+        // non-nullable fast path would otherwise skip for a NOT NULL input.
+        "spark_percentile_approx"};
 
 static const std::string FUNCTION_COUNT = "count";
 

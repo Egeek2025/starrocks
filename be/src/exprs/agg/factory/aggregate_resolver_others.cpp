@@ -34,6 +34,27 @@ struct PercentileDiscDispatcher {
     }
 };
 
+struct SparkPercentileApproxDispatcher {
+    template <LogicalType lt>
+    void operator()(AggregateFuncResolver* resolver) {
+        if constexpr (lt == TYPE_TINYINT || lt == TYPE_SMALLINT || lt == TYPE_INT || lt == TYPE_BIGINT ||
+                      lt == TYPE_FLOAT || lt == TYPE_DOUBLE || lt == TYPE_DECIMAL32 || lt == TYPE_DECIMAL64 ||
+                      lt == TYPE_DECIMAL128 || lt == TYPE_DATE || lt == TYPE_DATETIME) {
+            // Result: the argument type for a scalar percentage, ARRAY<argument type> for an array one.
+            // The null predicate is type aware: a scalar DECIMAL result that overflows the argument
+            // precision is NULL, exactly like Spark's cast of the percentile value.
+            resolver->add_aggregate_mapping_variadic<lt, lt, SparkPercentileApproxState, AggregateFunctionPtr,
+                                                     SparkPercentileApproxNullPred<lt, false>>(
+                    "spark_percentile_approx", false,
+                    AggregateFactory::MakeSparkPercentileApproxAggregateFunction<lt, false>());
+            resolver->add_aggregate_mapping_variadic<lt, TYPE_ARRAY, SparkPercentileApproxState,
+                                                     AggregateFunctionPtr, SparkPercentileApproxNullPred<lt, true>>(
+                    "spark_percentile_approx", false,
+                    AggregateFactory::MakeSparkPercentileApproxAggregateFunction<lt, true>());
+        }
+    }
+};
+
 struct SparkAvgDispatcher {
     template <LogicalType lt>
     void operator()(AggregateFuncResolver* resolver) {
@@ -76,6 +97,14 @@ void AggregateFuncResolver::register_others() {
             "percentile_approx", false, AggregateFactory::MakePercentileApproxAggregateFunction());
     add_aggregate_mapping_variadic<TYPE_DOUBLE, TYPE_DOUBLE, PercentileApproxState>(
             "percentile_approx", false, AggregateFactory::MakePercentileApproxAggregateFunction());
+
+    // Spark percentile_approx: an exact Greenwald-Khanna (QuantileSummaries) port. The result type is the
+    // argument type, ARRAY<argument type> when the percentage is an array; LARGEINT and DECIMAL256 stay on
+    // the native DOUBLE + t-digest path above (the FE keeps those calls on percentile_approx).
+    for (auto type : {TYPE_TINYINT, TYPE_SMALLINT, TYPE_INT, TYPE_BIGINT, TYPE_FLOAT, TYPE_DOUBLE, TYPE_DECIMAL32,
+                      TYPE_DECIMAL64, TYPE_DECIMAL128, TYPE_DATE, TYPE_DATETIME}) {
+        type_dispatch_all(type, SparkPercentileApproxDispatcher(), this);
+    }
 
     // percentile_approx(expr, ARRAY<DOUBLE>) -> ARRAY<DOUBLE>
     add_aggregate_mapping_variadic<TYPE_BIGINT, TYPE_ARRAY, PercentileApproxState>(

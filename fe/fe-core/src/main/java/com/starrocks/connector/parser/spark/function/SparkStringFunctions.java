@@ -132,7 +132,9 @@ final class SparkStringFunctions {
         }
         // split_part returns NULL when an argument is NULL in Spark, an empty string in StarRocks; an empty
         // delimiter does not split in Spark, and the part number 0 is an error. All of it is row dependent, so the
-        // call runs on the Spark backend function; the call itself has no outer nodes.
+        // call runs on the Spark backend function; the call itself has no outer nodes. A constant 0 is rejected
+        // here, as Spark does; a 0 computed per row returns NULL rather than raising, because expressions are
+        // evaluated over the whole chunk and an error would also fail rows whose CASE/IF branch is not selected.
         register("split_part", c -> {
             if (c.size() != 3) {
                 return null;

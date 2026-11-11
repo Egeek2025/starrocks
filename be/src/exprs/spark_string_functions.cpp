@@ -161,6 +161,41 @@ StatusOr<ColumnPtr> cast_string_to_integral(FunctionContext* context, const Colu
     }
 }
 
+// The ANSI TINYINT/SMALLINT variants parse the same strict form as string_to_int_ansi and then check the target
+// range: an out-of-range value has to raise here, because the enclosing TINYINT/SMALLINT cast would return NULL.
+template <typename T, LogicalType Type>
+StatusOr<ColumnPtr> cast_string_to_narrow_integral_ansi(FunctionContext* context, const Columns& columns,
+                                                        const char* target_type) {
+    static_assert(std::is_same_v<T, int8_t> || std::is_same_v<T, int16_t>);
+    DCHECK_EQ(columns.size(), 1);
+    if (columns.size() != 1) {
+        return Status::InvalidArgument("spark string to integer cast expects exactly one argument");
+    }
+
+    ColumnViewer<TYPE_VARCHAR> viewer(columns[0]);
+    const size_t size = columns[0]->size();
+    const bool all_const = ColumnHelper::is_all_const(columns);
+    ColumnBuilder<Type> builder(size);
+    for (size_t row = 0; row < size; ++row) {
+        if (viewer.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        const Slice value = viewer.value(row);
+        int32_t parsed = 0;
+        if (parse_spark_integral<int32_t>(value, /*allow_decimal=*/false, &parsed) &&
+            parsed >= static_cast<int32_t>(std::numeric_limits<T>::min()) &&
+            parsed <= static_cast<int32_t>(std::numeric_limits<T>::max())) {
+            builder.append(static_cast<T>(parsed));
+        } else {
+            const std::string error = ansi_cast_error(value, target_type);
+            context->set_error(error.c_str());
+            return Status::InvalidArgument(error);
+        }
+    }
+    return builder.build(all_const);
+}
+
 } // namespace
 
 StatusOr<ColumnPtr> SparkStringFunctions::string_to_int(FunctionContext* context, const Columns& columns) {
@@ -181,6 +216,14 @@ StatusOr<ColumnPtr> SparkStringFunctions::string_to_bigint(FunctionContext* cont
 StatusOr<ColumnPtr> SparkStringFunctions::string_to_bigint_ansi(FunctionContext* context, const Columns& columns) {
     return cast_string_to_integral<int64_t>(context, columns, /*allow_decimal=*/false,
                                             /*raise_on_failure=*/true, "BIGINT");
+}
+
+StatusOr<ColumnPtr> SparkStringFunctions::string_to_tinyint_ansi(FunctionContext* context, const Columns& columns) {
+    return cast_string_to_narrow_integral_ansi<int8_t, TYPE_TINYINT>(context, columns, "TINYINT");
+}
+
+StatusOr<ColumnPtr> SparkStringFunctions::string_to_smallint_ansi(FunctionContext* context, const Columns& columns) {
+    return cast_string_to_narrow_integral_ansi<int16_t, TYPE_SMALLINT>(context, columns, "SMALLINT");
 }
 
 } // namespace starrocks

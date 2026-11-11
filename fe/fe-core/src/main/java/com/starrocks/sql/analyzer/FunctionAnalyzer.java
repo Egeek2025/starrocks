@@ -1394,6 +1394,20 @@ public class FunctionAnalyzer {
             ((AggregateFunction) fn).setIsDistinct(
                     fnName.equals(FunctionSet.SPARK_COLLECT_SET) ||
                     (isDistinct && (!isAscOrder.isEmpty() || outputConst)));
+        } else if (fnName.equals(FunctionSet.SPARK_PERCENTILE_APPROX)) {
+            // Spark's percentile_approx keeps the child type, so the builtin is registered with a wildcard child
+            // and the concrete argument and return types are set here, once the child type is known. The
+            // rewriter already cast the percentage to DOUBLE or ARRAY<DOUBLE> and the accuracy to BIGINT, so
+            // this also keeps the argument types the backend expects. An array percentage returns ARRAY<child>.
+            boolean arrayPercentage = argumentTypes[1].isArrayType();
+            Type percentageType = arrayPercentage ? new ArrayType(FloatType.DOUBLE) : FloatType.DOUBLE;
+            Type[] argsTypes = argSize == 3
+                    ? new Type[] {argumentTypes[0], percentageType, IntegerType.BIGINT}
+                    : new Type[] {argumentTypes[0], percentageType};
+            fn = ExprUtils.getBuiltinFunction(fnName, argsTypes, Function.CompareMode.IS_NONSTRICT_SUPERTYPE_OF);
+            fn = fn.copy();
+            fn.setArgsType(argsTypes); // as accepting various types
+            fn.setRetType(arrayPercentage ? new ArrayType(argumentTypes[0]) : argumentTypes[0]);
         } else if (FunctionSet.PERCENTILE_DISC.equals(fnName) || FunctionSet.LC_PERCENTILE_DISC.equals(fnName)) {
             argumentTypes[1] = FloatType.DOUBLE;
             fn = ExprUtils.getBuiltinFunction(fnName, argumentTypes, Function.CompareMode.IS_IDENTICAL);

@@ -32,10 +32,10 @@ namespace starrocks {
 
 namespace {
 
-std::unique_ptr<FunctionContext> make_context() {
+std::unique_ptr<FunctionContext> make_context(LogicalType return_type = TYPE_INT) {
     std::vector<FunctionContext::TypeDesc> arg_types = {TypeDescriptor::from_logical_type(TYPE_VARCHAR)};
     return std::unique_ptr<FunctionContext>(FunctionContext::create_test_context(
-            std::move(arg_types), TypeDescriptor::from_logical_type(TYPE_INT)));
+            std::move(arg_types), TypeDescriptor::from_logical_type(return_type)));
 }
 
 ColumnPtr make_string_column(const std::vector<std::optional<std::string>>& values) {
@@ -79,6 +79,16 @@ void expect_int(const StatusOr<ColumnPtr>& result, const std::vector<std::option
 void expect_bigint(const StatusOr<ColumnPtr>& result, const std::vector<std::optional<int64_t>>& expected) {
     ASSERT_TRUE(result.ok()) << result.status().message();
     expect_rows<int64_t>(result.value(), expected);
+}
+
+void expect_tinyint(const StatusOr<ColumnPtr>& result, const std::vector<std::optional<int8_t>>& expected) {
+    ASSERT_TRUE(result.ok()) << result.status().message();
+    expect_rows<int8_t>(result.value(), expected);
+}
+
+void expect_smallint(const StatusOr<ColumnPtr>& result, const std::vector<std::optional<int16_t>>& expected) {
+    ASSERT_TRUE(result.ok()) << result.status().message();
+    expect_rows<int16_t>(result.value(), expected);
 }
 
 void expect_ansi_error(const StatusOr<ColumnPtr>& result) {
@@ -155,6 +165,63 @@ TEST_F(SparkStringFunctionsTest, ansiBigintAcceptsOnlyTheStrictForm) {
         Columns error_columns;
         error_columns.emplace_back(make_string_column({invalid}));
         expect_ansi_error(SparkStringFunctions::string_to_bigint_ansi(error_ctx.get(), error_columns));
+    }
+}
+
+// ANSI CAST(string AS TINYINT/SMALLINT) parses the strict integer form and then raises when the value does not
+// fit the target type: the enclosing cast would return NULL, while Spark raises CAST_INVALID_INPUT.
+TEST_F(SparkStringFunctionsTest, ansiTinyintAndSmallintCheckTheTargetRange) {
+    {
+        auto ctx = make_context(TYPE_TINYINT);
+        Columns columns;
+        columns.emplace_back(
+                make_string_column({"127", "-128", "0", "\t42\n", "  -12 ", std::nullopt}));
+        expect_tinyint(SparkStringFunctions::string_to_tinyint_ansi(ctx.get(), columns),
+                       {127, -128, 0, 42, -12, std::nullopt});
+    }
+    {
+        auto ctx = make_context(TYPE_SMALLINT);
+        Columns columns;
+        columns.emplace_back(
+                make_string_column({"32767", "-32768", "0", "  -12 ", std::nullopt}));
+        expect_smallint(SparkStringFunctions::string_to_smallint_ansi(ctx.get(), columns),
+                        {32767, -32768, 0, -12, std::nullopt});
+    }
+
+    // Values outside the TINYINT range but inside SMALLINT are only an error for TINYINT.
+    for (const std::string& invalid : {"128", "-129"}) {
+        auto tinyint_ctx = make_context(TYPE_TINYINT);
+        Columns tinyint_columns;
+        tinyint_columns.emplace_back(make_string_column({invalid}));
+        expect_ansi_error(SparkStringFunctions::string_to_tinyint_ansi(tinyint_ctx.get(), tinyint_columns));
+
+        auto smallint_ctx = make_context(TYPE_SMALLINT);
+        Columns smallint_columns;
+        smallint_columns.emplace_back(make_string_column({invalid}));
+        expect_smallint(SparkStringFunctions::string_to_smallint_ansi(smallint_ctx.get(), smallint_columns),
+                        {static_cast<int16_t>(std::stoi(invalid))});
+    }
+    for (const std::string& invalid : {"32768", "-32769"}) {
+        auto tinyint_ctx = make_context(TYPE_TINYINT);
+        Columns tinyint_columns;
+        tinyint_columns.emplace_back(make_string_column({invalid}));
+        expect_ansi_error(SparkStringFunctions::string_to_tinyint_ansi(tinyint_ctx.get(), tinyint_columns));
+
+        auto smallint_ctx = make_context(TYPE_SMALLINT);
+        Columns smallint_columns;
+        smallint_columns.emplace_back(make_string_column({invalid}));
+        expect_ansi_error(SparkStringFunctions::string_to_smallint_ansi(smallint_ctx.get(), smallint_columns));
+    }
+    for (const std::string& invalid : {"1.5", "abc", "", "1e3", "+", "-"}) {
+        auto tinyint_ctx = make_context(TYPE_TINYINT);
+        Columns tinyint_columns;
+        tinyint_columns.emplace_back(make_string_column({invalid}));
+        expect_ansi_error(SparkStringFunctions::string_to_tinyint_ansi(tinyint_ctx.get(), tinyint_columns));
+
+        auto smallint_ctx = make_context(TYPE_SMALLINT);
+        Columns smallint_columns;
+        smallint_columns.emplace_back(make_string_column({invalid}));
+        expect_ansi_error(SparkStringFunctions::string_to_smallint_ansi(smallint_ctx.get(), smallint_columns));
     }
 }
 

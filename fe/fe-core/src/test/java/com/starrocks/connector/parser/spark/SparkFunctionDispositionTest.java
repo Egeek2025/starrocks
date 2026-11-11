@@ -20,9 +20,14 @@ import com.starrocks.connector.parser.spark.function.SparkFunctionCatalog;
 import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
 import com.starrocks.server.GlobalStateMgr;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -30,6 +35,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
@@ -192,6 +198,69 @@ public class SparkFunctionDispositionTest extends SparkTestBase {
         Assertions.assertEquals(shared.size(), mapped + rewrittenCount + rejectedCount + equivalentCount
                         + acceptedCount,
                 "the dispositions do not partition the shared functions");
+    }
+
+    /**
+     * The two artifacts of the classification have to agree: {@code tools/spark-compat/golden/function_status.csv}
+     * is the per function record the plan is audited against, while the sets of
+     * {@link SparkFunctionAlignment} drive the runtime check. A name may not be an accepted difference in one and a
+     * proven equivalence in the other: the upper/lower case mapping disagreement found by the 2026-11-11 code
+     * review was exactly that, both artifacts describing the same function differently.
+     */
+    @Test
+    public void testTheFunctionStatusCsvAgreesWithTheCode() throws Exception {
+        Path csv = findRepoFile("tools/spark-compat/golden/function_status.csv");
+        Assumptions.assumeTrue(csv != null,
+                "the function status csv is part of a source checkout only, not of the test classpath");
+        Map<String, String> dispositions = new TreeMap<>();
+        for (String line : Files.readAllLines(csv, StandardCharsets.UTF_8)) {
+            // the function, kind, occurrences, top20 and disposition fields precede the quoted free text notes
+            String[] fields = line.split(",");
+            if (fields.length < 5 || "function".equals(fields[0].trim())) {
+                continue;
+            }
+            dispositions.put(fields[0].trim(), fields[4].trim());
+        }
+        Assertions.assertTrue(dispositions.size() >= 100,
+                "the csv should list every audited function, found " + dispositions.size());
+        Assertions.assertTrue(dispositions.containsKey("upper") && dispositions.containsKey("ceil"),
+                "the csv is not the function status table: " + dispositions.keySet());
+
+        List<String> contradictions = new ArrayList<>();
+        for (Map.Entry<String, String> row : dispositions.entrySet()) {
+            // a csv row that records an accepted difference may not be a proven equivalence in the code
+            if ("accept_documented".equals(row.getValue()) && PROVEN_EQUIVALENT.contains(row.getKey())) {
+                contradictions.add(row.getKey() + ": csv accept_documented, code PROVEN_EQUIVALENT");
+            }
+            // The reverse direction allows the code to be stricter: an entry whose reason records that nothing was
+            // measured (the D1 placeholders of ln and log10) is not a claim of a difference.
+            String reason = ACCEPT_DOCUMENTED.get(row.getKey());
+            if (reason != null && !reason.contains("measured aligned") && !"accept_documented".equals(row.getValue())) {
+                contradictions.add(row.getKey() + ": code ACCEPT_DOCUMENTED, csv " + row.getValue());
+            }
+        }
+        Assertions.assertTrue(contradictions.isEmpty(),
+                "the function status csv and SparkFunctionAlignment disagree: " + contradictions);
+
+        // The case mapping is an accepted difference, not a proven equivalence: Spark maps the value with the Java
+        // (Unicode) case mapping, the StarRocks column path maps ASCII only unless the session enables
+        // lower_upper_support_utf8, which defaults to false. Measured on the 4.1 build 2026-11-11:
+        // upper(concat(s, 'ß')) stays 'ß' while the constant upper('ß') is folded to 'SS'.
+        for (String name : Arrays.asList("upper", "lower", "lcase", "ucase")) {
+            Assertions.assertFalse(PROVEN_EQUIVALENT.contains(name), name + " is not proven equivalent");
+            Assertions.assertTrue(ACCEPT_DOCUMENTED.containsKey(name), name + " is a recorded difference");
+        }
+    }
+
+    private static Path findRepoFile(String relative) {
+        // surefire runs with the module directory as the working directory, so walk up to the checkout root
+        for (Path dir = Paths.get("").toAbsolutePath(); dir != null; dir = dir.getParent()) {
+            Path candidate = dir.resolve(relative);
+            if (Files.isRegularFile(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     private static int sharedCount(Set<String> shared, Set<String> names) {

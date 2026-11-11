@@ -15,6 +15,7 @@
 package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.collect.Lists;
+import com.starrocks.catalog.FunctionSet;
 import com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.Call;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.ArrayExpr;
@@ -195,13 +196,10 @@ final class SparkMathAggFunctions {
             }
             return null;
         });
-        register("percentile_approx", c -> {
-            if (c.size() == 3) {
-                // Spark's accuracy and StarRocks' compression are not the same number, use the default
-                return fn("percentile_approx", c.arg(0), c.arg(1));
-            }
-            return null;
-        });
+        // Spark's percentile_approx/approx_percentile is rewritten at analysis time, where the argument types are
+        // known: it becomes spark_percentile_approx (an exact port of Spark's QuantileSummaries) when the child
+        // has a Spark type, and stays the native percentile_approx for the types Spark does not have. The
+        // accuracy argument must reach analysis, so no parse time rule drops it.
         register("percentile", c -> {
             if (c.size() == 2 && !(c.arg(1) instanceof ArrayExpr)) {
                 return fn("percentile_cont", c.arg(0), c.arg(1));
@@ -329,5 +327,15 @@ final class SparkMathAggFunctions {
         // function (Spark 3.5 has current_database only) and every mysql client runs SELECT DATABASE() after
         // USE, so it must keep working in a Spark session.
         register("database", c -> c.size() == 0 ? new InformationFunction("DATABASE", c.pos()) : null);
+        // The same holds for the current-user names: the bare CURRENT_USER/USER keywords are handled by
+        // SparkExprBuilder.visitCurrentLike, but the parenthesized spelling arrives here as a plain function
+        // call and would otherwise fail to resolve. Use the same information functions as the keyword form so
+        // that both spellings agree. A call with an argument is left as written, so the resolver reports it
+        // instead of silently resolving it as the zero argument information function. session_user is not a
+        // Spark 3.5.2 function (it fails as an unresolved routine), so it is deliberately not registered.
+        register("user", c -> c.size() == 0
+                ? new InformationFunction(FunctionSet.USER.toUpperCase(), c.pos()) : null);
+        register("current_user", c -> c.size() == 0
+                ? new InformationFunction(FunctionSet.CURRENT_USER.toUpperCase(), c.pos()) : null);
     }
 }

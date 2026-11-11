@@ -1118,7 +1118,50 @@ bool resolve_civil_fields(const ParsedFields& fields, const CenturyDefaults& cen
     int resolved_month = 0;
     int resolved_day = 0;
 
-    if (fields.has_day_of_year) {
+    // A calendar computes the time from the fields that name an exact day. When the pattern spells out the
+    // year and the day of month, SimpleDateFormat uses that date and only validates the other fields against
+    // it, so `yyyy-MM-dd HH:mm:ss w` keeps the day and ignores the week number unless the two disagree:
+    // Spark LEGACY returns 2024-02-29 for `2024-02-29 ... 09` and NULL for a conflicting week or day name.
+    // This has to be decided before the week and day-of-year branches below, which would otherwise compute
+    // the date from those fields and reject the explicit day of month as a mismatch.
+    const bool week_fields =
+            fields.has_day_of_year || fields.has_week_year || fields.has_week_of_year ||
+            fields.has_week_of_month || fields.has_day_of_week_in_month || fields.has_day_of_week;
+    if (week_fields && fields.has_year && fields.has_day) {
+        const int month = fields.has_month ? fields.month : 1;
+        if (!valid_date(year, month, fields.day)) {
+            return false;
+        }
+        const uint64_t daynr = DateTimeValue::calc_daynr(year, month, fields.day);
+        if (fields.has_day_of_year &&
+            fields.day_of_year !=
+                    static_cast<int>(daynr - DateTimeValue::calc_daynr(year, 1, 1) + 1)) {
+            return false;
+        }
+        int check_week_year = 0;
+        int check_week = 0;
+        week_of_year(year, month, fields.day, &check_week_year, &check_week);
+        if (fields.has_week_year && fields.week_year != check_week_year) {
+            return false;
+        }
+        if (fields.has_week_of_year && fields.week_of_year != check_week) {
+            return false;
+        }
+        if (fields.has_week_of_month &&
+            fields.week_of_month != week_of_month(year, month, fields.day)) {
+            return false;
+        }
+        if (fields.has_day_of_week_in_month &&
+            fields.day_of_week_in_month != (fields.day - 1) / 7 + 1) {
+            return false;
+        }
+        if (fields.has_day_of_week && java_day_of_week(daynr) != fields.day_of_week) {
+            return false;
+        }
+        resolved_year = year;
+        resolved_month = month;
+        resolved_day = fields.day;
+    } else if (fields.has_day_of_year) {
         if (year < 1 || year > 9999) {
             return false;
         }
@@ -1206,11 +1249,16 @@ bool resolve_civil_fields(const ParsedFields& fields, const CenturyDefaults& cen
                 return false;
             }
         }
-        if (fields.has_month && fields.month != resolved_month) {
-            return false;
-        }
-        if (fields.has_day && fields.day != resolved_day) {
-            return false;
+        // A pattern that only names the week-year (`Y` without `y`) builds the date from the week fields;
+        // SimpleDateFormat then ignores an accompanying month and day of month instead of validating them
+        // (`to_date('2023-12-31', 'Y-MM-dd')` is 2023-01-01, the start of week 1 of 2023, in Spark LEGACY).
+        if (fields.has_year) {
+            if (fields.has_month && fields.month != resolved_month) {
+                return false;
+            }
+            if (fields.has_day && fields.day != resolved_day) {
+                return false;
+            }
         }
     } else {
         const int month = fields.has_month ? fields.month : 1;
