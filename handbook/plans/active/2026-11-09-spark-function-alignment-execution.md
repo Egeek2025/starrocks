@@ -207,6 +207,8 @@ B 的结构性风险:漏映射等于静默走 SR 语义。
 
 - 【实测】LEGACY 下 3.5.2 与 4.2(ansi=false)结果逐条相同;4.2 默认 ANSI 开启后,非法输入报错而非返回 NULL(`to_date('bad',…)`、`unix_timestamp('2026-13-01',…)` 等),另有 `nvl('a',1)` 类型推导、`decode` 返回类型等差异。
 - "3.5 报错、4.2 有值"的(`to_char` 日期/二进制)直接按超集实现。
+- **4.2 阶段之前必须解决(人确认 2026-11-11)**:B3,即 ANSI 字符串转整数在 CASE/IF 未选中分支也报错(整块报错)。4.2 默认 ANSI,这条在 4.2 下会成为常见的错误失败。推荐方案:BE 条件表达式在 Spark 方言节点上,对子树含"会报错表达式"(ANSI cast、`raise_error`、`spark_split_part` 等)的分支按行选择求值(先算条件,只对选中行构造子 chunk 求值,再按位置散回),其余分支保持整块求值。同时可把运行期 `split_part(…,0)` 由 NULL 改回与 Spark 一致的报错,消除 B2 的接受项。详见 `2026-11-11-spark-alignment-code-review-r2.md` §4。
+- **生产 Spark 4.2 运行在 Java 21(人确认 2026-11-11)**:`Double.toString`/`Float.toString` 在 Java 19+ 输出最短往返位数,4.2 阶段 DOUBLE/FLOAT 转字符串与 percentile 回转改用 `digit_mode = SHORTEST`(3.5.2 阶段为 `JDK17`),由 FE 在解析期写入常量。详见 `2026-11-11-spark-alignment-code-review-r2.md` N-I8。
 - 值不同的,用一个**解析期读取**的 ANSI/版本开关,把选择固化进改写结果(换函数名或加常量参数),禁止运行期读会话变量。开关设计到本阶段再定。
 
 ## 10. 待确认

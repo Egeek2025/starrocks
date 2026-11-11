@@ -1,0 +1,59 @@
+#
+a
+#
+ERROR 1064 (HY000) at line 3: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+3
+#
+ERROR 1064 (HY000) at line 5: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+551129920
+#
+#
+1
+#
+ERROR 1064 (HY000) at line 9: Getting analyzing error. Detail message: Function format_string is not supported in the Spark dialect: no StarRocks equivalent yet (BE fn (java.util.Formatter semantics), or Java UDF).
+#
+ERROR 1064 (HY000) at line 10: Getting analyzing error. Detail message: Function encode is not supported in the Spark dialect: no StarRocks equivalent yet (BE (utf-8 only) / rewrite to to_binary(x,'utf8')).
+#
+ERROR 1064 (HY000) at line 11: Getting analyzing error. Detail message: Function decode is not supported in the Spark dialect: decode(binary, charset) is not supported, only the decode(expr, search, result, ...) form is.
+#
+2
+#
+NULL
+#
+NULL
+#
+NULL
+#
+2147483648
+#
+2147483648
+#
+NULL
+#
+2026-01-05
+#
+2027-01
+#
+NULL
+#
+NULL
+#
+NULL
+#
+-1
+#
+ERROR 1064 (HY000) at line 25: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 26: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+1	NULL
+#
+ERROR 1064 (HY000) at line 28: Spark parser parse sql error: [com.starrocks.connector.parser.spark.SparkUnsupportedException: Spark SQL syntax is not supported yet: table valued function range], and StarRocks parser also can not parse: [com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 57. Detail message: No viable statement for input 'from range'.]
+#
+NULL
+#
+ERROR 1064 (HY000) at line 30: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ab	["a","b"]	  a

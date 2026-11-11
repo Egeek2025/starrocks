@@ -1,0 +1,177 @@
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/11/12 07:16:54 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+[Stage 0:>                                                          (0 + 1) / 1]                                                                                SPARK 3.5.2 ansi true
+OK  | select a, count(*), grouping_id() from (select 1 a, 2 b) t group by a grouping sets ((a),()) | int,bigint,bigint | [(1, 1, 0), (None, 1, 1)]
+ERR | select nvl('a', 1), typeof(nvl('a', 1)) | NumberFormatException: [CAST_INVALID_INPUT] The value 'a' of the type "STRING" cannot be cast to "BIGINT" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If necessa
+OK  | select typeof(nvl('1', 1)), nvl('1', 1) | string,bigint | [('bigint', 1)]
+ERR | select typeof(coalesce('1', 2)), coalesce('x', 2) | NumberFormatException: [CAST_INVALID_INPUT] The value 'x' of the type "STRING" cannot be cast to "BIGINT" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If necessa
+ERR | select typeof(if(true, '1', 2)), if(true, 'x', 2) | NumberFormatException: [CAST_INVALID_INPUT] The value 'x' of the type "STRING" cannot be cast to "BIGINT" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If necessa
+ERR | select typeof(case when true then 'x' else 1 end), case when true then 'x' else 1 end | NumberFormatException: [CAST_INVALID_INPUT] The value 'x' of the type "STRING" cannot be cast to "BIGINT" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If necessa
+OK  | select typeof(case when false then cast('x' as int) else 1 end), case when false then cast('x' as int) else 1 end | string,int | [('int', 1)]
+OK  | select typeof(array(1, 'a')) | string | [('array<bigint>',)]
+OK  | select typeof(map(1, 'a', 'b', 2)) | string | [('map<bigint,bigint>',)]
+ERR | select 1 = '1', 1 = '1.5', '1' > 0.5 | NumberFormatException: [CAST_INVALID_INPUT] The value '1.5' of the type "STRING" cannot be cast to "BIGINT" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If neces
+ERR | select 'abc' = 1 | NumberFormatException: [CAST_INVALID_INPUT] The value 'abc' of the type "STRING" cannot be cast to "BIGINT" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If neces
+OK  | select typeof('1' + 1), '1' + 1 | string,bigint | [('bigint', 2)]
+ERR | select typeof('1.5' + 1), '1.5' + 1 | NumberFormatException: [CAST_INVALID_INPUT] The value '1.5' of the type "STRING" cannot be cast to "BIGINT" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If neces
+ERR | select 'a' + 1 | NumberFormatException: [CAST_INVALID_INPUT] The value 'a' of the type "STRING" cannot be cast to "BIGINT" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If necessa
+OK  | select typeof(1 || 'a'), concat(1, 'a') | string,string | [('string', '1a')]
+OK  | select typeof(date'2026-01-01' = '2026-01-01'), date'2026-01-01' = '2026-01-01' | string,boolean | [('boolean', True)]
+ERR | select date'2026-01-01' = 'abc' | DateTimeException: [CAST_INVALID_INPUT] The value 'abc' of the type "STRING" cannot be cast to "DATE" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If necessa
+OK  | select typeof(timestamp'2026-01-01 00:00:00' > '2026-01-01'), timestamp'2026-01-01 00:00:00' > '2026-01-01' | string,boolean | [('boolean', False)]
+OK  | select 1 in ('1', 'a') | boolean | [(True,)]
+OK  | select typeof(1 in ('1', 2)) | string | [('boolean',)]
+ERR | select 1 in ('x') | NumberFormatException: [CAST_INVALID_INPUT] The value 'x' of the type "STRING" cannot be cast to "BIGINT" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If necessa
+ERR | select typeof(greatest(1, '2')), greatest(1, '2') | AnalysisException: [DATATYPE_MISMATCH.DATA_DIFF_TYPES] Cannot resolve "greatest(1, 2)" due to data type mismatch: Input to `greatest` should all be the same type, but it's ["INT", "STRING"].; line 1 pos 14;
+ERR | select typeof(least('a', 1)) | AnalysisException: [DATATYPE_MISMATCH.DATA_DIFF_TYPES] Cannot resolve "least(a, 1)" due to data type mismatch: Input to `least` should all be the same type, but it's ["STRING", "INT"].; line 1 pos 14;
+OK  | select typeof(substr(12345, 2, 2)), substr(12345, 2, 2) | string,string | [('string', '23')]
+OK  | select typeof(length(123)), length(123) | string,int | [('int', 3)]
+OK  | select typeof(upper(1.5)), upper(1.5) | string,string | [('string', '1.5')]
+OK  | select typeof(date_add('2026-01-01', 1)), date_add('2026-01-01', 1) | string,date | [('date', datetime.date(2026, 1, 2))]
+OK  | select date_add('2026-01-01', '1') | date | [(datetime.date(2026, 1, 2),)]
+ERR | select date_add('2026-01-01', '1.5') | NumberFormatException: [CAST_INVALID_INPUT] The value '1.5' of the type "STRING" cannot be cast to "INT" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If necessar
+OK  | select typeof(sum('1')), sum('1') | string,double | [('double', 1.0)]
+OK  | select typeof(avg('1.5')), avg('1.5') | string,double | [('double', 1.5)]
+ERR | select sum('x') | NumberFormatException: [CAST_INVALID_INPUT] The value 'x' of the type "STRING" cannot be cast to "DOUBLE" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If necessa
+OK  | select typeof(abs('1')), abs('-1') | string,double | [('double', 1.0)]
+OK  | select typeof(round('1.25', 1)), round('1.25', 1) | string,double | [('double', 1.3)]
+ERR | select cast('1.5' as int), cast(' 1 ' as int) | NumberFormatException: [CAST_INVALID_INPUT] The value '1.5' of the type "STRING" cannot be cast to "INT" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If necessar
+ERR | select cast('abc' as int) | NumberFormatException: [CAST_INVALID_INPUT] The value 'abc' of the type "STRING" cannot be cast to "INT" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If necessar
+ERR | select cast('2026-13-01' as date) | DateTimeException: [CAST_INVALID_INPUT] The value '2026-13-01' of the type "STRING" cannot be cast to "DATE" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If 
+ERR | select cast('abc' as boolean) | SparkRuntimeException: [CAST_INVALID_INPUT] The value 'abc' of the type "STRING" cannot be cast to "BOOLEAN" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead. If nece
+ERR | select cast(1.5e10 as int) | ArithmeticException: [CAST_OVERFLOW] The value 1.5E10D of the type "DOUBLE" cannot be cast to "INT" due to an overflow. Use `try_cast` to tolerate overflow and return NULL instead. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+ERR | select cast(128 as tinyint) | ArithmeticException: [CAST_OVERFLOW] The value 128 of the type "INT" cannot be cast to "TINYINT" due to an overflow. Use `try_cast` to tolerate overflow and return NULL instead. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+ERR | select cast(12345678901.9 as decimal(5,1)) | ArithmeticException: [NUMERIC_VALUE_OUT_OF_RANGE] 12345678901.9 cannot be represented as Decimal(5, 1). If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error, and return NULL instead.26/11/12 07:17:06 ERROR Executor: Exception in task 0.0 in stage 31.0 (TID 28)
+org.apache.spark.SparkArithmeticException: [ARITHMETIC_OVERFLOW] long overflow. Use 'try_add' to tolerate overflow and return NULL instead. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+	at org.apache.spark.sql.errors.ExecutionErrors.arithmeticOverflowError(ExecutionErrors.scala:127)
+	at org.apache.spark.sql.errors.ExecutionErrors.arithmeticOverflowError$(ExecutionErrors.scala:113)
+	at org.apache.spark.sql.errors.ExecutionErrors$.arithmeticOverflowError(ExecutionErrors.scala:218)
+	at org.apache.spark.sql.catalyst.util.MathUtils$.withOverflow(MathUtils.scala:86)
+	at org.apache.spark.sql.catalyst.util.MathUtils$.addExact(MathUtils.scala:37)
+	at org.apache.spark.sql.catalyst.util.MathUtils.addExact(MathUtils.scala)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.hashAgg_doAggregate_sum_0$(Unknown Source)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.hashAgg_doConsume_0$(Unknown Source)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.hashAgg_doAggregateWithoutKey_0$(Unknown Source)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.processNext(Unknown Source)
+	at org.apache.spark.sql.execution.BufferedRowIterator.hasNext(BufferedRowIterator.java:43)
+	at org.apache.spark.sql.execution.WholeStageCodegenEvaluatorFactory$WholeStageCodegenPartitionEvaluator$$anon$1.hasNext(WholeStageCodegenEvaluatorFactory.scala:43)
+	at org.apache.spark.sql.execution.SparkPlan.$anonfun$getByteArrayRdd$1(SparkPlan.scala:388)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2(RDD.scala:893)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2$adapted(RDD.scala:893)
+	at org.apache.spark.rdd.MapPartitionsRDD.compute(MapPartitionsRDD.scala:52)
+	at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:367)
+	at org.apache.spark.rdd.RDD.iterator(RDD.scala:331)
+	at org.apache.spark.scheduler.ResultTask.runTask(ResultTask.scala:93)
+	at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:166)
+	at org.apache.spark.scheduler.Task.run(Task.scala:141)
+	at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$4(Executor.scala:620)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:64)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:61)
+	at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:94)
+	at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:623)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:842)
+26/11/12 07:17:06 ERROR TaskSetManager: Task 0 in stage 31.0 failed 1 times; aborting job
+26/11/12 07:17:07 ERROR Executor: Exception in task 0.0 in stage 36.0 (TID 33)
+org.apache.spark.SparkArrayIndexOutOfBoundsException: [INVALID_ARRAY_INDEX] The index 5 is out of bounds. The array has 2 elements. Use the SQL function `get()` to tolerate accessing element at invalid index and return NULL instead. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+== SQL(line 1, position 8) ==
+select elt(5, 'a', 'b')
+       ^^^^^^^^^^^^^^^^
+
+	at org.apache.spark.sql.errors.QueryExecutionErrors$.invalidArrayIndexError(QueryExecutionErrors.scala:228)
+	at org.apache.spark.sql.errors.QueryExecutionErrors.invalidArrayIndexError(QueryExecutionErrors.scala)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$(Unknown Source)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.processNext(Unknown Source)
+	at org.apache.spark.sql.execution.BufferedRowIterator.hasNext(BufferedRowIterator.java:43)
+	at org.apache.spark.sql.execution.WholeStageCodegenEvaluatorFactory$WholeStageCodegenPartitionEvaluator$$anon$1.hasNext(WholeStageCodegenEvaluatorFactory.scala:43)
+	at org.apache.spark.sql.execution.SparkPlan.$anonfun$getByteArrayRdd$1(SparkPlan.scala:388)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2(RDD.scala:893)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2$adapted(RDD.scala:893)
+	at org.apache.spark.rdd.MapPartitionsRDD.compute(MapPartitionsRDD.scala:52)
+	at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:367)
+	at org.apache.spark.rdd.RDD.iterator(RDD.scala:331)
+	at org.apache.spark.scheduler.ResultTask.runTask(ResultTask.scala:93)
+	at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:166)
+	at org.apache.spark.scheduler.Task.run(Task.scala:141)
+	at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$4(Executor.scala:620)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:64)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:61)
+	at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:94)
+	at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:623)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:842)
+26/11/12 07:17:07 ERROR TaskSetManager: Task 0 in stage 36.0 failed 1 times; aborting job
+26/11/12 07:17:07 ERROR Executor: Exception in task 0.0 in stage 37.0 (TID 34)
+org.apache.spark.SparkIllegalArgumentException: [INVALID_URL] The url is invalid: http://a b. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+	at org.apache.spark.sql.errors.QueryExecutionErrors$.invalidUrlError(QueryExecutionErrors.scala:372)
+	at org.apache.spark.sql.catalyst.expressions.ParseUrl.getUrl(urlExpressions.scala:203)
+	at org.apache.spark.sql.catalyst.expressions.ParseUrl.cachedUrl$lzycompute(urlExpressions.scala:164)
+	at org.apache.spark.sql.catalyst.expressions.ParseUrl.cachedUrl(urlExpressions.scala:163)
+	at org.apache.spark.sql.catalyst.expressions.ParseUrl.parseUrlWithoutKey(urlExpressions.scala:259)
+	at org.apache.spark.sql.catalyst.expressions.ParseUrl.eval(urlExpressions.scala:275)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$SpecificUnsafeProjection.apply(Unknown Source)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$SpecificUnsafeProjection.apply(Unknown Source)
+	at scala.collection.Iterator$$anon$10.next(Iterator.scala:461)
+	at org.apache.spark.sql.execution.SparkPlan.$anonfun$getByteArrayRdd$1(SparkPlan.scala:389)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2(RDD.scala:893)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2$adapted(RDD.scala:893)
+	at org.apache.spark.rdd.MapPartitionsRDD.compute(MapPartitionsRDD.scala:52)
+	at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:367)
+	at org.apache.spark.rdd.RDD.iterator(RDD.scala:331)
+	at org.apache.spark.scheduler.ResultTask.runTask(ResultTask.scala:93)
+	at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:166)
+	at org.apache.spark.scheduler.Task.run(Task.scala:141)
+	at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$4(Executor.scala:620)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:64)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:61)
+	at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:94)
+	at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:623)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:842)
+Caused by: java.net.URISyntaxException: Illegal character in authority at index 7: http://a b
+	at java.base/java.net.URI$Parser.fail(URI.java:2974)
+	at java.base/java.net.URI$Parser.parseAuthority(URI.java:3308)
+	at java.base/java.net.URI$Parser.parseHierarchical(URI.java:3219)
+	at java.base/java.net.URI$Parser.parse(URI.java:3175)
+	at java.base/java.net.URI.<init>(URI.java:623)
+	at org.apache.spark.sql.catalyst.expressions.ParseUrl.getUrl(urlExpressions.scala:200)
+	... 24 more
+26/11/12 07:17:07 ERROR TaskSetManager: Task 0 in stage 37.0 failed 1 times; aborting job
+
+ERR | select 2147483647 + 1 | ArithmeticException: [ARITHMETIC_OVERFLOW] integer overflow. Use 'try_add' to tolerate overflow and return NULL instead. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+ERR | select 9223372036854775807 * 2 | ArithmeticException: [ARITHMETIC_OVERFLOW] long overflow. Use 'try_multiply' to tolerate overflow and return NULL instead. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+ERR | select -(-2147483648) | ArithmeticException: [ARITHMETIC_OVERFLOW] integer overflow. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+ERR | select abs(-2147483648) | ArithmeticException: [ARITHMETIC_OVERFLOW] integer overflow. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+ERR | select 5 div 0, 5 % 0, pmod(5, 0) | ArithmeticException: [DIVIDE_BY_ZERO] Division by zero. Use `try_divide` to tolerate divisor being 0 and return NULL instead. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+ERR | select 1 / 0 | ArithmeticException: [DIVIDE_BY_ZERO] Division by zero. Use `try_divide` to tolerate divisor being 0 and return NULL instead. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+ERR | select 1.0 / 0 | ArithmeticException: [DIVIDE_BY_ZERO] Division by zero. Use `try_divide` to tolerate divisor being 0 and return NULL instead. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+ERR | select element_at(array(1,2), 5) | ArrayIndexOutOfBoundsException: [INVALID_ARRAY_INDEX_IN_ELEMENT_AT] The index 5 is out of bounds. The array has 2 elements. Use `try_element_at` to tolerate accessing element at invalid index and return NULL instead. If necessary set "spark.sql.ansi.enabled" to "false" to bypass th
+ERR | select array(1,2)[5] | ArrayIndexOutOfBoundsException: [INVALID_ARRAY_INDEX] The index 5 is out of bounds. The array has 2 elements. Use the SQL function `get()` to tolerate accessing element at invalid index and return NULL instead. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this err
+OK  | select element_at(map(1,'a'), 2) | string | [(None,)]
+OK  | select map(1,'a')[2] | string | [(None,)]
+ERR | select element_at(array(1,2), 0) | SparkRuntimeException: [INVALID_INDEX_OF_ZERO] The index 0 is invalid. An index shall be either < 0 or > 0 (the first element has index 1).
+OK  | select size(null) | int | [(None,)]
+ERR | select sum(x) from values (9223372036854775807L), (1L) as t(x) | Py4JJavaError: An error occurred while calling o310.collectToPython.
+OK  | select avg(x) from values (9223372036854775807L), (9223372036854775807L) as t(x) | double | [(9.223372036854776e+18,)]
+ERR | select to_date('2026-13-01', 'yyyy-MM-dd') | DateTimeException: [CANNOT_PARSE_TIMESTAMP] Unparseable date: "2026-13-01". If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+ERR | select to_timestamp('abc', 'yyyy-MM-dd') | DateTimeException: [CANNOT_PARSE_TIMESTAMP] Unparseable date: "abc". If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+ERR | select unix_timestamp('abc', 'yyyy-MM-dd') | DateTimeException: [CANNOT_PARSE_TIMESTAMP] Unparseable date: "abc". If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+ERR | select make_date(2026, 13, 1) | DateTimeException: Invalid value for MonthOfYear (valid values 1 - 12): 13. If necessary set "spark.sql.ansi.enabled" to false to bypass this error.
+ERR | select make_timestamp(2026, 1, 1, 25, 0, 0) | DateTimeException: Invalid value for HourOfDay (valid values 0 - 23): 25. If necessary set "spark.sql.ansi.enabled" to false to bypass this error.
+OK  | select conv('zz', 10, 2) | string | [('0',)]
+ERR | select elt(5, 'a', 'b') | Py4JJavaError: An error occurred while calling o350.collectToPython.
+ERR | select parse_url('http://a b', 'HOST') | Py4JJavaError: An error occurred while calling o355.collectToPython.
+ERR | select sequence(1, 5, 0) | IllegalArgumentException: requirement failed: Illegal sequence boundaries: 1 to 5 by 0
+ERR | select round(2147483647, -1) | ArithmeticException: [ARITHMETIC_OVERFLOW] Overflow. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+OK  | select try_cast('abc' as int), try_add(2147483647, 1), try_divide(1, 0), try_element_at(array(1), 5) | int,int,double,int | [(None, None, None, None)]
+OK  | select try_to_number('abc', '999') | decimal(3,0) | [(None,)]
+OK  | select typeof(10 / 3), typeof(10 div 3) | string,string | [('double', 'bigint')]
+OK  | select char(65), chr(65) | string,string | [('A', 'A')]
+ERR | select split_part('a,b', ',', 0) | SparkRuntimeException: [INVALID_INDEX_OF_ZERO] The index 0 is invalid. An index shall be either < 0 or > 0 (the first element has index 1).
+OK  | select from_json('{bad', 'a int') | struct<a:int> | [(Row(a=None),)]
+ERR | select regexp_extract('abc', 'a', 5) | SparkRuntimeException: [INVALID_PARAMETER_VALUE.REGEX_GROUP_INDEX] The value of parameter(s) `idx` in `regexp_extract` is invalid: Expects group index between 0 and 0, but got 5.
+OK  | select 'abc' like 1 | boolean | [(False,)]

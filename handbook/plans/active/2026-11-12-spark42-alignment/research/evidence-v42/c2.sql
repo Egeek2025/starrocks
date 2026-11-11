@@ -1,0 +1,10 @@
+select split('abcd', '', 2), split('abcd', '', -1), split('abcd', '', 10)
+select sort_array(collect_set(x)) from values (cast('NaN' as double)), (cast('NaN' as double)), (0.0D), (-0.0D) as t(x)
+select size(collect_set(x)) from values (cast('NaN' as double)), (cast('NaN' as double)), (0.0D), (-0.0D) as t(x)
+select round(cast(9.95 as decimal(3,2)), 1), round(cast(99.95 as decimal(4,2)), 1), round(2.5D), round(-2.5D), round(123.456, -1), round(1e300*10, 2)
+select session_user()
+select md5('abc'), sha2('abc', 256)
+select 1 in (select 1 where false), null in (select 1 where false)
+select count(*) from (select 1 a) t where a not in (select 1 where false)
+select cast('2026-01-05 12:00:00abc' as timestamp), cast('2026-1-5' as date), cast(' 2026-01-05 ' as date)
+select 5 << 1, 1::string

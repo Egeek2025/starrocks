@@ -1,0 +1,10 @@
+OK  | select split('abcd', '', 2), split('abcd', '', -1), split('abcd', '', 10) | array<string>,array<string>,array<string> | [(['a', 'bcd'], ['a', 'b', 'c', 'd'], ['a', 'b', 'c', 'd'])]
+OK  | select sort_array(collect_set(x)) from values (cast('NaN' as double)), (cast('NaN' as double)), (0.0D), (-0.0D) as t(x) | array<double> | [([0.0, nan],)]
+OK  | select size(collect_set(x)) from values (cast('NaN' as double)), (cast('NaN' as double)), (0.0D), (-0.0D) as t(x) | int | [(2,)]
+OK  | select round(cast(9.95 as decimal(3,2)), 1), round(cast(99.95 as decimal(4,2)), 1), round(2.5D), round(-2.5D), round(123.456, -1), round(1e300*10, 2) | decimal(3,1),decimal(4,1),double,double,decimal(4,0),double | [(Decimal('10.0'), Decimal('100.0'), 3.0
+OK  | select session_user() | string | [('app',)]
+OK  | select md5('abc'), sha2('abc', 256) | string,string | [('900150983cd24fb0d6963f7d28e17f72', 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')]
+OK  | select 1 in (select 1 where false), null in (select 1 where false) | boolean,boolean | [(False, None)]
+OK  | select count(*) from (select 1 a) t where a not in (select 1 where false) | bigint | [(1,)]
+OK  | select cast('2026-01-05 12:00:00abc' as timestamp), cast('2026-1-5' as date), cast(' 2026-01-05 ' as date) | timestamp,date,date | [(None, datetime.date(2026, 1, 5), datetime.date(2026, 1, 5))]
+OK  | select 5 << 1, 1::string | int,string | [(10, '1')]

@@ -147,6 +147,8 @@
 - **与 B1 的关系**:同一种失败形态,都是带 DISTINCT 标记的普通聚合进入单阶段计划,BE 不去重。修 B1 时,建议在 FE 加一道通用护栏:物理计划里若出现非 multi_distinct 的 `isDistinct()` 聚合,而节点又是单阶段 update finalize,就直接报错或强制改写。这样两个问题能一起兜住,不必逐个补规则。
 - **登记**:这是 StarRocks 上游缺陷,建议在内部 fork 单独登记;要不要报给上游,由人决定。复现 SQL 见上;基线对照脚本在 `/tmp/claude-1026/-home-app-workspaces-onedata-platform/6cae51dc-9fd1-4a7d-b713-b04c174d76e5/scratchpad/dq.sql`。
 
+- **处置（2026-11-11，人已定）**：本轮已在 Spark 方言实现通用护栏 `DistinctAggChecker`（注册在 `PlanValidator`），对“未被任何规则改写、且后端不去重”的 DISTINCT 聚合显式报错（常量 UNION ALL 的 `count(distinct x), sum(distinct x)` 现在报 `Unsupported plan: DISTINCT aggregate … was not rewritten`，不再静默返回 3/4）；默认方言与默认方言建的视图行为不变。第 4 条“补改写让它得 2/3”本次不做，另起。第二轮复审对护栏谓词又做了一次收窄：单 tablet 物理计划里合法的单个 `count/sum/array_agg` DISTINCT 由 `PlanFragmentBuilder.rewriteAggDistinctFirstStageFunction` 在执行计划构建时转成 `multi_distinct_*`，这类形状不再误杀。
+
 ## 回报要求
 
 逐项给出:修法、先红后绿的测试证据、diff harness 结果。B2/B3 的处理改变了施工方案 §2.2 的设计,回写施工方案和 `function_status.csv`。

@@ -851,3 +851,76 @@ FE 回归（本轮）：`Spark*Test,Trino*Test,ParserTest` 共 609 条、0 失�
   LEGACY 侧 `date_parse_matrix` 135 pass / 0 allow / 33 双端报错、`distinct` 10 pass / 1 allow
   （`dist_double`）；CORRECTED 侧 `date_parse_matrix` 42 pass / 97 allow / 29 双端报错、
   `datetime` 47 pass / 10 allow（`i2_review_date_year_zero` 等真实差异）。
+
+### 18.10 第二轮代码评审整改（2026-11-11/12）
+
+评审单 `2026-11-11-spark-alignment-code-review-r2.md`，实现草稿 `2026-11-11-review-r2-drafts/`。BE 改动 15 个文件
+（+1043/−64）+ `gensrc/script/functions.py`，FE 改动 26 个文件（+831/−330）；全部未提交。
+
+#### BE 原语（fn_id 400054–400076）
+
+- `spark_pmod`（400054–400062，TINYINT/SMALLINT/INT/BIGINT/FLOAT/DOUBLE/DECIMAL32/64/128）：Java 算术语义，
+  `r = a % b`；整数 `MIN % -1` 特判 0；浮点 `fmod`；r<0 时整数/浮点取 `(r + b) % b`，DECIMAL 在 b>0 时取 `r + b`
+  （中间值 int256，溢出 NULL）；任一参数 NULL 或 b=0 → NULL。
+- `spark_unix_timestamp`（400063–400065，DATETIME/DATE/VARCHAR）与 `spark_from_unixtime`（400066/400067）：
+  cctz `lookup().pre`/`convert` 换算，保留 1970 前负 epoch；VARCHAR 形复用两参数默认格式。
+- `spark_upper`/`spark_lower`（400068/400069）：无条件走 ICU，不读 `lower_upper_support_utf8`。
+- `spark_bool_to_string`（400070）：`true`/`false`。
+- `spark_double_to_string`/`spark_float_to_string`（400071/400072，带 `TINYINT digit_mode`）：
+  `be/src/util/java_double_to_string.{h,cpp}` 两层结构（位数层 `DigitMode::JDK17` 移植 JDK 17
+  `FloatingDecimal`，`SHORTEST` 复用 Ryu 位数输出；格式层共用）。L0 对拍 52 万 double + 40 万 float 与
+  Java 17 逐字节一致；SHORTEST 与真 Ryu 一致。
+- `spark_decimal_to_{tinyint,smallint,int,bigint}`（400073–400076，DECIMAL128）：向零截断后取低若干位（Spark
+  ansi=false 回绕），ANSI 开启时保持 StarRocks cast（NULL）。
+- `spark_percentile_approx` 新增第 4 个常量参数 `digit_mode`（FE 解析期固化），DECIMAL 回转改用同一 Java 17
+  格式化（N-S6），`percentile_approx(DECIMAL(38,25) 1826743936415.3446…)` 得 `…3447…`、`DECIMAL(20,2)` 得
+  `832158770456299520.00`，与 Spark 逐位一致（此前为 `…3445…` / `…299400.00`，两次舍入）。
+- 流式预聚合（N-S2）：单值状态改为轻量格式（digest 段长度 −2 + 1 个 double），merge 遇到该格式走 `insert`；
+  逐行 merge 与直接 update 的序列化字节相同。
+
+#### FE 改写
+
+- `rewritePmod` 只保留类型规划，两参数各 cast 一次 → `spark_pmod`；DECIMAL 结果类型在
+  `DecimalV3FunctionAnalyzer` 计算，两个操作数归一化到 DECIMAL128（与 `spark_ceil` 同一先例）。
+- 1 参 `unix_timestamp`/`to_unix_timestamp`、1/2 参 `from_unixtime` → `spark_*`；旧 `%` 翻译路径删除。
+- `SPARK_CURRENT_USER` 信息函数：`user()`、`current_user()`、`CURRENT_USER` 关键字折叠为裸用户名。
+- `upper/ucase/lower/lcase` → `spark_upper/lower`，常量折叠 `Locale.ROOT`（与 BE ICU 逐字一致，折叠保留）。
+- `spark_cast_string_source` marker：BOOLEAN/DOUBLE/FLOAT 转字符串 → `spark_bool_to_string` /
+  `spark_double_to_string(…, 0)` / `spark_float_to_string(…, 0)`；`concat`/`concat_ws` 参数级包裹；DOUBLE/FLOAT
+  形式禁止 FE 折叠（`digit_mode` 解析期固化，视图持久化）。
+- DECIMAL→整数 → `spark_decimal_to_*`（DECIMAL32/64 先加宽到 DECIMAL128）。
+- `spark_percentile_approx` 进入 `isSparkDistinctAggregate`，CTE consume 只按第 0 个参数去重、常量参数原样
+  带入，并追加第 4 个常量 `digit_mode`；`DISTINCT` 不带 GROUP BY 与带 GROUP BY 均与 Spark 一致。
+- N-I6 护栏 `DistinctAggChecker`（`PlanValidator`）：只对 `isDistinct() && isSparkDialect()` 的物理聚合调用
+  生效；白名单为 BE 自身去重的 `array_agg`/`group_concat`/`spark_collect_list`/`spark_collect_set`。首版谓词过宽，
+  把单 tablet 上合法的单个 `count(DISTINCT)` 也拦下（`select count(distinct g) from diff_t` 报错，此前返回 11）；
+  复审后收窄为“既不全是后端去重函数、也不恰好是一个 `count`/`sum`/`array_agg` 调用”才报错——单 tablet 计划里
+  的单个 `count/sum` DISTINCT 由 `PlanFragmentBuilder.rewriteAggDistinctFirstStageFunction` 在执行计划构建时
+  转成 `multi_distinct_*`。常量 UNION ALL 的 `count(distinct x), sum(distinct x)` 仍被拒绝。
+- `rewriteConcatWs` 每个参数只求值一次（N-S3）；`rewriteCeilFloor` 对 LARGEINT 直通（N-S5）。
+
+#### 验证
+
+- BE UT：重建后过滤运行 76/76 PASSED（`SparkPmodTest` 5/5、`SparkDateFunctionsTest` 新增 5 例、
+  `JavaDoubleToStringTest` 8/8、`SparkStringFunctionsTest`、`SparkPercentileApproxTest` 等）。
+- FE：`mvn -pl fe-core -am package -Dtest='Spark*Test,DistinctAgg*'` → 393/393，0 失败；jar 部署后 FE 重启。
+- 实机（Spark 方言，`time_zone='Asia/Shanghai'`）：pmod 随机整数 `min≥0`/`max<7`；`unix_timestamp` 四个值
+  `-302472000/-315648000/-28860/-28860`；`from_unixtime(-28860)`=`1969-12-31 23:59:00`；`user()`/`current_user()`
+  = `root`（`current_user()='root'` 为 1）；`cast(true as string)`=`true`、`concat('a',true)`=`atrue`、
+  `concat_ws(',',true,false)`=`true,false`；`cast(1.0D as string)`=`1.0`、`cast(1.0E23D as string)`=
+  `9.999999999999999E22`；DECIMAL→int = `-539222987`；`percentile_approx(DISTINCT g,0.5)`=`2`、
+  数组百分比 `[1,2,3]`。
+- 差分 harness：**660 探针 / 21 组**（新增 `cast_bool_str`、`cast_num_str` 两组，`distinct` 组加 percentile/
+  guard 探针，`datetime` 加 pre-1970、`from_unixtime` 负数与 3 条 DST 探针，`math` 加 2 条 pmod 随机区间，
+  `strings` 加 Unicode 大小写与 2 条 split_part，`environment` 用 `env_user_bare`），LEGACY 与 CORRECTED
+  两个 policy 全部 **PASS**（`RESULT: PASS`，退出码 0）。allowlist 291 条数据行（LEGACY/sr 58、
+  CORRECTED/sr 38、CORRECTED/spark 195）；本轮删除 `cast_d_to_int`×2、`trim_upper`×2、`env_user_value`×2
+  过期条目，新增 6 条 DST、2 条 `err_distinct_unrewritten`、2 条 `dt_unix_timestamp_1`（Spark/SR 历史 LMT
+  偏移的一秒差）；`dist_double` 不再登记：CTE 去重重写后 SR 的累加顺序会变化，溢出结果在跨运行间不稳定
+  （时而 `Inf`、时而下溢到最大有限值），因此探针改为在精确二进制值上比较（含重复值），溢出边界语义保留在
+  `docs/en`。
+- 本轮新发现并按人定（2026-11-12）**登记为接受项**（不改 BE 去重语义）：`DISTINCT` 对 `DOUBLE` 的
+  `+0.0`/`-0.0`——SR 按位精确哈希，把两个零视为不同值，Spark 视为同一值；`count(DISTINCT x)` over
+  `(0.0,-0.0,1.0)` 为 3 vs 2，`avg(DISTINCT x)` 分母随之不同（1/3 vs 1/2）。探针 `dist_double_signed_zero`
+  （字面量 `-0.0` 会被 FE 折叠，故用 `cast(-1.0 as double) * 0` 生成），两个 policy 各一条 allowlist 行，
+  原因写明按位哈希；实机与真实 Spark 3.5.2 两侧值：SR `3 / 1 / 0.3333…`，Spark `2 / 1.0 / 0.5`。

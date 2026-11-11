@@ -1,0 +1,14 @@
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/11/12 07:14:06 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+[Stage 0:>                                                          (0 + 1) / 1]                                                                                SPARK 3.5.2 ansi false
+ERR | select a, count(*) from (select 1 a, 2 b) t where 1=0 group by grouping sets (()) | AnalysisException: [MISSING_AGGREGATION] The non-aggregating expression "a" is based on columns which are not participating in the GROUP BY clause.
+OK  | select a, count(*) from (select 1 a, 2 b) t where 1=0 group by grouping sets ((a),()) | int,bigint | []
+OK  | select a, b, count(*) from (select 1 a, 2 b) t where 1=0 group by grouping sets ((a),(b),()) | int,int,bigint | []
+OK  | select a, count(*) from (select 1 a, 2 b) t where 1=0 group by rollup(a) | int,bigint | []
+OK  | select a, count(*) from (select 1 a, 2 b) t where 1=0 group by cube(a) | int,bigint | []
+OK  | select a, b, count(*) from (select 1 a, 2 b) t where 1=0 group by rollup(a, b) | int,int,bigint | []
+OK  | select count(*), sum(b) from (select 1 a, 2 b) t where 1=0 group by grouping sets (()) | bigint,bigint | []
+OK  | select count(*) from (select 1 a, 2 b) t where 1=0 group by grouping sets ((), ()) | bigint | []
+OK  | select a, count(*), grouping_id() from (select 1 a, 2 b) t where 1=0 group by a grouping sets ((a),()) | int,bigint,bigint | []
+OK  | select a, count(*) from (select 1 a, 2 b) t group by grouping sets ((a),()) | int,bigint | [(1, 1), (None, 1)]

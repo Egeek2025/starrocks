@@ -1,0 +1,14 @@
+#
+ERROR 1064 (HY000) at line 2: Getting analyzing error at line 1, column 7. Detail message: '`t`.`a`' must be an aggregate expression or appear in GROUP BY clause.
+#
+#
+#
+#
+#
+#
+#
+#
+ERROR 1064 (HY000) at line 10: Getting analyzing error from line 1, column 20 to line 1, column 32. Detail message: GROUPING functions required at least one parameters.
+#
+1	1
+NULL	1

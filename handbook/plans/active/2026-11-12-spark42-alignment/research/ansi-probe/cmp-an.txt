@@ -1,0 +1,444 @@
+01 select a, count(*), grouping_id() from (select 1 a, 2 b) t group by a grouping sets ((a),())
+   352t=[(1, 1, 0), (None, 1, 1)] :int,bigint,bigint
+   42f =[(1, 1, 0), (None, 1, 1)] :int,bigint,bigint
+   42t =[(1, 1, 0), (None, 1, 1)] :int,bigint,bigint
+   SRf =ERR GROUPING functions required at least one parameters.
+   SRt =ERR GROUPING functions required at least one parameters.
+02 select nvl('a', 1), typeof(nvl('a', 1))
+   352t=ERR CAST_INVALID_INPUT
+   42f =[('a', 'string')] :string,string
+   42t =ERR CAST_INVALID_INPUT
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+03 select typeof(nvl('1', 1)), nvl('1', 1)
+   352t=[('bigint', 1)] :string,bigint
+   42f =[('string', '1')] :string,string
+   42t =[('bigint', 1)] :string,bigint
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+04 select typeof(coalesce('1', 2)), coalesce('x', 2)
+   352t=ERR CAST_INVALID_INPUT
+   42f =[('string', 'x')] :string,string
+   42t =ERR CAST_INVALID_INPUT
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+05 select typeof(if(true, '1', 2)), if(true, 'x', 2)
+   352t=ERR CAST_INVALID_INPUT
+   42f =[('string', 'x')] :string,string
+   42t =ERR CAST_INVALID_INPUT
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+06 select typeof(case when true then 'x' else 1 end), case when true then 'x' else 1 end
+   352t=ERR CAST_INVALID_INPUT
+   42f =[('string', 'x')] :string,string
+   42t =ERR CAST_INVALID_INPUT
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+07 select typeof(case when false then cast('x' as int) else 1 end), case when false then cast('x' as int) else 1 end
+   352t=[('int', 1)] :string,int
+   42f =[('int', 1)] :string,int
+   42t =[('int', 1)] :string,int
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Spark ANSI mode: invalid value 'x' for CAST AS int(11).
+08 select typeof(array(1, 'a'))
+   352t=[('array<bigint>',)] :string
+   42f =[('array<string>',)] :string
+   42t =[('array<bigint>',)] :string
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+09 select typeof(map(1, 'a', 'b', 2))
+   352t=[('map<bigint,bigint>',)] :string
+   42f =[('map<string,string>',)] :string
+   42t =[('map<bigint,bigint>',)] :string
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+10 select 1 = '1', 1 = '1.5', '1' > 0.5
+   352t=ERR CAST_INVALID_INPUT
+   42f =[(True, True, True)] :boolean,boolean,boolean
+   42t =ERR CAST_INVALID_INPUT
+   SRf =1	0	1
+   SRt =1	0	1
+11 select 'abc' = 1
+   352t=ERR CAST_INVALID_INPUT
+   42f =[(None,)] :boolean
+   42t =ERR CAST_INVALID_INPUT
+   SRf =NULL
+   SRt =NULL
+12 select typeof('1' + 1), '1' + 1
+   352t=[('bigint', 2)] :string,bigint
+   42f =[('double', 2.0)] :string,double
+   42t =[('bigint', 2)] :string,bigint
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+13 select typeof('1.5' + 1), '1.5' + 1
+   352t=ERR CAST_INVALID_INPUT
+   42f =[('double', 2.5)] :string,double
+   42t =ERR CAST_INVALID_INPUT
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+14 select 'a' + 1
+   352t=ERR CAST_INVALID_INPUT
+   42f =[(None,)] :double
+   42t =ERR CAST_INVALID_INPUT
+   SRf =NULL
+   SRt =NULL
+15 select typeof(1 || 'a'), concat(1, 'a')
+   352t=[('string', '1a')] :string,string
+   42f =[('string', '1a')] :string,string
+   42t =[('string', '1a')] :string,string
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+16 select typeof(date'2026-01-01' = '2026-01-01'), date'2026-01-01' = '2026-01-01'
+   352t=[('boolean', True)] :string,boolean
+   42f =[('boolean', True)] :string,boolean
+   42t =[('boolean', True)] :string,boolean
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+17 select date'2026-01-01' = 'abc'
+   352t=ERR CAST_INVALID_INPUT
+   42f =[(None,)] :boolean
+   42t =ERR CAST_INVALID_INPUT
+   SRf =NULL
+   SRt =NULL
+18 select typeof(timestamp'2026-01-01 00:00:00' > '2026-01-01'), timestamp'2026-01-01 00:00:00' > '2026-01-01'
+   352t=[('boolean', False)] :string,boolean
+   42f =[('boolean', False)] :string,boolean
+   42t =[('boolean', False)] :string,boolean
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+19 select 1 in ('1', 'a')
+   352t=[(True,)] :boolean
+   42f =[(True,)] :boolean
+   42t =[(True,)] :boolean
+   SRf =1
+   SRt =1
+20 select typeof(1 in ('1', 2))
+   352t=[('boolean',)] :string
+   42f =[('boolean',)] :string
+   42t =[('boolean',)] :string
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+21 select 1 in ('x')
+   352t=ERR CAST_INVALID_INPUT
+   42f =[(False,)] :boolean
+   42t =ERR CAST_INVALID_INPUT
+   SRf =NULL
+   SRt =NULL
+22 select typeof(greatest(1, '2')), greatest(1, '2')
+   352t=ERR DATATYPE_MISMATCH.DATA_DIFF_TYPES
+   42f =ERR DATATYPE_MISMATCH.DATA_DIFF_TYPES
+   42t =ERR DATATYPE_MISMATCH.DATA_DIFF_TYPES
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+23 select typeof(least('a', 1))
+   352t=ERR DATATYPE_MISMATCH.DATA_DIFF_TYPES
+   42f =ERR DATATYPE_MISMATCH.DATA_DIFF_TYPES
+   42t =ERR DATATYPE_MISMATCH.DATA_DIFF_TYPES
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+24 select typeof(substr(12345, 2, 2)), substr(12345, 2, 2)
+   352t=[('string', '23')] :string,string
+   42f =[('string', '23')] :string,string
+   42t =[('string', '23')] :string,string
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+25 select typeof(length(123)), length(123)
+   352t=[('int', 3)] :string,int
+   42f =[('int', 3)] :string,int
+   42t =[('int', 3)] :string,int
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+26 select typeof(upper(1.5)), upper(1.5)
+   352t=[('string', '1.5')] :string,string
+   42f =[('string', '1.5')] :string,string
+   42t =[('string', '1.5')] :string,string
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+27 select typeof(date_add('2026-01-01', 1)), date_add('2026-01-01', 1)
+   352t=[('date', datetime.date(2026, 1, 2))] :string,date
+   42f =[('date', datetime.date(2026, 1, 2))] :string,date
+   42t =[('date', datetime.date(2026, 1, 2))] :string,date
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+28 select date_add('2026-01-01', '1')
+   352t=[(datetime.date(2026, 1, 2),)] :date
+   42f =[(datetime.date(2026, 1, 2),)] :date
+   42t =[(datetime.date(2026, 1, 2),)] :date
+   SRf =2026-01-02
+   SRt =2026-01-02
+29 select date_add('2026-01-01', '1.5')
+   352t=ERR CAST_INVALID_INPUT
+   42f =ERR SECOND_FUNCTION_ARGUMENT_NOT_INTEGER
+   42t =ERR CAST_INVALID_INPUT
+   SRf =NULL
+   SRt =NULL
+30 select typeof(sum('1')), sum('1')
+   352t=[('double', 1.0)] :string,double
+   42f =[('double', 1.0)] :string,double
+   42t =[('double', 1.0)] :string,double
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+31 select typeof(avg('1.5')), avg('1.5')
+   352t=[('double', 1.5)] :string,double
+   42f =[('double', 1.5)] :string,double
+   42t =[('double', 1.5)] :string,double
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+32 select sum('x')
+   352t=ERR CAST_INVALID_INPUT
+   42f =[(None,)] :double
+   42t =ERR CAST_INVALID_INPUT
+   SRf =NULL
+   SRt =NULL
+33 select typeof(abs('1')), abs('-1')
+   352t=[('double', 1.0)] :string,double
+   42f =[('double', 1.0)] :string,double
+   42t =[('double', 1.0)] :string,double
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+34 select typeof(round('1.25', 1)), round('1.25', 1)
+   352t=[('double', 1.3)] :string,double
+   42f =[('double', 1.3)] :string,double
+   42t =[('double', 1.3)] :string,double
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+35 select cast('1.5' as int), cast(' 1 ' as int)
+   352t=ERR CAST_INVALID_INPUT
+   42f =[(1, 1)] :int,int
+   42t =ERR CAST_INVALID_INPUT
+   SRf =1	1
+   SRt =ERR Spark ANSI mode: invalid value '1.5' for CAST AS int(11)
+36 select cast('abc' as int)
+   352t=ERR CAST_INVALID_INPUT
+   42f =[(None,)] :int
+   42t =ERR CAST_INVALID_INPUT
+   SRf =NULL
+   SRt =ERR Spark ANSI mode: invalid value 'abc' for CAST AS int(11)
+37 select cast('2026-13-01' as date)
+   352t=ERR CAST_INVALID_INPUT
+   42f =[(None,)] :date
+   42t =ERR CAST_INVALID_INPUT
+   SRf =NULL
+   SRt =NULL
+38 select cast('abc' as boolean)
+   352t=ERR CAST_INVALID_INPUT
+   42f =[(None,)] :boolean
+   42t =ERR CAST_INVALID_INPUT
+   SRf =NULL
+   SRt =NULL
+39 select cast(1.5e10 as int)
+   352t=ERR CAST_OVERFLOW
+   42f =[(2147483647,)] :int
+   42t =ERR CAST_OVERFLOW
+   SRf =NULL
+   SRt =NULL
+40 select cast(128 as tinyint)
+   352t=ERR CAST_OVERFLOW
+   42f =[(-128,)] :tinyint
+   42t =ERR CAST_OVERFLOW
+   SRf =NULL
+   SRt =NULL
+41 select cast(12345678901.9 as decimal(5,1))
+   352t=ERR NUMERIC_VALUE_OUT_OF_RANGE
+   42f =[(None,)] :decimal(5,1)
+   42t =ERR NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION
+   SRf =12345678901.9
+   SRt =12345678901.9
+42 select 2147483647 + 1
+   352t=ERR ARITHMETIC_OVERFLOW
+   42f =[(-2147483648,)] :int
+   42t =ERR ARITHMETIC_OVERFLOW
+   SRf =2147483648
+   SRt =2147483648
+43 select 9223372036854775807 * 2
+   352t=ERR ARITHMETIC_OVERFLOW
+   42f =[(-2,)] :bigint
+   42t =ERR ARITHMETIC_OVERFLOW
+   SRf =-2
+   SRt =-2
+44 select -(-2147483648)
+   352t=ERR ARITHMETIC_OVERFLOW
+   42f =[(-2147483648,)] :int
+   42t =ERR ARITHMETIC_OVERFLOW
+   SRf =2147483648
+   SRt =2147483648
+45 select abs(-2147483648)
+   352t=ERR ARITHMETIC_OVERFLOW
+   42f =[(-2147483648,)] :int
+   42t =ERR ARITHMETIC_OVERFLOW
+   SRf =2147483648
+   SRt =2147483648
+46 select 5 div 0, 5 % 0, pmod(5, 0)
+   352t=ERR DIVIDE_BY_ZERO
+   42f =[(None, None, None)] :bigint,int,int
+   42t =ERR DIVIDE_BY_ZERO
+   SRf =NULL	NULL	NULL
+   SRt =NULL	NULL	NULL
+47 select 1 / 0
+   352t=ERR DIVIDE_BY_ZERO
+   42f =[(None,)] :double
+   42t =ERR DIVIDE_BY_ZERO
+   SRf =NULL
+   SRt =NULL
+48 select 1.0 / 0
+   352t=ERR DIVIDE_BY_ZERO
+   42f =[(None,)] :decimal(7,6)
+   42t =ERR DIVIDE_BY_ZERO
+   SRf =NULL
+   SRt =NULL
+49 select element_at(array(1,2), 5)
+   352t=ERR INVALID_ARRAY_INDEX_IN_ELEMENT_AT
+   42f =[(None,)] :int
+   42t =ERR INVALID_ARRAY_INDEX_IN_ELEMENT_AT
+   SRf =NULL
+   SRt =NULL
+50 select array(1,2)[5]
+   352t=ERR INVALID_ARRAY_INDEX
+   42f =[(None,)] :int
+   42t =ERR INVALID_ARRAY_INDEX
+   SRf =NULL
+   SRt =NULL
+51 select element_at(map(1,'a'), 2)
+   352t=[(None,)] :string
+   42f =[(None,)] :string
+   42t =[(None,)] :string
+   SRf =NULL
+   SRt =NULL
+52 select map(1,'a')[2]
+   352t=[(None,)] :string
+   42f =[(None,)] :string
+   42t =[(None,)] :string
+   SRf =NULL
+   SRt =NULL
+53 select element_at(array(1,2), 0)
+   352t=ERR INVALID_INDEX_OF_ZERO
+   42f =ERR INVALID_INDEX_OF_ZERO
+   42t =ERR INVALID_INDEX_OF_ZERO
+   SRf =ERR element_at: the index 0 is invalid, SQL array indices st
+   SRt =ERR element_at: the index 0 is invalid, SQL array indices st
+54 select size(null)
+   352t=[(None,)] :int
+   42f =[(-1,)] :int
+   42t =[(None,)] :int
+   SRf =-1
+   SRt =-1
+55 select sum(x) from values (9223372036854775807L), (1L) as t(x)
+   352t=ERR Py4JJavaError: An error occurred while calling o310.collectT
+   42f =[(-9223372036854775808,)] :bigint
+   42t =ERR ARITHMETIC_OVERFLOW
+   SRf =-9223372036854775808
+   SRt =-9223372036854775808
+56 select avg(x) from values (9223372036854775807L), (9223372036854775807L) as t(x)
+   352t=[(9.223372036854776e+18,)] :double
+   42f =[(9.223372036854776e+18,)] :double
+   42t =[(9.223372036854776e+18,)] :double
+   SRf =9.223372036854776e+18
+   SRt =9.223372036854776e+18
+57 select to_date('2026-13-01', 'yyyy-MM-dd')
+   352t=ERR CANNOT_PARSE_TIMESTAMP
+   42f =[(None,)] :date
+   42t =ERR CANNOT_PARSE_TIMESTAMP
+   SRf =NULL
+   SRt =NULL
+58 select to_timestamp('abc', 'yyyy-MM-dd')
+   352t=ERR CANNOT_PARSE_TIMESTAMP
+   42f =[(None,)] :timestamp
+   42t =ERR CANNOT_PARSE_TIMESTAMP
+   SRf =NULL
+   SRt =NULL
+59 select unix_timestamp('abc', 'yyyy-MM-dd')
+   352t=ERR CANNOT_PARSE_TIMESTAMP
+   42f =[(None,)] :bigint
+   42t =ERR CANNOT_PARSE_TIMESTAMP
+   SRf =NULL
+   SRt =NULL
+60 select make_date(2026, 13, 1)
+   352t=ERR DateTimeException: Invalid value for MonthOfYear (valid valu
+   42f =[(None,)] :date
+   42t =ERR DATETIME_FIELD_OUT_OF_BOUNDS.WITH_SUGGESTION
+   SRf =NULL
+   SRt =NULL
+61 select make_timestamp(2026, 1, 1, 25, 0, 0)
+   352t=ERR DateTimeException: Invalid value for HourOfDay (valid values
+   42f =[(None,)] :timestamp
+   42t =ERR DATETIME_FIELD_OUT_OF_BOUNDS.WITH_SUGGESTION
+   SRf =ERR Function make_timestamp is not supported in the Spark di
+   SRt =ERR Function make_timestamp is not supported in the Spark di
+62 select conv('zz', 10, 2)
+   352t=[('0',)] :string
+   42f =[('0',)] :string
+   42t =[('0',)] :string
+   SRf =0
+   SRt =0
+63 select elt(5, 'a', 'b')
+   352t=ERR Py4JJavaError: An error occurred while calling o350.collectT
+   42f =[(None,)] :string
+   42t =ERR INVALID_ARRAY_INDEX
+   SRf =NULL
+   SRt =NULL
+64 select parse_url('http://a b', 'HOST')
+   352t=ERR Py4JJavaError: An error occurred while calling o355.collectT
+   42f =[(None,)] :string
+   42t =ERR INVALID_URL
+   SRf =a b
+   SRt =a b
+65 select sequence(1, 5, 0)
+   352t=ERR IllegalArgumentException: requirement failed: Illegal sequen
+   42f =ERR IllegalArgumentException: requirement failed: Illegal sequen
+   42t =ERR IllegalArgumentException: requirement failed: Illegal sequen
+   SRf =[]
+   SRt =[]
+66 select round(2147483647, -1)
+   352t=ERR ARITHMETIC_OVERFLOW
+   42f =[(-2147483646,)] :int
+   42t =ERR ARITHMETIC_OVERFLOW
+   SRf =2147483650
+   SRt =2147483650
+67 select try_cast('abc' as int), try_add(2147483647, 1), try_divide(1, 0), try_element_at(array(1), 5)
+   352t=[(None, None, None, None)] :int,int,double,int
+   42f =[(None, None, None, None)] :int,int,double,int
+   42t =[(None, None, None, None)] :int,int,double,int
+   SRf =ERR Function try_add is not supported in the Spark dialect: 
+   SRt =ERR Function try_add is not supported in the Spark dialect: 
+68 select try_to_number('abc', '999')
+   352t=[(None,)] :decimal(3,0)
+   42f =[(None,)] :decimal(3,0)
+   42t =[(None,)] :decimal(3,0)
+   SRf =ERR Function try_to_number is not supported in the Spark dia
+   SRt =ERR Function try_to_number is not supported in the Spark dia
+69 select typeof(10 / 3), typeof(10 div 3)
+   352t=[('double', 'bigint')] :string,string
+   42f =[('double', 'bigint')] :string,string
+   42t =[('double', 'bigint')] :string,string
+   SRf =ERR Function typeof is not supported in the Spark dialect: n
+   SRt =ERR Function typeof is not supported in the Spark dialect: n
+70 select char(65), chr(65)
+   352t=[('A', 'A')] :string,string
+   42f =[('A', 'A')] :string,string
+   42t =[('A', 'A')] :string,string
+   SRf =A	A
+   SRt =A	A
+71 select split_part('a,b', ',', 0)
+   352t=ERR INVALID_INDEX_OF_ZERO
+   42f =ERR INVALID_INDEX_OF_ZERO
+   42t =ERR INVALID_INDEX_OF_ZERO
+   SRf =ERR Function split_part is not supported in the Spark dialec
+   SRt =ERR Function split_part is not supported in the Spark dialec
+72 select from_json('{bad', 'a int')
+   352t=[(Row(a=None),)] :struct<a:int>
+   42f =[(Row(a=None),)] :struct<a:int>
+   42t =[(Row(a=None),)] :struct<a:int>
+   SRf =ERR Function from_json is not supported in the Spark dialect
+   SRt =ERR Function from_json is not supported in the Spark dialect
+73 select regexp_extract('abc', 'a', 5)
+   352t=ERR INVALID_PARAMETER_VALUE.REGEX_GROUP_INDEX
+   42f =ERR INVALID_PARAMETER_VALUE.REGEX_GROUP_INDEX
+   42t =ERR INVALID_PARAMETER_VALUE.REGEX_GROUP_INDEX
+   SRf =ERR Function regexp_extract is not supported in the Spark di
+   SRt =ERR Function regexp_extract is not supported in the Spark di
+74 select 'abc' like 1
+   352t=[(False,)] :boolean
+   42f =[(False,)] :boolean
+   42t =[(False,)] :boolean
+   SRf =ERR right operand of LIKE must be of type STRING: 'abc' LIKE
+   SRt =ERR right operand of LIKE must be of type STRING: 'abc' LIKE

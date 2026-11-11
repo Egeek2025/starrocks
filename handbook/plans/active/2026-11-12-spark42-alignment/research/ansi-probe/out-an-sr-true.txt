@@ -1,0 +1,148 @@
+#
+ERROR 1064 (HY000) at line 2: Getting analyzing error from line 1, column 20 to line 1, column 32. Detail message: GROUPING functions required at least one parameters.
+#
+ERROR 1064 (HY000) at line 3: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 4: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 5: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 6: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 7: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 8: Getting analyzing error from line 1, column 35 to line 1, column 50. Detail message: Spark ANSI mode: invalid value 'x' for CAST AS int(11).
+#
+ERROR 1064 (HY000) at line 9: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 10: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+1	0	1
+#
+NULL
+#
+ERROR 1064 (HY000) at line 13: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 14: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+NULL
+#
+ERROR 1064 (HY000) at line 16: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 17: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+NULL
+#
+ERROR 1064 (HY000) at line 19: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+1
+#
+ERROR 1064 (HY000) at line 21: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+NULL
+#
+ERROR 1064 (HY000) at line 23: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 24: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 25: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 26: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 27: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 28: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+2026-01-02
+#
+NULL
+#
+ERROR 1064 (HY000) at line 31: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 32: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+NULL
+#
+ERROR 1064 (HY000) at line 34: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 35: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+ERROR 1064 (HY000) at line 36: Getting analyzing error from line 1, column 7 to line 1, column 24. Detail message: Spark ANSI mode: invalid value '1.5' for CAST AS int(11).
+#
+ERROR 1064 (HY000) at line 37: Getting analyzing error from line 1, column 7 to line 1, column 24. Detail message: Spark ANSI mode: invalid value 'abc' for CAST AS int(11).
+#
+NULL
+#
+NULL
+#
+NULL
+#
+NULL
+#
+12345678901.9
+#
+2147483648
+#
+-2
+#
+2147483648
+#
+2147483648
+#
+NULL	NULL	NULL
+#
+NULL
+#
+NULL
+#
+NULL
+#
+NULL
+#
+NULL
+#
+NULL
+#
+ERROR 1064 (HY000) at line 54: Getting analyzing error. Detail message: element_at: the index 0 is invalid, SQL array indices start at 1.
+#
+-1
+#
+-9223372036854775808
+#
+9.223372036854776e+18
+#
+NULL
+#
+NULL
+#
+NULL
+#
+NULL
+#
+ERROR 1064 (HY000) at line 62: Getting analyzing error. Detail message: Function make_timestamp is not supported in the Spark dialect: no StarRocks equivalent yet (rewrite).
+#
+0
+#
+NULL
+#
+a b
+#
+[]
+#
+2147483650
+#
+ERROR 1064 (HY000) at line 68: Getting analyzing error. Detail message: Function try_add is not supported in the Spark dialect: try_add (NULL on overflow) is not supported.
+#
+ERROR 1064 (HY000) at line 69: Getting analyzing error. Detail message: Function try_to_number is not supported in the Spark dialect: no StarRocks equivalent yet (Java UDF).
+#
+ERROR 1064 (HY000) at line 70: Getting analyzing error. Detail message: Function typeof is not supported in the Spark dialect: no StarRocks equivalent yet (FE constant-fold (analyzer)).
+#
+A	A
+#
+ERROR 1064 (HY000) at line 72: Getting analyzing error. Detail message: Function split_part is not supported in the Spark dialect: split_part with the part number 0 is an error in Spark.
+#
+ERROR 1064 (HY000) at line 73: Getting analyzing error. Detail message: Function from_json is not supported in the Spark dialect: from_json needs a schema string converted to a struct type.
+#
+ERROR 1064 (HY000) at line 74: Getting analyzing error. Detail message: Function regexp_extract is not supported in the Spark dialect: regexp_extract: group index 5 is outside the range 0..0 of the pattern 'a', Spark raises REGEX_GROUP_INDEX.
+#
+ERROR 1064 (HY000) at line 75: Getting analyzing error from line 1, column 7 to line 1, column 18. Detail message: right operand of LIKE must be of type STRING: 'abc' LIKE 1.
