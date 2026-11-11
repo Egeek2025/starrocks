@@ -146,6 +146,24 @@ public class ExecuteAsExecutorTest {
         Assertions.assertEquals(Set.of(roleId2), context.getCurrentRoleIds());
     }
 
+    private void useLdapIntegrationInChain(Map<String, String> properties) {
+        authenticationMgr.replayCreateSecurityIntegration("ext_ldap", properties);
+        Config.authentication_chain = new String[] {"ext_ldap", "native"};
+    }
+
+    private ConnectContext loginAsImpersonator() throws Exception {
+        authenticationMgr.createUser(
+                new CreateUserStmt(new UserRef("impersonate_user", "%"), true, null, List.of(), Map.of(),
+                        NodePosition.ZERO));
+        ConnectContext context = new ConnectContext();
+        AuthenticationHandler.authenticate(context, "impersonate_user", "%", MysqlPassword.EMPTY_PASSWORD);
+        return context;
+    }
+
+    private static ExecuteAsStmt externalTarget(String user) {
+        return new ExecuteAsStmt(new UserRef(user, "%", false, true, NodePosition.ZERO), false);
+    }
+
     /**
      * The deployment this change is for: the session logs in as a service account, the target is an
      * LDAP user that was never created in StarRocks, and groups come from the group provider only
@@ -154,24 +172,93 @@ public class ExecuteAsExecutorTest {
      */
     @Test
     public void testExecuteAsExternalUserWithoutCatalogEntryGetsProviderGroups() throws Exception {
-        authenticationMgr.createUser(
-                new CreateUserStmt(new UserRef("impersonate_user", "%"), true, null, List.of(), Map.of(),
-                        NodePosition.ZERO));
-        ConnectContext context = new ConnectContext();
-        AuthenticationHandler.authenticate(context, "impersonate_user", "%", MysqlPassword.EMPTY_PASSWORD);
+        stubDirectoryForAnyUser();
+        String[] savedChain = Config.authentication_chain;
+        try {
+            useLdapIntegrationInChain(ldapIntegrationProperties("group_provider"));
+            ConnectContext context = loginAsImpersonator();
 
-        ExecuteAsExecutor.execute(
-                new ExecuteAsStmt(new UserRef("u3", "%", false, true, NodePosition.ZERO), false), context);
-        Assertions.assertTrue(context.getCurrentUserIdentity().isEphemeral());
-        Assertions.assertEquals("u3", context.getCurrentUserIdentity().getUser());
-        Assertions.assertEquals(Set.of("group1", "group2"), context.getGroups());
-        Assertions.assertEquals(Set.of(), context.getCurrentRoleIds());
+            ExecuteAsExecutor.execute(externalTarget("u3"), context);
+            Assertions.assertTrue(context.getCurrentUserIdentity().isEphemeral());
+            Assertions.assertEquals("u3", context.getCurrentUserIdentity().getUser());
+            Assertions.assertEquals(Set.of("group1", "group2"), context.getGroups());
+            Assertions.assertEquals(Set.of(), context.getCurrentRoleIds());
 
-        // A name the provider does not know ends up with no groups, not with the previous target's.
-        ExecuteAsExecutor.execute(
-                new ExecuteAsStmt(new UserRef("nobody", "%", false, true, NodePosition.ZERO), false), context);
-        Assertions.assertEquals("nobody", context.getCurrentUserIdentity().getUser());
-        Assertions.assertEquals(Set.of(), context.getGroups());
+            // A name the provider does not know (but the directory does) has no groups, not the
+            // previous target's.
+            ExecuteAsExecutor.execute(externalTarget("nobody"), context);
+            Assertions.assertEquals("nobody", context.getCurrentUserIdentity().getUser());
+            Assertions.assertEquals(Set.of(), context.getGroups());
+        } finally {
+            Config.authentication_chain = savedChain;
+        }
+    }
+
+    /** A name the directory does not hold is refused, and the session stays what it was. */
+    @Test
+    public void testExecuteAsExternalUserMissingInDirectoryIsRefused() throws Exception {
+        new MockUp<LDAPAuthProvider>() {
+            @Mock
+            protected LdapUserEntry findUserEntryByRoot(String user, String[] requestedAttributes)
+                    throws Exception {
+                throw new AuthenticationException("ldap search matched user count 0");
+            }
+        };
+        String[] savedChain = Config.authentication_chain;
+        try {
+            useLdapIntegrationInChain(ldapIntegrationProperties("group_provider"));
+            ConnectContext context = loginAsImpersonator();
+
+            Assertions.assertThrows(DdlException.class,
+                    () -> ExecuteAsExecutor.execute(externalTarget("ghost"), context));
+            Assertions.assertEquals("impersonate_user", context.getCurrentUserIdentity().getUser());
+            Assertions.assertFalse(context.getCurrentUserIdentity().isEphemeral());
+        } finally {
+            Config.authentication_chain = savedChain;
+        }
+    }
+
+    /** Nothing in the chain can vouch for the name, so it is refused rather than let through. */
+    @Test
+    public void testExecuteAsExternalUserWithoutLdapIntegrationIsRefused() throws Exception {
+        stubDirectoryForAnyUser();
+        String[] savedChain = Config.authentication_chain;
+        try {
+            Config.authentication_chain = new String[] {"native"};
+            ConnectContext context = loginAsImpersonator();
+
+            Assertions.assertThrows(DdlException.class,
+                    () -> ExecuteAsExecutor.execute(externalTarget("u3"), context));
+            Assertions.assertEquals("impersonate_user", context.getCurrentUserIdentity().getUser());
+        } finally {
+            Config.authentication_chain = savedChain;
+        }
+    }
+
+    /** Without the service account the directory cannot be asked, and the answer is no. */
+    @Test
+    public void testExecuteAsExternalUserWithoutServiceAccountIsRefused() throws Exception {
+        stubDirectoryForAnyUser();
+        String[] savedChain = Config.authentication_chain;
+        String savedRootDn = Config.authentication_ldap_simple_bind_root_dn;
+        String savedRootPwd = Config.authentication_ldap_simple_bind_root_pwd;
+        try {
+            Config.authentication_ldap_simple_bind_root_dn = "";
+            Config.authentication_ldap_simple_bind_root_pwd = "";
+            Map<String, String> properties = ldapIntegrationProperties("group_provider");
+            properties.remove(SimpleLDAPSecurityIntegration.AUTHENTICATION_LDAP_SIMPLE_BIND_ROOT_DN);
+            properties.remove(SimpleLDAPSecurityIntegration.AUTHENTICATION_LDAP_SIMPLE_BIND_ROOT_PWD);
+            useLdapIntegrationInChain(properties);
+            ConnectContext context = loginAsImpersonator();
+
+            Assertions.assertThrows(DdlException.class,
+                    () -> ExecuteAsExecutor.execute(externalTarget("u3"), context));
+            Assertions.assertEquals("impersonate_user", context.getCurrentUserIdentity().getUser());
+        } finally {
+            Config.authentication_chain = savedChain;
+            Config.authentication_ldap_simple_bind_root_dn = savedRootDn;
+            Config.authentication_ldap_simple_bind_root_pwd = savedRootPwd;
+        }
     }
 
     /** memberOf value the stubbed directory publishes for whoever is asked about. */
@@ -548,11 +635,25 @@ public class ExecuteAsExecutorTest {
         Assertions.assertEquals(Set.of("group1", "group2"), context.getGroups());
         Assertions.assertEquals(Set.of(roleId1, roleId2, roleId3), context.getCurrentRoleIds());
 
-        ExecuteAsStmt executeAsStmt4 =
-                new ExecuteAsStmt(new UserRef("impersonate_user", "%", false, true, NodePosition.ZERO), false);
-        ExecuteAsExecutor.execute(executeAsStmt4, context);
-        Assertions.assertEquals(Set.of(), context.getGroups());
-        Assertions.assertEquals(Set.of(), context.getCurrentRoleIds());
+        // An external target must be vouched for by a directory; this test is about groups and
+        // roles, so the directory simply says yes.
+        new MockUp<LDAPAuthProvider>() {
+            @Mock
+            public boolean existsInDirectory(String user) {
+                return true;
+            }
+        };
+        String[] savedChain = Config.authentication_chain;
+        try {
+            useLdapIntegrationInChain(ldapIntegrationProperties("group_provider"));
+            ExecuteAsStmt executeAsStmt4 =
+                    new ExecuteAsStmt(new UserRef("impersonate_user", "%", false, true, NodePosition.ZERO), false);
+            ExecuteAsExecutor.execute(executeAsStmt4, context);
+            Assertions.assertEquals(Set.of(), context.getGroups());
+            Assertions.assertEquals(Set.of(), context.getCurrentRoleIds());
+        } finally {
+            Config.authentication_chain = savedChain;
+        }
     }
 
     @Test

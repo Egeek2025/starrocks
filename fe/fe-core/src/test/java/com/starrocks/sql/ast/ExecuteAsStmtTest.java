@@ -189,16 +189,15 @@ public class ExecuteAsStmtTest {
         Assertions.assertFalse(stmt.isAllowRevert());
         Assertions.assertEquals("EXECUTE AS EXTERNAL USER 'alice'@'%' WITH NO REVERT", stmt.toString());
 
-        ExecuteAsExecutor.execute(stmt, connectContext);
-        Assertions.assertTrue(connectContext.getCurrentUserIdentity().isEphemeral());
-        Assertions.assertEquals("alice", connectContext.getCurrentUserIdentity().getUser());
+        // Executing it needs a directory to vouch for the name; see ExecuteAsExecutorTest.
     }
 
     @Test
     public void testExternalUserWithQuotedNameAndHost() throws Exception {
         userExists(false);
-        ExecuteAsStmt stmt = run("execute as external user 'bob.smith'@'10.0.0.1' with no revert",
-                new ConnectContext());
+        ExecuteAsStmt stmt = (ExecuteAsStmt) com.starrocks.sql.parser.SqlParser.parse(
+                "execute as external user 'bob.smith'@'10.0.0.1' with no revert", 1).get(0);
+        com.starrocks.sql.analyzer.Analyzer.analyze(stmt, new ConnectContext());
         Assertions.assertTrue(stmt.getToUser().isExternal());
         Assertions.assertEquals("bob.smith", stmt.getToUser().getUser());
         Assertions.assertEquals("10.0.0.1", stmt.getToUser().getHost());

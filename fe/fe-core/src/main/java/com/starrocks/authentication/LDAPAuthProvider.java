@@ -350,6 +350,50 @@ public class LDAPAuthProvider implements AuthenticationProvider {
     }
 
     /**
+     * Whether the directory holds an entry for this login name, asked with the service account only.
+     * <p>
+     * The gate of {@code EXECUTE AS EXTERNAL USER}: the target has no catalog entry, so the directory
+     * is the only place that can say it is a real account. Deliberately independent of the group
+     * source - the default (`group_provider`) never reads the directory, and the answer here must not
+     * depend on whether memberOf happens to be on.
+     * <p>
+     * Anything that stops the question from being answered counts as "no": no service account, the
+     * legacy per-user-DN form (which cannot be looked up without that user's own DN), an ambiguous
+     * search, a directory error. A guard that opens when it cannot check is not a guard.
+     */
+    public boolean existsInDirectory(String user) {
+        if (!Strings.isNullOrEmpty(ldapUserDN)) {
+            return false;
+        }
+        if (!canProbeWithServiceAccount()) {
+            LOG.info("cannot look up user {} without a service account ({}, {})", user,
+                    SimpleLDAPSecurityIntegration.AUTHENTICATION_LDAP_SIMPLE_BIND_ROOT_DN,
+                    SimpleLDAPSecurityIntegration.AUTHENTICATION_LDAP_SIMPLE_BIND_ROOT_PWD);
+            return false;
+        }
+        try {
+            if (!Strings.isNullOrEmpty(ldapBindDNPattern)) {
+                for (String dn : candidateDNsFromPattern(user)) {
+                    try {
+                        // No attribute asked for: only whether the entry is there.
+                        readAttributesAsServiceAccount(dn, new String[0]);
+                        return true;
+                    } catch (Exception e) {
+                        LOG.debug("no entry at dn '{}' for user '{}': {}", dn, user, e.getMessage());
+                    }
+                }
+                return false;
+            }
+            // Throws unless exactly one entry matches.
+            findUserEntryByRoot(user, new String[0]);
+            return true;
+        } catch (Exception e) {
+            LOG.info("user {} not found in the directory: {}", user, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
      * What could be learned about a user without authenticating it.
      *
      * @param distinguishedName the resolved DN, or null when it could not be established. Worth

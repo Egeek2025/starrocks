@@ -421,4 +421,51 @@ class LDAPMemberOfDirectoryTest {
         // ... and exactly one search per login, i.e. no repeated reads and no fallback probe.
         Assertions.assertEquals(10, recorder.searchRequestedAttributes.size());
     }
+
+    // ---- existsInDirectory: the gate for EXECUTE AS EXTERNAL USER -------------------------------
+
+    private static final String PEOPLE_PATTERN = "uid=${USER}," + PEOPLE_DN;
+
+    /** Default group source (group_provider) reads no memberOf, yet existence must still be checked. */
+    @Test
+    void testExistsInDirectorySearchModeIgnoresGroupSource() {
+        LDAPAuthProvider p = provider(null, null, LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
+        Assertions.assertTrue(p.existsInDirectory("alice"));
+        // Asked for no attribute at all, and with the service account only.
+        Assertions.assertEquals(List.of(NO_ATTRIBUTES_OID), onlySearchAttributes());
+        Assertions.assertEquals(0, recorder.bindsAs(ALICE_DN));
+        Assertions.assertFalse(p.existsInDirectory("nobody"));
+    }
+
+    @Test
+    void testExistsInDirectoryBindDnPatternMode() {
+        LDAPAuthProvider p = provider(PEOPLE_PATTERN, null, LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
+        Assertions.assertTrue(p.existsInDirectory("bob"));
+        Assertions.assertFalse(p.existsInDirectory("nobody"));
+        Assertions.assertEquals(0, recorder.bindsAs("uid=bob," + PEOPLE_DN));
+    }
+
+    @Test
+    void testExistsInDirectoryNeedsTheServiceAccount() {
+        LDAPAuthProvider p = provider(null, null, LdapGroupSource.GROUP_PROVIDER, "memberOf", false);
+        Assertions.assertFalse(p.existsInDirectory("alice"));
+        Assertions.assertEquals(0, recorder.searchRequestedAttributes.size());
+    }
+
+    @Test
+    void testExistsInDirectoryRefusesTheLegacyPerUserDnForm() {
+        LDAPAuthProvider p = provider(null, ALICE_DN, LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
+        Assertions.assertFalse(p.existsInDirectory("alice"));
+    }
+
+    /** A name is data, never a filter: wildcards and filter syntax must not match anybody. */
+    @Test
+    void testExistsInDirectoryDoesNotTreatTheNameAsAFilter() {
+        LDAPAuthProvider search = provider(null, null, LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
+        LDAPAuthProvider pattern = provider(PEOPLE_PATTERN, null, LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
+        for (String evil : new String[] {"*", "a*", "alice)(uid=*", "*)(objectClass=*", "alice,ou=x"}) {
+            Assertions.assertFalse(search.existsInDirectory(evil), "search mode matched " + evil);
+            Assertions.assertFalse(pattern.existsInDirectory(evil), "pattern mode matched " + evil);
+        }
+    }
 }

@@ -27,6 +27,7 @@ import com.starrocks.catalog.UserIdentity;
 import com.starrocks.common.Config;
 import com.starrocks.common.DdlException;
 import com.starrocks.mysql.privilege.AuthPlugin;
+import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.ast.ExecuteAsStmt;
 import com.starrocks.sql.ast.SetStmt;
 import com.starrocks.sql.ast.UserRef;
@@ -59,6 +60,8 @@ public class ExecuteAsExecutor {
         // Create UserIdentity with ephemeral flag for external users
         UserIdentity userIdentity;
         if (user.isExternal()) {
+            // Before anything is switched: a refusal leaves the session exactly as it was.
+            requireKnownToDirectory(user.getUser());
             userIdentity = UserIdentity.createEphemeralUserIdent(user.getUser(), user.getHost());
         } else {
             userIdentity = new UserIdentity(user.getUser(), user.getHost(), user.isDomain());
@@ -80,6 +83,41 @@ public class ExecuteAsExecutor {
                 executor.execute();
             }
         }
+    }
+
+    /**
+     * An external target has no catalog entry, so nothing in StarRocks says it is a real account.
+     * Ask the directories behind `authentication_chain`, in order, and accept the name only if one of
+     * them holds it. Without this any string that passes the name check would become an identity.
+     * <p>
+     * Fails closed: no LDAP integration in the chain, or one that cannot be asked (no service
+     * account), refuses the statement.
+     */
+    private static void requireKnownToDirectory(String user) throws DdlException {
+        AuthenticationMgr authMgr = GlobalStateMgr.getCurrentState().getAuthenticationMgr();
+        for (String name : Config.authentication_chain) {
+            if (name == null || name.isEmpty()
+                    || name.equals(SecurityIntegration.AUTHENTICATION_CHAIN_MECHANISM_NATIVE)) {
+                continue;
+            }
+            SecurityIntegration si = authMgr.getSecurityIntegration(name);
+            if (!(si instanceof SimpleLDAPSecurityIntegration)) {
+                continue;
+            }
+            LDAPAuthProvider provider;
+            try {
+                provider = asLdapProvider(si.getAuthenticationProvider());
+            } catch (Exception e) {
+                LOG.warn("Failed to build the authentication provider of security integration {}: {}",
+                        name, e.getMessage());
+                continue;
+            }
+            if (provider != null && provider.existsInDirectory(user)) {
+                return;
+            }
+        }
+        throw new DdlException("EXECUTE AS EXTERNAL USER refused: user '" + user
+                + "' was not found in any LDAP security integration of authentication_chain");
     }
 
     /**
