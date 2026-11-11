@@ -49,10 +49,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.naming.directory.BasicAttribute;
 import javax.naming.directory.BasicAttributes;
 
@@ -261,6 +263,149 @@ public class ExecuteAsExecutorTest {
         }
     }
 
+    /**
+     * Put `answers.length` LDAP integrations in the chain and make the n-th one (in chain order)
+     * answer the existence question with answers[n]. Repeats the sequence for every later statement.
+     */
+    private void chainAnswering(LDAPAuthProvider.DirectoryLookup... answers) {
+        Map<String, String> properties = ldapIntegrationProperties("group_provider");
+        String[] chain = new String[answers.length + 1];
+        for (int i = 0; i < answers.length; i++) {
+            authenticationMgr.replayCreateSecurityIntegration("ext_ldap_" + i, properties);
+            chain[i] = "ext_ldap_" + i;
+        }
+        chain[answers.length] = "native";
+        Config.authentication_chain = chain;
+        AtomicInteger calls = new AtomicInteger();
+        new MockUp<LDAPAuthProvider>() {
+            @Mock
+            public LDAPAuthProvider.DirectoryLookup lookupInDirectory(String user) {
+                return answers[calls.getAndIncrement() % answers.length];
+            }
+        };
+    }
+
+    private static LDAPAuthProvider.DirectoryLookup found(String... names) {
+        return LDAPAuthProvider.DirectoryLookup.found(Set.of(names));
+    }
+
+    private static LDAPAuthProvider.DirectoryLookup absent() {
+        return LDAPAuthProvider.DirectoryLookup.absent();
+    }
+
+    private static LDAPAuthProvider.DirectoryLookup unavailable() {
+        return LDAPAuthProvider.DirectoryLookup.unavailable(new javax.naming.CommunicationException("down"));
+    }
+
+    private static final String NAME_MUST_MATCH = "名字须与目录里的登录名完全一致(含大小写)";
+    private static final String DIRECTORY_UNAVAILABLE = "目录暂时不可用,稍后重试";
+    private static final String NOT_FOUND = "was not found in any LDAP security integration";
+
+    /** The refusal text, with the session checked to be exactly what it was. */
+    private static String refusal(ConnectContext context, String user) {
+        UserIdentity before = context.getCurrentUserIdentity();
+        DdlException e = Assertions.assertThrows(DdlException.class,
+                () -> ExecuteAsExecutor.execute(externalTarget(user), context));
+        Assertions.assertEquals(before, context.getCurrentUserIdentity());
+        Assertions.assertFalse(context.getCurrentUserIdentity().isEphemeral());
+        return e.getMessage();
+    }
+
+    /**
+     * The directory matches a name case-insensitively, but the identity that reaches Ranger and the
+     * audit log must be the directory's own spelling. A different spelling is refused - the name is
+     * never rewritten - and the refusal says why without telling what the directory holds.
+     */
+    @Test
+    public void testExecuteAsExternalUserNameMustMatchTheDirectorySpellingExactly() throws Exception {
+        String[] savedChain = Config.authentication_chain;
+        try {
+            chainAnswering(found("alice"));
+            ConnectContext context = loginAsImpersonator();
+
+            for (String typed : new String[] {"Alice", "ALICE", "aLICE"}) {
+                String message = refusal(context, typed);
+                Assertions.assertTrue(message.contains(NAME_MUST_MATCH), message);
+                Assertions.assertFalse(message.contains("alice"), "must not echo the directory's spelling: " + message);
+            }
+
+            ExecuteAsExecutor.execute(externalTarget("alice"), context);
+            Assertions.assertEquals("alice", context.getCurrentUserIdentity().getUser());
+            Assertions.assertTrue(context.getCurrentUserIdentity().isEphemeral());
+        } finally {
+            Config.authentication_chain = savedChain;
+        }
+    }
+
+    /** Any one of an entry's login names, spelled exactly, is accepted. */
+    @Test
+    public void testExecuteAsExternalUserAcceptsAnyLoginNameOfTheEntry() throws Exception {
+        String[] savedChain = Config.authentication_chain;
+        try {
+            chainAnswering(found("alice", "alice.smith"));
+            ConnectContext context = loginAsImpersonator();
+            ExecuteAsExecutor.execute(externalTarget("alice.smith"), context);
+            Assertions.assertEquals("alice.smith", context.getCurrentUserIdentity().getUser());
+        } finally {
+            Config.authentication_chain = savedChain;
+        }
+    }
+
+    /** A directory that cannot be asked is not an unknown user: say so, so the caller retries. */
+    @Test
+    public void testExecuteAsExternalUserWithUnavailableDirectoryAsksToRetry() throws Exception {
+        String[] savedChain = Config.authentication_chain;
+        try {
+            chainAnswering(unavailable());
+            ConnectContext context = loginAsImpersonator();
+
+            String message = refusal(context, "alice");
+            Assertions.assertTrue(message.contains(DIRECTORY_UNAVAILABLE), message);
+            Assertions.assertFalse(message.contains("was not found"), message);
+        } finally {
+            Config.authentication_chain = savedChain;
+        }
+    }
+
+    /**
+     * The chain is a fallback list: one integration vouching is enough; only when none does is the
+     * reason reported, and "cannot be asked" outranks "does not know the name" because the integration
+     * that could not answer may be the one that holds it.
+     */
+    @Test
+    public void testExecuteAsExternalUserAcrossSeveralIntegrations() throws Exception {
+        String[] savedChain = Config.authentication_chain;
+        try {
+            // vouched for by the second, although the first is down
+            chainAnswering(unavailable(), found("alice"));
+            ConnectContext context = loginAsImpersonator();
+            ExecuteAsExecutor.execute(externalTarget("alice"), context);
+            Assertions.assertEquals("alice", context.getCurrentUserIdentity().getUser());
+        } finally {
+            Config.authentication_chain = savedChain;
+        }
+
+        Object[][] refused = {
+                {new LDAPAuthProvider.DirectoryLookup[] {absent(), unavailable()}, DIRECTORY_UNAVAILABLE},
+                {new LDAPAuthProvider.DirectoryLookup[] {unavailable(), absent()}, DIRECTORY_UNAVAILABLE},
+                {new LDAPAuthProvider.DirectoryLookup[] {absent(), absent()}, NOT_FOUND},
+                {new LDAPAuthProvider.DirectoryLookup[] {found("Alice"), absent()}, NAME_MUST_MATCH},
+                {new LDAPAuthProvider.DirectoryLookup[] {unavailable(), found("Alice")}, DIRECTORY_UNAVAILABLE},
+        };
+        for (Object[] row : refused) {
+            setUp();
+            try {
+                chainAnswering((LDAPAuthProvider.DirectoryLookup[]) row[0]);
+                ConnectContext context = loginAsImpersonator();
+                String message = refusal(context, "alice");
+                Assertions.assertTrue(message.contains((String) row[1]),
+                        Arrays.toString((Object[]) row[0]) + " -> " + message);
+            } finally {
+                Config.authentication_chain = savedChain;
+            }
+        }
+    }
+
     /** memberOf value the stubbed directory publishes for whoever is asked about. */
     private static final String TARGET_MEMBEROF_GROUP = "SR Analysts";
 
@@ -274,6 +419,8 @@ public class ExecuteAsExecutorTest {
             @Mock
             protected LdapUserEntry findUserEntryByRoot(String user, String[] requestedAttributes) {
                 BasicAttributes attributes = new BasicAttributes(true);
+                // The entry's own spelling of the login name, which an external target is held to.
+                attributes.put(new BasicAttribute("uid", user));
                 attributes.put(new BasicAttribute("memberOf",
                         "CN=" + TARGET_MEMBEROF_GROUP + ",OU=Groups,DC=starrocks,DC=com"));
                 return new LdapUserEntry("uid=" + user + ",ou=People,dc=starrocks,dc=com", attributes);
@@ -639,8 +786,8 @@ public class ExecuteAsExecutorTest {
         // roles, so the directory simply says yes.
         new MockUp<LDAPAuthProvider>() {
             @Mock
-            public boolean existsInDirectory(String user) {
-                return true;
+            public LDAPAuthProvider.DirectoryLookup lookupInDirectory(String user) {
+                return LDAPAuthProvider.DirectoryLookup.found(Set.of(user));
             }
         };
         String[] savedChain = Config.authentication_chain;

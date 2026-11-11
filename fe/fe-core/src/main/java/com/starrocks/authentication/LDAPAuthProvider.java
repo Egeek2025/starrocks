@@ -26,6 +26,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Hashtable;
 import java.util.List;
 import java.util.Locale;
@@ -350,50 +351,141 @@ public class LDAPAuthProvider implements AuthenticationProvider {
     }
 
     /**
-     * Whether the directory holds an entry for this login name, asked with the service account only.
+     * What the directory said about a login name; see {@link #lookupInDirectory}.
+     *
+     * @param loginNames  FOUND only: the entry's own spelling(s) of its login name, read from the
+     *                    user search attribute. The name that was asked about is never copied in here.
+     * @param failureType UNAVAILABLE only: simple class name of the exception, for the log. Not the
+     *                    message, which may name hosts or DNs.
+     */
+    public record DirectoryLookup(Status status, Set<String> loginNames, String failureType) {
+        public enum Status {
+            /** An entry exists and published at least one login name. */
+            FOUND,
+            /** The directory answered, and the answer is "no such user" (or "not exactly one"). */
+            ABSENT,
+            /** The directory could not be asked: connection, TLS, service-account bind, timeout. */
+            UNAVAILABLE
+        }
+
+        public static DirectoryLookup found(Set<String> loginNames) {
+            return new DirectoryLookup(Status.FOUND, Set.copyOf(loginNames), null);
+        }
+
+        public static DirectoryLookup absent() {
+            return new DirectoryLookup(Status.ABSENT, Set.of(), null);
+        }
+
+        public static DirectoryLookup unavailable(Throwable cause) {
+            return new DirectoryLookup(Status.UNAVAILABLE, Set.of(), cause.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Ask the directory about a login name with the service account only, and report the entry's
+     * <b>own</b> spelling of it.
      * <p>
      * The gate of {@code EXECUTE AS EXTERNAL USER}: the target has no catalog entry, so the directory
-     * is the only place that can say it is a real account. Deliberately independent of the group
-     * source - the default (`group_provider`) never reads the directory, and the answer here must not
-     * depend on whether memberOf happens to be on.
+     * is the only place that can say it is a real account. Directories match names case-insensitively,
+     * so "an entry was found" is not enough - the identity that ends up in Ranger and in the audit log
+     * has to be the directory's spelling, and the caller compares it with what was typed.
+     * Deliberately independent of the group source: the default (`group_provider`) never reads the
+     * directory, and the answer here must not depend on whether memberOf happens to be on.
      * <p>
-     * Anything that stops the question from being answered counts as "no": no service account, the
-     * legacy per-user-DN form (which cannot be looked up without that user's own DN), an ambiguous
-     * search, a directory error. A guard that opens when it cannot check is not a guard.
+     * Three outcomes (see {@link DirectoryLookup.Status}). Anything that means "this configuration
+     * cannot vouch for anyone" - no service account, the legacy per-user-DN form (which cannot be
+     * looked up without that user's own DN), an ambiguous search, an entry without the login-name
+     * attribute - is ABSENT. A guard that opens when it cannot check is not a guard.
      */
-    public boolean existsInDirectory(String user) {
+    public DirectoryLookup lookupInDirectory(String user) {
         if (!Strings.isNullOrEmpty(ldapUserDN)) {
-            return false;
+            return DirectoryLookup.absent();
         }
         if (!canProbeWithServiceAccount()) {
             LOG.info("cannot look up user {} without a service account ({}, {})", user,
                     SimpleLDAPSecurityIntegration.AUTHENTICATION_LDAP_SIMPLE_BIND_ROOT_DN,
                     SimpleLDAPSecurityIntegration.AUTHENTICATION_LDAP_SIMPLE_BIND_ROOT_PWD);
-            return false;
+            return DirectoryLookup.absent();
         }
+        String nameAttribute = Strings.isNullOrEmpty(ldapSearchFilter) ? "uid" : ldapSearchFilter;
         try {
             if (!Strings.isNullOrEmpty(ldapBindDNPattern)) {
+                Exception unreachable = null;
                 for (String dn : candidateDNsFromPattern(user)) {
                     try {
-                        // Ask for objectClass, which every entry has, and require something back:
-                        // FreeIPA (389ds) answers a read of a DN that does not exist with success and
-                        // no attributes, so a reply without an exception is not proof of existence.
-                        Attributes found = readAttributesAsServiceAccount(dn, new String[] {"objectClass"});
-                        if (found != null && found.size() > 0) {
-                            return true;
+                        // objectClass is on every entry: FreeIPA (389ds) answers a read of a DN that
+                        // does not exist with success and no attributes, so a reply without an
+                        // exception is not proof of existence - an empty one is "absent".
+                        Attributes found = readAttributesAsServiceAccount(dn,
+                                new String[] {"objectClass", nameAttribute});
+                        Set<String> names = loginNamesOf(found, nameAttribute);
+                        if (!names.isEmpty()) {
+                            return DirectoryLookup.found(names);
                         }
+                        LOG.debug("no usable entry at dn '{}' for user '{}'", dn, user);
                     } catch (Exception e) {
-                        LOG.debug("no entry at dn '{}' for user '{}': {}", dn, user, e.getMessage());
+                        if (isDirectoryFailure(e)) {
+                            if (unreachable == null) {
+                                unreachable = e;
+                            }
+                        } else {
+                            LOG.debug("no entry at dn '{}' for user '{}': {}", dn, user, e.getMessage());
+                        }
                     }
                 }
-                return false;
+                return unreachable != null ? DirectoryLookup.unavailable(unreachable) : DirectoryLookup.absent();
             }
             // Throws unless exactly one entry matches.
-            findUserEntryByRoot(user, new String[0]);
-            return true;
+            LdapUserEntry entry = findUserEntryByRoot(user, new String[] {nameAttribute});
+            Set<String> names = loginNamesOf(entry.attributes(), nameAttribute);
+            if (names.isEmpty()) {
+                LOG.info("the entry of user {} does not publish attribute '{}'", user, nameAttribute);
+                return DirectoryLookup.absent();
+            }
+            return DirectoryLookup.found(names);
         } catch (Exception e) {
+            if (isDirectoryFailure(e)) {
+                return DirectoryLookup.unavailable(e);
+            }
             LOG.info("user {} not found in the directory: {}", user, e.getMessage());
-            return false;
+            return DirectoryLookup.absent();
+        }
+    }
+
+    /**
+     * Whether an exception means "the directory could not be asked", as opposed to "the directory
+     * answered, and the answer is that there is no such user". The latter is what a missing DN
+     * (NameNotFound), an unusable name (InvalidName) and our own "matched user count != 1" /
+     * invalid-pattern errors look like; everything else - connection refused, TLS, a service account
+     * the directory rejects, timeouts - is a failure of the directory side.
+     */
+    private static boolean isDirectoryFailure(Exception e) {
+        return !(e instanceof javax.naming.NameNotFoundException
+                || e instanceof InvalidNameException
+                || e instanceof AuthenticationException);
+    }
+
+    /** All textual values of the login-name attribute, empty when the entry does not publish it. */
+    private static Set<String> loginNamesOf(Attributes attributes, String nameAttribute) {
+        if (attributes == null) {
+            return Set.of();
+        }
+        try {
+            Attribute attribute = attributes.get(nameAttribute);
+            if (attribute == null) {
+                return Set.of();
+            }
+            Set<String> names = new HashSet<>();
+            NamingEnumeration<?> values = attribute.getAll();
+            while (values.hasMore()) {
+                Object value = values.next();
+                if (value instanceof String && !((String) value).isEmpty()) {
+                    names.add((String) value);
+                }
+            }
+            return names;
+        } catch (NamingException e) {
+            return Set.of();
         }
     }
 

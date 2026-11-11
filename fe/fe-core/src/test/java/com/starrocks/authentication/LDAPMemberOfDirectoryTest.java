@@ -422,50 +422,128 @@ class LDAPMemberOfDirectoryTest {
         Assertions.assertEquals(10, recorder.searchRequestedAttributes.size());
     }
 
-    // ---- existsInDirectory: the gate for EXECUTE AS EXTERNAL USER -------------------------------
+    // ---- lookupInDirectory: the gate for EXECUTE AS EXTERNAL USER -------------------------------
 
     private static final String PEOPLE_PATTERN = "uid=${USER}," + PEOPLE_DN;
 
+    private static final LDAPAuthProvider.DirectoryLookup.Status FOUND = LDAPAuthProvider.DirectoryLookup.Status.FOUND;
+    private static final LDAPAuthProvider.DirectoryLookup.Status ABSENT = LDAPAuthProvider.DirectoryLookup.Status.ABSENT;
+    private static final LDAPAuthProvider.DirectoryLookup.Status UNAVAILABLE =
+            LDAPAuthProvider.DirectoryLookup.Status.UNAVAILABLE;
+
+    private static javax.naming.directory.Attributes attributesOf(String attribute, String... values) {
+        javax.naming.directory.BasicAttributes attributes = new javax.naming.directory.BasicAttributes(true);
+        attributes.put(new javax.naming.directory.BasicAttribute("objectClass", "person"));
+        if (attribute != null) {
+            javax.naming.directory.BasicAttribute a = new javax.naming.directory.BasicAttribute(attribute);
+            for (String v : values) {
+                a.add(v);
+            }
+            attributes.put(a);
+        }
+        return attributes;
+    }
+
     /** Default group source (group_provider) reads no memberOf, yet existence must still be checked. */
     @Test
-    void testExistsInDirectorySearchModeIgnoresGroupSource() {
+    void testLookupSearchModeIgnoresGroupSource() {
         LDAPAuthProvider p = provider(null, null, LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
-        Assertions.assertTrue(p.existsInDirectory("alice"));
-        // Asked for no attribute at all, and with the service account only.
-        Assertions.assertEquals(List.of(NO_ATTRIBUTES_OID), onlySearchAttributes());
+        LDAPAuthProvider.DirectoryLookup found = p.lookupInDirectory("alice");
+        Assertions.assertEquals(FOUND, found.status());
+        Assertions.assertEquals(Set.of("alice"), found.loginNames());
+        // Asked for the login-name attribute only, and with the service account only.
+        Assertions.assertEquals(List.of(List.of("uid")), List.of(onlySearchAttributes()));
         Assertions.assertEquals(0, recorder.bindsAs(ALICE_DN));
-        Assertions.assertFalse(p.existsInDirectory("nobody"));
+        Assertions.assertEquals(ABSENT, p.lookupInDirectory("nobody").status());
     }
 
     @Test
-    void testExistsInDirectoryBindDnPatternMode() {
+    void testLookupBindDnPatternMode() {
         LDAPAuthProvider p = provider(PEOPLE_PATTERN, null, LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
-        Assertions.assertTrue(p.existsInDirectory("bob"));
-        Assertions.assertFalse(p.existsInDirectory("nobody"));
+        LDAPAuthProvider.DirectoryLookup found = p.lookupInDirectory("bob");
+        Assertions.assertEquals(FOUND, found.status());
+        Assertions.assertEquals(Set.of("bob"), found.loginNames());
+        Assertions.assertEquals(ABSENT, p.lookupInDirectory("nobody").status());
         Assertions.assertEquals(0, recorder.bindsAs("uid=bob," + PEOPLE_DN));
     }
 
+    /**
+     * The directory matches the name case-insensitively, so the entry comes back for `Alice` - but
+     * the answer carries the entry's own spelling, and that is what a caller has to compare against.
+     * The typed spelling must never be among the names, in either mode.
+     */
     @Test
-    void testExistsInDirectoryNeedsTheServiceAccount() {
+    void testLookupReturnsTheDirectorysSpellingNotTheTypedOne() {
+        LDAPAuthProvider search = provider(null, null, LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
+        LDAPAuthProvider pattern = provider(PEOPLE_PATTERN, null, LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
+        for (LDAPAuthProvider p : new LDAPAuthProvider[] {search, pattern}) {
+            for (String typed : new String[] {"Alice", "ALICE", "aLiCe"}) {
+                LDAPAuthProvider.DirectoryLookup lookup = p.lookupInDirectory(typed);
+                Assertions.assertEquals(FOUND, lookup.status(), "typed " + typed);
+                Assertions.assertEquals(Set.of("alice"), lookup.loginNames(), "typed " + typed);
+            }
+        }
+    }
+
+    /** An entry that does not publish the login-name attribute cannot vouch for any spelling. */
+    @Test
+    void testLookupWithoutTheLoginNameAttributeIsAbsent() {
+        LDAPAuthProvider search = new LDAPAuthProvider("localhost", directory.getListenPort(), false, null, null,
+                SERVICE_DN, SERVICE_PWD, BASE_DN, "uid", null, null,
+                LdapGroupSource.GROUP_PROVIDER, "memberOf") {
+            @Override
+            protected LdapUserEntry findUserEntryByRoot(String user, String[] requested) {
+                return new LdapUserEntry("uid=" + user + "," + PEOPLE_DN, attributesOf(null));
+            }
+        };
+        LDAPAuthProvider pattern = new LDAPAuthProvider("localhost", directory.getListenPort(), false, null, null,
+                SERVICE_DN, SERVICE_PWD, BASE_DN, "uid", null, PEOPLE_PATTERN,
+                LdapGroupSource.GROUP_PROVIDER, "memberOf") {
+            @Override
+            protected javax.naming.directory.Attributes readAttributesAsServiceAccount(String dn,
+                                                                                      String[] requested) {
+                return attributesOf(null);
+            }
+        };
+        Assertions.assertEquals(ABSENT, search.lookupInDirectory("alice").status());
+        Assertions.assertEquals(ABSENT, pattern.lookupInDirectory("alice").status());
+    }
+
+    /** An entry may carry several login names; each of them is a spelling the directory vouches for. */
+    @Test
+    void testLookupReturnsEveryValueOfTheLoginNameAttribute() {
+        LDAPAuthProvider p = new LDAPAuthProvider("localhost", directory.getListenPort(), false, null, null,
+                SERVICE_DN, SERVICE_PWD, BASE_DN, "uid", null, null,
+                LdapGroupSource.GROUP_PROVIDER, "memberOf") {
+            @Override
+            protected LdapUserEntry findUserEntryByRoot(String user, String[] requested) {
+                return new LdapUserEntry(ALICE_DN, attributesOf("uid", "alice", "alice.smith"));
+            }
+        };
+        Assertions.assertEquals(Set.of("alice", "alice.smith"), p.lookupInDirectory("alice.smith").loginNames());
+    }
+
+    @Test
+    void testLookupNeedsTheServiceAccount() {
         LDAPAuthProvider p = provider(null, null, LdapGroupSource.GROUP_PROVIDER, "memberOf", false);
-        Assertions.assertFalse(p.existsInDirectory("alice"));
+        Assertions.assertEquals(ABSENT, p.lookupInDirectory("alice").status());
         Assertions.assertEquals(0, recorder.searchRequestedAttributes.size());
     }
 
     @Test
-    void testExistsInDirectoryRefusesTheLegacyPerUserDnForm() {
+    void testLookupRefusesTheLegacyPerUserDnForm() {
         LDAPAuthProvider p = provider(null, ALICE_DN, LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
-        Assertions.assertFalse(p.existsInDirectory("alice"));
+        Assertions.assertEquals(ABSENT, p.lookupInDirectory("alice").status());
     }
 
     /** A name is data, never a filter: wildcards and filter syntax must not match anybody. */
     @Test
-    void testExistsInDirectoryDoesNotTreatTheNameAsAFilter() {
+    void testLookupDoesNotTreatTheNameAsAFilter() {
         LDAPAuthProvider search = provider(null, null, LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
         LDAPAuthProvider pattern = provider(PEOPLE_PATTERN, null, LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
         for (String evil : new String[] {"*", "a*", "alice)(uid=*", "*)(objectClass=*", "alice,ou=x"}) {
-            Assertions.assertFalse(search.existsInDirectory(evil), "search mode matched " + evil);
-            Assertions.assertFalse(pattern.existsInDirectory(evil), "pattern mode matched " + evil);
+            Assertions.assertEquals(ABSENT, search.lookupInDirectory(evil).status(), "search mode matched " + evil);
+            Assertions.assertEquals(ABSENT, pattern.lookupInDirectory(evil).status(), "pattern mode matched " + evil);
         }
     }
 
@@ -474,10 +552,10 @@ class LDAPMemberOfDirectoryTest {
      * attributes at all - captured with a JNDI probe on 2026-11-11 (od_ops_user: 1 attribute when
      * `objectClass` is requested, od_ghost_zz: 0). The in-memory server raises NameNotFound instead,
      * so this answer has to be simulated: an empty reply must mean "absent", and the read must ask
-     * for an attribute every entry has.
+     * for an attribute every entry has as well as the login-name attribute.
      */
     @Test
-    void testExistsInDirectoryTreatsAnEmptyReplyAsAbsent() {
+    void testLookupTreatsAnEmptyReplyAsAbsent() {
         List<List<String>> asked = new ArrayList<>();
         LDAPAuthProvider p = new LDAPAuthProvider("localhost", directory.getListenPort(), false, null, null,
                 SERVICE_DN, SERVICE_PWD, BASE_DN, "uid", null, PEOPLE_PATTERN,
@@ -486,15 +564,82 @@ class LDAPMemberOfDirectoryTest {
             protected javax.naming.directory.Attributes readAttributesAsServiceAccount(String dn,
                                                                                       String[] requested) {
                 asked.add(List.of(requested));
-                javax.naming.directory.BasicAttributes attributes = new javax.naming.directory.BasicAttributes();
                 if (dn.startsWith("uid=real,")) {
-                    attributes.put(new javax.naming.directory.BasicAttribute("objectClass", "person"));
+                    return attributesOf("uid", "real");
                 }
-                return attributes;
+                return new javax.naming.directory.BasicAttributes();
             }
         };
-        Assertions.assertTrue(p.existsInDirectory("real"));
-        Assertions.assertFalse(p.existsInDirectory("ghost"));
-        Assertions.assertEquals(List.of(List.of("objectClass"), List.of("objectClass")), asked);
+        Assertions.assertEquals(FOUND, p.lookupInDirectory("real").status());
+        Assertions.assertEquals(ABSENT, p.lookupInDirectory("ghost").status());
+        Assertions.assertEquals(List.of(List.of("objectClass", "uid"), List.of("objectClass", "uid")), asked);
+    }
+
+    // ---- told apart: not there vs. cannot be asked -----------------------------------------------
+
+    /** The directory is down: that is not "the user does not exist", and retrying makes sense. */
+    @Test
+    void testLookupAgainstAStoppedDirectoryIsUnavailable() {
+        LDAPAuthProvider search = provider(null, null, LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
+        LDAPAuthProvider pattern = provider(PEOPLE_PATTERN, null, LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
+        directory.shutDown(true);
+        for (LDAPAuthProvider p : new LDAPAuthProvider[] {search, pattern}) {
+            LDAPAuthProvider.DirectoryLookup lookup = p.lookupInDirectory("alice");
+            Assertions.assertEquals(UNAVAILABLE, lookup.status());
+            Assertions.assertTrue(lookup.loginNames().isEmpty());
+            Assertions.assertNotNull(lookup.failureType());
+            // Carries a class name for the log, never a message that could hold a credential.
+            Assertions.assertFalse(lookup.failureType().contains(SERVICE_PWD));
+        }
+    }
+
+    /** A service account the directory rejects is a directory-side failure, not an unknown user. */
+    @Test
+    void testLookupWithAWrongServicePasswordIsUnavailable() {
+        for (String pattern : new String[] {null, PEOPLE_PATTERN}) {
+            LDAPAuthProvider p = new LDAPAuthProvider("localhost", directory.getListenPort(), false, null, null,
+                    SERVICE_DN, "wrong-password", BASE_DN, "uid", null, pattern,
+                    LdapGroupSource.GROUP_PROVIDER, "memberOf");
+            Assertions.assertEquals(UNAVAILABLE, p.lookupInDirectory("alice").status(),
+                    "pattern=" + pattern);
+        }
+    }
+
+    /** More than one entry for the name is "not a single user", i.e. absent - not unavailable. */
+    @Test
+    void testLookupWithAnAmbiguousSearchIsAbsent() throws Exception {
+        directory.add("dn: cn=alice-twin," + PEOPLE_DN, "objectClass: top", "objectClass: person",
+                "uid: alice", "cn: alice-twin", "sn: Twin");
+        LDAPAuthProvider p = provider(null, null, LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
+        Assertions.assertEquals(ABSENT, p.lookupInDirectory("alice").status());
+    }
+
+    /**
+     * Several bind dn patterns: one that answers wins even if another one could not be asked; none
+     * answering and one broken is "unavailable"; all of them plainly empty is "absent".
+     */
+    @Test
+    void testLookupPatternModeMixesAbsentAndUnavailableByDn() {
+        String pattern = "uid=${USER},ou=Down," + BASE_DN + ";" + PEOPLE_PATTERN;
+        LDAPAuthProvider unreachableFirst = new LDAPAuthProvider("localhost", directory.getListenPort(), false,
+                null, null, SERVICE_DN, SERVICE_PWD, BASE_DN, "uid", null, pattern,
+                LdapGroupSource.GROUP_PROVIDER, "memberOf") {
+            @Override
+            protected javax.naming.directory.Attributes readAttributesAsServiceAccount(String dn,
+                                                                                      String[] requested)
+                    throws Exception {
+                if (dn.contains("ou=Down")) {
+                    throw new javax.naming.CommunicationException("connection reset");
+                }
+                return super.readAttributesAsServiceAccount(dn, requested);
+            }
+        };
+        Assertions.assertEquals(FOUND, unreachableFirst.lookupInDirectory("alice").status());
+        Assertions.assertEquals(UNAVAILABLE, unreachableFirst.lookupInDirectory("nobody").status());
+
+        LDAPAuthProvider plainlyAbsent = provider(
+                "uid=${USER},ou=Nowhere," + BASE_DN + ";" + PEOPLE_PATTERN, null,
+                LdapGroupSource.GROUP_PROVIDER, "memberOf", true);
+        Assertions.assertEquals(ABSENT, plainlyAbsent.lookupInDirectory("nobody").status());
     }
 }

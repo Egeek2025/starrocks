@@ -193,14 +193,50 @@ public class ExecuteAsStmtTest {
     }
 
     @Test
-    public void testExternalUserWithQuotedNameAndHost() throws Exception {
+    public void testExternalUserWithQuotedNameAndWildcardHost() throws Exception {
         userExists(false);
         ExecuteAsStmt stmt = (ExecuteAsStmt) com.starrocks.sql.parser.SqlParser.parse(
-                "execute as external user 'bob.smith'@'10.0.0.1' with no revert", 1).get(0);
+                "execute as external user 'bob.smith'@'%' with no revert", 1).get(0);
         com.starrocks.sql.analyzer.Analyzer.analyze(stmt, new ConnectContext());
         Assertions.assertTrue(stmt.getToUser().isExternal());
         Assertions.assertEquals("bob.smith", stmt.getToUser().getUser());
+        Assertions.assertEquals("%", stmt.getToUser().getHost());
+    }
+
+    /**
+     * An external target is identified by its directory login name alone; a host would only put an
+     * arbitrary string into the audit trail, so anything but `%` is refused when analyzing.
+     */
+    @Test
+    public void testExternalUserWithAnyHostButWildcardIsRefused() {
+        userExists(false);
+        for (String sql : new String[] {
+                "execute as external user 'od_x'@'1.2.3.4' with no revert",
+                "execute as external user 'od_x'@'localhost' with no revert",
+                "execute as external user 'od_x'@['h'] with no revert",
+                "execute as external user 'od_x'@['%'] with no revert"}) {
+            SemanticException e = assertThrows(SemanticException.class, () ->
+                    com.starrocks.sql.analyzer.Analyzer.analyze(
+                            (ExecuteAsStmt) com.starrocks.sql.parser.SqlParser.parse(sql, 1).get(0),
+                            new ConnectContext()), sql);
+            Assertions.assertTrue(e.getMessage().contains("EXTERNAL USER"), e.getMessage());
+            Assertions.assertTrue(e.getMessage().contains("'%'"), e.getMessage());
+        }
+    }
+
+    /** The host restriction is for external targets only: an ordinary target keeps its host. */
+    @Test
+    public void testOrdinaryUserKeepsItsHost() throws Exception {
+        userExists(true);
+        ExecuteAsStmt stmt = (ExecuteAsStmt) com.starrocks.sql.parser.SqlParser.parse(
+                "execute as 'user1'@'10.0.0.1' with no revert", 1).get(0);
+        com.starrocks.sql.analyzer.Analyzer.analyze(stmt, new ConnectContext());
+        Assertions.assertFalse(stmt.getToUser().isExternal());
         Assertions.assertEquals("10.0.0.1", stmt.getToUser().getHost());
+        stmt = (ExecuteAsStmt) com.starrocks.sql.parser.SqlParser.parse(
+                "execute as 'user1'@['h'] with no revert", 1).get(0);
+        com.starrocks.sql.analyzer.Analyzer.analyze(stmt, new ConnectContext());
+        Assertions.assertTrue(stmt.getToUser().isDomain());
     }
 
     /** `external` is a non-reserved word, so a plain user of that name must keep parsing as before. */

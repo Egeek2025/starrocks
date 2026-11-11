@@ -183,6 +183,13 @@ public class AuthenticationAnalyzer {
             if (stmt.isAllowRevert()) {
                 throw new SemanticException("`EXECUTE AS` must use with `WITH NO REVERT` for now!");
             }
+            UserRef toUser = stmt.getToUser();
+            if (toUser.isExternal() && (toUser.isDomain() || !"%".equals(toUser.getHost()))) {
+                // An external target is its directory login name alone. A host would only be an
+                // arbitrary string in the audit trail, so there is exactly one accepted spelling.
+                throw new SemanticException(
+                        "EXECUTE AS EXTERNAL USER takes the login name only: leave the host out or use '%'");
+            }
             analyzeUser(stmt.getToUser());
             // An external target has no catalog entry by definition; whether the directory knows it
             // is decided when the statement executes.

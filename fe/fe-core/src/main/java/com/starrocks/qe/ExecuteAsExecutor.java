@@ -88,13 +88,22 @@ public class ExecuteAsExecutor {
     /**
      * An external target has no catalog entry, so nothing in StarRocks says it is a real account.
      * Ask the directories behind `authentication_chain`, in order, and accept the name only if one of
-     * them holds it. Without this any string that passes the name check would become an identity.
+     * them holds it <b>under exactly this spelling</b>: directories match names case-insensitively,
+     * and the identity is what Ranger and the audit log see, so it is never rewritten - a different
+     * spelling is refused and the session keeps its identity. Without this check any string that
+     * passes the name check would become an identity.
+     * <p>
+     * One integration vouching is enough. When none does, the reason that is reported is the one
+     * worth acting on: a directory that could not be asked comes first (it may be the one that holds
+     * the name, and retrying helps), then a spelling mismatch, then "not found".
      * <p>
      * Fails closed: no LDAP integration in the chain, or one that cannot be asked (no service
      * account), refuses the statement.
      */
     private static void requireKnownToDirectory(String user) throws DdlException {
         AuthenticationMgr authMgr = GlobalStateMgr.getCurrentState().getAuthenticationMgr();
+        boolean unavailable = false;
+        boolean spellingMismatch = false;
         for (String name : Config.authentication_chain) {
             if (name == null || name.isEmpty()
                     || name.equals(SecurityIntegration.AUTHENTICATION_CHAIN_MECHANISM_NATIVE)) {
@@ -112,9 +121,36 @@ public class ExecuteAsExecutor {
                         name, e.getMessage());
                 continue;
             }
-            if (provider != null && provider.existsInDirectory(user)) {
-                return;
+            if (provider == null) {
+                continue;
             }
+            LDAPAuthProvider.DirectoryLookup lookup = provider.lookupInDirectory(user);
+            switch (lookup.status()) {
+                case FOUND:
+                    if (lookup.loginNames().contains(user)) {
+                        return;
+                    }
+                    spellingMismatch = true;
+                    break;
+                case UNAVAILABLE:
+                    unavailable = true;
+                    // Class name only: no password and nothing the directory said.
+                    LOG.warn("directory of security integration {} could not be asked about the target of " +
+                            "EXECUTE AS EXTERNAL USER: {}", name, lookup.failureType());
+                    break;
+                default:
+                    break;
+            }
+        }
+        if (unavailable) {
+            throw new DdlException("EXECUTE AS EXTERNAL USER refused: 目录暂时不可用,稍后重试 "
+                    + "(the LDAP directory could not be reached; retry later)");
+        }
+        if (spellingMismatch) {
+            // Neither the typed name nor the directory's spelling is echoed: telling a caller which
+            // spelling exists would turn this statement into a directory lookup.
+            throw new DdlException("EXECUTE AS EXTERNAL USER refused: 名字须与目录里的登录名完全一致(含大小写) "
+                    + "(the name must match the login name in the directory exactly, including case)");
         }
         throw new DdlException("EXECUTE AS EXTERNAL USER refused: user '" + user
                 + "' was not found in any LDAP security integration of authentication_chain");
