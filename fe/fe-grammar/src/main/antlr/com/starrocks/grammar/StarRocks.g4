@@ -1844,7 +1844,7 @@ showAuthenticationStatement
     ;
 
 executeAsStatement
-    : EXECUTE AS user (WITH NO REVERT)?
+    : EXECUTE AS (EXTERNAL USER)? user (WITH NO REVERT)?
     ;
 
 createRoleStatement

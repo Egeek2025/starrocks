@@ -184,7 +184,9 @@ public class AuthenticationAnalyzer {
                 throw new SemanticException("`EXECUTE AS` must use with `WITH NO REVERT` for now!");
             }
             analyzeUser(stmt.getToUser());
-            checkUserExist(stmt.getToUser(), true);
+            // An external target has no catalog entry by definition; whether the directory knows it
+            // is decided when the statement executes.
+            checkUserExist(stmt.getToUser(), !stmt.getToUser().isExternal());
             return null;
         }
     }

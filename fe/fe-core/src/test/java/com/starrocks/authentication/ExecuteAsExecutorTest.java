@@ -146,6 +146,34 @@ public class ExecuteAsExecutorTest {
         Assertions.assertEquals(Set.of(roleId2), context.getCurrentRoleIds());
     }
 
+    /**
+     * The deployment this change is for: the session logs in as a service account, the target is an
+     * LDAP user that was never created in StarRocks, and groups come from the group provider only
+     * (no memberOf). The target gets exactly the groups the provider knows for its name, no role of
+     * its own, and nothing is kept from the impersonator.
+     */
+    @Test
+    public void testExecuteAsExternalUserWithoutCatalogEntryGetsProviderGroups() throws Exception {
+        authenticationMgr.createUser(
+                new CreateUserStmt(new UserRef("impersonate_user", "%"), true, null, List.of(), Map.of(),
+                        NodePosition.ZERO));
+        ConnectContext context = new ConnectContext();
+        AuthenticationHandler.authenticate(context, "impersonate_user", "%", MysqlPassword.EMPTY_PASSWORD);
+
+        ExecuteAsExecutor.execute(
+                new ExecuteAsStmt(new UserRef("u3", "%", false, true, NodePosition.ZERO), false), context);
+        Assertions.assertTrue(context.getCurrentUserIdentity().isEphemeral());
+        Assertions.assertEquals("u3", context.getCurrentUserIdentity().getUser());
+        Assertions.assertEquals(Set.of("group1", "group2"), context.getGroups());
+        Assertions.assertEquals(Set.of(), context.getCurrentRoleIds());
+
+        // A name the provider does not know ends up with no groups, not with the previous target's.
+        ExecuteAsExecutor.execute(
+                new ExecuteAsStmt(new UserRef("nobody", "%", false, true, NodePosition.ZERO), false), context);
+        Assertions.assertEquals("nobody", context.getCurrentUserIdentity().getUser());
+        Assertions.assertEquals(Set.of(), context.getGroups());
+    }
+
     /** memberOf value the stubbed directory publishes for whoever is asked about. */
     private static final String TARGET_MEMBEROF_GROUP = "SR Analysts";
 

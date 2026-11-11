@@ -143,4 +143,98 @@ public class ExecuteAsStmtTest {
             Assertions.fail("No exception throws.");
         });
     }
+
+    private void userExists(boolean exists) {
+        new Expectations(auth) {
+            {
+                auth.doesUserExist((UserIdentity) any);
+                minTimes = 0;
+                result = exists;
+
+                auth.getUserProperty(anyString);
+                minTimes = 0;
+                result = new UserProperty();
+            }
+        };
+    }
+
+    private ExecuteAsStmt run(String sql, ConnectContext ctx) throws Exception {
+        ExecuteAsStmt stmt = (ExecuteAsStmt) com.starrocks.sql.parser.SqlParser.parse(sql, 1).get(0);
+        com.starrocks.sql.analyzer.Analyzer.analyze(stmt, ctx);
+        ExecuteAsExecutor.execute(stmt, ctx);
+        return stmt;
+    }
+
+    /**
+     * EXECUTE AS EXTERNAL USER targets an identity that only exists in the directory behind the
+     * security integration, so the analyzer must not insist on a catalog entry for it.
+     */
+    @Test
+    public void testExternalUserNeedsNoCatalogEntry() throws Exception {
+        new Expectations(auth) {
+            {
+                auth.doesUserExist((UserIdentity) any);
+                minTimes = 0;
+                result = false;
+            }
+        };
+
+        ConnectContext connectContext = new ConnectContext();
+        ExecuteAsStmt stmt = (ExecuteAsStmt) com.starrocks.sql.parser.SqlParser.parse(
+                "execute as external user alice with no revert", 1).get(0);
+        com.starrocks.sql.analyzer.Analyzer.analyze(stmt, connectContext);
+        Assertions.assertTrue(stmt.getToUser().isExternal());
+        Assertions.assertEquals("alice", stmt.getToUser().getUser());
+        Assertions.assertEquals("%", stmt.getToUser().getHost());
+        Assertions.assertFalse(stmt.isAllowRevert());
+        Assertions.assertEquals("EXECUTE AS EXTERNAL USER 'alice'@'%' WITH NO REVERT", stmt.toString());
+
+        ExecuteAsExecutor.execute(stmt, connectContext);
+        Assertions.assertTrue(connectContext.getCurrentUserIdentity().isEphemeral());
+        Assertions.assertEquals("alice", connectContext.getCurrentUserIdentity().getUser());
+    }
+
+    @Test
+    public void testExternalUserWithQuotedNameAndHost() throws Exception {
+        userExists(false);
+        ExecuteAsStmt stmt = run("execute as external user 'bob.smith'@'10.0.0.1' with no revert",
+                new ConnectContext());
+        Assertions.assertTrue(stmt.getToUser().isExternal());
+        Assertions.assertEquals("bob.smith", stmt.getToUser().getUser());
+        Assertions.assertEquals("10.0.0.1", stmt.getToUser().getHost());
+    }
+
+    /** `external` is a non-reserved word, so a plain user of that name must keep parsing as before. */
+    @Test
+    public void testUserNamedExternalIsNotAnExternalUser() throws Exception {
+        userExists(true);
+        ExecuteAsStmt stmt = run("execute as external with no revert", new ConnectContext());
+        Assertions.assertFalse(stmt.getToUser().isExternal());
+        Assertions.assertEquals("external", stmt.getToUser().getUser());
+    }
+
+    @Test
+    public void testOrdinaryUserStaysNonExternal() throws Exception {
+        userExists(true);
+        ExecuteAsStmt stmt = run("execute as user1 with no revert", new ConnectContext());
+        Assertions.assertFalse(stmt.getToUser().isExternal());
+    }
+
+    /** The existence check stays for an ordinary target even when an external one is allowed. */
+    @Test
+    public void testExternalWordDoesNotSkipCheckForOrdinaryUser() {
+        ConnectContext ctx = new ConnectContext();
+        assertThrows(SemanticException.class, () -> {
+            new Expectations(auth) {
+                {
+                    auth.doesUserExist((UserIdentity) any);
+                    minTimes = 0;
+                    result = false;
+                }
+            };
+            ExecuteAsStmt stmt = (ExecuteAsStmt) com.starrocks.sql.parser.SqlParser.parse(
+                    "execute as external with no revert", 1).get(0);
+            com.starrocks.sql.analyzer.Analyzer.analyze(stmt, ctx);
+        });
+    }
 }

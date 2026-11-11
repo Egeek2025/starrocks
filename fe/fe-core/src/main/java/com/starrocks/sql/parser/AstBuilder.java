@@ -7073,7 +7073,13 @@ public class AstBuilder extends com.starrocks.sql.parser.StarRocksBaseVisitor<Pa
     public ParseNode visitExecuteAsStatement(com.starrocks.sql.parser.StarRocksParser.ExecuteAsStatementContext context) {
         boolean allowRevert = context.WITH() == null;
         // we only support WITH NO REVERT for now
-        return new ExecuteAsStmt((UserRef) visit(context.user()), allowRevert, createPos(context));
+        UserRef user = (UserRef) visit(context.user());
+        if (context.EXTERNAL() != null) {
+            // EXECUTE AS EXTERNAL USER: the target lives only in the directory behind a security
+            // integration and has no catalog entry.
+            user = new UserRef(user.getUser(), user.getHost(), user.isDomain(), true, user.getPos());
+        }
+        return new ExecuteAsStmt(user, allowRevert, createPos(context));
     }
 
     @Override

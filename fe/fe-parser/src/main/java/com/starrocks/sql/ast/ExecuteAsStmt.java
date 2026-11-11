@@ -42,7 +42,7 @@ public class ExecuteAsStmt extends StatementBase {
 
     @Override
     public String toString() {
-        String s = String.format("EXECUTE AS %s", this.toUser.toString());
+        String s = String.format("EXECUTE AS %s%s", toUser.isExternal() ? "EXTERNAL USER " : "", toUser);
         if (allowRevert) {
             return s;
         } else {
