@@ -25,3 +25,6 @@ cast_dt_to_date ||| SELECT id, cast(dt as date) a FROM diff_t WHERE id<=28 ORDER
 cast_dt_to_timestamp ||| SELECT id, cast(dt as timestamp) a FROM diff_t WHERE id<=28 ORDER BY id
 cast_f_to_int ||| SELECT id, cast(f as int) a, cast(f as bigint) b FROM diff_t WHERE id<=28 ORDER BY id
 cast_bool ||| SELECT cast(1 as boolean) a, cast(0 as boolean) b
+
+# N-S4: Spark (ansi=false) truncates a DECIMAL and keeps the low bits.
+cast_dec_to_int_wrap ||| SELECT cast(cast('12345678901.9' as decimal(20,1)) as int) a, cast(cast('-12345678901.9' as decimal(20,1)) as int) b, cast(cast('12345678901.9' as decimal(20,1)) as smallint) c, cast(cast('12345678901.9' as decimal(20,1)) as tinyint) d, cast(cast('99999999999999999999.9' as decimal(21,1)) as bigint) e, cast(12345678901.9 as int) f

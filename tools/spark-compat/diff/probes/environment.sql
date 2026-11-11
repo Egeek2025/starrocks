@@ -4,7 +4,8 @@
 # value, the current date is the session timestamp's date, rand() is in [0,1),
 # and the result types are Spark's.
 env_user_not_null ||| SELECT user() IS NOT NULL a, current_user() IS NOT NULL b
-env_user_value ||| SELECT user() v, current_user() w
+# N-I2: the bare user name (the two engines run as different users, so only the form is compared)
+env_user_bare ||| SELECT instr(user(), '@') = 0 a, instr(current_user(), '@') = 0 b, instr(current_user(), '''') = 0 c, user() = current_user() d
 env_current_database ||| SELECT current_database() IS NOT NULL v
 env_current_date ||| SELECT current_date() = cast(current_timestamp() as date) v
 env_rand_range ||| SELECT rand() >= 0 AND rand() < 1 v

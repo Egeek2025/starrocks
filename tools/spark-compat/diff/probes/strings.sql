@@ -44,3 +44,9 @@ concat_ws_only_sep ||| SELECT concat_ws(',') v
 # separator); CRC32 is IEEE 802.3, crc32('') is 0.
 str_to_map ||| SELECT str_to_map('a:1,b:2', ',', ':') v
 crc32 ||| SELECT crc32('abc') v, crc32('') w
+
+# N-I3: Unicode case mapping of a column value, independent of lower_upper_support_utf8.
+str_case_unicode_col ||| SELECT id, upper(concat(s, 'ß')) a, lower(concat(s, 'Ä')) b, upper(concat(s, 'é')) c, ucase(concat(s, 'ß')) d, lcase(concat(s, 'ÀÉÎ')) e FROM diff_t WHERE id<=28 ORDER BY id
+# N-S1: the CASE form matches Spark; the bare call differs (Spark raises, StarRocks returns NULL).
+split_part_case ||| SELECT case when n = 0 then 'zero' else split_part('a,b', ',', n) end v FROM (SELECT 0 n UNION ALL SELECT 1) t ORDER BY v
+split_part_zero_bare ||| SELECT split_part('a,b', ',', 0) v

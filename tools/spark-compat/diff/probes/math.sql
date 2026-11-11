@@ -31,3 +31,8 @@ math_pmod_nulls ||| SELECT pmod(cast(NULL as int),3) a, pmod(5,cast(NULL as int)
 math_pmod_string ||| SELECT pmod('5','3') a, pmod(5,'3') b, pmod('abc',3) c
 schema_pmod_dec ||| SELECT pmod(cast(5.5 as decimal(3,1)), cast(-2.0 as decimal(3,1))) v FROM diff_t
 schema_pmod_string ||| SELECT pmod('5','3') v FROM diff_t
+
+# N-B1: every argument is evaluated once, so a random dividend stays in [0, 7).
+# Only the boolean is compared; the raw min/max differ per run.
+math_pmod_rand_int ||| SELECT min(p) >= 0 AND max(p) < 7 v FROM (SELECT pmod(cast(rand()*100 as int) - 50, 7) p FROM (SELECT explode(sequence(1, 200000)) g) t) t2
+math_pmod_rand_dbl ||| SELECT min(p) >= 0 AND max(p) < 7 v FROM (SELECT pmod(rand()*100 - 50, 7) p FROM (SELECT explode(sequence(1, 200000)) g) t) t2
