@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -29,6 +30,7 @@
 #include "exprs/agg/base_aggregate_test.h"
 #include "exprs/agg/spark_percentile_approx.h"
 #include "exprs/function_context.h"
+#include "runtime/decimalv3.h"
 #include "types/logical_type.h"
 
 namespace starrocks {
@@ -524,6 +526,130 @@ TEST(SparkPercentileApproxTest, decimalConversionMatchesSpark) {
     EXPECT_FALSE(spark_percentile_decimal_from_double(1e17, 17, 0, &unscaled));
     EXPECT_FALSE(spark_percentile_decimal_from_double(1e38, 38, 0, &unscaled));
     EXPECT_FALSE(spark_percentile_decimal_from_double(-1e38, 38, 0, &unscaled));
+}
+
+// Builds an int128 from a digit string: literals beyond 2^64 wrap in the parser.
+inline int128_t digits_to_int128(const char* digits) {
+    int128_t value = 0;
+    for (; *digits != '\0'; ++digits) {
+        value = value * 10 + (*digits - '0');
+    }
+    return value;
+}
+
+// Java 17: new BigDecimal(s).doubleValue() (drafts/be/bd.jsh). The two step division used to give ...583 and
+// ...c0f, one ulp off.
+TEST(SparkPercentileApproxTest, decimalToDoubleIsCorrectlyRounded) {
+    int128_t a = 0;
+    for (char c : std::string("18267439364153446539329363937500726731")) {
+        a = a * 10 + (c - '0');
+    }
+    EXPECT_EQ(0x427a9526c659f584ULL, std::bit_cast<uint64_t>(spark_percentile_decimal_to_double(a, 25)));
+    EXPECT_EQ(0x43a718d7fc4b8c10ULL,
+              std::bit_cast<uint64_t>(spark_percentile_decimal_to_double(digits_to_int128("83215877045629947615"), 2)));
+    EXPECT_EQ(0xc3a718d7fc4b8c10ULL,
+              std::bit_cast<uint64_t>(spark_percentile_decimal_to_double(-digits_to_int128("83215877045629947615"), 2)));
+    // the exact fast path
+    EXPECT_EQ(0x40c81cd6c8b43958ULL, std::bit_cast<uint64_t>(spark_percentile_decimal_to_double(12345678, 3)));
+    EXPECT_EQ(0x380b38fb9daa78e4ULL, std::bit_cast<uint64_t>(spark_percentile_decimal_to_double(1, 38)));
+}
+
+// End to end: Spark 3.5.2 percentile_approx over one row (drafts/be/sp1.out). Needs N-I4 and N-S6 together.
+TEST(SparkPercentileApproxTest, decimalPercentileMatchesSpark) {
+    const auto* func = find_spark_percentile_approx(TYPE_DECIMAL128, TYPE_DECIMAL128);
+    ASSERT_NE(nullptr, func);
+    struct Case {
+        int precision;
+        int scale;
+        const char* input;
+        const char* expected;
+    };
+    const Case cases[] = {
+            {38, 25, "1826743936415.3446539329363937500726731", "1826743936415.3447000000000000000000000"},
+            {20, 2, "832158770456299476.15", "832158770456299520.00"},
+            {38, 0, "2707772172257312768", "2707772172257312800"},
+    };
+    for (const auto& c : cases) {
+        auto ctx = make_context(TYPE_DECIMAL128, c.precision, c.scale, TYPE_DOUBLE, TYPE_DECIMAL128);
+        auto data = Decimal128Column::create(c.precision, c.scale);
+        int128_t unscaled = 0;
+        ASSERT_FALSE(DecimalV3Cast::from_string<int128_t>(&unscaled, c.precision, c.scale, c.input, strlen(c.input)));
+        data->append(unscaled);
+        std::vector<ColumnPtr> columns;
+        columns.emplace_back(std::move(data));
+        columns.emplace_back(make_scalar_percentage(0.5));
+        columns.emplace_back(make_accuracy(10000));
+        auto result = run_aggregate(func, ctx.get(), columns, Decimal128Column::create(c.precision, c.scale));
+        ASSERT_FALSE(result->is_null(0)) << c.input;
+        EXPECT_EQ(std::string(c.expected),
+                  DecimalV3Cast::to_string<int128_t>(result->get(0).get_int128(), c.precision, c.scale))
+                << c.input;
+    }
+}
+
+// Streaming pre-aggregation sends one single-value state per row. Merging them has to build the same summary as
+// updating with the rows directly: the serialized states are byte for byte equal. accuracy 10 makes the summary
+// compress (non-zero deltas), where merging one-value summaries used to give a different digest.
+TEST(SparkPercentileApproxTest, streamingRowsMergeLikeUpdates) {
+    const auto* func = find_spark_percentile_approx(TYPE_INT, TYPE_INT);
+    ASSERT_NE(nullptr, func);
+    auto ctx = make_context(TYPE_INT, 0, 0, TYPE_DOUBLE, TYPE_INT);
+    Columns constant_columns;
+    constant_columns.emplace_back(nullptr);
+    constant_columns.emplace_back(make_scalar_percentage(0.5));
+    constant_columns.emplace_back(make_accuracy(10));
+    ctx->set_constant_columns(std::move(constant_columns));
+
+    std::vector<int32_t> values;
+    for (int32_t i = 0; i < 200; ++i) {
+        values.push_back((i * 37) % 200);
+    }
+
+    // direct updates
+    auto updated = ManagedAggrState::create(ctx.get(), func);
+    auto columns = int_input(values, make_scalar_percentage(0.5), make_accuracy(10));
+    std::vector<const Column*> raw_columns;
+    for (const auto& column : columns) {
+        raw_columns.push_back(column.get());
+    }
+    for (size_t row = 0; row < values.size(); ++row) {
+        func->update(ctx.get(), raw_columns.data(), updated->state(), row);
+    }
+
+    // streaming rows merged one by one
+    Columns src;
+    src.emplace_back(columns[0]);
+    MutableColumnPtr streamed = NullableColumn::create(BinaryColumn::create(), NullColumn::create());
+    func->convert_to_serialize_format(ctx.get(), src, values.size(), streamed);
+    auto merged = ManagedAggrState::create(ctx.get(), func);
+    auto* streamed_nullable = down_cast<NullableColumn*>(streamed.get());
+    for (size_t row = 0; row < values.size(); ++row) {
+        func->merge(ctx.get(), streamed_nullable->data_column_raw_ptr(), merged->state(), row);
+    }
+
+    auto updated_bytes = BinaryColumn::create();
+    func->serialize_to_column(ctx.get(), updated->state(), updated_bytes.get());
+    auto merged_bytes = BinaryColumn::create();
+    func->serialize_to_column(ctx.get(), merged->state(), merged_bytes.get());
+    EXPECT_EQ(updated_bytes->get_slice(0).to_string(), merged_bytes->get_slice(0).to_string());
+
+    // and the single-value row itself is the light format: 4 + 8 (percentage) + 4 + 8 + 8 bytes
+    EXPECT_EQ(32u, streamed_nullable->data_column()->get(0).get_slice().size);
+}
+TEST(SparkPercentileApproxTest, decimalConversionFollowsDigitMode) {
+    int128_t unscaled = 0;
+    EXPECT_TRUE(spark_percentile_decimal_from_double(2707772172257312768.0, 38, 0, &unscaled, DigitMode::JDK17));
+    EXPECT_EQ(int128_t(2707772172257312800LL), unscaled);
+    EXPECT_TRUE(spark_percentile_decimal_from_double(2707772172257312768.0, 38, 0, &unscaled, DigitMode::SHORTEST));
+    EXPECT_EQ(int128_t(2707772172257313000LL), unscaled);
+    EXPECT_TRUE(spark_percentile_decimal_from_double(std::bit_cast<double>(0x43a718d7fc4b8c10ULL), 20, 2, &unscaled,
+                                                     DigitMode::JDK17));
+    EXPECT_EQ(digits_to_int128("83215877045629952000"), unscaled); // 832158770456299520.00
+    // 18 printed digits rounding at the 18th place: 6.0E-19 at scale 18 is 0.6e-18 -> 1e-18 (HALF_UP)
+    EXPECT_TRUE(spark_percentile_decimal_from_double(6.0E-19, 38, 18, &unscaled, DigitMode::JDK17));
+    EXPECT_EQ(int128_t(1), unscaled);
+    EXPECT_TRUE(spark_percentile_decimal_from_double(4.9E-19, 38, 18, &unscaled, DigitMode::JDK17));
+    EXPECT_EQ(int128_t(0), unscaled);
 }
 
 } // namespace starrocks

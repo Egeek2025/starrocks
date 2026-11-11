@@ -273,6 +273,25 @@ public:
     DEFINE_VECTORIZED_FN(spark_csc);
     /** Spark's hypot: sqrt(x*x + y*y) as Math.hypot, an infinity wins over a NaN */
     DEFINE_VECTORIZED_FN(spark_hypot);
+    /**
+     * Spark dialect pmod(a, b), Pmod.nullSafeEval in Spark 3.5.2: r = a % b, then (r + b) % b when r < 0.
+     * NULL when an argument is NULL or b == 0 (ansi=false). Integers follow Java arithmetic: byte/short are
+     * promoted to int, MIN % -1 is 0 and r + b wraps for int/long; FLOAT/DOUBLE use fmod in the argument
+     * precision; DECIMAL is exact (int256 at the wider argument scale) and NULL when the result does not fit
+     * the return type. Both arguments and the result have the LogicalType `Type`; a DECIMAL argument keeps
+     * its own scale (read from the column) and the result takes the return type's precision/scale.
+     * @param columns: [Type, Type]
+     * @return: Type
+     */
+    DEFINE_VECTORIZED_FN_TEMPLATE(spark_pmod);
+    /**
+     * Spark dialect CAST(DECIMAL AS TINYINT/SMALLINT/INT/BIGINT) with spark.sql.ansi.enabled=false (handbook N-S4):
+     * truncate towards zero, keep the low 64 bits (Decimal.toLong / BigDecimal.longValue), then the low bits of
+     * the target width (Long.toInt/toShort/toByte). The argument is DECIMAL128; `Type` is the result type.
+     * @param columns: [DecimalV3Column<int128_t>]
+     * @return: Type
+     */
+    DEFINE_VECTORIZED_FN_TEMPLATE(spark_decimal_to_integral);
 
     /**
     * @param: [DoubleColumn, IntColumn]

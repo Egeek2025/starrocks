@@ -45,6 +45,7 @@ set(UTIL_FILES
   download_util.cpp
   errno.cpp
   hash_util.hpp
+  java_double_to_string.cpp
   json_util.cpp
   json.cpp
   json_flattener.cpp

@@ -1429,6 +1429,28 @@ StatusOr<std::shared_ptr<const CompiledPattern>> compile_constant_pattern(const 
 
 } // namespace
 
+// TimestampFormatter.defaultPattern, the pattern of the one argument unix_timestamp/to_unix_timestamp and of
+// from_unixtime without a format.
+constexpr std::string_view kSparkDefaultTimestampPattern = "yyyy-MM-dd HH:mm:ss";
+
+// The instant Spark associates with a session wall clock TIMESTAMP: ZonedDateTime.ofLocal with no preferred
+// offset. In an overlap that is the earlier offset; in a gap the wall clock moves forward by the length of the
+// gap, i.e. the pre-transition offset is applied. cctz's civil_lookup::pre is that instant for UNIQUE, SKIPPED
+// and REPEATED alike (cctz::convert returns `trans` for SKIPPED, which is the DATE rule below, not this one).
+// Asia/Shanghai: 1986-05-04 02:30 (gap) -> 515529000, 1986-09-14 01:30 (overlap) -> 527013000.
+int64_t spark_wall_clock_epoch_seconds(const cctz::civil_second& civil, const cctz::time_zone& timezone) {
+    return timezone.lookup(civil).pre.time_since_epoch().count();
+}
+
+// LocalDate.atStartOfDay(zone): midnight, the end of the gap when midnight is skipped (Asia/Shanghai
+// 1940-06-01 starts at 01:00 -> -933667200), the earlier offset when it repeats. That is cctz::convert.
+int64_t spark_start_of_day_epoch_seconds(int year, int month, int day, const cctz::time_zone& timezone) {
+    return cctz::convert(cctz::civil_second(year, month, day, 0, 0, 0), timezone).time_since_epoch().count();
+}
+
+// DATETIME covers the years 1..9999; one day of margin on each side is more than any UTC offset.
+constexpr int64_t kMinFromUnixtimeSeconds = -62135596800LL - 86400;
+constexpr int64_t kMaxFromUnixtimeSeconds = 253402300799LL + 86400;
 StatusOr<ColumnPtr> SparkDateFunctions::date_format(FunctionContext* context, const Columns& columns) {
     if (columns.size() != 2) {
         return Status::InvalidArgument("spark_date_format requires 2 arguments");
@@ -1599,6 +1621,129 @@ StatusOr<ColumnPtr> SparkDateFunctions::unix_timestamp(FunctionContext* context,
     return builder.build(all_const);
 }
 
+StatusOr<ColumnPtr> SparkDateFunctions::unix_timestamp_datetime(FunctionContext* context, const Columns& columns) {
+    if (columns.size() != 1) {
+        return Status::InvalidArgument("spark_unix_timestamp(DATETIME) requires 1 argument");
+    }
+    const cctz::time_zone timezone = session_timezone(context);
+    ColumnViewer<TYPE_DATETIME> values(columns[0]);
+    const size_t num_rows = columns[0]->size();
+    const bool all_const = ColumnHelper::is_all_const(columns);
+    ColumnBuilder<TYPE_BIGINT> builder(num_rows);
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (values.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        int year = 0;
+        int month = 0;
+        int day = 0;
+        int hour = 0;
+        int minute = 0;
+        int second = 0;
+        int microsecond = 0;
+        values.value(row).to_timestamp(&year, &month, &day, &hour, &minute, &second, &microsecond);
+        // Spark: Math.floorDiv(micros, MICROS_PER_SECOND). The fraction is non-negative, so it is the epoch second.
+        builder.append(spark_wall_clock_epoch_seconds(cctz::civil_second(year, month, day, hour, minute, second),
+                                                      timezone));
+    }
+    return builder.build(all_const);
+}
+
+StatusOr<ColumnPtr> SparkDateFunctions::unix_timestamp_date(FunctionContext* context, const Columns& columns) {
+    if (columns.size() != 1) {
+        return Status::InvalidArgument("spark_unix_timestamp(DATE) requires 1 argument");
+    }
+    const cctz::time_zone timezone = session_timezone(context);
+    ColumnViewer<TYPE_DATE> values(columns[0]);
+    const size_t num_rows = columns[0]->size();
+    const bool all_const = ColumnHelper::is_all_const(columns);
+    ColumnBuilder<TYPE_BIGINT> builder(num_rows);
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (values.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        int year = 0;
+        int month = 0;
+        int day = 0;
+        values.value(row).to_date(&year, &month, &day);
+        builder.append(spark_start_of_day_epoch_seconds(year, month, day, timezone));
+    }
+    return builder.build(all_const);
+}
+
+StatusOr<ColumnPtr> SparkDateFunctions::unix_timestamp_default_format(FunctionContext* context,
+                                                                     const Columns& columns) {
+    if (columns.size() != 1) {
+        return Status::InvalidArgument("spark_unix_timestamp(VARCHAR) requires 1 argument");
+    }
+    // UnixTimestamp(child) in Spark is UnixTimestamp(child, Literal(defaultPattern)).
+    Columns arguments{columns[0], ColumnHelper::create_const_column<TYPE_VARCHAR>(
+                                          Slice(kSparkDefaultTimestampPattern.data(),
+                                                kSparkDefaultTimestampPattern.size()),
+                                          columns[0]->size())};
+    return unix_timestamp(context, arguments);
+}
+
+// from_unixtime(seconds[, pattern]): the instant rendered in the session time zone with the SimpleDateFormat
+// pattern (LEGACY). Negative seconds are ordinary instants (-28860 -> 1969-12-31 23:59:00 in Asia/Shanghai).
+// Outside the DATETIME years 1..9999 the result is NULL; Spark prints a 5 digit or BC year there (accepted
+// difference, to be documented).
+StatusOr<ColumnPtr> SparkDateFunctions::from_unixtime(FunctionContext* context, const Columns& columns) {
+    if (columns.size() != 1 && columns.size() != 2) {
+        return Status::InvalidArgument("spark_from_unixtime requires 1 or 2 arguments");
+    }
+    Columns arguments = columns;
+    if (arguments.size() == 1) {
+        arguments.emplace_back(ColumnHelper::create_const_column<TYPE_VARCHAR>(
+                Slice(kSparkDefaultTimestampPattern.data(), kSparkDefaultTimestampPattern.size()),
+                columns[0]->size()));
+    }
+    const cctz::time_zone timezone = session_timezone(context);
+    ColumnViewer<TYPE_BIGINT> seconds(arguments[0]);
+    ColumnViewer<TYPE_VARCHAR> patterns(arguments[1]);
+    const size_t num_rows = columns[0]->size();
+    const bool all_const = ColumnHelper::is_all_const(arguments);
+
+    auto constant_pattern = compile_constant_pattern(arguments[1], patterns);
+    if (!constant_pattern.ok()) {
+        return constant_pattern.status();
+    }
+
+    ColumnBuilder<TYPE_VARCHAR> builder(num_rows);
+    std::string text;
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (seconds.is_null(row) || patterns.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        std::shared_ptr<const CompiledPattern> pattern = constant_pattern.value();
+        if (pattern == nullptr) {
+            auto compiled = get_pattern(to_view(patterns.value(row)));
+            if (!compiled.ok()) {
+                return compiled.status();
+            }
+            pattern = compiled.value();
+        }
+        const int64_t epoch_seconds = seconds.value(row);
+        if (epoch_seconds < kMinFromUnixtimeSeconds || epoch_seconds > kMaxFromUnixtimeSeconds) {
+            builder.append_null();
+            continue;
+        }
+        const cctz::civil_second civil =
+                cctz::convert(cctz::time_point<cctz::seconds>(cctz::seconds(epoch_seconds)), timezone);
+        if (civil.year() < 1 || civil.year() > 9999) {
+            builder.append_null();
+            continue;
+        }
+        const DateTimeValue datetime(TIME_DATETIME, static_cast<int>(civil.year()), civil.month(), civil.day(),
+                                     civil.hour(), civil.minute(), civil.second(), 0);
+        format_datetime(*pattern, datetime, timezone, &text);
+        builder.append(Slice(text.data(), text.size()));
+    }
+    return builder.build(all_const);
+}
 // Spark 3.5.2 months_between(timestamp1, timestamp2[, roundOff]), see DateTimeUtils.monthsBetween.
 //
 // The wall clock fields of the two DATETIME arguments are used as they are: Spark derives them from the

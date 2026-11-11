@@ -101,6 +101,15 @@ std::string string_at(const ColumnPtr& column, size_t row) {
 
 } // namespace
 
+using SparkFn = StatusOr<ColumnPtr> (*)(FunctionContext*, const Columns&);
+
+ColumnPtr date_column(const std::vector<DateValue>& values) {
+    auto data = DateColumn::create();
+    for (const auto& value : values) {
+        data->append(value);
+    }
+    return data;
+}
 class SparkDateFunctionsTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -174,6 +183,39 @@ protected:
         return result.value()->get(0).get_int64();
     }
 
+    std::optional<int64_t> unix_of(SparkFn fn, ColumnPtr input) {
+        Columns columns;
+        columns.emplace_back(std::move(input));
+        auto result = fn(ctx(), columns);
+        EXPECT_TRUE(result.ok()) << result.status();
+        if (!result.ok() || result.value()->is_null(0)) {
+            return std::nullopt;
+        }
+        return result.value()->get(0).get_int64();
+    }
+
+    std::optional<std::string> from_unixtime_one(std::optional<int64_t> seconds,
+                                                 std::optional<std::string> pattern = std::nullopt) {
+        Columns columns;
+        auto data = Int64Column::create();
+        data->append(seconds.value_or(0));
+        if (seconds.has_value()) {
+            columns.emplace_back(std::move(data));
+        } else {
+            auto nulls = NullColumn::create();
+            nulls->append(1);
+            columns.emplace_back(NullableColumn::create(std::move(data), std::move(nulls)));
+        }
+        if (pattern.has_value()) {
+            columns.emplace_back(constant(string_column({*pattern}), 1));
+        }
+        auto result = SparkDateFunctions::from_unixtime(ctx(), columns);
+        EXPECT_TRUE(result.ok()) << result.status();
+        if (!result.ok() || result.value()->is_null(0)) {
+            return std::nullopt;
+        }
+        return string_at(result.value(), 0);
+    }
     void expect_format(const TimestampValue& value, const std::string& pattern, const std::string& expected) {
         auto actual = format_one(value, pattern);
         ASSERT_TRUE(actual.has_value()) << pattern;
@@ -568,6 +610,66 @@ TEST_F(SparkDateFunctionsTest, monthsBetweenFractionOfA31DayMonth) {
     expect_months(ts(2021, 3, 1, 23, 59, 59), ts(2021, 1, 2), 1.99999963);
 }
 
+// Spark 3.5.2, session time zone Asia/Shanghai (drafts/be/sp1.out): no clamping before 1970.
+TEST_F(SparkDateFunctionsTest, unixTimestampOfDatetimeBefore1970) {
+    EXPECT_EQ(-302472000, unix_of(SparkDateFunctions::unix_timestamp_datetime, datetime_column({ts(1960, 6, 1, 12)})));
+    EXPECT_EQ(-315648000, unix_of(SparkDateFunctions::unix_timestamp_date, date_column({DateValue::create(1960, 1, 1)})));
+    EXPECT_EQ(-28860, unix_of(SparkDateFunctions::unix_timestamp_default_format, string_column({"1969-12-31 23:59:00"})));
+    // to_unix_timestamp(TIMESTAMP) is the same function
+    EXPECT_EQ(-28860, unix_of(SparkDateFunctions::unix_timestamp_datetime, datetime_column({ts(1969, 12, 31, 23, 59)})));
+}
+
+// Java ZonedDateTime.ofLocal for TIMESTAMP and LocalDate.atStartOfDay for DATE (Asia/Shanghai DST 1940, 1986).
+TEST_F(SparkDateFunctionsTest, unixTimestampDaylightSavingFollowsJava) {
+    // gap 02:00 -> 03:00: 02:30 means 03:30 CDT
+    EXPECT_EQ(515529000, unix_of(SparkDateFunctions::unix_timestamp_datetime, datetime_column({ts(1986, 5, 4, 2, 30)})));
+    // overlap 02:00 -> 01:00: the earlier offset
+    EXPECT_EQ(527013000, unix_of(SparkDateFunctions::unix_timestamp_datetime, datetime_column({ts(1986, 9, 14, 1, 30)})));
+    // midnight skipped: the day starts at 01:00
+    EXPECT_EQ(-933667200, unix_of(SparkDateFunctions::unix_timestamp_date, date_column({DateValue::create(1940, 6, 1)})));
+    EXPECT_EQ(-933665400, unix_of(SparkDateFunctions::unix_timestamp_datetime, datetime_column({ts(1940, 6, 1, 0, 30)})));
+    EXPECT_EQ(515520000, unix_of(SparkDateFunctions::unix_timestamp_date, date_column({DateValue::create(1986, 5, 4)})));
+    // the local mean time +08:05:43 before 1901 and the DATETIME range ends
+    EXPECT_EQ(-62135625943, unix_of(SparkDateFunctions::unix_timestamp_datetime, datetime_column({ts(1, 1, 1)})));
+    EXPECT_EQ(253402271999, unix_of(SparkDateFunctions::unix_timestamp_datetime, datetime_column({ts(9999, 12, 31, 23, 59, 59)})));
+}
+
+TEST_F(SparkDateFunctionsTest, unixTimestampOneStringArgument) {
+    EXPECT_EQ(-28860, unix_of(SparkDateFunctions::unix_timestamp_default_format, string_column({"1969-12-31 23:59:00.5"})));
+    EXPECT_FALSE(unix_of(SparkDateFunctions::unix_timestamp_default_format, string_column({"bad"})).has_value());
+    EXPECT_FALSE(unix_of(SparkDateFunctions::unix_timestamp_default_format, string_column({"1969-12-31"})).has_value());
+    EXPECT_FALSE(unix_of(SparkDateFunctions::unix_timestamp_default_format, string_column({"x"}, {1})).has_value());
+}
+
+TEST_F(SparkDateFunctionsTest, fromUnixtimeNegative) {
+    EXPECT_EQ("1969-12-31 23:59:00", from_unixtime_one(-28860));
+    EXPECT_EQ("1969/12/31 23:59:00", from_unixtime_one(-28860, "yyyy/MM/dd HH:mm:ss"));
+    EXPECT_EQ("1970-01-01 08:00:00", from_unixtime_one(0));
+    EXPECT_EQ("1970-01-01 07:59:59", from_unixtime_one(-1));
+    EXPECT_EQ("1970-01-01 07:59:59.000 +0800", from_unixtime_one(-1, "yyyy-MM-dd HH:mm:ss.SSS Z"));
+    EXPECT_EQ("0001-01-01 08:05:43", from_unixtime_one(-62135596800LL));
+    EXPECT_EQ("1582-10-15 08:05:43", from_unixtime_one(-12219292800LL));
+    EXPECT_EQ("1900-01-01 08:05:43", from_unixtime_one(-2208988800LL));
+    EXPECT_EQ("1940-06-01 01:00:00", from_unixtime_one(-933667200LL));
+    EXPECT_EQ("1986-05-04 03:00:00 +0900", from_unixtime_one(515527200LL, "yyyy-MM-dd HH:mm:ss Z"));
+    EXPECT_EQ("1986-09-14 01:30:00 +0900", from_unixtime_one(527013000LL, "yyyy-MM-dd HH:mm:ss Z"));
+    EXPECT_EQ("2026-01-05 13:00:00", from_unixtime_one(1767589200LL, "yyyy-MM-dd HH:mm:ss"));
+    EXPECT_FALSE(from_unixtime_one(std::nullopt).has_value());
+    // Spark: '10000-01-01 07:59:59'; DATETIME stops at 9999 (accepted difference, see risks)
+    EXPECT_FALSE(from_unixtime_one(253402300799LL).has_value());
+}
+
+TEST_F(SparkDateFunctionsTest, fromUnixtimeInvalidPatternFails) {
+    Columns columns;
+    auto data = Int64Column::create();
+    data->append(-28860);
+    columns.emplace_back(std::move(data));
+    columns.emplace_back(constant(string_column({"bad pattern q"}), 1));
+    auto result = SparkDateFunctions::from_unixtime(ctx(), columns);
+    ASSERT_FALSE(result.ok());
+    EXPECT_NE(std::string::npos, result.status().message().find("Illegal pattern character 'b'"))
+            << result.status();
+}
 TEST_F(SparkDateFunctionsTest, monthsBetweenNullAndInvalidArguments) {
     // A NULL third argument (roundOff) yields NULL, unlike an absent third argument.
     EXPECT_FALSE(months_between_null_round_off(ts(2021, 3, 1), ts(2021, 1, 2)).has_value());

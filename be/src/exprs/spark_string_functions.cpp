@@ -22,6 +22,7 @@
 #include "column/column_builder.h"
 #include "column/column_helper.h"
 #include "column/column_viewer.h"
+#include "util/java_double_to_string.h"
 #include "util/slice.h"
 
 namespace starrocks {
@@ -226,6 +227,73 @@ StatusOr<ColumnPtr> SparkStringFunctions::string_to_smallint_ansi(FunctionContex
     return cast_string_to_narrow_integral_ansi<int16_t, TYPE_SMALLINT>(context, columns, "SMALLINT");
 }
 
+StatusOr<ColumnPtr> SparkStringFunctions::bool_to_string(FunctionContext* context, const Columns& columns) {
+    DCHECK_EQ(columns.size(), 1);
+    ColumnViewer<TYPE_BOOLEAN> viewer(columns[0]);
+    const size_t num_rows = columns[0]->size();
+    const bool all_const = ColumnHelper::is_all_const(columns);
+    ColumnBuilder<TYPE_VARCHAR> builder(num_rows);
+    static const Slice kTrue("true", 4);
+    static const Slice kFalse("false", 5);
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (viewer.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        builder.append(viewer.value(row) ? kTrue : kFalse);
+    }
+    return builder.build(all_const);
+}
+// The digit mode argument has to be a constant, so that a view keeps the digits it was analyzed with.
+StatusOr<DigitMode> spark_constant_digit_mode(const ColumnPtr& column, const char* function_name) {
+    if (!column->is_constant() || column->only_null()) {
+        return Status::InvalidArgument(std::string(function_name) + ": digit_mode must be a non-NULL constant");
+    }
+    DigitMode mode;
+    const int64_t value = ColumnHelper::get_const_value<TYPE_TINYINT>(column);
+    if (!parse_digit_mode(value, &mode)) {
+        return Status::InvalidArgument(std::string(function_name) + ": unknown digit_mode " + std::to_string(value));
+    }
+    return mode;
+}
+
+template <LogicalType Type>
+StatusOr<ColumnPtr> spark_floating_to_string(const Columns& columns, const char* function_name) {
+    if (columns.size() != 2) {
+        return Status::InvalidArgument(std::string(function_name) + " expects 2 arguments");
+    }
+    ASSIGN_OR_RETURN(const DigitMode mode, spark_constant_digit_mode(columns[1], function_name));
+    ColumnViewer<Type> viewer(columns[0]);
+    const size_t num_rows = columns[0]->is_constant() ? 1 : columns[0]->size();
+    const bool all_const = columns[0]->is_constant();
+    ColumnBuilder<TYPE_VARCHAR> builder(num_rows);
+    char buffer[JAVA_DOUBLE_TO_STRING_MAX_LENGTH];
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (viewer.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        size_t length;
+        if constexpr (Type == TYPE_DOUBLE) {
+            length = java_double_to_chars(viewer.value(row), mode, buffer);
+        } else {
+            length = java_float_to_chars(viewer.value(row), mode, buffer);
+        }
+        builder.append(Slice(buffer, length));
+    }
+    if (all_const) {
+        return ConstColumn::create(builder.build(false), columns[0]->size());
+    }
+    return builder.build(false);
+}
+
+StatusOr<ColumnPtr> SparkStringFunctions::double_to_string(FunctionContext* context, const Columns& columns) {
+    return spark_floating_to_string<TYPE_DOUBLE>(columns, "spark_double_to_string");
+}
+
+StatusOr<ColumnPtr> SparkStringFunctions::float_to_string(FunctionContext* context, const Columns& columns) {
+    return spark_floating_to_string<TYPE_FLOAT>(columns, "spark_float_to_string");
+}
 } // namespace starrocks
 
 #include "gen_cpp/opcode/SparkStringFunctions.inc"

@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <bit>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -25,6 +26,8 @@
 #include "column/column_builder.h"
 #include "column/column_helper.h"
 #include "exprs/function_context.h"
+#include "exprs/string_functions.h"
+#include "runtime/runtime_state.h"
 #include "exprs/spark_string_functions.h"
 #include "util/slice.h"
 
@@ -97,6 +100,17 @@ void expect_ansi_error(const StatusOr<ColumnPtr>& result) {
     EXPECT_NE(std::string::npos, result.status().message().find("Spark ANSI mode")) << result.status();
 }
 
+std::vector<std::optional<std::string>> string_rows(const ColumnPtr& column) {
+    std::vector<std::optional<std::string>> rows;
+    for (size_t row = 0; row < column->size(); ++row) {
+        if (column->is_null(row)) {
+            rows.emplace_back(std::nullopt);
+        } else {
+            rows.emplace_back(column->get(row).get_slice().to_string());
+        }
+    }
+    return rows;
+}
 } // namespace
 
 class SparkStringFunctionsTest : public ::testing::Test {};
@@ -244,4 +258,116 @@ TEST_F(SparkStringFunctionsTest, constantInputStaysConstant) {
     EXPECT_TRUE(null_result.value()->is_null(2));
 }
 
+// Spark 3.5.2 upper/lower over a column (drafts/be/sp1.out, compared as hex). The session variable stays at its
+// default (false), under which the StarRocks upper/lower only map ASCII.
+TEST_F(SparkStringFunctionsTest, upperLowerUnicodeRegardlessOfSession) {
+    auto ctx = make_context(TYPE_VARCHAR);
+    RuntimeState state; // lower_upper_support_utf8 is unset
+    ctx->set_runtime_state(&state);
+    ASSERT_FALSE(state.lower_upper_support_utf8());
+    Columns columns{make_string_column({"Bß", "bÄ", "bé", "Bİ", "ΟΔΟΣ", "ﬁx", "abc", "", std::nullopt})};
+
+    auto upper = StringFunctions::spark_upper(ctx.get(), columns);
+    ASSERT_TRUE(upper.ok());
+    const std::vector<std::optional<std::string>> expected_upper = {
+            "BSS", "BÄ", "BÉ", "Bİ", "ΟΔΟΣ", "FIX", "ABC", "", std::nullopt};
+    EXPECT_EQ(expected_upper, string_rows(upper.value()));
+
+    auto lower = StringFunctions::spark_lower(ctx.get(), columns);
+    ASSERT_TRUE(lower.ok());
+    // "bi\xcc\x87" is i + COMBINING DOT ABOVE; the last sigma becomes the final form ς
+    const std::vector<std::optional<std::string>> expected_lower = {
+            "bß", "bä", "bé", "bi\xcc\x87", "οδος", "ﬁx", "abc", "", std::nullopt};
+    EXPECT_EQ(expected_lower, string_rows(lower.value()));
+}
+
+TEST_F(SparkStringFunctionsTest, upperLowerMultiCharacterMappings) {
+    auto ctx = make_context(TYPE_VARCHAR);
+    Columns columns{make_string_column({"ŉ", "ǅ", "ΑΣ ΑΣ"})};
+    auto upper = StringFunctions::spark_upper(ctx.get(), columns);
+    ASSERT_TRUE(upper.ok());
+    const std::vector<std::optional<std::string>> expected_upper = {"\xca\xbcN", "\xc7\x84", "ΑΣ ΑΣ"};
+    EXPECT_EQ(expected_upper, string_rows(upper.value()));
+    auto lower = StringFunctions::spark_lower(ctx.get(), columns);
+    ASSERT_TRUE(lower.ok());
+    const std::vector<std::optional<std::string>> expected_lower = {"ŉ", "\xc7\x86", "\xce\xb1\xcf\x82 \xce\xb1\xcf\x82"};
+    EXPECT_EQ(expected_lower, string_rows(lower.value()));
+}
+// Spark 3.5.2: cast(true as string) = 'true', cast(cast(null as boolean) as string) = NULL.
+TEST_F(SparkStringFunctionsTest, boolToString) {
+    auto ctx = make_context(TYPE_VARCHAR);
+    ColumnBuilder<TYPE_BOOLEAN> input(3);
+    input.append(1);
+    input.append(0);
+    input.append_null();
+    Columns columns{input.build(false)};
+    auto result = SparkStringFunctions::bool_to_string(ctx.get(), columns);
+    ASSERT_TRUE(result.ok());
+    const std::vector<std::optional<std::string>> expected = {"true", "false", std::nullopt};
+    EXPECT_EQ(expected, string_rows(result.value()));
+
+    Columns constant{ColumnHelper::create_const_column<TYPE_BOOLEAN>(1, 5)};
+    auto folded = SparkStringFunctions::bool_to_string(ctx.get(), constant);
+    ASSERT_TRUE(folded.ok());
+    ASSERT_TRUE(folded.value()->is_constant());
+    EXPECT_EQ("true", folded.value()->get(4).get_slice().to_string());
+}
+// Spark 3.5.2 on Java 17.0.17 (drafts/be/sp1.out) and Java 21.0.9 Double.toString for the shortest mode.
+TEST_F(SparkStringFunctionsTest, doubleToStringFollowsDigitMode) {
+    auto ctx = make_context(TYPE_VARCHAR);
+    ColumnBuilder<TYPE_DOUBLE> input(7);
+    for (double value : {1.0, 123456789.0, 2707772172257312768.0, 1.0E23, 4.35E-5, 1.5}) {
+        input.append(value);
+    }
+    input.append_null();
+    ColumnPtr values = input.build(false);
+
+    Columns jdk17{values, ColumnHelper::create_const_column<TYPE_TINYINT>(0, values->size())};
+    auto legacy = SparkStringFunctions::double_to_string(ctx.get(), jdk17);
+    ASSERT_TRUE(legacy.ok()) << legacy.status();
+    const std::vector<std::optional<std::string>> expected_jdk17 = {
+            "1.0", "1.23456789E8", "2.7077721722573128E18", "9.999999999999999E22", "4.35E-5", "1.5", std::nullopt};
+    EXPECT_EQ(expected_jdk17, string_rows(legacy.value()));
+
+    Columns shortest{values, ColumnHelper::create_const_column<TYPE_TINYINT>(1, values->size())};
+    auto modern = SparkStringFunctions::double_to_string(ctx.get(), shortest);
+    ASSERT_TRUE(modern.ok()) << modern.status();
+    const std::vector<std::optional<std::string>> expected_shortest = {
+            "1.0", "1.23456789E8", "2.707772172257313E18", "1.0E23", "4.35E-5", "1.5", std::nullopt};
+    EXPECT_EQ(expected_shortest, string_rows(modern.value()));
+}
+
+TEST_F(SparkStringFunctionsTest, floatToStringFollowsDigitMode) {
+    auto ctx = make_context(TYPE_VARCHAR);
+    ColumnBuilder<TYPE_FLOAT> input(3);
+    input.append(0.1f);
+    input.append(1.0E10f);
+    input.append(std::bit_cast<float>(0x00800000U)); // Float.MIN_NORMAL
+    ColumnPtr values = input.build(false);
+    Columns jdk17{values, ColumnHelper::create_const_column<TYPE_TINYINT>(0, values->size())};
+    auto legacy = SparkStringFunctions::float_to_string(ctx.get(), jdk17);
+    ASSERT_TRUE(legacy.ok());
+    const std::vector<std::optional<std::string>> expected_jdk17 = {"0.1", "1.0E10", "1.17549435E-38"};
+    EXPECT_EQ(expected_jdk17, string_rows(legacy.value()));
+    Columns shortest{values, ColumnHelper::create_const_column<TYPE_TINYINT>(1, values->size())};
+    auto modern = SparkStringFunctions::float_to_string(ctx.get(), shortest);
+    ASSERT_TRUE(modern.ok());
+    const std::vector<std::optional<std::string>> expected_shortest = {"0.1", "1.0E10", "1.1754944E-38"};
+    EXPECT_EQ(expected_shortest, string_rows(modern.value()));
+}
+
+TEST_F(SparkStringFunctionsTest, digitModeMustBeAKnownConstant) {
+    auto ctx = make_context(TYPE_VARCHAR);
+    ColumnBuilder<TYPE_DOUBLE> input(1);
+    input.append(1.0);
+    ColumnPtr values = input.build(false);
+    ColumnBuilder<TYPE_TINYINT> mode_column(1);
+    mode_column.append(0);
+    Columns not_constant{values, mode_column.build(false)};
+    EXPECT_FALSE(SparkStringFunctions::double_to_string(ctx.get(), not_constant).ok());
+    Columns unknown{values, ColumnHelper::create_const_column<TYPE_TINYINT>(7, 1)};
+    EXPECT_FALSE(SparkStringFunctions::double_to_string(ctx.get(), unknown).ok());
+    Columns null_mode{values, ColumnHelper::create_const_null_column(1)};
+    EXPECT_FALSE(SparkStringFunctions::double_to_string(ctx.get(), null_mode).ok());
+}
 } // namespace starrocks

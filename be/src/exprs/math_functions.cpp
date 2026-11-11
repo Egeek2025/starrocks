@@ -590,6 +590,218 @@ DEFINE_UNARY_FN_WITH_IMPL(spark_cscImpl, v) {
 DEFINE_MATH_UNARY_FN(spark_csc, TYPE_DOUBLE, TYPE_DOUBLE);
 
 DEFINE_MATH_BINARY_FN_WITH_IMPL(spark_hypot, TYPE_DOUBLE, TYPE_DOUBLE, TYPE_DOUBLE, std::hypot);
+// ====== Spark dialect pmod (handbook N-B1) ======
+// The FE used to expand pmod into MOD/ADD/IF over copies of the arguments, which evaluated a
+// non-deterministic argument (rand(), uuid()) several times. One backend call evaluates each argument once.
+namespace {
+
+// Java's `%` for int/long: MIN % -1 is 0, while the C++ operation traps.
+template <typename T>
+T spark_java_remainder(T a, T n) {
+    if (n == -1) {
+        return 0;
+    }
+    return a % n;
+}
+
+template <LogicalType Type>
+bool spark_pmod_value(RunTimeCppType<Type> a, RunTimeCppType<Type> n, RunTimeCppType<Type>* result) {
+    using T = RunTimeCppType<Type>;
+    if constexpr (Type == TYPE_TINYINT || Type == TYPE_SMALLINT) {
+        // Java promotes byte/short to int: r + n cannot wrap, the result is narrowed with toByte/toShort.
+        const int32_t a32 = a;
+        const int32_t n32 = n;
+        if (n32 == 0) {
+            return false;
+        }
+        const int32_t r = a32 % n32; // INT_MIN is out of reach, so this cannot trap
+        *result = static_cast<T>(r < 0 ? (r + n32) % n32 : r);
+        return true;
+    } else if constexpr (Type == TYPE_INT || Type == TYPE_BIGINT) {
+        if (n == 0) {
+            return false;
+        }
+        const T r = spark_java_remainder<T>(a, n);
+        if (r < 0) {
+            // r + n wraps like Java int/long arithmetic: pmod(-2147483647, -2147483648) is 1 in Spark.
+            using U = std::make_unsigned_t<T>;
+            const T sum = static_cast<T>(static_cast<U>(r) + static_cast<U>(n));
+            *result = spark_java_remainder<T>(sum, n);
+        } else {
+            *result = r;
+        }
+        return true;
+    } else if constexpr (Type == TYPE_FLOAT || Type == TYPE_DOUBLE) {
+        // Java's % on float/double is fmod; -0.0 == 0 is also a zero divisor.
+        if (n == 0) {
+            return false;
+        }
+        const T r = std::fmod(a, n);
+        if (r < 0) {
+            const T sum = r + n; // rounded in the argument precision, e.g. -1e-10f + 1f == 1f
+            *result = std::fmod(sum, n);
+        } else {
+            *result = r; // keeps NaN and -0.0
+        }
+        return true;
+    } else {
+        static_assert(lt_is_decimal<Type>, "spark_pmod: unsupported type");
+        return false;
+    }
+}
+
+// Exact DECIMAL pmod. Both values are aligned to the wider scale in int256 (at most 38 + 38 digits), so the
+// remainder and r + n are exact like Spark's BigDecimal arithmetic. The result is then rescaled to the return
+// scale with HALF_UP (Decimal.toPrecision; Spark's Remainder result scale is the wider argument scale, so the
+// rescale is a no-op for every type the FE produces) and NULL when it needs more than the return precision.
+bool spark_pmod_decimal(int256_t a, int a_scale, int256_t n, int n_scale, int result_precision, int result_scale,
+                        int256_t* result) {
+    if (n == int256_t(0)) {
+        return false;
+    }
+    const int scale = std::max(a_scale, n_scale);
+    a = a * get_scale_factor<int256_t>(scale - a_scale);
+    n = n * get_scale_factor<int256_t>(scale - n_scale);
+    int256_t r = a % n; // truncated, the sign of a, like BigDecimal.remainder
+    if (r < int256_t(0)) {
+        r = (r + n) % n;
+    }
+    if (result_scale > scale) {
+        const int shift = result_scale - scale;
+        if (shift >= result_precision) {
+            if (r != int256_t(0)) {
+                return false;
+            }
+        } else {
+            const int256_t bound = get_scale_factor<int256_t>(result_precision - shift);
+            if (r >= bound || r <= -bound) {
+                return false;
+            }
+            r = r * get_scale_factor<int256_t>(shift);
+        }
+    } else if (result_scale < scale) {
+        const int256_t divisor = get_scale_factor<int256_t>(scale - result_scale);
+        int256_t quotient = r / divisor;
+        const int256_t twice_remainder = (r % divisor) * int256_t(2);
+        if (twice_remainder >= divisor) {
+            quotient = quotient + int256_t(1);
+        } else if (twice_remainder <= -divisor) {
+            quotient = quotient - int256_t(1);
+        }
+        r = quotient;
+    }
+    const int256_t limit = get_scale_factor<int256_t>(result_precision);
+    if (r >= limit || r <= -limit) {
+        return false;
+    }
+    *result = r;
+    return true;
+}
+
+template <LogicalType Type>
+int spark_pmod_column_scale(const ColumnPtr& column) {
+    const Column* data = column.get();
+    if (data->is_constant()) {
+        data = down_cast<const ConstColumn*>(data)->data_column().get();
+    }
+    if (data->is_nullable()) {
+        data = down_cast<const NullableColumn*>(data)->data_column().get();
+    }
+    return down_cast<const RunTimeColumnType<Type>*>(data)->scale();
+}
+
+} // namespace
+
+template <LogicalType Type>
+StatusOr<ColumnPtr> MathFunctions::spark_pmod(FunctionContext* context, const Columns& columns) {
+    DCHECK_EQ(columns.size(), 2);
+    using CppType = RunTimeCppType<Type>;
+    if (columns[0]->only_null() || columns[1]->only_null()) {
+        return ColumnHelper::create_const_null_column(columns[0]->size());
+    }
+    const size_t num_rows = columns[0]->size();
+    const bool all_const = ColumnHelper::is_all_const(columns);
+    ColumnViewer<Type> left(columns[0]);
+    ColumnViewer<Type> right(columns[1]);
+    if constexpr (lt_is_decimal<Type>) {
+        const auto& return_type = context->get_return_type();
+        const int left_scale = spark_pmod_column_scale<Type>(columns[0]);
+        const int right_scale = spark_pmod_column_scale<Type>(columns[1]);
+        ColumnBuilder<Type> builder(num_rows, return_type.precision, return_type.scale);
+        for (size_t row = 0; row < num_rows; ++row) {
+            if (left.is_null(row) || right.is_null(row)) {
+                builder.append_null();
+                continue;
+            }
+            int256_t value;
+            if (!spark_pmod_decimal(int256_t(static_cast<int128_t>(left.value(row))), left_scale,
+                                    int256_t(static_cast<int128_t>(right.value(row))), right_scale,
+                                    return_type.precision, return_type.scale, &value)) {
+                builder.append_null();
+                continue;
+            }
+            // |value| < 10^precision of the return family, so the narrowing is exact
+            builder.append(static_cast<CppType>(static_cast<int128_t>(value)));
+        }
+        return builder.build(all_const);
+    } else {
+        ColumnBuilder<Type> builder(num_rows);
+        for (size_t row = 0; row < num_rows; ++row) {
+            if (left.is_null(row) || right.is_null(row)) {
+                builder.append_null();
+                continue;
+            }
+            CppType value;
+            if (!spark_pmod_value<Type>(left.value(row), right.value(row), &value)) {
+                builder.append_null();
+                continue;
+            }
+            builder.append(value);
+        }
+        return builder.build(all_const);
+    }
+}
+
+template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_TINYINT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_SMALLINT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_INT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_BIGINT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_FLOAT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_DOUBLE>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_DECIMAL32>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_DECIMAL64>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_DECIMAL128>(FunctionContext*, const Columns&);
+template <LogicalType Type>
+StatusOr<ColumnPtr> MathFunctions::spark_decimal_to_integral(FunctionContext* context, const Columns& columns) {
+    static_assert(Type == TYPE_TINYINT || Type == TYPE_SMALLINT || Type == TYPE_INT || Type == TYPE_BIGINT);
+    DCHECK_EQ(columns.size(), 1);
+    using CppType = RunTimeCppType<Type>;
+    using UnsignedType = std::make_unsigned_t<CppType>;
+    if (columns[0]->only_null()) {
+        return ColumnHelper::create_const_null_column(columns[0]->size());
+    }
+    const int scale = spark_pmod_column_scale<TYPE_DECIMAL128>(columns[0]);
+    const int128_t divisor = get_scale_factor<int128_t>(scale);
+    ColumnViewer<TYPE_DECIMAL128> values(columns[0]);
+    const size_t num_rows = columns[0]->size();
+    const bool all_const = ColumnHelper::is_all_const(columns);
+    ColumnBuilder<Type> builder(num_rows);
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (values.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        const int128_t truncated = values.value(row) / divisor; // C++ division truncates towards zero
+        const auto low64 = static_cast<uint64_t>(static_cast<uint128_t>(truncated));
+        builder.append(static_cast<CppType>(static_cast<UnsignedType>(low64)));
+    }
+    return builder.build(all_const);
+}
+
+template StatusOr<ColumnPtr> MathFunctions::spark_decimal_to_integral<TYPE_TINYINT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_decimal_to_integral<TYPE_SMALLINT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_decimal_to_integral<TYPE_INT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_decimal_to_integral<TYPE_BIGINT>(FunctionContext*, const Columns&);
 
 // Iceberg truncate/bucket transforms use the second argument (truncate width /
 // number of buckets) directly as a modulo divisor. Iceberg requires it to be a

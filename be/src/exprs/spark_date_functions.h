@@ -62,6 +62,14 @@ public:
     DEFINE_VECTORIZED_FN(to_date);
     DEFINE_VECTORIZED_FN(to_timestamp);
     DEFINE_VECTORIZED_FN(unix_timestamp);
+    // spark_unix_timestamp(DATETIME) -> BIGINT: the session wall clock as an instant, no clamping before 1970.
+    DEFINE_VECTORIZED_FN(unix_timestamp_datetime);
+    // spark_unix_timestamp(DATE) -> BIGINT: the start of the day in the session time zone.
+    DEFINE_VECTORIZED_FN(unix_timestamp_date);
+    // spark_unix_timestamp(VARCHAR) -> BIGINT: the two argument form with 'yyyy-MM-dd HH:mm:ss'.
+    DEFINE_VECTORIZED_FN(unix_timestamp_default_format);
+    // spark_from_unixtime(BIGINT[, VARCHAR]) -> VARCHAR: negative seconds allowed, default 'yyyy-MM-dd HH:mm:ss'.
+    DEFINE_VECTORIZED_FN(from_unixtime);
     DEFINE_VECTORIZED_FN(months_between);
 };
 

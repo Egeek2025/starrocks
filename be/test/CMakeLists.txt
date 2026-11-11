@@ -224,6 +224,7 @@ set(EXEC_FILES
         ./exprs/percentile_functions_test.cpp
         ./exprs/spark_ceil_floor_test.cpp
         ./exprs/spark_date_functions_test.cpp
+        ./exprs/spark_math_functions_test.cpp
         ./exprs/spark_number_format_test.cpp
         ./exprs/spark_split_part_test.cpp
         ./exprs/spark_string_functions_test.cpp
@@ -445,6 +446,7 @@ set(EXEC_FILES
         ./util/filesystem_util_test.cpp
         ./util/frame_of_reference_coding_test.cpp
         ./util/hash_util_test.cpp
+        ./util/java_double_to_string_test.cpp
         ./util/json_util_test.cpp
         ./util/json_flattener_test.cpp
         ./util/md5_test.cpp

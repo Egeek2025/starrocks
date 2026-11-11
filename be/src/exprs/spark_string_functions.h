@@ -43,6 +43,13 @@ public:
     static StatusOr<ColumnPtr> string_to_tinyint_ansi(FunctionContext* context, const Columns& columns);
     // spark_string_to_smallint_ansi(VARCHAR) -> SMALLINT, strict: an error on invalid or out-of-range input.
     static StatusOr<ColumnPtr> string_to_smallint_ansi(FunctionContext* context, const Columns& columns);
+    // spark_bool_to_string(BOOLEAN) -> VARCHAR: "true"/"false" like Spark's CAST(boolean AS STRING); NULL stays NULL.
+    static StatusOr<ColumnPtr> bool_to_string(FunctionContext* context, const Columns& columns);
+    // spark_double_to_string(DOUBLE, TINYINT digit_mode) / spark_float_to_string(FLOAT, TINYINT digit_mode) ->
+    // VARCHAR: java.lang.Double/Float.toString (handbook N-I8). digit_mode is a constant chosen by the FE at
+    // analysis time: 0 = Java 8-17 FloatingDecimal digits (Spark 3.5), 1 = Java 19+ shortest digits.
+    static StatusOr<ColumnPtr> double_to_string(FunctionContext* context, const Columns& columns);
+    static StatusOr<ColumnPtr> float_to_string(FunctionContext* context, const Columns& columns);
 };
 
 } // namespace starrocks

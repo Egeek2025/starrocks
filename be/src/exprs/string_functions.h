@@ -250,6 +250,10 @@ public:
     DEFINE_VECTORIZED_FN(upper);
     static Status upper_prepare(FunctionContext* context, FunctionContext::FunctionStateScope scope);
     static Status upper_close(FunctionContext* context, FunctionContext::FunctionStateScope scope);
+    // Spark dialect upper/lower (handbook N-I3): always the UTF-8 (ICU) mapping of UTF8String.toUpperCase /
+    // toLowerCase, independent of lower_upper_support_utf8, so a Spark view gives the same result in every session.
+    DEFINE_VECTORIZED_FN(spark_upper);
+    DEFINE_VECTORIZED_FN(spark_lower);
 
     /**
      * @param: [string_value]

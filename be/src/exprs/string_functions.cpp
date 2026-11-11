@@ -2148,6 +2148,17 @@ StatusOr<ColumnPtr> StringFunctions::upper(FunctionContext* context, const Colum
     return state->impl_func(columns[0]);
 }
 
+// Spark dialect upper/lower: no prepare step reads the session; the ICU path is chosen unconditionally
+// (the column is still processed with the ASCII fast path when every byte is ASCII).
+StatusOr<ColumnPtr> StringFunctions::spark_upper(FunctionContext* context, const Columns& columns) {
+    DCHECK_EQ(columns.size(), 1);
+    return VectorizedUnaryFunction<UTF8StringCaseToggleFunction<true>>::evaluate<TYPE_VARCHAR>(columns[0]);
+}
+
+StatusOr<ColumnPtr> StringFunctions::spark_lower(FunctionContext* context, const Columns& columns) {
+    DCHECK_EQ(columns.size(), 1);
+    return VectorizedUnaryFunction<UTF8StringCaseToggleFunction<false>>::evaluate<TYPE_VARCHAR>(columns[0]);
+}
 static inline void ascii_reverse_per_slice(const char* src_begin, const char* src_end, char* dst_curr) {
     auto src_curr = src_begin;
 #if defined(__SSSE3__) && defined(__SSE2__)

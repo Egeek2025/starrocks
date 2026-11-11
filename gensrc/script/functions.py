@@ -1542,7 +1542,7 @@ vectorized_functions = [
 
     # Spark dialect alignment (B plan, see handbook/plans/active/2026-11-09-spark-function-alignment-execution.md).
     # The original functions stay registered and keep the StarRocks semantics; the FE maps a call to these names
-    # only when the statement runs in the Spark dialect. 400010-400053 are inside the 400000-409999 block.
+    # only when the statement runs in the Spark dialect. 400010-400076 are inside the 400000-409999 block.
     [400010, 'spark_split_part', True, False, 'VARCHAR', ['VARCHAR', 'VARCHAR', 'INT'],
      'StringFunctions::spark_split_part'],
     [400011, 'spark_ceil', True, False, 'DECIMAL128', ['DECIMAL128'], 'MathFunctions::spark_ceil'],
@@ -1611,4 +1611,53 @@ vectorized_functions = [
      'SparkStringFunctions::string_to_tinyint_ansi'],
     [400053, 'spark_string_to_smallint_ansi', True, False, 'SMALLINT', ['VARCHAR'],
      'SparkStringFunctions::string_to_smallint_ansi'],
+    # pmod in the Spark dialect (handbook N-B1): one backend call, each argument evaluated once. The two
+    # arguments and the result are the same type; a DECIMAL call uses one DECIMAL family for all three, the
+    # precision/scale of each argument and of the result can differ.
+    [400054, 'spark_pmod', True, False, 'TINYINT', ['TINYINT', 'TINYINT'], 'MathFunctions::spark_pmod<TYPE_TINYINT>'],
+    [400055, 'spark_pmod', True, False, 'SMALLINT', ['SMALLINT', 'SMALLINT'], 'MathFunctions::spark_pmod<TYPE_SMALLINT>'],
+    [400056, 'spark_pmod', True, False, 'INT', ['INT', 'INT'], 'MathFunctions::spark_pmod<TYPE_INT>'],
+    [400057, 'spark_pmod', True, False, 'BIGINT', ['BIGINT', 'BIGINT'], 'MathFunctions::spark_pmod<TYPE_BIGINT>'],
+    [400058, 'spark_pmod', True, False, 'FLOAT', ['FLOAT', 'FLOAT'], 'MathFunctions::spark_pmod<TYPE_FLOAT>'],
+    [400059, 'spark_pmod', True, False, 'DOUBLE', ['DOUBLE', 'DOUBLE'], 'MathFunctions::spark_pmod<TYPE_DOUBLE>'],
+    [400060, 'spark_pmod', True, False, 'DECIMAL32', ['DECIMAL32', 'DECIMAL32'],
+     'MathFunctions::spark_pmod<TYPE_DECIMAL32>'],
+    [400061, 'spark_pmod', True, False, 'DECIMAL64', ['DECIMAL64', 'DECIMAL64'],
+     'MathFunctions::spark_pmod<TYPE_DECIMAL64>'],
+    [400062, 'spark_pmod', True, False, 'DECIMAL128', ['DECIMAL128', 'DECIMAL128'],
+     'MathFunctions::spark_pmod<TYPE_DECIMAL128>'],
+    # unix_timestamp/to_unix_timestamp with one argument and from_unixtime in the Spark dialect (handbook
+    # N-I1): no clamping to 0 before 1970 and no NULL for negative seconds; DST follows Java (ofLocal for
+    # DATETIME, atStartOfDay for DATE).
+    [400063, 'spark_unix_timestamp', True, False, 'BIGINT', ['DATETIME'],
+     'SparkDateFunctions::unix_timestamp_datetime'],
+    [400064, 'spark_unix_timestamp', True, False, 'BIGINT', ['DATE'], 'SparkDateFunctions::unix_timestamp_date'],
+    [400065, 'spark_unix_timestamp', True, False, 'BIGINT', ['VARCHAR'],
+     'SparkDateFunctions::unix_timestamp_default_format'],
+    [400066, 'spark_from_unixtime', True, False, 'VARCHAR', ['BIGINT'], 'SparkDateFunctions::from_unixtime'],
+    [400067, 'spark_from_unixtime', True, False, 'VARCHAR', ['BIGINT', 'VARCHAR'],
+     'SparkDateFunctions::from_unixtime'],
+    # upper/ucase and lower/lcase in the Spark dialect (handbook N-I3): the ICU mapping regardless of
+    # lower_upper_support_utf8.
+    [400068, 'spark_upper', True, False, 'VARCHAR', ['VARCHAR'], 'StringFunctions::spark_upper'],
+    [400069, 'spark_lower', True, False, 'VARCHAR', ['VARCHAR'], 'StringFunctions::spark_lower'],
+    # BOOLEAN to string in the Spark dialect (handbook N-I7): "true"/"false" instead of 1/0.
+    [400070, 'spark_bool_to_string', True, False, 'VARCHAR', ['BOOLEAN'], 'SparkStringFunctions::bool_to_string'],
+    # DOUBLE/FLOAT to string in the Spark dialect (handbook N-I8): java.lang.Double/Float.toString. The second
+    # argument is the constant digit mode the FE fixes at analysis time (0 = Java 8-17 FloatingDecimal,
+    # 1 = Java 19+ shortest); the FE must not constant-fold these calls with its own JVM.
+    [400071, 'spark_double_to_string', True, False, 'VARCHAR', ['DOUBLE', 'TINYINT'],
+     'SparkStringFunctions::double_to_string'],
+    # CAST(DECIMAL AS integer) in the Spark dialect with ansi=false (handbook N-S4): truncate, then wrap to the
+    # low bits of the target type. The FE widens DECIMAL32/64 to DECIMAL128 (lossless), like spark_ceil.
+    [400072, 'spark_float_to_string', True, False, 'VARCHAR', ['FLOAT', 'TINYINT'],
+     'SparkStringFunctions::float_to_string'],
+    [400073, 'spark_decimal_to_tinyint', True, False, 'TINYINT', ['DECIMAL128'],
+     'MathFunctions::spark_decimal_to_integral<TYPE_TINYINT>'],
+    [400074, 'spark_decimal_to_smallint', True, False, 'SMALLINT', ['DECIMAL128'],
+     'MathFunctions::spark_decimal_to_integral<TYPE_SMALLINT>'],
+    [400075, 'spark_decimal_to_int', True, False, 'INT', ['DECIMAL128'],
+     'MathFunctions::spark_decimal_to_integral<TYPE_INT>'],
+    [400076, 'spark_decimal_to_bigint', True, False, 'BIGINT', ['DECIMAL128'],
+     'MathFunctions::spark_decimal_to_integral<TYPE_BIGINT>'],
 ]
