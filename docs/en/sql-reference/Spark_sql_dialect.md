@@ -11,9 +11,70 @@ StarRocks can parse SQL with Spark syntax when `sql_dialect` is set to `spark`:
 SET sql_dialect = 'spark';
 ```
 
-The dialect targets Spark 3.5. It translates a Spark statement to the equivalent StarRocks statement and runs it on the StarRocks engine. StarRocks capabilities are the baseline: features that StarRocks already has are mapped to their StarRocks equivalent, and features that StarRocks does not have are rejected with an explicit message instead of running with silently different results.
+The dialect targets Spark 3.5, with an opt-in Spark 4.2 mode (see [Spark version](#spark-version)). It translates a Spark statement to the equivalent StarRocks statement and runs it on the StarRocks engine. StarRocks capabilities are the baseline: features that StarRocks already has are mapped to their StarRocks equivalent, and features that StarRocks does not have are rejected with an explicit message instead of running with silently different results.
 
 The `spark_*` session variables tune the dialect. For their defaults, see [System variables](System_variable.md).
+
+## Spark version
+
+Three session variables select the Spark release whose behavior the dialect reproduces. The selection is read
+when a statement is parsed and fixed into the rewritten expression (a function name or a constant argument), so a
+view keeps the behavior of the session that created it.
+
+| Variable | Values | Default | Meaning |
+|---|---|---|---|
+| `spark_version` | `3.5`, `4.2` | `3.5` | The Spark release the dialect aligns with. |
+| `spark_ansi_enabled` | `default`, `true`, `false` | `default` | `default` follows the version: ANSI is off for 3.5 and on for 4.2. Phase 1 does not implement Spark ANSI mode, so a Spark 4.2 session must set `spark_ansi_enabled = 'false'` (or `SET spark.sql.ansi.enabled=false`) explicitly. |
+| `spark_time_parser_policy` | `default`, `LEGACY`, `CORRECTED`, `EXCEPTION` | `default` | `default` follows the version. StarRocks implements LEGACY date patterns; `CORRECTED` is accepted and keeps the LEGACY behavior with the differences listed in [Spark date-pattern policy](#spark-date-pattern-policy-legacy-vs-corrected). `EXCEPTION` is treated as `CORRECTED` and writes a notice to the FE log, because the 4.1 line has no `SHOW WARNINGS` channel. |
+
+`spark.sql.legacy.timeParserPolicy` and `spark.sql.ansi.enabled` set through `SET` map to these variables. The
+version is part of the parse result, so a statement cannot change it at run time.
+
+### Differences of the 4.2 mode
+
+The following behaviors follow Spark 4.2.0 when `spark_version` is `4.2`; the 3.5 behavior is unchanged.
+
+- **String literals**: in 4.2 a doubled quote inside a quoted string is an escaped quote (`'a''b'` is `a'b`,
+  `"a""b"` is `a"b`), following SPARK-52545, while 3.5 reads `'a''b'` as two adjacent literals concatenated to
+  `ab`. Adjacent literals separated by whitespace are still concatenated in both versions.
+- **Timestamp and date to integer casts**: 4.2 returns NULL when the epoch seconds do not fit the target type
+  (3.5 keeps the low bits); `BIGINT` is the epoch seconds in both versions. The seconds come from the session
+  time zone and are floored, so a value before 1970 is negative.
+- **`to_char` inputs**: 4.2 accepts a DATE or TIMESTAMP (formatted with the date-pattern rules) and a BINARY with
+  the constant format `'hex'`, `'base64'`, or `'utf-8'`; 3.5 rejects both. Any other binary format is rejected.
+- **Empty grouping set**: `GROUP BY GROUPING SETS (())` as the only grouping set, with no other GROUP BY
+  expression, is a global aggregate in 4.2 (one row for an empty input); 3.5 returns no row. The other grouping
+  set shapes keep the StarRocks grouping-sets plan.
+- **`!` as an infix negation**: `2 ! IN (1)`, `! BETWEEN`, `! LIKE`, `! RLIKE`, and `IS ! NULL` are rejected in
+  4.2 with Spark's `SYNTAX_DISCONTINUED.BANG_EQUALS_NOT` message; 3.5 accepts them. `!true` and `!(...)` are the
+  prefix `NOT` in both versions.
+- **Nested CTE names**: a CTE defined in the body of another CTE may reuse an outer name in 4.2 (the inner one
+  wins); 3.5 rejects the reused name with `AMBIGUOUS_ALIAS_IN_NESTED_CTE`. A CTE inside a subquery may always
+  reuse the name.
+- **CTE name case**: 4.2 rejects two CTEs of one `WITH` whose names differ only by case
+  (`DUPLICATED_CTE_NAMES`), and the same check applies to two identical names in 3.5.
+- **New syntax**: `::` is a cast, and `<<`, `>>`, `>>>` are shifts with Java semantics (the amount is taken modulo
+  the width; the result type is the left operand; a TINYINT/SMALLINT operand widens to INT; a BIGINT stays
+  BIGINT). 3.5 rejects all of them as syntax errors. `|>`, `QUALIFY`, `SELECT * EXCEPT`, `COLLATE`, `col:path`,
+  SQL scripts, `CALL`, `EXECUTE IMMEDIATE`, the VARIANT/TIME/GEO types, and `$$` strings are reported as
+  "Spark 4.2 syntax is not supported yet".
+- **`split(str, '', n)`**: in 4.2 the last token keeps the rest of the string (`split('abcd','',2)` is
+  `["a","bcd"]`); 3.5 splits into n single characters. `n <= 0` splits every character in both versions.
+- **`collect_set`**: both versions treat `-0.0` and `0.0` as one value; 3.5 keeps every NaN, 4.2 de-duplicates
+  them and returns the normalized value.
+- **`session_user`**: 4.2 resolves `session_user` (with or without parentheses) to the current user; 3.5 has no
+  such function and rejects it.
+- **Names without parentheses**: `current_user`, `user`, `session_user`, `current_date`, `current_timestamp`,
+  and `current_time` are columns when a column of that name exists and functions otherwise, in both versions.
+  `current_time` is rejected in 4.2 because the TIME type is not supported in phase 1.
+- **Date plus or minus an integer**: `date ± n` and `n + date` (n is TINYINT/SMALLINT/INT) are DATE arithmetic
+  with the integer amount, in both versions; the other combinations are rejected with Spark's
+  `DATATYPE_MISMATCH` errors, and a result that is an interval (`date - date`, `timestamp - timestamp`) is
+  reported as "Spark interval result is not supported yet". A bare untyped `NULL` operand is the exception: 4.2
+  returns NULL, StarRocks reports the interval error for `date - NULL` and NULL for `date + NULL`.
+- **4.2-only functions**: the 135 functions added in Spark 4.2 are reported as "Spark 4.2 function is not
+  supported yet" instead of running an unrelated function of the same name; 3.5 rejects them as unknown
+  functions.
 
 ## Supported
 
