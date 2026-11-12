@@ -924,3 +924,18 @@ FE 回归（本轮）：`Spark*Test,Trino*Test,ParserTest` 共 609 条、0 失�
   `(0.0,-0.0,1.0)` 为 3 vs 2，`avg(DISTINCT x)` 分母随之不同（1/3 vs 1/2）。探针 `dist_double_signed_zero`
   （字面量 `-0.0` 会被 FE 折叠，故用 `cast(-1.0 as double) * 0` 生成），两个 policy 各一条 allowlist 行，
   原因写明按位哈希；实机与真实 Spark 3.5.2 两侧值：SR `3 / 1 / 0.3333…`，Spark `2 / 1.0 / 0.5`。
+- **D1/D3 收口（2026-11-12，第二轮的最后一个范围外条目）**：两参 `to_timestamp`/`to_date`/`unix_timestamp`
+  在 LEGACY 下改用 `SimpleDateFormat` 的 DST 规则——缺口（`1986-05-04 02:30:00`、`1940-06-01 00:30:00`）
+  返回 NULL，重叠（`1986-09-14 01:30:00`）取标准 +0800 偏移（`527016600`）；`z`/`Z` 对重叠的墙上时间打印
+  `CST`/`+0800`。实现在 `be/src/exprs/spark_date_functions.cpp`：`parse_datetime` 用
+  `cctz::time_zone::lookup(civil)`，`SKIPPED` 直接失败（含显式时区名分支），否则用 `post`；`format_datetime`
+  的偏移/缩写也取 `lookup(civil).post`。`cast(string as timestamp)` 走 java.time 语义（`ZonedDateTime`，
+  重叠取较早偏移、缺口顺延），保持不变；因此该路径上缺口值仍保留原墙上时间（Spark 显示前移一小时后
+  的时刻），这一残留写入 `docs/en`。BE 新增用例
+  `legacyParsingRejectsGapsAndUsesTheStandardOffsetOnOverlap`（红：6 条缺口断言返回非 NULL、重叠
+  `527013000`、格式 `+0900/CDT`；绿：26/26 `SparkDateFunctionsTest` 全过），并同步更正
+  `fromUnixtimeNegative` 中 `from_unixtime(527013000)` 的 `Z` 期望为 `+0800`。差分：`datetime` 组 LEGACY
+  57 pass / 7 allow / 1 双端报错、CORRECTED 50 / 14 / 1；LEGACY 的 3 条 D1 条目删除，CORRECTED 更新 2 条、
+  新增 `dt_dst_fall_back` 与 `dt_dst_fall_back_format` 2 条（`spark` 侧：CORRECTED 缺口前移、重叠取较早
+  偏移、格式打早偏移）。全量 harness **662 探针 / 21 组两 policy PASS**，allowlist 292 行
+  （LEGACY/sr 56、CORRECTED/sr 39、CORRECTED/spark 197）。

@@ -474,9 +474,11 @@ void format_datetime(const CompiledPattern& pattern, const DateTimeValue& value,
     int offset_seconds = 0;
     std::string abbreviation;
     if ((required & kRequiresZone) != 0 && year >= 1 && year <= 9999) {
+        // A wall time that exists twice is formatted with the standard (later) offset:
+        // `date_format(to_timestamp('1986-09-14 01:30:00', …), 'Z')` prints +0800 and `z` prints CST.
         const cctz::civil_second civil(year, month, day, hour, minute, second);
-        const auto time_point = cctz::convert(civil, timezone);
-        const auto lookup = timezone.lookup(time_point);
+        const auto civil_lookup = timezone.lookup(civil);
+        const auto lookup = timezone.lookup(civil_lookup.post);
         offset_seconds = lookup.offset;
         if (lookup.abbr != nullptr) {
             abbreviation = lookup.abbr;
@@ -1368,7 +1370,13 @@ bool parse_datetime(std::string_view text, const CompiledPattern& pattern, const
         // instant, then render that instant in the session timezone (Spark returns the
         // timestamp in the session timezone).
         if (fields.zone_is_named) {
-            const auto time_point = cctz::convert(civil_second, fields.zone);
+            // The same SimpleDateFormat rule as the session zone: a skipped wall time fails and a
+            // repeated one takes the standard offset of the named zone.
+            const auto zone_lookup = fields.zone.lookup(civil_second);
+            if (zone_lookup.kind == cctz::time_zone::civil_lookup::SKIPPED) {
+                return false;
+            }
+            const auto time_point = zone_lookup.post;
             epoch_seconds = time_point.time_since_epoch().count();
             const auto local = session_timezone.lookup(time_point);
             wall.year = local.cs.year();
@@ -1393,8 +1401,14 @@ bool parse_datetime(std::string_view text, const CompiledPattern& pattern, const
             return false;
         }
     } else {
-        const auto time_point = cctz::convert(civil_second, session_timezone);
-        epoch_seconds = time_point.time_since_epoch().count();
+        // Spark LEGACY parses with SimpleDateFormat: a wall time inside a DST gap does not exist and
+        // makes the parse fail, while a repeated wall time takes the standard (later) offset
+        // (`unix_timestamp('1986-09-14 01:30:00', …)` is the +0800 instant in Asia/Shanghai).
+        const auto civil_lookup = session_timezone.lookup(civil_second);
+        if (civil_lookup.kind == cctz::time_zone::civil_lookup::SKIPPED) {
+            return false;
+        }
+        epoch_seconds = civil_lookup.post.time_since_epoch().count();
     }
 
     result->wall = wall;

@@ -80,8 +80,10 @@ pre1582_legacy_after ||| SELECT date_format(cast('1582-10-15' as timestamp),'w')
 dt_unix_ts_pre1970 ||| SELECT unix_timestamp(cast('1960-06-01 12:00:00' as timestamp)) a, unix_timestamp(cast('1960-01-01' as date)) b, unix_timestamp('1969-12-31 23:59:00') c, to_unix_timestamp(cast('1969-12-31 23:59:00' as timestamp)) d
 dt_from_unixtime_neg ||| SELECT from_unixtime(-28860) a, from_unixtime(-28860, 'yyyy-MM-dd') b, from_unixtime(-1) c, from_unixtime(cast(NULL as bigint)) d
 dt_unix_ts_bad ||| SELECT unix_timestamp('bad') a, unix_timestamp(cast(NULL as timestamp)) b, to_unix_timestamp(cast('1960-01-01' as date)) c
-# D1: the two-argument form keeps the StarRocks DST rules (1986-1991 and 1940-1949
-# in Asia/Shanghai); registered as an accepted difference in allowlist.csv.
+# D1/D3: the two-argument form follows SimpleDateFormat under LEGACY (a gap is NULL, an overlap
+# takes the standard +0800 offset) and the z/Z letters print that offset (Asia/Shanghai DST in
+# 1986-1991 and 1940-1949). The CORRECTED differences stay registered in allowlist.csv.
 dt_dst_spring_forward ||| SELECT to_timestamp('1986-05-04 02:30:00', 'yyyy-MM-dd HH:mm:ss') a, unix_timestamp('1986-05-04 02:30:00', 'yyyy-MM-dd HH:mm:ss') b
 dt_dst_fall_back ||| SELECT to_timestamp('1986-09-14 01:30:00', 'yyyy-MM-dd HH:mm:ss') a, unix_timestamp('1986-09-14 01:30:00', 'yyyy-MM-dd HH:mm:ss') b
+dt_dst_fall_back_format ||| SELECT date_format(to_timestamp('1986-09-14 01:30:00', 'yyyy-MM-dd HH:mm:ss'), 'yyyy-MM-dd HH:mm:ss Z') a, date_format(to_timestamp('1986-09-14 01:30:00', 'yyyy-MM-dd HH:mm:ss'), 'z') b
 dt_dst_1940 ||| SELECT to_timestamp('1940-06-01 00:30:00', 'yyyy-MM-dd HH:mm:ss') a

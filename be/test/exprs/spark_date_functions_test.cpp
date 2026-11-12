@@ -634,6 +634,21 @@ TEST_F(SparkDateFunctionsTest, unixTimestampDaylightSavingFollowsJava) {
     EXPECT_EQ(253402271999, unix_of(SparkDateFunctions::unix_timestamp_datetime, datetime_column({ts(9999, 12, 31, 23, 59, 59)})));
 }
 
+// Spark 3.5.2 LEGACY parses with SimpleDateFormat: a wall time inside a DST gap is NULL, and a
+// repeated wall time takes the standard offset, which the z/Z letters then print.
+TEST_F(SparkDateFunctionsTest, legacyParsingRejectsGapsAndUsesTheStandardOffsetOnOverlap) {
+    expect_timestamp_null("1986-05-04 02:30:00", "yyyy-MM-dd HH:mm:ss");
+    expect_date_null("1986-05-04 02:30:00", "yyyy-MM-dd HH:mm:ss");
+    expect_unix_null("1986-05-04 02:30:00", "yyyy-MM-dd HH:mm:ss");
+    expect_timestamp_null("1940-06-01 00:30:00", "yyyy-MM-dd HH:mm:ss");
+    expect_date_null("1940-06-01 00:30:00", "yyyy-MM-dd HH:mm:ss");
+    expect_unix_null("1940-06-01 00:30:00", "yyyy-MM-dd HH:mm:ss");
+    expect_timestamp("1986-09-14 01:30:00", "yyyy-MM-dd HH:mm:ss", ts(1986, 9, 14, 1, 30));
+    expect_unix("1986-09-14 01:30:00", "yyyy-MM-dd HH:mm:ss", 527016600);
+    expect_format(ts(1986, 9, 14, 1, 30), "yyyy-MM-dd HH:mm:ss Z", "1986-09-14 01:30:00 +0800");
+    expect_format(ts(1986, 9, 14, 1, 30), "z", "CST");
+}
+
 TEST_F(SparkDateFunctionsTest, unixTimestampOneStringArgument) {
     EXPECT_EQ(-28860, unix_of(SparkDateFunctions::unix_timestamp_default_format, string_column({"1969-12-31 23:59:00.5"})));
     EXPECT_FALSE(unix_of(SparkDateFunctions::unix_timestamp_default_format, string_column({"bad"})).has_value());
@@ -652,7 +667,7 @@ TEST_F(SparkDateFunctionsTest, fromUnixtimeNegative) {
     EXPECT_EQ("1900-01-01 08:05:43", from_unixtime_one(-2208988800LL));
     EXPECT_EQ("1940-06-01 01:00:00", from_unixtime_one(-933667200LL));
     EXPECT_EQ("1986-05-04 03:00:00 +0900", from_unixtime_one(515527200LL, "yyyy-MM-dd HH:mm:ss Z"));
-    EXPECT_EQ("1986-09-14 01:30:00 +0900", from_unixtime_one(527013000LL, "yyyy-MM-dd HH:mm:ss Z"));
+    EXPECT_EQ("1986-09-14 01:30:00 +0800", from_unixtime_one(527013000LL, "yyyy-MM-dd HH:mm:ss Z"));
     EXPECT_EQ("2026-01-05 13:00:00", from_unixtime_one(1767589200LL, "yyyy-MM-dd HH:mm:ss"));
     EXPECT_FALSE(from_unixtime_one(std::nullopt).has_value());
     // Spark: '10000-01-01 07:59:59'; DATETIME stops at 9999 (accepted difference, see risks)
