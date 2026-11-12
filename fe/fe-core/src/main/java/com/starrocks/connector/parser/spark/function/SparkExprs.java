@@ -15,6 +15,7 @@
 package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.collect.Lists;
+import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.sql.ast.QualifiedName;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.BinaryPredicate;
@@ -67,13 +68,13 @@ public final class SparkExprs {
     /** A call that keeps the Spark meaning of its name until the analyzer has seen the argument types. */
     public static FunctionCallExpr sparkFn(String name, List<Expr> args, NodePosition pos) {
         FunctionCallExpr call = new FunctionCallExpr(name, Lists.newArrayList(args), pos);
-        call.setSparkDialect(true);
+        call.setSparkSemantics(SparkSemantics.current());
         return call;
     }
 
     public static FunctionCallExpr sparkFn(String name, FunctionParams params, NodePosition pos) {
         FunctionCallExpr call = new FunctionCallExpr(name, params, pos);
-        call.setSparkDialect(true);
+        call.setSparkSemantics(SparkSemantics.current());
         return call;
     }
 
@@ -81,7 +82,7 @@ public final class SparkExprs {
     public static FunctionCallExpr unsupported(String function, String reason, NodePosition pos) {
         FunctionCallExpr call = new FunctionCallExpr(SparkFunctionRewriter.UNSUPPORTED_MARKER,
                 Lists.newArrayList(new StringLiteral(function), new StringLiteral(reason)), pos);
-        call.setSparkDialect(true);
+        call.setSparkSemantics(SparkSemantics.current());
         return call;
     }
 

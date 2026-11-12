@@ -40,6 +40,7 @@ import com.google.common.collect.ImmutableSet;
 import com.starrocks.catalog.AggregateFunction;
 import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionSet;
+import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.sql.ast.AstVisitor;
 import com.starrocks.sql.ast.AstVisitorExtendInterface;
 import com.starrocks.sql.ast.FunctionRef;
@@ -65,9 +66,12 @@ public class FunctionCallExpr extends Expr {
     private boolean isMergeAggFn;
 
     // The call was written in the Spark dialect and the function must keep its Spark semantics: the analyzer may
-    // rewrite it by argument type (see SparkFunctionRewriter). Marked per node, not per session, so the calls of a
-    // view body or of a statement that fell back to the StarRocks parser are left alone. It is not part of equals().
-    private boolean sparkDialect = false;
+    // rewrite it by argument type (see SparkFunctionRewriter). The snapshot is the Spark semantics of the statement
+    // the call was parsed in (version, ANSI, ...); the analyzer reads it instead of the session, so the rewrite is
+    // the one the statement was written for. Marked per node, not per session, so the calls of a view body or of a
+    // statement that fell back to the StarRocks parser are left alone. Null for a call that is not a Spark call.
+    // It is not part of equals().
+    private SparkSemantics sparkSemantics = null;
 
     // TODO(yan): add more known functions which are monotonic.
     private static final ImmutableSet<String> MONOTONIC_FUNCTION_SET =
@@ -78,11 +82,16 @@ public class FunctionCallExpr extends Expr {
     }
 
     public boolean isSparkDialect() {
-        return sparkDialect;
+        return sparkSemantics != null;
     }
 
-    public void setSparkDialect(boolean sparkDialect) {
-        this.sparkDialect = sparkDialect;
+    /** The Spark semantics the call was parsed under, null for a call that is not a Spark dialect call. */
+    public SparkSemantics getSparkSemantics() {
+        return sparkSemantics;
+    }
+
+    public void setSparkSemantics(SparkSemantics sparkSemantics) {
+        this.sparkSemantics = sparkSemantics;
     }
 
     public void setIsAnalyticFnCall(boolean v) {
@@ -196,7 +205,7 @@ public class FunctionCallExpr extends Expr {
         // Just inherit the function object from 'e'.
         fn = e.fn;
         this.isMergeAggFn = e.isMergeAggFn;
-        this.sparkDialect = e.sparkDialect;
+        this.sparkSemantics = e.sparkSemantics;
         if (params.exprs() != null) {
             children.addAll(params.exprs());
         }
@@ -218,7 +227,7 @@ public class FunctionCallExpr extends Expr {
             fnParams = new FunctionParams(other.fnParams.isDistinct(), children, other.fnParams.getOrderByElements());
         }
         this.isMergeAggFn = other.isMergeAggFn;
-        this.sparkDialect = other.sparkDialect;
+        this.sparkSemantics = other.sparkSemantics;
     }
 
     public static final Set<String> NULLABLE_SAME_WITH_CHILDREN_FUNCTIONS =

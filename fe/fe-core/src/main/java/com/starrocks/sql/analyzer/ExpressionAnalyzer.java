@@ -39,6 +39,7 @@ import com.starrocks.catalog.UserIdentity;
 import com.starrocks.cluster.ClusterNamespace;
 import com.starrocks.common.AnalysisException;
 import com.starrocks.common.DdlException;
+import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.connector.parser.spark.function.SparkFunctionAlignment;
 import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
 import com.starrocks.connector.parser.udf.BusinessUdfAliasRewriter;
@@ -449,8 +450,37 @@ public class ExpressionAnalyzer {
                 expression.setChild(i, analyzed);
             }
         }
+        if (expression instanceof SlotRef && ((SlotRef) expression).getSparkFallback() != null
+                && scope.getRelationFields().resolveFields((SlotRef) expression).isEmpty()) {
+            return sparkFallback((SlotRef) expression, visitor, scope);
+        }
+        if (expression instanceof ArithmeticExpr && ((ArithmeticExpr) expression).getDialectContext() != null) {
+            // Spark: the meaning of +, -, *, / on a DATE or TIMESTAMP depends on the operand types; the operators
+            // without such an operand are analyzed as before
+            Expr dateArithmetic = SparkFunctionRewriter.rewriteArithmetic((ArithmeticExpr) expression,
+                    visitor.sparkRewriteContext((SparkSemantics) ((ArithmeticExpr) expression).getDialectContext(),
+                            scope));
+            if (dateArithmetic != null) {
+                return dateArithmetic;
+            }
+        }
         visitor.visit(expression, scope);
         return rewriteAfterAnalyze(expression);
+    }
+
+    /**
+     * Spark resolves an unparenthesized {@code current_user}, {@code user}, {@code current_date},
+     * {@code current_timestamp} (and {@code session_user}, {@code current_time} in Spark 4.2) as a column first and
+     * as the function only when the attribute does not resolve in its own query (the parser builds an unresolved
+     * attribute and the literal function resolution runs for the names it knows; measured on Spark 3.5.2 and
+     * 4.2.0: a scalar subquery without FROM in a query whose table has a column current_date is the function, an
+     * outer column is not considered). The parser marks the column reference (SlotRef#getSparkFallback); here,
+     * where the scope is known, the reference is replaced by a copy of that expression, analyzed, when the fields
+     * of the scope have no column of that name. An ambiguous name is not replaced, so the usual path raises as
+     * Spark does.
+     */
+    private Expr sparkFallback(SlotRef slot, Visitor visitor, Scope scope) {
+        return bottomUpAnalyze(visitor, slot.getSparkFallback().clone(), scope);
     }
 
     /**
@@ -663,7 +693,9 @@ public class ExpressionAnalyzer {
                 }
                 if (sparkElementAt) {
                     // Spark element_at: a negative index counts from the end of the array
-                    SparkFunctionRewriter.rewriteElementAt(node, sparkRewriteContext(scope));
+                    // the element access carries no snapshot and its rewrite does not depend on the Spark version
+                    SparkFunctionRewriter.rewriteElementAt(node,
+                            sparkRewriteContext(SparkSemantics.defaults(), scope));
                     subscript = node.getChild(1);
                 }
                 if (zeroBased) {
@@ -1191,7 +1223,8 @@ public class ExpressionAnalyzer {
             }
 
             // Spark dialect: rewrites that depend on the argument types, in place like the date_part rewrite above
-            if (node.isSparkDialect() && SparkFunctionRewriter.rewriteInPlace(node, sparkRewriteContext(scope))) {
+            if (node.isSparkDialect() && SparkFunctionRewriter.rewriteInPlace(node,
+                    sparkRewriteContext(node.getSparkSemantics(), scope))) {
                 return visitFunctionCall(node, scope);
             }
 
@@ -1224,11 +1257,25 @@ public class ExpressionAnalyzer {
             return null;
         }
 
-        private SparkFunctionRewriter.Context sparkRewriteContext(Scope scope) {
+        // spark_collect_set(value, dedup_nan): the Spark dialect writes the second argument, a constant BOOLEAN that
+        // is not collected (see SparkFunctionRewriter#rewriteCollectSet)
+        private boolean isCollectSetWithDedupNan(String fnName, int start, FunctionCallExpr node) {
+            return fnName.equals(FunctionSet.SPARK_COLLECT_SET) && start == 2 && node.getChildren().size() == 2
+                    && node.getChild(1) instanceof BoolLiteral;
+        }
+
+        // the semantics are the snapshot the parser attached to the call: the rewrite is the one the statement was
+        // written for, whatever the session is by now
+        private SparkFunctionRewriter.Context sparkRewriteContext(SparkSemantics semantics, Scope scope) {
             return new SparkFunctionRewriter.Context() {
                 @Override
                 public ConnectContext session() {
                     return session;
+                }
+
+                @Override
+                public SparkSemantics semantics() {
+                    return semantics;
                 }
 
                 @Override
@@ -1479,7 +1526,8 @@ public class ExpressionAnalyzer {
 
                     } else if ((fnName.equals(FunctionSet.ARRAY_AGG) ||
                                 fnName.equals(FunctionSet.SPARK_COLLECT_LIST) ||
-                                fnName.equals(FunctionSet.SPARK_COLLECT_SET)) && start != 1) {
+                                fnName.equals(FunctionSet.SPARK_COLLECT_SET)) && start != 1 &&
+                               !isCollectSetWithDedupNan(fnName, start, node)) {
                         throw new SemanticException(fnName + " should have exact one output expressions before" +
                                 " [ORDER BY]", node.getPos());
                     }

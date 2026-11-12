@@ -30,6 +30,8 @@ import org.antlr.v4.runtime.tree.RuleNode;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -51,6 +53,47 @@ public class SparkAstBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
 
     private final SparkExprBuilder exprBuilder;
 
+    // the GROUP BY of the query specification whose expressions are being built, innermost first
+    private final Deque<AggregationScope> aggregationScopes = new ArrayDeque<>();
+
+    /**
+     * The GROUP BY clause of a query specification, as the expression builder needs to see it while it builds the
+     * SELECT list, HAVING and ORDER BY of that specification: {@code grouping_id()} without arguments is the
+     * grouping_id of the GROUP BY columns, and under Spark 4.2 a single empty grouping set is a global aggregate.
+     */
+    static final class AggregationScope {
+        private final SparkSqlBaseParser.AggregationClauseContext clause;
+        private final boolean globalAggregate;
+
+        private AggregationScope(SparkSqlBaseParser.AggregationClauseContext clause, boolean globalAggregate) {
+            this.clause = clause;
+            this.globalAggregate = globalAggregate;
+        }
+
+        SparkSqlBaseParser.AggregationClauseContext clause() {
+            return clause;
+        }
+
+        boolean isGlobalAggregate() {
+            return globalAggregate;
+        }
+    }
+
+    void pushAggregationScope(SparkSqlBaseParser.AggregationClauseContext clause, boolean globalAggregate) {
+        aggregationScopes.push(new AggregationScope(clause, globalAggregate));
+    }
+
+    void popAggregationScope() {
+        aggregationScopes.pop();
+    }
+
+    /**
+     * The scope of the innermost query specification, null outside of any.
+     */
+    AggregationScope aggregationScope() {
+        return aggregationScopes.peek();
+    }
+
     public SparkAstBuilder() {
         this(null);
     }
@@ -60,8 +103,10 @@ public class SparkAstBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
      *                        (e.g. spark_default_catalog). May be null.
      */
     public SparkAstBuilder(SessionVariable sessionVariable) {
+        // the snapshot of the statement being parsed: SparkDialect#parse opens it as the scope of the parse, a builder
+        // made outside of it computes its own from the session
         exprBuilder = new SparkExprBuilder(this, SparkFunctionCallTranslator.INSTANCE,
-                sessionVariable != null && sessionVariable.isSparkAnsiEnabled());
+                SparkSemantics.of(sessionVariable));
         register(new SparkRelationBuilder(this, sessionVariable));
         register(exprBuilder);
         register(new SparkStatementBuilder(this, sessionVariable));

@@ -921,10 +921,13 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
     public static final String ENABLE_DIALECT_DOWNGRADE = "enable_dialect_downgrade";
 
     // Spark SQL dialect (sql_dialect = 'spark') switches. They only take effect for the Spark dialect.
-    // The Spark version whose semantics are emulated
+    // The Spark version whose semantics are emulated: 3.5 or 4.2
     public static final String SPARK_VERSION = "spark_version";
-    // spark.sql.ansi.enabled
+    // spark.sql.ansi.enabled: default (follows the version: off for 3.5, on for 4.2), true or false
     public static final String SPARK_ANSI_ENABLED = "spark_ansi_enabled";
+    // spark.sql.legacy.timeParserPolicy: default (follows the version: EXCEPTION for 3.5, CORRECTED for 4.2),
+    // LEGACY, CORRECTED or EXCEPTION
+    public static final String SPARK_TIME_PARSER_POLICY = "spark_time_parser_policy";
     // spark.sql.caseSensitive
     public static final String SPARK_CASE_SENSITIVE = "spark_case_sensitive";
     // spark.sql.legacy.sizeOfNull
@@ -2939,8 +2942,13 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
     @VarAttr(name = SPARK_VERSION)
     private String sparkVersion = "3.5";
 
+    // "default", "true" or "false" (lower case), validated by SetStmtAnalyzer. Only SparkSemantics reads it.
     @VarAttr(name = SPARK_ANSI_ENABLED)
-    private boolean sparkAnsiEnabled = false;
+    private String sparkAnsiEnabled = "default";
+
+    // "default" (lower case), "LEGACY", "CORRECTED" or "EXCEPTION" (upper case), validated by SetStmtAnalyzer.
+    @VarAttr(name = SPARK_TIME_PARSER_POLICY)
+    private String sparkTimeParserPolicy = "default";
 
     @VarAttr(name = SPARK_CASE_SENSITIVE)
     private boolean sparkCaseSensitive = false;
@@ -5482,12 +5490,27 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
         this.sparkVersion = sparkVersion;
     }
 
-    public boolean isSparkAnsiEnabled() {
+    /** The raw value: default, true or false. The effective value is SparkSemantics#ansi. */
+    public String getSparkAnsiEnabledRaw() {
         return sparkAnsiEnabled;
     }
 
-    public void setSparkAnsiEnabled(boolean sparkAnsiEnabled) {
+    public void setSparkAnsiEnabledRaw(String sparkAnsiEnabled) {
         this.sparkAnsiEnabled = sparkAnsiEnabled;
+    }
+
+    /** Sets an explicit true or false (the form the variable had before the third state was added). */
+    public void setSparkAnsiEnabled(boolean sparkAnsiEnabled) {
+        this.sparkAnsiEnabled = String.valueOf(sparkAnsiEnabled);
+    }
+
+    /** The raw value: default, LEGACY, CORRECTED or EXCEPTION. The effective value is SparkSemantics. */
+    public String getSparkTimeParserPolicy() {
+        return sparkTimeParserPolicy;
+    }
+
+    public void setSparkTimeParserPolicy(String sparkTimeParserPolicy) {
+        this.sparkTimeParserPolicy = sparkTimeParserPolicy;
     }
 
     public boolean isSparkCaseSensitive() {
@@ -5498,7 +5521,8 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
         this.sparkCaseSensitive = sparkCaseSensitive;
     }
 
-    public boolean isSparkLegacySizeOfNull() {
+    /** The raw value; the effective value (off when ANSI is on) is SparkSemantics#sizeOfNull. */
+    public boolean getSparkLegacySizeOfNullRaw() {
         return sparkLegacySizeOfNull;
     }
 

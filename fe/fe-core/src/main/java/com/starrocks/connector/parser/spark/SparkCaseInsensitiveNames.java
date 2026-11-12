@@ -70,8 +70,10 @@ public final class SparkCaseInsensitiveNames {
      * Other statements, a session with {@code spark_case_sensitive = true} and a missing session leave things alone.
      */
     public static Scope bind(ConnectContext context, StatementBase statement) {
+        // This is the one place that has no call node to carry a snapshot (the metadata lookup is a session level
+        // switch), so it computes the semantics of the session; SparkSemanticsUsageTest lists it as the exception.
         if (context == null || statement == null || statement.getParsedDialect() != ParsedDialect.SPARK
-                || context.getSessionVariable().isSparkCaseSensitive()) {
+                || SparkSemantics.of(context.getSessionVariable()).caseSensitive()) {
             return Scope.NOOP;
         }
         boolean previous = context.isMetadataNameCaseInsensitive();

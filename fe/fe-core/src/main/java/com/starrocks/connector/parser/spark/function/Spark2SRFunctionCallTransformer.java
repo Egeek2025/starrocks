@@ -14,6 +14,7 @@
 
 package com.starrocks.connector.parser.spark.function;
 
+import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.parser.NodePosition;
@@ -93,7 +94,7 @@ public final class Spark2SRFunctionCallTransformer {
 
         /** The call is left as it is: it keeps its Spark meaning for the analyzer. */
         public Expr same() {
-            raw.setSparkDialect(true);
+            raw.setSparkSemantics(SparkSemantics.current());
             return raw;
         }
 
@@ -132,7 +133,7 @@ public final class Spark2SRFunctionCallTransformer {
         renamed.setIgnoreNulls(call.raw().getIgnoreNulls());
         // The call still comes from the Spark dialect: mean/try_avg must reach the analysis time rewrite that
         // turns avg(DECIMAL) into spark_avg, exactly like a call written as avg.
-        renamed.setSparkDialect(true);
+        renamed.setSparkSemantics(SparkSemantics.current());
         return renamed;
     }
 

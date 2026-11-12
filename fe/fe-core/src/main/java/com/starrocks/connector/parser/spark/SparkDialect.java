@@ -57,29 +57,40 @@ public class SparkDialect implements SqlDialect {
 
     @Override
     public List<StatementBase> parse(String sql, SessionVariable sessionVariable) {
-        try {
-            List<SparkSqlBaseParser.SingleStatementContext> contexts =
-                    new SparkParser(sessionVariable).parseStatements(sql);
-            if (contexts.isEmpty()) {
-                // nothing but whitespace or comments, let the StarRocks parser decide
-                throw new SparkUnsupportedException("No statement found");
-            }
-            SparkAstBuilder builder = new SparkAstBuilder(sessionVariable);
-            List<StatementBase> statements = new ArrayList<>(contexts.size());
-            for (int idx = 0; idx < contexts.size(); ++idx) {
-                ParseNode node = builder.visit(contexts.get(idx));
-                if (!(node instanceof StatementBase)) {
-                    throw SparkAstBuilder.unsupported(contexts.get(idx));
-                }
-                StatementBase statement = (StatementBase) node;
-                statement.setOrigStmt(new OriginStatement(sql, idx));
-                statement.setParsedDialect(ParsedDialect.SPARK);
-                statements.add(statement);
-            }
-            return statements;
+        // one snapshot per statement list: the parser, the builders and the function translator read it, and the
+        // calls it creates carry it to the analyzer. It is closed on every exit, the downgrade included, so the
+        // StarRocks parser that a fallback runs never sees it.
+        SparkSemantics semantics = SparkSemantics.of(sessionVariable);
+        try (SparkSemantics.Scope ignored = SparkSemantics.enter(semantics)) {
+            return parseWithSemantics(sql, sessionVariable);
         } catch (SparkUnsupportedException | ParsingException e) {
             LOG.debug("Spark parse sql [{}] error, cause by {}", sql, e.getMessage());
+            // Spark 4.2 syntax that is known and not translated is named, instead of being tried on the StarRocks
+            // parser, which reads some of it (QUALIFY, SELECT * EXCEPT) with another meaning
+            Spark42UnsupportedSyntax.rejectIfUsed(semantics, sql);
             return DialectDowngradePolicy.rollback(this, sql, sessionVariable, e);
         }
+    }
+
+    private List<StatementBase> parseWithSemantics(String sql, SessionVariable sessionVariable) {
+        List<SparkSqlBaseParser.SingleStatementContext> contexts =
+                new SparkParser(sessionVariable).parseStatements(sql);
+        if (contexts.isEmpty()) {
+            // nothing but whitespace or comments, let the StarRocks parser decide
+            throw new SparkUnsupportedException("No statement found");
+        }
+        SparkAstBuilder builder = new SparkAstBuilder(sessionVariable);
+        List<StatementBase> statements = new ArrayList<>(contexts.size());
+        for (int idx = 0; idx < contexts.size(); ++idx) {
+            ParseNode node = builder.visit(contexts.get(idx));
+            if (!(node instanceof StatementBase)) {
+                throw SparkAstBuilder.unsupported(contexts.get(idx));
+            }
+            StatementBase statement = (StatementBase) node;
+            statement.setOrigStmt(new OriginStatement(sql, idx));
+            statement.setParsedDialect(ParsedDialect.SPARK);
+            statements.add(statement);
+        }
+        return statements;
     }
 }

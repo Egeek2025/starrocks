@@ -50,11 +50,15 @@ public final class SparkConfMapper {
             "^(spark\\.executor\\..*|spark\\.driver\\..*|spark\\.sql\\.adaptive\\..*|spark\\.sql\\.files\\..*"
                     + "|spark\\.sql\\.shuffle\\.partitions|spark\\.sql\\.parquet\\..*|spark\\.sql\\.orc\\..*"
                     + "|spark\\.sql\\.hive\\..*|spark\\.sql\\.catalogimplementation|spark\\.sql\\.sources\\.default"
-                    + "|spark\\.sql\\.mapkeydedup.*|spark\\.sql\\.legacy\\.timeparserpolicy|spark\\.default\\..*"
+                    + "|spark\\.sql\\.mapkeydedup.*|spark\\.default\\..*"
                     + "|spark\\.dynamicallocation\\..*|spark\\.serializer|spark\\.speculation.*|spark\\.memory\\..*"
                     + "|spark\\.hadoop\\..*|spark\\.app\\..*|spark\\.ui\\..*|spark\\.network\\..*"
                     + "|hive\\.exec\\.dynamic\\.partition.*|hive\\.exec\\.max\\.dynamic\\.partitions.*"
                     + "|hive\\.exec\\.compress\\..*|hive\\.optimize\\..*|mapreduce\\..*|mapred\\..*)$");
+
+    /** EXCEPTION raises when LEGACY and CORRECTED would disagree; the dialect cannot, so it runs CORRECTED. */
+    static final String EXCEPTION_POLICY_NOTICE = "spark.sql.legacy.timeParserPolicy=EXCEPTION is treated as "
+            + "CORRECTED: the dialect does not raise when LEGACY and CORRECTED would give different results";
 
     private SparkConfMapper() {
     }
@@ -117,6 +121,8 @@ public final class SparkConfMapper {
                 return SessionVariable.TIME_ZONE;
             case "spark.sql.legacy.sizeofnull":
                 return SessionVariable.SPARK_LEGACY_SIZE_OF_NULL;
+            case "spark.sql.legacy.timeparserpolicy":
+                return SessionVariable.SPARK_TIME_PARSER_POLICY;
             case "spark.sql.sources.partitionoverwritemode":
                 return SessionVariable.SPARK_PARTITION_OVERWRITE_MODE;
             case "spark.sql.defaultcatalog":
@@ -136,7 +142,12 @@ public final class SparkConfMapper {
         Result result = new Result();
         if (!isConfKey(key)) {
             // a StarRocks session variable
-            return result.variable(key, value);
+            result.variable(key, value);
+            if (SessionVariable.SPARK_TIME_PARSER_POLICY.equalsIgnoreCase(key)
+                    && value.trim().equalsIgnoreCase("EXCEPTION")) {
+                result.notice(EXCEPTION_POLICY_NOTICE, false);
+            }
+            return result;
         }
         String lower = key.toLowerCase(Locale.ROOT);
         switch (lower) {
@@ -155,6 +166,14 @@ public final class SparkConfMapper {
             case "spark.sql.legacy.sizeofnull":
                 return result.variable(SessionVariable.SPARK_LEGACY_SIZE_OF_NULL,
                         String.valueOf(parseBool(key, value)));
+            case "spark.sql.legacy.timeparserpolicy":
+                String policy = value.trim().toUpperCase(Locale.ROOT);
+                if (!policy.equals("LEGACY") && !policy.equals("CORRECTED") && !policy.equals("EXCEPTION")) {
+                    throw new SparkUnsupportedException("Spark SQL syntax is not supported yet: invalid value '"
+                            + value + "' of " + key + ", expect LEGACY, CORRECTED or EXCEPTION");
+                }
+                result.variable(SessionVariable.SPARK_TIME_PARSER_POLICY, policy);
+                return policy.equals("EXCEPTION") ? result.notice(EXCEPTION_POLICY_NOTICE, false) : result;
             case "spark.sql.sources.partitionoverwritemode":
                 String mode = value.toLowerCase(Locale.ROOT);
                 if (!mode.equals("static") && !mode.equals("dynamic")) {

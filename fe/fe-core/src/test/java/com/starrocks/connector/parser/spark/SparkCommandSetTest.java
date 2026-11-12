@@ -62,7 +62,9 @@ public class SparkCommandSetTest extends SparkTestBase {
         sv.setTimeZone(timeZone);
         sv.setQueryTimeoutS(queryTimeout);
         sv.setSparkStrictConf(false);
-        sv.setSparkAnsiEnabled(false);
+        sv.setSparkAnsiEnabledRaw("default");
+        sv.setSparkTimeParserPolicy("default");
+        sv.setSparkVersion("3.5");
         sv.setSparkLegacySizeOfNull(true);
         sv.setSparkPartitionOverwriteMode("static");
     }
@@ -171,23 +173,25 @@ public class SparkCommandSetTest extends SparkTestBase {
     @Test
     public void testExecuteMappedAndPassThroughVariables() throws Exception {
         executeSet("set spark.sql.legacy.sizeOfNull=false");
-        Assertions.assertFalse(connectContext.getSessionVariable().isSparkLegacySizeOfNull());
+        Assertions.assertFalse(connectContext.getSessionVariable().getSparkLegacySizeOfNullRaw());
         executeSet("set spark.sql.sources.partitionOverwriteMode=dynamic");
         Assertions.assertEquals("dynamic", connectContext.getSessionVariable().getSparkPartitionOverwriteMode());
         executeSet("set query_timeout = 123");
         Assertions.assertEquals(123, connectContext.getSessionVariable().getQueryTimeoutS());
         executeSet("reset spark.sql.legacy.sizeOfNull");
-        Assertions.assertTrue(connectContext.getSessionVariable().isSparkLegacySizeOfNull());
+        Assertions.assertTrue(connectContext.getSessionVariable().getSparkLegacySizeOfNullRaw());
     }
 
     @Test
     public void testAnsiModeSetsSqlModeBits() throws Exception {
         long bits = SqlModeHelper.MODE_ERROR_IF_OVERFLOW | SqlModeHelper.MODE_ERROR_FOR_DIVISION_BY_ZERO;
         executeSet("set spark.sql.ansi.enabled=true");
-        Assertions.assertTrue(connectContext.getSessionVariable().isSparkAnsiEnabled());
+        Assertions.assertTrue(SparkSemantics.of(connectContext.getSessionVariable()).ansi());
+        Assertions.assertEquals("true", connectContext.getSessionVariable().getSparkAnsiEnabledRaw());
         Assertions.assertEquals(bits, connectContext.getSessionVariable().getSqlMode() & bits);
         executeSet("set spark.sql.ansi.enabled=false");
-        Assertions.assertFalse(connectContext.getSessionVariable().isSparkAnsiEnabled());
+        Assertions.assertFalse(SparkSemantics.of(connectContext.getSessionVariable()).ansi());
+        Assertions.assertEquals("false", connectContext.getSessionVariable().getSparkAnsiEnabledRaw());
         Assertions.assertEquals(0, connectContext.getSessionVariable().getSqlMode() & bits);
     }
 
@@ -231,5 +235,115 @@ public class SparkCommandSetTest extends SparkTestBase {
         Assertions.assertEquals(Boolean.TRUE, SparkConfMapper.set("spark.sql.ansi.enabled", "TRUE").getAnsiMode());
         Assertions.assertEquals(1, SparkConfMapper.set("spark.sql.autoBroadcastJoinThreshold", "10485760")
                 .getNotices().size());
+    }
+
+    // ------------------------------------ spark_version, spark_ansi_enabled, spark_time_parser_policy -------------
+
+    @Test
+    public void testSparkVersionAcceptsTheTwoVersions() throws Exception {
+        Assertions.assertEquals("3.5", connectContext.getSessionVariable().getSparkVersion());
+        executeSet("set spark_version = '4.2'");
+        Assertions.assertEquals("4.2", connectContext.getSessionVariable().getSparkVersion());
+        Assertions.assertTrue(SparkSemantics.of(connectContext.getSessionVariable()).isV42());
+        executeSet("set spark_version = '3.5'");
+        Assertions.assertEquals("3.5", connectContext.getSessionVariable().getSparkVersion());
+        // the unquoted decimal literal is the same value
+        executeSet("set spark_version = 4.2");
+        Assertions.assertEquals("4.2", connectContext.getSessionVariable().getSparkVersion());
+    }
+
+    @Test
+    public void testSparkVersionRejectsOtherValues() {
+        for (String value : new String[] {"'5.0'", "'4.1'", "'3.5.2'", "'4'", "'latest'", "''"}) {
+            analyzeFail("set spark_version = " + value, "spark_version must be one of 3.5, 4.2");
+        }
+        // the Spark conf form of the version does not exist: it is a configuration of the cluster
+        Assertions.assertEquals("3.5", connectContext.getSessionVariable().getSparkVersion());
+    }
+
+    @Test
+    public void testSparkAnsiEnabledIsAThreeStateVariable() throws Exception {
+        SessionVariable sv = connectContext.getSessionVariable();
+        Assertions.assertEquals("default", sv.getSparkAnsiEnabledRaw());
+        // the old spelling of the variable (a boolean) is still valid, and the value is stored in lower case
+        executeSet("set spark_ansi_enabled = true");
+        Assertions.assertEquals("true", sv.getSparkAnsiEnabledRaw());
+        executeSet("set spark_ansi_enabled = 'FALSE'");
+        Assertions.assertEquals("false", sv.getSparkAnsiEnabledRaw());
+        executeSet("set spark_ansi_enabled = 'Default'");
+        Assertions.assertEquals("default", sv.getSparkAnsiEnabledRaw());
+        analyzeFail("set spark_ansi_enabled = 'maybe'", "spark_ansi_enabled must be one of default, true, false");
+        analyzeFail("set spark_ansi_enabled = 2", "spark_ansi_enabled must be one of default, true, false");
+        // the Spark conf maps to the same variable and RESET goes back to default, not to false
+        executeSet("set spark.sql.ansi.enabled=true");
+        Assertions.assertEquals("true", sv.getSparkAnsiEnabledRaw());
+        executeSet("reset spark.sql.ansi.enabled");
+        Assertions.assertEquals("default", sv.getSparkAnsiEnabledRaw());
+    }
+
+    @Test
+    public void testSparkAnsiDefaultFollowsTheVersion() throws Exception {
+        SessionVariable sv = connectContext.getSessionVariable();
+        Assertions.assertFalse(SparkSemantics.of(sv).ansi());
+        executeSet("set spark_version = '4.2'");
+        Assertions.assertTrue(SparkSemantics.of(sv).ansi());
+        executeSet("set spark.sql.ansi.enabled=false");
+        Assertions.assertFalse(SparkSemantics.of(sv).ansi(), "an explicit value wins over the version");
+    }
+
+    @Test
+    public void testTimeParserPolicyConfigurationMapsToTheVariable() throws Exception {
+        SessionVariable sv = connectContext.getSessionVariable();
+        Assertions.assertEquals(List.of(SessionVariable.SPARK_TIME_PARSER_POLICY),
+                variableNames(parseSet("set spark.sql.legacy.timeParserPolicy=LEGACY")));
+        Assertions.assertEquals(SessionVariable.SPARK_TIME_PARSER_POLICY,
+                SparkConfMapper.variableOf("spark.sql.legacy.timeParserPolicy"));
+        Assertions.assertEquals("default", sv.getSparkTimeParserPolicy());
+        executeSet("set spark.sql.legacy.timeParserPolicy=LEGACY");
+        Assertions.assertEquals("LEGACY", sv.getSparkTimeParserPolicy());
+        Assertions.assertEquals(SparkSemantics.TimeParserPolicy.LEGACY,
+                SparkSemantics.of(sv).timeParserPolicy());
+        // the value is case insensitive, as in Spark, and stored in upper case
+        executeSet("set spark.sql.legacy.timeParserPolicy='corrected'");
+        Assertions.assertEquals("CORRECTED", sv.getSparkTimeParserPolicy());
+        executeSet("reset spark.sql.legacy.timeParserPolicy");
+        Assertions.assertEquals("default", sv.getSparkTimeParserPolicy());
+        // it is not an absorbed configuration any more: no "ignored" notice for a valid value
+        Assertions.assertTrue(parseSet("set spark.sql.legacy.timeParserPolicy=CORRECTED").getNotices().isEmpty());
+    }
+
+    @Test
+    public void testTimeParserPolicyVariableValues() throws Exception {
+        SessionVariable sv = connectContext.getSessionVariable();
+        for (String value : new String[] {"LEGACY", "CORRECTED", "EXCEPTION"}) {
+            executeSet("set spark_time_parser_policy = '" + value.toLowerCase() + "'");
+            Assertions.assertEquals(value, sv.getSparkTimeParserPolicy());
+        }
+        executeSet("set spark_time_parser_policy = 'DEFAULT'");
+        Assertions.assertEquals("default", sv.getSparkTimeParserPolicy());
+        analyzeFail("set spark_time_parser_policy = 'sometimes'",
+                "spark_time_parser_policy must be one of default, LEGACY, CORRECTED, EXCEPTION");
+        SparkStatementTestUtils.assertRejected("set spark.sql.legacy.timeParserPolicy=foo",
+                "LEGACY, CORRECTED or EXCEPTION");
+    }
+
+    @Test
+    public void testExceptionPolicyIsTreatedAsCorrectedWithANotice() throws Exception {
+        // the 4.1 line has no SHOW WARNINGS sink, so the notice is logged by SparkSetStmt#beforeExecute
+        SparkSetStmt conf = parseSet("set spark.sql.legacy.timeParserPolicy=EXCEPTION");
+        Assertions.assertEquals(1, conf.getNotices().size());
+        Assertions.assertTrue(conf.getNotices().get(0).getMessage().contains("treated as CORRECTED"),
+                conf.getNotices().get(0).getMessage());
+        Assertions.assertFalse(conf.getNotices().get(0).isUnknownKey());
+        SparkSetStmt direct = parseSet("set spark_time_parser_policy = 'exception'");
+        Assertions.assertEquals(1, direct.getNotices().size());
+        // LEGACY and CORRECTED leave no notice
+        Assertions.assertTrue(parseSet("set spark_time_parser_policy = 'LEGACY'").getNotices().isEmpty());
+        executeSet("set spark.sql.legacy.timeParserPolicy=EXCEPTION");
+        SessionVariable sv = connectContext.getSessionVariable();
+        Assertions.assertEquals("EXCEPTION", sv.getSparkTimeParserPolicy());
+        SparkSemantics semantics = SparkSemantics.of(sv);
+        Assertions.assertEquals(SparkSemantics.TimeParserPolicy.EXCEPTION, semantics.requestedTimeParserPolicy());
+        Assertions.assertEquals(SparkSemantics.TimeParserPolicy.CORRECTED, semantics.timeParserPolicy());
     }
 }

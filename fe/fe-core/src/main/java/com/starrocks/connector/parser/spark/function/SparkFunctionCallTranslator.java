@@ -15,7 +15,9 @@
 package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.base.Strings;
+import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.connector.parser.udf.BusinessUdfAliasRewriter;
+import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 
@@ -27,12 +29,14 @@ import java.util.Locale;
  * An analytic call (OVER) is translated first and wrapped afterwards, so the result must stay a
  * {@link FunctionCallExpr} for those.
  *
- * <p>The translation has three steps:
+ * <p>The translation has these steps:
  * <ol>
  *   <li>a rule of {@link Spark2SRFunctionCallTransformer} (renames and templates that do not need argument
  *   types);</li>
  *   <li>a function on the {@link SparkFunctionCatalog} list is marked so that the analyzer rejects it with the
  *   reason ({@link SparkFunctionRewriter#UNSUPPORTED_MARKER});</li>
+ *   <li>in a Spark 4.2 statement, a function that only Spark 4.2 has ({@link Spark42NewFunctions}) is rejected
+ *   with {@code Spark 4.2 function is not supported yet};</li>
  *   <li>any other call is left as it is and marked as a Spark call, so that the analyzer can still rewrite it by
  *   argument type (size, concat, length, round, first/last, sequence, ...).</li>
  * </ol>
@@ -52,7 +56,7 @@ public class SparkFunctionCallTranslator {
         // time. The plain to_char and the two argument to_date are not in this set: they keep the Spark adapter
         // translations below, because their patterns are Java patterns rather than the Oracle format model.
         if (BusinessUdfAliasRewriter.mustReachAnalysis(name)) {
-            call.setSparkDialect(true);
+            call.setSparkSemantics(SparkSemantics.current());
             return call;
         }
         Expr translated = Spark2SRFunctionCallTransformer.convert(name, call);
@@ -63,7 +67,12 @@ public class SparkFunctionCallTranslator {
         if (reason != null) {
             return SparkExprs.unsupported(name, reason, call.getPos());
         }
-        call.setSparkDialect(true);
+        // A function that exists in Spark 4.2 only. A SemanticException is not a dialect error, so the statement
+        // is not handed to the StarRocks parser, which would run a StarRocks function of the same name.
+        if (SparkSemantics.current().isV42() && Spark42NewFunctions.isNewFunction(name)) {
+            throw new SemanticException(Spark42NewFunctions.unsupportedMessage(name), call.getPos());
+        }
+        call.setSparkSemantics(SparkSemantics.current());
         return call;
     }
 }
