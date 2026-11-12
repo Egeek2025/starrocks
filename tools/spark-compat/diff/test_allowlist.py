@@ -28,9 +28,10 @@ def record(rows=None, error=None, schema=None):
 
 
 def entry(tag, policy="LEGACY", side="sr", spark_expected=None,
-          sr_expected=None, reason="known difference"):
+          sr_expected=None, reason="known difference", version="3.5"):
     return {
         "probe": tag,
+        "version": version,
         "policy": policy,
         "side": side,
         "reason": reason,
@@ -39,10 +40,10 @@ def entry(tag, policy="LEGACY", side="sr", spark_expected=None,
     }
 
 
-def report_for(spark, sr, allowlist, policy="LEGACY"):
+def report_for(spark, sr, allowlist, policy="LEGACY", version="3.5"):
     return harness.build_report(
         [probe("p1")], [policy], {policy: {"p1": spark}}, {"p1": sr}, {},
-        allowlist)
+        allowlist, version=version)
 
 
 class AllowlistStrictnessTest(unittest.TestCase):
@@ -116,7 +117,7 @@ class AllowlistFileTest(unittest.TestCase):
         with tmp.open("w", encoding="utf-8", newline="") as handle:
             writer = csv.writer(handle)
             writer.writerow([*harness.ALLOWLIST_HEADER])
-            writer.writerow(["p1", "LEGACY", "sr", "why",
+            writer.writerow(["p1", "3.5", "LEGACY", "sr", "why",
                              json.dumps({"rows": [["1"]]}),
                              json.dumps({"error": "no"})])
         entries = harness.load_allowlist(tmp)
@@ -125,14 +126,14 @@ class AllowlistFileTest(unittest.TestCase):
 
     def testHeaderCarriesBothSides(self):
         self.assertEqual(
-            ["probe", "policy", "side", "reason",
+            ["probe", "version", "policy", "side", "reason",
              "spark_expected", "sr_expected"],
             harness.ALLOWLIST_HEADER)
 
     def testAppendRecordsBothSideValues(self):
         tmp = Path(tempfile.mkdtemp()) / "allowlist.csv"
         written = harness.append_allowlist(tmp, [], [{
-            "probe": "p1", "policy": "LEGACY", "side": "sr",
+            "probe": "p1", "version": "4.2", "policy": "LEGACY", "side": "sr",
             "reason": "why",
             "spark_expected": {"rows": [["1"]]},
             "sr_expected": {"rows": [["2"]]},
@@ -141,6 +142,175 @@ class AllowlistFileTest(unittest.TestCase):
         entries = harness.load_allowlist(tmp)
         self.assertEqual({"rows": [["1"]]}, entries[0]["spark_expected"])
         self.assertEqual({"rows": [["2"]]}, entries[0]["sr_expected"])
+        self.assertEqual("4.2", entries[0]["version"])
+
+
+class AllowlistVersionTest(unittest.TestCase):
+    """The version column keys an entry to the Spark version it was recorded on."""
+
+    def testEntryForAnotherVersionDoesNotApply(self):
+        # Recorded on 3.5; a 4.2 run must neither use it nor call it stale.
+        spark = record([["1"]])
+        sr = record([["1"]])
+        report = report_for(
+            spark, sr,
+            [entry("p1", version="3.5", spark_expected={"rows": [["1"]]},
+                   sr_expected={"rows": [["2"]]})],
+            version="4.2")
+        self.assertEqual([], report["groups"]["LEGACY"]["failures"])
+
+    def testEntryForAnotherVersionDoesNotAllowADifference(self):
+        spark = record([["1"]])
+        sr = record([["2"]])
+        report = report_for(
+            spark, sr,
+            [entry("p1", version="3.5", spark_expected={"rows": [["1"]]},
+                   sr_expected={"rows": [["2"]]})],
+            version="4.2")
+        result = report["groups"]["LEGACY"]
+        self.assertEqual(0, result["stats"]["strings"]["allowlisted"])
+        self.assertEqual(1, len(result["failures"]))
+        self.assertEqual("sr", result["failures"][0]["side"])
+
+    def testMatchingVersionIsAllowlisted(self):
+        spark = record([["1"]])
+        sr = record([["2"]])
+        report = report_for(
+            spark, sr,
+            [entry("p1", version="4.2", spark_expected={"rows": [["1"]]},
+                   sr_expected={"rows": [["2"]]})],
+            version="4.2")
+        result = report["groups"]["LEGACY"]
+        self.assertEqual(1, result["stats"]["strings"]["allowlisted"])
+        self.assertEqual([], result["failures"])
+
+    def testWildcardVersionAppliesToBoth(self):
+        spark = record([["1"]])
+        sr = record([["2"]])
+        allow = [entry("p1", version="*", spark_expected={"rows": [["1"]]},
+                       sr_expected={"rows": [["2"]]})]
+        for version in ("3.5", "4.2"):
+            report = report_for(spark, sr, allow, version=version)
+            result = report["groups"]["LEGACY"]
+            self.assertEqual(1, result["stats"]["strings"]["allowlisted"], version)
+            self.assertEqual([], result["failures"], version)
+
+    def testWildcardVersionEntryIsStaleWhereSidesAgree(self):
+        spark = record([["1"]])
+        sr = record([["1"]])
+        report = report_for(
+            spark, sr,
+            [entry("p1", version="*", spark_expected={"rows": [["1"]]},
+                   sr_expected={"rows": [["1"]]})],
+            version="4.2")
+        self.assertEqual("stale",
+                         report["groups"]["LEGACY"]["failures"][0]["side"])
+
+    def testMatchesHelperFiltersByVersion(self):
+        entries = [entry("p1", version="3.5"), entry("p1", version="4.2"),
+                   entry("p1", version="*")]
+        got = harness.allowlist_matches(entries, "p1", "LEGACY", None, "4.2")
+        self.assertEqual(["4.2", "*"], [e["version"] for e in got])
+
+    def testLoadTreatsEmptyCellAsWildcard(self):
+        tmp = Path(tempfile.mkdtemp()) / "allowlist.csv"
+        tmp.write_text("probe,version,policy,side,reason,spark_expected,sr_expected\n"
+                       "p1,,LEGACY,sr,why,,\n", encoding="utf-8")
+        self.assertEqual("*", harness.load_allowlist(tmp)[0]["version"])
+
+    def testLoadTreatsMissingColumnAsLegacy35(self):
+        tmp = Path(tempfile.mkdtemp()) / "allowlist.csv"
+        tmp.write_text("probe,policy,side,reason,spark_expected,sr_expected\n"
+                       "p1,LEGACY,sr,why,,\n", encoding="utf-8")
+        self.assertEqual("3.5", harness.load_allowlist(tmp)[0]["version"])
+
+    def testAppendDoesNotDedupeAcrossVersions(self):
+        tmp = Path(tempfile.mkdtemp()) / "allowlist.csv"
+        base = {"probe": "p1", "policy": "LEGACY", "side": "sr", "reason": "why",
+                "spark_expected": {"rows": [["1"]]},
+                "sr_expected": {"rows": [["2"]]}}
+        written = harness.append_allowlist(tmp, [], [
+            {**base, "version": "3.5"}, {**base, "version": "4.2"},
+            {**base, "version": "4.2"}])
+        self.assertEqual(2, written)
+        self.assertEqual(["3.5", "4.2"],
+                         [e["version"] for e in harness.load_allowlist(tmp)])
+
+
+class MigrationTest(unittest.TestCase):
+    def testMigrationInsertsVersionAfterProbe(self):
+        import migrate_allowlist_version as migrate
+        old = ("probe,policy,side,reason,spark_expected,sr_expected\n"
+               "p1,LEGACY,sr,\"why, with comma\",\"{\"\"rows\"\": []}\",\n")
+        tmp = Path(tempfile.mkdtemp()) / "allowlist.csv"
+        tmp.write_text(old, encoding="utf-8")
+        self.assertTrue(migrate.migrate(tmp))
+        text = tmp.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith(
+            "probe,version,policy,side,reason,spark_expected,sr_expected\n"
+            "p1,3.5,LEGACY,sr,"))
+        entries = harness.load_allowlist(tmp)
+        self.assertEqual("3.5", entries[0]["version"])
+        self.assertEqual("why, with comma", entries[0]["reason"])
+        self.assertEqual({"rows": []}, entries[0]["spark_expected"])
+
+    def testMigrationIsIdempotent(self):
+        import migrate_allowlist_version as migrate
+        tmp = Path(tempfile.mkdtemp()) / "allowlist.csv"
+        tmp.write_text("probe,policy,side,reason,spark_expected,sr_expected\n"
+                       "p1,LEGACY,sr,why,,\n", encoding="utf-8")
+        self.assertTrue(migrate.migrate(tmp))
+        first = tmp.read_text(encoding="utf-8")
+        self.assertFalse(migrate.migrate(tmp))
+        self.assertEqual(first, tmp.read_text(encoding="utf-8"))
+
+    def testCheckedInAllowlistIsMigrated(self):
+        entries = harness.load_allowlist(harness.DIFF_DIR / "allowlist.csv")
+        self.assertTrue(entries)
+        # 3.5 rows were migrated in place; the 4.2 baseline registers its own known limitations
+        self.assertEqual({"3.5", "4.2"}, {e["version"] for e in entries})
+        header = (harness.DIFF_DIR / "allowlist.csv").read_text(
+            encoding="utf-8").splitlines()[0]
+        self.assertEqual(",".join(harness.ALLOWLIST_HEADER), header)
+
+
+class CliHelpersTest(unittest.TestCase):
+    def testResultNamesKeepLegacyNamesFor35(self):
+        self.assertEqual("spark_LEGACY.jsonl",
+                         harness.spark_result_name("3.5", "LEGACY"))
+        self.assertEqual("starrocks.jsonl", harness.sr_result_name("3.5"))
+        self.assertEqual("spark_4.2_LEGACY.jsonl",
+                         harness.spark_result_name("4.2", "LEGACY"))
+        self.assertEqual("starrocks_4.2.jsonl", harness.sr_result_name("4.2"))
+
+    def testPreconnectSetsSparkVersion(self):
+        self.assertIn("SET spark_version='4.2';", harness.preconnect_for("4.2"))
+        self.assertIn("SET spark_version='3.5';", harness.preconnect_for("3.5"))
+        self.assertIn("SET sql_dialect='spark';", harness.preconnect_for("4.2"))
+
+    def testSparkProfile(self):
+        p42 = harness.spark_profile("4.2", None, None)
+        self.assertEqual("/opt/cluster/spark/oss-4.2.0", p42["home"])
+        self.assertEqual("/usr/java/jdk-21.0.9", p42["java_home"])
+        self.assertTrue(p42["jar"].startswith("spark-sql_2.13-4.2"))
+        p35 = harness.spark_profile("3.5", None, None)
+        self.assertIsNone(p35["home"])           # classpath still comes from maven
+        self.assertIsNone(p35["java_home"])      # java/javac from PATH, as before
+        self.assertEqual("spark-sql_2.12-3.5.2.jar", p35["jar"])
+        custom = harness.spark_profile("4.2", "/x/spark", "/x/jdk")
+        self.assertEqual(("/x/spark", "/x/jdk"),
+                         (custom["home"], custom["java_home"]))
+        with self.assertRaises(harness.HarnessError):
+            harness.spark_profile("9.9", None, None)
+
+    def testOnlyAcceptsGlobs(self):
+        groups = harness.discover_probes("date_*")
+        self.assertEqual({"date_format_matrix", "date_parse_matrix"},
+                         {g["group"] for g in groups})
+        with self.assertRaises(harness.HarnessError):
+            harness.discover_probes("no_such_group_*")
+        # exact names (the old behaviour) still work
+        self.assertEqual(["json"], [g["group"] for g in harness.discover_probes("json")])
 
 
 if __name__ == "__main__":

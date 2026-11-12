@@ -34,8 +34,9 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * Runs tagged SQL probes against a real Spark 3.5.2 and writes one JSON line
- * per probe.  The harness never tries to make Spark look like StarRocks: it
+ * Runs tagged SQL probes against a real Spark (3.5.2 or 4.2.0, whichever is on
+ * the classpath; the source compiles unchanged against both) and writes one
+ * JSON line per probe.  The harness never tries to make Spark look like StarRocks: it
  * records what Spark actually returns and lets run.py compare the two.
  *
  * Usage: SparkDiff <work-dir> <probe-file-or-dir> <output-file>
@@ -262,6 +263,14 @@ public final class SparkDiff {
                 .config("spark.sql.adaptive.enabled", "false")
                 .getOrCreate();
         spark.sparkContext().setLogLevel("ERROR");
+        // The effective session conf, read back from Spark itself; run.py checks
+        // it so a wrong classpath or a changed default (Spark 4 ships
+        // ansi.enabled=true) cannot silently change what is being compared.
+        System.out.println("SPARKDIFF-CONF {\"spark_version\":" + q(spark.version())
+                + ",\"java\":" + q(System.getProperty("java.version"))
+                + ",\"ansi\":" + q(spark.conf().get("spark.sql.ansi.enabled"))
+                + ",\"policy\":" + q(spark.conf().get("spark.sql.legacy.timeParserPolicy"))
+                + ",\"timezone\":" + q(spark.conf().get("spark.sql.session.timeZone")) + "}");
 
         StructType mainSchema = new StructType()
                 .add("id", "int")

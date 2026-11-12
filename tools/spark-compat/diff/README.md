@@ -1,8 +1,12 @@
 # Spark SQL dialect differential acceptance harness
 
 This directory compares the StarRocks Spark SQL dialect (`SET sql_dialect='spark'`)
-against a real **Apache Spark 3.5.2** and reports, per probe and per parser
-policy, whether StarRocks matches Spark.
+against a real **Apache Spark** and reports, per probe and per parser policy,
+whether StarRocks matches Spark. The Spark version is selectable:
+`--spark-version 3.5` (default, Spark 3.5.2 + JDK 17 from `PATH`) or
+`--spark-version 4.2` (Spark 4.2.0 + JDK 21). The same version is set on every
+StarRocks connection (`SET spark_version='<v>'`), so each run compares like
+with like.
 
 Two policies are always evaluated separately:
 
@@ -25,12 +29,13 @@ database it creates.
 tools/spark-compat/diff/
   README.md               this file
   pom.xml                 Spark 3.5.2 dependency-only project (offline classpath)
-  src/SparkDiff.java      Spark runner; one JSON line per probe
+  src/SparkDiff.java      Spark runner; one JSON line per probe (compiles against 3.5 and 4.2)
   gen_data.py             deterministic dataset (JSON for Spark, TSV for StarRocks)
   probes/                 one file per group; lines are "tag ||| SQL"
   probes/gen_matrix.py    generator for the date letter x count matrices
   run.py                  orchestrator, comparison, reporting
   allowlist.csv           expected differences and their recorded side values
+  migrate_allowlist_version.py  one-off: adds the version column (idempotent)
   work/                   generated data, compiled classes, classpath (gitignored)
   results/                results.json, summary.md, raw spark/starrocks output
 ```
@@ -40,7 +45,10 @@ tools/spark-compat/diff/
 * StarRocks FE reachable at `127.0.0.1:9030` (user `root`, no password) and a
   live BE. The stream load uses the FE HTTP port discovered from
   `SHOW FRONTENDS` and falls back to the BE webservice port `8040`.
-* `mysql` client, `curl`, Python 3, JDK 17 (`java`, `javac`).
+* `mysql` client, `curl`, Python 3, JDK 17 (`java`, `javac`; for `--spark-version 4.2`
+  the JDK 21 at `/usr/java/jdk-21.0.9`) and, for 4.2, the Spark 4.2.0
+  distribution at `/opt/cluster/spark/oss-4.2.0` (its `jars/` is the classpath;
+  Scala 2.13).
 * Maven and a populated offline repository (default
   `/usr/local/devstack/maven/repository`). Maven 3.8.6 is preferred because it
   supports `-llr` (legacy local repo); 3.9 works when the repository metadata
@@ -60,7 +68,36 @@ python3 run.py --policies LEGACY     # one policy
 python3 run.py --only aggregates,datetime
 python3 run.py --skip-load           # reuse the spark_diff tables
 python3 run.py --sr-host 127.0.0.1 --sr-port 9030
+
+# Spark version dimension
+python3 run.py --spark-version 4.2                    # Spark 4.2.0 + JDK 21, SR spark_version='4.2'
+python3 run.py --spark-version 4.2 --only 'v42_*'     # --only takes group names or globs
+python3 run.py --spark-only --spark-version 4.2 --only 'v42_*'   # Spark side only: no StarRocks
+python3 run.py --spark-version 4.2 --spark-home /opt/cluster/spark/oss-4.2.0 \
+               --java-home /usr/java/jdk-21.0.9       # explicit locations (these are the 4.2 defaults)
 ```
+
+`--spark-only` never contacts StarRocks and compares nothing: it runs the
+selected probes on Spark and prints each result (schema and rows, or the error),
+which is how the `v42_*` expectations are re-derived. Nothing is written to the
+allowlist.
+
+Both Spark versions set the same session conf explicitly:
+`spark.sql.ansi.enabled=false` (4.2 would default to `true`),
+`spark.sql.legacy.timeParserPolicy=<policy>` and
+`spark.sql.session.timeZone=Asia/Shanghai`. `SparkDiff` prints the effective
+values and `run.py` aborts when they, or the Spark version, are not what was
+asked for (e.g. a 3.5 run accidentally on 4.2 jars). `--spark-home` makes the
+classpath `<home>/jars/*` for either version; for 3.5 without it the classpath
+still comes from the offline maven repository.
+
+Result files: 3.5 keeps the historical names (`spark_<policy>.jsonl`,
+`starrocks.jsonl`, `results.json`, `summary.md`); other versions add the version
+(`spark_4.2_<policy>.jsonl`, `starrocks_4.2.jsonl`, `results_4.2.json`,
+`summary_4.2.md`, `spark_4.2_<policy>.log`), and use their own `work/classes_4.2`,
+`work/selected_probes_4.2` and warehouse directories, so a 3.5 and a 4.2 run
+never overwrite each other. Both runs regenerate the same `work/data`; do not
+start two runs at the same moment.
 
 Useful environment variables: `SPARKDIFF_MVN`, `SPARKDIFF_MAVEN_REPO`.
 
@@ -129,6 +166,15 @@ tag ||| SELECT ...
   current_date and rand. Values that carry the engine's identity (the login
   user, the catalog database) are checked for resolution only; the
   deterministic properties (non-NULL, date equality, rand range) are compared.
+* `v42_timestamp_int`, `v42_grouping_sets`, `v42_bang`, `v42_cte`, `v42_syntax`,
+  `v42_functions` — the Spark 3.5 to 4.2 behaviour differences of phase 1 (V1
+  timestamp to integral casts, V2 empty grouping set, V3 infix `!`, V5/V7 CTE
+  names and `NATURAL JOIN`, V8 `<<` `>>` `>>>` `::` `|>` `EXCEPT`, V9a `split`,
+  V9b `collect_set`, V9c `session_user`). **They run on both versions**: the
+  expected difference is in the two Spark results, and StarRocks must follow the
+  `spark_version` it is given. Reference values:
+  `handbook/plans/active/2026-11-12-spark42-alignment/research/evidence-p1/expected.md`.
+  Group comments in each file state the rule being probed.
 * `sr_only` — queries with no Spark 3.5.2 equivalent (`date_delta`, Oracle
   form of `decode`). They run on StarRocks only and are reported as info.
 
@@ -165,13 +211,21 @@ the comparison does not depend on JVM `Date`/`Timestamp` locale formatting.
 `allowlist.csv` has the columns
 
 ```
-probe,policy,side,reason,spark_expected,sr_expected
+probe,version,policy,side,reason,spark_expected,sr_expected
 ```
 
-`probe` is a tag; `policy` is `LEGACY`, `CORRECTED`, or `*`; `side` is `sr`,
-`spark`, or `*`. Matching supports shell globs on `probe`. A difference is
-accepted only when an entry with the same probe, policy and side exists, and
-the reason is printed in `results/summary.md`. Anything else is a failure.
+`probe` is a tag; `version` is the Spark version the entry was recorded on
+(`3.5`, `4.2`, or `*` for both); `policy` is `LEGACY`, `CORRECTED`, or `*`;
+`side` is `sr`, `spark`, or `*`. Matching supports shell globs on `probe`. A
+difference is accepted only when an entry with the same probe, version, policy
+and side exists, and the reason is printed in the summary
+(`results/summary.md`, or `summary_4.2.md`). Anything else is a failure. An
+entry whose version differs from the run's is ignored (it is neither used nor
+reported stale), so 3.5 entries do not hide 4.2 differences and vice versa.
+An empty `version` cell means `*`; a file with no `version` column at all is
+read as `3.5`. Existing rows were migrated with
+`python3 migrate_allowlist_version.py` (all filled with `3.5`; re-running it is
+a no-op), and `--update-allowlist` refuses to append to an unmigrated file.
 
 The last two columns pin the observed result of **both** sides: the Spark
 result (rows plus the Spark schema) and the StarRocks result (rows, or the
@@ -253,6 +307,13 @@ a reason that explains the semantics, not just "expected".
 * The FE/BE under test is a live development build and may be restarted by
   other work. Connections and stream loads retry, but results from different
   runs can legitimately move while a fix is in flight.
+* A 4.2 run is only meaningful against a StarRocks that implements
+  `spark_version`: before the 4.2 behaviour exists, the `v42_*` probes (and a
+  few existing ones) are expected to differ, and the baseline must be reviewed
+  before any entry is added with `--update-allowlist --spark-version 4.2`.
+* `split('abcd', '', n)` on StarRocks builds without the N-I9 fix exhausts BE
+  memory with a per-query error ("Memory of process exceed limit"); skip
+  `v42_functions` there with `--only` if the BE is shared.
 * The allowlist is scoped to the exact observed tags. Adding probes or
   changing the dataset can surface new differences, which is intentional.
 * `--update-allowlist` writes `TODO` reasons. A run that used it is not a
