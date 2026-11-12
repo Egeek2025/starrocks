@@ -67,7 +67,10 @@ void RegexpSplit::set(const char* pos, const char* end) {
 // Get the next token, if any, or return false.
 bool RegexpSplit::get(const char*& token_begin, const char*& token_end) {
     if (!_re2) {
-        if (_pos == _end) {
+        // _pos is nullptr after the token that took the rest of the string (max_splits reached). Without the
+        // check the next call read from a null pointer and, since nullptr != _end, never ended: the empty
+        // regex with a limit (regexp_split('abcd', '', 2)) grew the result until the query ran out of memory.
+        if (!_pos || _pos == _end) {
             return false;
         }
 

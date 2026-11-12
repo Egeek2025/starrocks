@@ -15,8 +15,12 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <limits>
 #include <memory>
+#include <optional>
+#include <vector>
 
 #include "exprs/agg/base_aggregate_test.h"
 
@@ -2409,6 +2413,145 @@ TEST_F(AggregateTest, test_spark_collect_list_and_set) {
         func->get_values(ctx.get(), state->state(), result.get(), 0, input->size());
         ASSERT_EQ(result->debug_string(), "[[1,2], [1,2], [1,2]]");
     }
+}
+
+namespace {
+
+// Runs spark_collect_set(x[, dedup_nan]) over FLOAT/DOUBLE rows the way the engine does: one partial state per group
+// (serialized and merged when there are several, or when `through_merge`), a constant BOOLEAN second argument when
+// `dedup_nan` is given. NULL rows are std::nullopt. Returns the elements of the result array.
+template <LogicalType LT>
+std::vector<RunTimeCppType<LT>> collect_set_floating(
+        const std::vector<std::vector<std::optional<RunTimeCppType<LT>>>>& groups, std::optional<bool> dedup_nan,
+        bool through_merge = false) {
+    using T = RunTimeCppType<LT>;
+    auto value_type = TypeDescriptor::from_logical_type(LT);
+    auto return_type = TypeDescriptor::from_logical_type(TYPE_ARRAY);
+    return_type.children.emplace_back(value_type);
+    auto array_type = TypeDescriptor::from_logical_type(TYPE_ARRAY);
+    array_type.children.emplace_back(value_type);
+    TypeDescriptor struct_type;
+    struct_type.type = LogicalType::TYPE_STRUCT;
+    struct_type.children.emplace_back(array_type);
+    struct_type.field_names.emplace_back("col");
+
+    std::vector<TypeDescriptor> arg_types{value_type};
+    if (dedup_nan.has_value()) {
+        arg_types.emplace_back(TypeDescriptor::from_logical_type(TYPE_BOOLEAN));
+    }
+    std::unique_ptr<RuntimeState> runtime_state = std::make_unique<RuntimeState>();
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(std::move(arg_types), return_type));
+    ctx->set_runtime_state(runtime_state.get());
+    ColumnPtr flag;
+    if (dedup_nan.has_value()) {
+        // the FE passes the flag as a constant second argument; the aggregate reads it from the function context
+        flag = ColumnHelper::create_const_column<TYPE_BOOLEAN>(*dedup_nan, 1);
+        ctx->set_constant_columns(Columns{ColumnPtr(), flag});
+    }
+    const AggregateFunction* func = get_aggregate_function("spark_collect_set", LT, TYPE_ARRAY, false);
+
+    auto final_state = ManagedAggrState::create(ctx.get(), func);
+    for (const auto& rows : groups) {
+        MutableColumnPtr input = ColumnHelper::create_column(value_type, true);
+        for (const auto& row : rows) {
+            input->append_datum(row.has_value() ? Datum(*row) : Datum());
+        }
+        const Column* raw_columns[2] = {input.get(), flag.get()};
+        auto partial = ManagedAggrState::create(ctx.get(), func);
+        func->update_batch_single_state(ctx.get(), input->size(), raw_columns, partial->state());
+        if (groups.size() == 1 && !through_merge) {
+            MutableColumnPtr result = ColumnHelper::create_column(return_type, false);
+            func->finalize_to_column(ctx.get(), partial->state(), result.get());
+            auto* array = down_cast<ArrayColumn*>(result.get());
+            const auto* data = down_cast<const FixedLengthColumn<T>*>(
+                    ColumnHelper::get_data_column(array->elements_column_raw_ptr()));
+            return std::vector<T>(data->get_data().begin(), data->get_data().end());
+        }
+        // the intermediate state is struct<array<T>>: the constant parameter is not part of it
+        MutableColumnPtr serialized = ColumnHelper::create_column(struct_type, true);
+        func->serialize_to_column(ctx.get(), partial->state(), serialized.get());
+        func->merge_batch_single_state(ctx.get(), final_state->state(), serialized.get(), 0, serialized->size());
+    }
+    MutableColumnPtr result = ColumnHelper::create_column(return_type, false);
+    func->finalize_to_column(ctx.get(), final_state->state(), result.get());
+    auto* array = down_cast<ArrayColumn*>(result.get());
+    const auto* data =
+            down_cast<const FixedLengthColumn<T>*>(ColumnHelper::get_data_column(array->elements_column_raw_ptr()));
+    return std::vector<T>(data->get_data().begin(), data->get_data().end());
+}
+
+// Compares the bit patterns: 0.0 == -0.0 and NaN != NaN would hide exactly what these tests are about.
+template <typename T>
+void expect_same_bits(const std::vector<T>& expected, const std::vector<T>& actual, const char* what) {
+    using Bits = std::conditional_t<sizeof(T) == 8, uint64_t, uint32_t>;
+    ASSERT_EQ(expected.size(), actual.size()) << what;
+    for (size_t i = 0; i < expected.size(); ++i) {
+        EXPECT_EQ(std::bit_cast<Bits>(expected[i]), std::bit_cast<Bits>(actual[i])) << what << " element " << i;
+    }
+}
+
+template <LogicalType LT>
+void check_spark_collect_set_floating() {
+    using T = RunTimeCppType<LT>;
+    using Rows = std::vector<std::optional<T>>;
+    const T nan = std::numeric_limits<T>::quiet_NaN();
+    const T negative_nan = -std::numeric_limits<T>::quiet_NaN();
+    const T inf = std::numeric_limits<T>::infinity();
+    const T zero = T(0);
+    const T negative_zero = -T(0);
+    ASSERT_TRUE(std::signbit(negative_zero));
+    ASSERT_TRUE(std::signbit(negative_nan));
+    ASSERT_FALSE(std::signbit(nan));
+
+    // research/evidence-p1/expected.md V9: collect_set over (NaN, NaN, 0.0, -0.0)
+    const Rows evidence = {nan, nan, zero, negative_zero};
+    // Spark 3.5.2: [0.0, NaN, NaN] (a NaN is never equal to anything, -0.0 equals 0.0)
+    expect_same_bits<T>({nan, nan, zero}, collect_set_floating<LT>({evidence}, false), "3.5 evidence");
+    // a call without the second argument is the 3.5 behaviour
+    expect_same_bits<T>({nan, nan, zero}, collect_set_floating<LT>({evidence}, std::nullopt), "no dedup_nan argument");
+    // Spark 4.2.0: [0.0, NaN]
+    expect_same_bits<T>({nan, zero}, collect_set_floating<LT>({evidence}, true), "4.2 evidence");
+
+    // -0.0 and 0.0 are one element; 3.5 keeps the first one as it came, 4.2 returns the normalized 0.0
+    expect_same_bits<T>({negative_zero}, collect_set_floating<LT>({Rows{negative_zero, zero}}, false),
+                        "-0.0 first, 3.5");
+    expect_same_bits<T>({zero}, collect_set_floating<LT>({Rows{zero, negative_zero}}, false), "0.0 first, 3.5");
+    expect_same_bits<T>({zero}, collect_set_floating<LT>({Rows{negative_zero, zero}}, true), "-0.0 first, 4.2");
+    expect_same_bits<T>({zero}, collect_set_floating<LT>({Rows{negative_zero}}, true), "only -0.0, 4.2");
+    expect_same_bits<T>({negative_zero}, collect_set_floating<LT>({Rows{negative_zero, negative_zero}}, false),
+                        "only -0.0, 3.5");
+
+    // every NaN bit pattern is one NaN in 4.2 (the canonical one comes back), none is merged in 3.5
+    expect_same_bits<T>({nan}, collect_set_floating<LT>({Rows{negative_nan, nan}}, true), "NaN payloads, 4.2");
+    expect_same_bits<T>({negative_nan, nan}, collect_set_floating<LT>({Rows{negative_nan, nan}}, false),
+                        "NaN payloads, 3.5");
+    // a NaN is not 0.0 (the generic comparison of the engine treats NaN as 0, the hash is what kept them apart)
+    expect_same_bits<T>({nan, zero}, collect_set_floating<LT>({Rows{nan, zero}}, false), "NaN and 0.0, 3.5");
+    expect_same_bits<T>({zero, nan}, collect_set_floating<LT>({Rows{zero, nan, zero}}, true), "NaN and 0.0, 4.2");
+
+    // NULLs are dropped, ordinary values and infinities are deduplicated as before
+    const Rows ordinary = {T(1.5), std::nullopt, T(2), T(1.5), inf, inf, -inf, std::nullopt};
+    expect_same_bits<T>({T(1.5), T(2), inf, -inf}, collect_set_floating<LT>({ordinary}, false), "ordinary, 3.5");
+    expect_same_bits<T>({T(1.5), T(2), inf, -inf}, collect_set_floating<LT>({ordinary}, true), "ordinary, 4.2");
+    expect_same_bits<T>({}, collect_set_floating<LT>({Rows{std::nullopt, std::nullopt}}, true), "all NULL");
+
+    // the partial states of several tasks are merged before the dedup: the intermediate is struct<array<T>>
+    expect_same_bits<T>({negative_zero, nan, nan},
+                        collect_set_floating<LT>({Rows{negative_zero}, Rows{zero, nan, nan}}, false), "merge, 3.5");
+    expect_same_bits<T>({zero, nan}, collect_set_floating<LT>({Rows{negative_zero}, Rows{zero, nan, nan}}, true),
+                        "merge, 4.2");
+    // both paths keep the insertion order of the value that survives (the direct path above and this one agree)
+    expect_same_bits<T>({nan, zero}, collect_set_floating<LT>({evidence}, true, /*through_merge=*/true),
+                        "single state through serialize and merge, 4.2");
+}
+
+} // namespace
+
+// Phase 1 V9 / r2 N-I10: collect_set over FLOAT and DOUBLE. The engine hashes the bytes of the value, so 0.0 and -0.0
+// were two elements, and it compares NaN as 0. The aggregate now takes an optional constant BOOLEAN dedup_nan.
+TEST_F(AggregateTest, test_spark_collect_set_floating_point) {
+    check_spark_collect_set_floating<TYPE_DOUBLE>();
+    check_spark_collect_set_floating<TYPE_FLOAT>();
 }
 
 TEST_F(AggregateTest, test_group_concatV2) {

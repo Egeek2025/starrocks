@@ -222,6 +222,7 @@ set(EXEC_FILES
         ./exprs/table_function/multi_unnest_core_test.cpp
         ./exprs/null_if_expr_test.cpp
         ./exprs/percentile_functions_test.cpp
+        ./exprs/regexp_split_test.cpp
         ./exprs/spark_ceil_floor_test.cpp
         ./exprs/spark_date_functions_test.cpp
         ./exprs/spark_math_functions_test.cpp

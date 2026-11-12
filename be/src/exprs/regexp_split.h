@@ -28,8 +28,8 @@ public:
     bool get(const char*& token_begin, const char*& token_end);
 
 private:
-    const char* _pos;
-    const char* _end;
+    const char* _pos = nullptr;
+    const char* _end = nullptr;
 
     std::int32_t _max_splits;
     std::vector<Match> _matches;

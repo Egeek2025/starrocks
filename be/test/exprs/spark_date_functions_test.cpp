@@ -84,6 +84,8 @@ TimestampValue ts(int year, int month, int day, int hour = 0, int minute = 0, in
     return TimestampValue::create(year, month, day, hour, minute, second, microsecond);
 }
 
+const std::optional<int64_t> kNullResult = std::nullopt;
+
 ColumnPtr constant(ColumnPtr data, size_t size) {
     return ConstColumn::create(std::move(data), size);
 }
@@ -181,6 +183,20 @@ protected:
             return std::nullopt;
         }
         return result.value()->get(0).get_int64();
+    }
+
+    // spark_timestamp_to_<Type>(value, null_on_overflow); std::nullopt is NULL.
+    template <LogicalType Type>
+    std::optional<int64_t> cast_of(const TimestampValue& value, bool null_on_overflow) {
+        Columns columns;
+        columns.emplace_back(datetime_column({value}));
+        columns.emplace_back(constant(boolean_column({null_on_overflow}), 1));
+        auto result = SparkDateFunctions::timestamp_to_integral<Type>(ctx(), columns);
+        EXPECT_TRUE(result.ok()) << result.status();
+        if (!result.ok() || result.value()->is_null(0)) {
+            return std::nullopt;
+        }
+        return result.value()->get(0).template get<RunTimeCppType<Type>>();
     }
 
     std::optional<int64_t> unix_of(SparkFn fn, ColumnPtr input) {
@@ -647,6 +663,119 @@ TEST_F(SparkDateFunctionsTest, legacyParsingRejectsGapsAndUsesTheStandardOffsetO
     expect_unix("1986-09-14 01:30:00", "yyyy-MM-dd HH:mm:ss", 527016600);
     expect_format(ts(1986, 9, 14, 1, 30), "yyyy-MM-dd HH:mm:ss Z", "1986-09-14 01:30:00 +0800");
     expect_format(ts(1986, 9, 14, 1, 30), "z", "CST");
+}
+// CAST(TIMESTAMP AS integral), spark.sql.ansi.enabled=false, session time zone Asia/Shanghai. Expected values are
+// the Spark 3.5.2 (null_on_overflow=false) and Spark 4.2.0 (true) results of research/evidence-p1/expected.md V1
+// and of drafts-p1/be/harness (oracle-*.out); the harness compares the same kernel with 7030 more seconds values.
+TEST_F(SparkDateFunctionsTest, timestampToIntegralKeepsLowBitsInSpark35) {
+    // 2300-01-01 00:00:00 is 10413763200 s
+    EXPECT_EQ(1823828608, cast_of<TYPE_INT>(ts(2300, 1, 1), false));
+    EXPECT_EQ(10413763200, cast_of<TYPE_BIGINT>(ts(2300, 1, 1), false));
+    EXPECT_EQ(27264, cast_of<TYPE_SMALLINT>(ts(2300, 1, 1), false));
+    EXPECT_EQ(-128, cast_of<TYPE_TINYINT>(ts(2300, 1, 1), false));
+    // 1900-01-01 00:00:00 is -2209017943 s (local mean time +08:05:43)
+    EXPECT_EQ(2085949353, cast_of<TYPE_INT>(ts(1900, 1, 1), false));
+    EXPECT_EQ(-2209017943, cast_of<TYPE_BIGINT>(ts(1900, 1, 1), false));
+    EXPECT_EQ(4009, cast_of<TYPE_SMALLINT>(ts(1900, 1, 1), false));
+    EXPECT_EQ(-87, cast_of<TYPE_TINYINT>(ts(1900, 1, 1), false));
+    // the int boundaries wrap
+    EXPECT_EQ(2147483647, cast_of<TYPE_INT>(ts(2038, 1, 19, 11, 14, 7), false));
+    EXPECT_EQ(-2147483648, cast_of<TYPE_INT>(ts(2038, 1, 19, 11, 14, 8), false));
+    EXPECT_EQ(-2147483648, cast_of<TYPE_INT>(ts(1901, 12, 14, 4, 45, 52), false));
+    EXPECT_EQ(2147483647, cast_of<TYPE_INT>(ts(1901, 12, 14, 4, 45, 51), false));
+    // tinyint and smallint boundaries
+    EXPECT_EQ(127, cast_of<TYPE_TINYINT>(ts(1970, 1, 1, 8, 2, 7), false));
+    EXPECT_EQ(-128, cast_of<TYPE_TINYINT>(ts(1970, 1, 1, 8, 2, 8), false));
+    EXPECT_EQ(32767, cast_of<TYPE_SMALLINT>(ts(1970, 1, 1, 17, 6, 7), false));
+    EXPECT_EQ(-32768, cast_of<TYPE_SMALLINT>(ts(1970, 1, 1, 17, 6, 8), false));
+}
+
+TEST_F(SparkDateFunctionsTest, timestampToIntegralIsNullWhenOutOfRangeInSpark42) {
+    EXPECT_EQ(kNullResult, cast_of<TYPE_INT>(ts(2300, 1, 1), true));
+    EXPECT_EQ(10413763200, cast_of<TYPE_BIGINT>(ts(2300, 1, 1), true));
+    EXPECT_EQ(kNullResult, cast_of<TYPE_SMALLINT>(ts(2300, 1, 1), true));
+    EXPECT_EQ(kNullResult, cast_of<TYPE_TINYINT>(ts(2300, 1, 1), true));
+    EXPECT_EQ(kNullResult, cast_of<TYPE_INT>(ts(1900, 1, 1), true));
+    EXPECT_EQ(-2209017943, cast_of<TYPE_BIGINT>(ts(1900, 1, 1), true));
+    EXPECT_EQ(kNullResult, cast_of<TYPE_SMALLINT>(ts(1900, 1, 1), true));
+    EXPECT_EQ(kNullResult, cast_of<TYPE_TINYINT>(ts(1900, 1, 1), true));
+    // last value that fits / first value that does not
+    EXPECT_EQ(2147483647, cast_of<TYPE_INT>(ts(2038, 1, 19, 11, 14, 7), true));
+    EXPECT_EQ(kNullResult, cast_of<TYPE_INT>(ts(2038, 1, 19, 11, 14, 8), true));
+    EXPECT_EQ(-2147483648, cast_of<TYPE_INT>(ts(1901, 12, 14, 4, 45, 52), true));
+    EXPECT_EQ(kNullResult, cast_of<TYPE_INT>(ts(1901, 12, 14, 4, 45, 51), true));
+    EXPECT_EQ(127, cast_of<TYPE_TINYINT>(ts(1970, 1, 1, 8, 2, 7), true));
+    EXPECT_EQ(kNullResult, cast_of<TYPE_TINYINT>(ts(1970, 1, 1, 8, 2, 8), true));
+    EXPECT_EQ(32767, cast_of<TYPE_SMALLINT>(ts(1970, 1, 1, 17, 6, 7), true));
+    EXPECT_EQ(kNullResult, cast_of<TYPE_SMALLINT>(ts(1970, 1, 1, 17, 6, 8), true));
+}
+
+TEST_F(SparkDateFunctionsTest, timestampToIntegralFloorsTheFraction) {
+    // Math.floorDiv(micros, 1000000): a fraction never moves the value down past the second it belongs to
+    EXPECT_EQ(-28801, cast_of<TYPE_INT>(ts(1969, 12, 31, 23, 59, 59, 500000), false));
+    EXPECT_EQ(0, cast_of<TYPE_INT>(ts(1970, 1, 1, 8, 0, 0, 999000), false));
+    EXPECT_EQ(-1, cast_of<TYPE_BIGINT>(ts(1970, 1, 1, 7, 59, 59, 999000), false));
+    EXPECT_EQ(-28801, cast_of<TYPE_INT>(ts(1969, 12, 31, 23, 59, 59, 500000), true));
+    EXPECT_EQ(0, cast_of<TYPE_INT>(ts(1970, 1, 1, 8, 0, 0, 999000), true));
+}
+
+// The wall clock to instant rule is the one of unix_timestamp(DATETIME): ZonedDateTime.ofLocal (a gap moves
+// forward, an overlap takes the earlier offset). Spark 3.5.2 and 4.2.0 give the same for the TIMESTAMP literals.
+TEST_F(SparkDateFunctionsTest, timestampToIntegralDaylightSavingFollowsJava) {
+    EXPECT_EQ(515529000, cast_of<TYPE_BIGINT>(ts(1986, 5, 4, 2, 30), false));  // gap
+    EXPECT_EQ(527013000, cast_of<TYPE_BIGINT>(ts(1986, 9, 14, 1, 30), false)); // overlap
+    EXPECT_EQ(-933665400, cast_of<TYPE_BIGINT>(ts(1940, 6, 1, 0, 30), false));
+    EXPECT_EQ(515529000,
+              unix_of(SparkDateFunctions::unix_timestamp_datetime, datetime_column({ts(1986, 5, 4, 2, 30)})));
+}
+
+TEST_F(SparkDateFunctionsTest, timestampToIntegralNullsAndConstants) {
+    Columns columns;
+    columns.emplace_back(
+            datetime_column({ts(1970, 1, 1, 8, 0, 5), ts(1970, 1, 1, 8), ts(1970, 1, 1, 8, 2, 8)}, {0, 1, 0}));
+    columns.emplace_back(constant(boolean_column({1}), 3));
+    auto result = SparkDateFunctions::timestamp_to_integral<TYPE_TINYINT>(ctx(), columns);
+    ASSERT_TRUE(result.ok()) << result.status();
+    ASSERT_EQ(3, result.value()->size());
+    EXPECT_EQ(5, result.value()->get(0).get_int8());
+    EXPECT_TRUE(result.value()->is_null(1)); // NULL input
+    EXPECT_TRUE(result.value()->is_null(2)); // 128 does not fit a TINYINT in Spark 4.2
+
+    // a NULL flag is NULL, a non constant flag is read per row
+    Columns per_row;
+    per_row.emplace_back(datetime_column({ts(2300, 1, 1), ts(2300, 1, 1), ts(2300, 1, 1)}));
+    per_row.emplace_back(boolean_column({0, 1, 0}, {0, 0, 1}));
+    auto mixed = SparkDateFunctions::timestamp_to_integral<TYPE_SMALLINT>(ctx(), per_row);
+    ASSERT_TRUE(mixed.ok()) << mixed.status();
+    EXPECT_EQ(27264, mixed.value()->get(0).get_int16());
+    EXPECT_TRUE(mixed.value()->is_null(1));
+    EXPECT_TRUE(mixed.value()->is_null(2));
+
+    // an all constant call stays constant
+    Columns all_const;
+    all_const.emplace_back(constant(datetime_column({ts(2300, 1, 1)}), 4));
+    all_const.emplace_back(constant(boolean_column({0}), 4));
+    auto folded = SparkDateFunctions::timestamp_to_integral<TYPE_INT>(ctx(), all_const);
+    ASSERT_TRUE(folded.ok()) << folded.status();
+    EXPECT_TRUE(folded.value()->is_constant());
+    EXPECT_EQ(4, folded.value()->size());
+    EXPECT_EQ(1823828608, folded.value()->get(3).get_int32());
+
+    Columns wrong_arity;
+    wrong_arity.emplace_back(datetime_column({ts(2300, 1, 1)}));
+    EXPECT_FALSE(SparkDateFunctions::timestamp_to_integral<TYPE_INT>(ctx(), wrong_arity).ok());
+}
+
+// Without a runtime state (a unit test context, or an operator that has none) the session time zone is UTC.
+TEST(SparkDateFunctionsNoStateTest, timestampToIntegralFallsBackToUtc) {
+    std::unique_ptr<FunctionContext> no_state(FunctionContext::create_test_context());
+    Columns columns;
+    columns.emplace_back(datetime_column({ts(1970, 1, 1, 0, 0, 1), ts(1969, 12, 31, 23, 59, 59)}));
+    columns.emplace_back(constant(boolean_column({0}), 2));
+    auto result = SparkDateFunctions::timestamp_to_integral<TYPE_INT>(no_state.get(), columns);
+    ASSERT_TRUE(result.ok()) << result.status();
+    EXPECT_EQ(1, result.value()->get(0).get_int32());
+    EXPECT_EQ(-1, result.value()->get(1).get_int32());
 }
 
 TEST_F(SparkDateFunctionsTest, unixTimestampOneStringArgument) {

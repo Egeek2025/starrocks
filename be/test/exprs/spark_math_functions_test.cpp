@@ -307,4 +307,67 @@ TEST(SparkDecimalToIntegralTest, truncatesAndWrapsLikeSpark) {
     EXPECT_EQ(std::optional<int32_t>(0), row_of<int32_t>(int_edge, 0));
 }
 
+// shiftleft / shiftright / shiftrightunsigned (also the 4.2 operators): Java's <<, >>, >>>. Expected values are the
+// Spark 3.5.2 / 4.2.0 results of research/evidence-p1/expected.md V8 and of drafts-p1/be/harness (oracle-*.out, which
+// the harness compares with the same kernel on 12690 more operand pairs).
+template <LogicalType Type>
+void expect_shift(SparkFn fn, const std::vector<std::optional<RunTimeCppType<Type>>>& values,
+                  const std::vector<std::optional<int32_t>>& distances,
+                  const std::vector<std::optional<RunTimeCppType<Type>>>& expected) {
+    using CppType = RunTimeCppType<Type>;
+    auto result = call(fn, type_of(Type), type_of(TYPE_INT), type_of(Type), column_of<Type>(values),
+                       column_of<TYPE_INT>(distances));
+    ASSERT_EQ(expected.size(), result->size());
+    for (size_t row = 0; row < expected.size(); ++row) {
+        EXPECT_EQ(expected[row], row_of<CppType>(result, row)) << "row " << row;
+    }
+}
+
+TEST(SparkMathShiftTest, intShiftsFollowJava) {
+    const std::vector<std::optional<int32_t>> values = {5, -8, -8, 1, 1, 1, 1, 2147483647, -2147483648, -2147483648};
+    const std::vector<std::optional<int32_t>> distances = {1, 1, 33, 33, 32, -1, 31, 1, 31, 32};
+    expect_shift<TYPE_INT>(MathFunctions::spark_shift_left<TYPE_INT>, values, distances,
+                           {10, -16, -16, 2, 1, -2147483648, -2147483648, -2, 0, -2147483648});
+    expect_shift<TYPE_INT>(MathFunctions::spark_shift_right<TYPE_INT>, values, distances,
+                           {2, -4, -4, 0, 1, 0, 0, 1073741823, -1, -2147483648});
+    // shiftrightunsigned(-8, 1) is 2147483644, not 124 (a TINYINT shift) as the StarRocks function gave
+    expect_shift<TYPE_INT>(MathFunctions::spark_shift_right_unsigned<TYPE_INT>, values, distances,
+                           {2, 2147483644, 2147483644, 0, 1, 0, 0, 1073741823, 1, -2147483648});
+}
+
+TEST(SparkMathShiftTest, bigintShiftsFollowJava) {
+    const int64_t min = std::numeric_limits<int64_t>::min();
+    const int64_t max = std::numeric_limits<int64_t>::max();
+    const std::vector<std::optional<int64_t>> values = {1, 1, 1, -8, max, max, min, min, min};
+    const std::vector<std::optional<int32_t>> distances = {63, 64, 65, 1, 1, 63, 63, 64, -1};
+    expect_shift<TYPE_BIGINT>(MathFunctions::spark_shift_left<TYPE_BIGINT>, values, distances,
+                              {min, 1, 2, -16, -2, min, 0, min, 0});
+    expect_shift<TYPE_BIGINT>(MathFunctions::spark_shift_right<TYPE_BIGINT>, values, distances,
+                              {0, 1, 0, -4, 4611686018427387903LL, 0, -1, min, -1});
+    expect_shift<TYPE_BIGINT>(MathFunctions::spark_shift_right_unsigned<TYPE_BIGINT>, values, distances,
+                              {0, 1, 0, 9223372036854775804LL, 4611686018427387903LL, 0, 1, min, 1});
+}
+
+TEST(SparkMathShiftTest, nullsAndConstants) {
+    // NULL value or NULL distance is NULL
+    expect_shift<TYPE_INT>(MathFunctions::spark_shift_left<TYPE_INT>, {1, std::nullopt, 3}, {1, 1, std::nullopt},
+                           {2, std::nullopt, std::nullopt});
+    // a constant distance (the usual case: `x << 2`) and a constant value
+    auto constant_distance =
+            call(MathFunctions::spark_shift_right_unsigned<TYPE_INT>, type_of(TYPE_INT), type_of(TYPE_INT),
+                 type_of(TYPE_INT), column_of<TYPE_INT>({-8, 16}), ColumnHelper::create_const_column<TYPE_INT>(1, 2));
+    EXPECT_EQ(std::optional<int32_t>(2147483644), row_of<int32_t>(constant_distance, 0));
+    EXPECT_EQ(std::optional<int32_t>(8), row_of<int32_t>(constant_distance, 1));
+    auto all_const = call(MathFunctions::spark_shift_left<TYPE_BIGINT>, type_of(TYPE_BIGINT), type_of(TYPE_INT),
+                          type_of(TYPE_BIGINT), ColumnHelper::create_const_column<TYPE_BIGINT>(1, 3),
+                          ColumnHelper::create_const_column<TYPE_INT>(64, 3));
+    EXPECT_TRUE(all_const->is_constant());
+    EXPECT_EQ(std::optional<int64_t>(1), row_of<int64_t>(all_const, 2));
+    auto null_distance = call(MathFunctions::spark_shift_left<TYPE_INT>, type_of(TYPE_INT), type_of(TYPE_INT),
+                              type_of(TYPE_INT), column_of<TYPE_INT>({1, 2}),
+                              ColumnHelper::create_const_null_column(2));
+    EXPECT_TRUE(null_distance->is_null(0));
+    EXPECT_TRUE(null_distance->is_null(1));
+}
+
 } // namespace starrocks

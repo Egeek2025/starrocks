@@ -479,6 +479,21 @@ public:
     DEFINE_VECTORIZED_FN(regexp_split);
 
     /**
+     * Spark dialect split(str, regex, limit) (phase 1, V9). The regular expression is a constant (checked by the
+     * FE); it is prepared by regexp_extract_prepare and released by regexp_close like regexp_split's.
+     *   - limit <= 0: no limit (Spark turns limit 0 into -1, so trailing empty tokens are kept).
+     *   - a non empty regex is applied with RE2 and RegexpSplit (remaining difference from java.util.regex:
+     *     RE2 syntax, and a zero width match does not split).
+     *   - the empty regex cuts the string into UTF-8 characters, see spark_kernels::split_empty_regex:
+     *     "" -> [""]; limit > 0 and legacy_truncate=true (Spark 3.5): the first `limit` characters;
+     *     legacy_truncate=false (Spark 4.2): the first limit-1 characters and the rest as the last token.
+     * NULL when any argument is NULL.
+     * @param columns: [VARCHAR str, VARCHAR regex, INT limit, BOOLEAN legacy_truncate]
+     * @return: ARRAY<VARCHAR>
+     */
+    DEFINE_VECTORIZED_FN(spark_split);
+
+    /**
      * @param: [string_value, pattern_value]
      * @paramType: [BinaryColumn, BinaryColumn]
      * @return: BigIntColumn

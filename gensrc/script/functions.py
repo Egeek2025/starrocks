@@ -1660,4 +1660,33 @@ vectorized_functions = [
      'MathFunctions::spark_decimal_to_integral<TYPE_INT>'],
     [400076, 'spark_decimal_to_bigint', True, False, 'BIGINT', ['DECIMAL128'],
      'MathFunctions::spark_decimal_to_integral<TYPE_BIGINT>'],
+    # CAST(DATETIME AS integer) in the Spark dialect (spec phase 1 V1): the epoch seconds of the wall clock in the
+    # session time zone, floored. The second argument is the constant null_on_overflow flag the FE fixes at analysis
+    # time: false keeps the low bits of the seconds (Spark 3.5), true returns NULL out of range (Spark 4.2); the
+    # BIGINT variant ignores it.
+    [400077, 'spark_timestamp_to_tinyint', True, False, 'TINYINT', ['DATETIME', 'BOOLEAN'],
+     'SparkDateFunctions::timestamp_to_integral<TYPE_TINYINT>'],
+    [400078, 'spark_timestamp_to_smallint', True, False, 'SMALLINT', ['DATETIME', 'BOOLEAN'],
+     'SparkDateFunctions::timestamp_to_integral<TYPE_SMALLINT>'],
+    [400079, 'spark_timestamp_to_int', True, False, 'INT', ['DATETIME', 'BOOLEAN'],
+     'SparkDateFunctions::timestamp_to_integral<TYPE_INT>'],
+    [400080, 'spark_timestamp_to_bigint', True, False, 'BIGINT', ['DATETIME', 'BOOLEAN'],
+     'SparkDateFunctions::timestamp_to_integral<TYPE_BIGINT>'],
+    # split(str, regex, limit) with a positive constant limit (spec phase 1 V9a). legacy_truncate is the constant the
+    # FE fixes at analysis time: it only matters for an empty regex, where Spark 3.5 returns the first limit single
+    # characters and Spark 4.2 the first limit - 1 characters and the rest as the last element.
+    [400081, 'spark_split', True, True, 'ARRAY_VARCHAR', ['VARCHAR', 'VARCHAR', 'INT', 'BOOLEAN'],
+     'StringFunctions::spark_split', 'StringFunctions::regexp_extract_prepare', 'StringFunctions::regexp_close'],
+    # shiftleft/shiftright/shiftrightunsigned (spec phase 1 V8): Java << >> >>> with the amount taken modulo the
+    # width of the value (31 for INT, 63 for BIGINT).
+    [400082, 'spark_shift_left', True, False, 'INT', ['INT', 'INT'], 'MathFunctions::spark_shift_left<TYPE_INT>'],
+    [400083, 'spark_shift_left', True, False, 'BIGINT', ['BIGINT', 'INT'],
+     'MathFunctions::spark_shift_left<TYPE_BIGINT>'],
+    [400084, 'spark_shift_right', True, False, 'INT', ['INT', 'INT'], 'MathFunctions::spark_shift_right<TYPE_INT>'],
+    [400085, 'spark_shift_right', True, False, 'BIGINT', ['BIGINT', 'INT'],
+     'MathFunctions::spark_shift_right<TYPE_BIGINT>'],
+    [400086, 'spark_shift_right_unsigned', True, False, 'INT', ['INT', 'INT'],
+     'MathFunctions::spark_shift_right_unsigned<TYPE_INT>'],
+    [400087, 'spark_shift_right_unsigned', True, False, 'BIGINT', ['BIGINT', 'INT'],
+     'MathFunctions::spark_shift_right_unsigned<TYPE_BIGINT>'],
 ]

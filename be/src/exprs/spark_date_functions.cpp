@@ -33,6 +33,7 @@
 #include "column/column_helper.h"
 #include "column/column_viewer.h"
 #include "common/status.h"
+#include "exprs/spark_dialect_kernels.h"
 #include "runtime/datetime_value.h"
 #include "runtime/runtime_state.h"
 #include "types/date_value.h"
@@ -1686,6 +1687,55 @@ StatusOr<ColumnPtr> SparkDateFunctions::unix_timestamp_date(FunctionContext* con
     }
     return builder.build(all_const);
 }
+
+// CAST(TIMESTAMP AS TINYINT/SMALLINT/INT/BIGINT) of the Spark dialect (phase 1, V1). The number of seconds is
+// Math.floorDiv(micros, 1000000) of the session wall clock, exactly the value of unix_timestamp(DATETIME)
+// (the same pre-transition rule in a DST gap or overlap, checked against Spark 3.5.2/4.2.0 for Asia/Shanghai:
+// 1986-05-04 02:30 -> 515529000, 1986-09-14 01:30 -> 527013000, 1940-06-01 00:30 -> -933665400). A DATETIME
+// fraction is never negative, so the whole second wall clock alone gives the floor.
+// null_on_overflow=false (Spark 3.5): the low bits of the target width. true (Spark 4.2): NULL when the seconds
+// do not fit. BIGINT has no overflow. A NULL argument gives NULL. See spark_dialect_kernels.h.
+template <LogicalType Type>
+StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_integral(FunctionContext* context, const Columns& columns) {
+    if (columns.size() != 2) {
+        return Status::InvalidArgument("spark_timestamp_to_integral requires 2 arguments");
+    }
+    using CppType = RunTimeCppType<Type>;
+    const cctz::time_zone timezone = session_timezone(context);
+    ColumnViewer<TYPE_DATETIME> values(columns[0]);
+    ColumnViewer<TYPE_BOOLEAN> null_on_overflow(columns[1]);
+    const bool all_const = columns[0]->is_constant() && columns[1]->is_constant();
+    const size_t num_rows = columns[0]->size();
+    ColumnBuilder<Type> builder(num_rows);
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (values.is_null(row) || null_on_overflow.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        int year = 0;
+        int month = 0;
+        int day = 0;
+        int hour = 0;
+        int minute = 0;
+        int second = 0;
+        int microsecond = 0;
+        values.value(row).to_timestamp(&year, &month, &day, &hour, &minute, &second, &microsecond);
+        const int64_t seconds = spark_wall_clock_epoch_seconds(
+                cctz::civil_second(year, month, day, hour, minute, second), timezone);
+        CppType value{};
+        if (!spark_kernels::timestamp_seconds_to_integral<CppType>(seconds, null_on_overflow.value(row), &value)) {
+            builder.append_null();
+            continue;
+        }
+        builder.append(value);
+    }
+    return builder.build(all_const);
+}
+
+template StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_integral<TYPE_TINYINT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_integral<TYPE_SMALLINT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_integral<TYPE_INT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_integral<TYPE_BIGINT>(FunctionContext*, const Columns&);
 
 StatusOr<ColumnPtr> SparkDateFunctions::unix_timestamp_default_format(FunctionContext* context,
                                                                      const Columns& columns) {

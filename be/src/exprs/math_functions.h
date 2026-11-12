@@ -292,6 +292,18 @@ public:
      * @return: Type
      */
     DEFINE_VECTORIZED_FN_TEMPLATE(spark_decimal_to_integral);
+    /**
+     * Spark dialect shiftleft / shiftright / shiftrightunsigned (phase 1, V8; also the target of the 4.2 operators
+     * <<, >> and >>>): Java's <<, >> and >>> on int and long. The shift distance is masked with 31 (INT) or 63
+     * (BIGINT), so 1 << 33 is 2 and 1 << -1 is -2147483648; >>> shifts in zeros. TINYINT/SMALLINT operands are
+     * widened to INT by the FE, the distance is converted to INT by the FE. NULL when an argument is NULL.
+     * `Type` is TYPE_INT or TYPE_BIGINT.
+     * @param columns: [Type, INT]
+     * @return: Type
+     */
+    DEFINE_VECTORIZED_FN_TEMPLATE(spark_shift_left);
+    DEFINE_VECTORIZED_FN_TEMPLATE(spark_shift_right);
+    DEFINE_VECTORIZED_FN_TEMPLATE(spark_shift_right_unsigned);
 
     /**
     * @param: [DoubleColumn, IntColumn]

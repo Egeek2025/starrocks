@@ -370,4 +370,116 @@ TEST_F(SparkStringFunctionsTest, digitModeMustBeAKnownConstant) {
     Columns null_mode{values, ColumnHelper::create_const_null_column(1)};
     EXPECT_FALSE(SparkStringFunctions::double_to_string(ctx.get(), null_mode).ok());
 }
+namespace {
+
+// Runs StringFunctions::spark_split the way the BE does: prepare with the constant columns, call, close.
+// `limits` and `strings` may be constant or not, the regex and the flag are constants.
+StatusOr<ColumnPtr> run_spark_split(const ColumnPtr& strings, const std::string& regex, const ColumnPtr& limits,
+                                    bool legacy_truncate) {
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context());
+    Columns columns{strings, make_const_string(regex, strings->size()), limits,
+                    ColumnHelper::create_const_column<TYPE_BOOLEAN>(legacy_truncate, strings->size())};
+    ctx->set_constant_columns(columns);
+    EXPECT_TRUE(StringFunctions::regexp_extract_prepare(ctx.get(), FunctionContext::THREAD_LOCAL).ok());
+    auto result = StringFunctions::spark_split(ctx.get(), columns);
+    EXPECT_TRUE(StringFunctions::regexp_close(ctx.get(), FunctionContext::THREAD_LOCAL).ok());
+    return result;
+}
+
+std::string split_one(const std::string& value, const std::string& regex, int32_t limit, bool legacy_truncate) {
+    auto result = run_spark_split(make_string_column({value}), regex,
+                                  ColumnHelper::create_const_column<TYPE_INT>(limit, 1), legacy_truncate);
+    EXPECT_TRUE(result.ok()) << result.status();
+    return result.ok() ? result.value()->debug_item(0) : "ERROR";
+}
+
+} // namespace
+
+// split('abcd', '', n), research/evidence-p1/expected.md V9 (Spark 3.5.2 = legacy_truncate; Spark 4.2.0 = not).
+// r2 N-I9: all of these ran the BE out of memory before (RegexpSplit never ended for the empty regex).
+TEST(SparkSplitTest, emptyRegexKeepsTheFirstLimitCharactersInSpark35) {
+    EXPECT_EQ("['a']", split_one("abcd", "", 1, true));
+    EXPECT_EQ("['a','b']", split_one("abcd", "", 2, true));
+    EXPECT_EQ("['a','b','c']", split_one("abcd", "", 3, true));
+    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", 4, true));
+    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", 5, true));
+    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", -1, true));
+    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", 0, true));
+    EXPECT_EQ("['']", split_one("", "", 2, true));
+    EXPECT_EQ("['a','b']", split_one("ab", "", 2, true));
+}
+
+TEST(SparkSplitTest, emptyRegexKeepsTheRestInTheLastTokenInSpark42) {
+    EXPECT_EQ("['abcd']", split_one("abcd", "", 1, false));
+    EXPECT_EQ("['a','bcd']", split_one("abcd", "", 2, false));
+    EXPECT_EQ("['a','b','cd']", split_one("abcd", "", 3, false));
+    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", 4, false));
+    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", 5, false));
+    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", -1, false));
+    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", 0, false));
+    EXPECT_EQ("['']", split_one("", "", 2, false));
+    EXPECT_EQ("['a','b']", split_one("ab", "", 2, false));
+}
+
+// The empty regex cuts UTF-8 characters, not bytes (harness: 1676 strings/limits against UTF8String.split).
+TEST(SparkSplitTest, emptyRegexCutsCharactersNotBytes) {
+    EXPECT_EQ("['你','好']", split_one("你好世界", "", 2, true));
+    EXPECT_EQ("['你','好世界']", split_one("你好世界", "", 2, false));
+    EXPECT_EQ("['😀','x']", split_one("😀x", "", 2, false));
+    EXPECT_EQ("['😀']", split_one("😀x", "", 1, true));
+    EXPECT_EQ("['😀x']", split_one("😀x", "", 1, false));
+}
+
+TEST(SparkSplitTest, nonEmptyRegexUsesTheLimitAsTheNumberOfTokens) {
+    EXPECT_EQ("['a','b,c']", split_one("a,b,c", ",", 2, true));
+    EXPECT_EQ("['a','b,c']", split_one("a,b,c", ",", 2, false));
+    EXPECT_EQ("['a,b,c']", split_one("a,b,c", ",", 1, false));
+    EXPECT_EQ("['a','b','c']", split_one("a,b,c", ",", -1, false));
+    EXPECT_EQ("['a','b','c']", split_one("a,b,c", ",", 0, false));
+    EXPECT_EQ("['a','b','c']", split_one("a,b,c", ",", 100, false));
+    // limit 0 is -1 in Spark, so the trailing empty tokens are kept
+    EXPECT_EQ("['a','b','']", split_one("a,b,", ",", 0, false));
+    EXPECT_EQ("['','a','','b','']", split_one(",a,,b,", ",", -1, true));
+    EXPECT_EQ("['']", split_one("", ",", -1, false));
+    EXPECT_EQ("['a','b','c']", split_one("a;b,c", "[,;]", 5, false));
+}
+
+TEST(SparkSplitTest, nullsAndConstantInputs) {
+    // a NULL string or a NULL limit is NULL
+    auto result = run_spark_split(make_string_column({std::string("a,b"), std::nullopt, std::string("c")}), ",",
+                                  ColumnHelper::create_const_column<TYPE_INT>(2, 3), false);
+    ASSERT_TRUE(result.ok()) << result.status();
+    EXPECT_EQ("['a','b']", result.value()->debug_item(0));
+    EXPECT_EQ("NULL", result.value()->debug_item(1));
+    EXPECT_EQ("['c']", result.value()->debug_item(2));
+    ColumnBuilder<TYPE_INT> limits(3);
+    limits.append(1);
+    limits.append_null();
+    limits.append(2);
+    auto per_row = run_spark_split(make_string_column({std::string("a,b"), std::string("a,b"), std::string("a,b")}),
+                                   ",", limits.build(false), false);
+    ASSERT_TRUE(per_row.ok()) << per_row.status();
+    EXPECT_EQ("['a,b']", per_row.value()->debug_item(0));
+    EXPECT_EQ("NULL", per_row.value()->debug_item(1));
+    EXPECT_EQ("['a','b']", per_row.value()->debug_item(2));
+    // all constant: one value, constant result
+    auto folded = run_spark_split(make_const_string("abcd", 3), "", ColumnHelper::create_const_column<TYPE_INT>(2, 3),
+                                  false);
+    ASSERT_TRUE(folded.ok()) << folded.status();
+    EXPECT_TRUE(folded.value()->is_constant());
+    EXPECT_EQ(3, folded.value()->size());
+    EXPECT_EQ("CONST: ['a','bcd']", folded.value()->debug_item(2));
+}
+
+TEST(SparkSplitTest, regexMustBeConstant) {
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context());
+    Columns columns{make_string_column({std::string("a,b")}), make_string_column({std::string(",")}),
+                    ColumnHelper::create_const_column<TYPE_INT>(2, 1),
+                    ColumnHelper::create_const_column<TYPE_BOOLEAN>(false, 1)};
+    ctx->set_constant_columns(columns);
+    ASSERT_TRUE(StringFunctions::regexp_extract_prepare(ctx.get(), FunctionContext::THREAD_LOCAL).ok());
+    EXPECT_FALSE(StringFunctions::spark_split(ctx.get(), columns).ok());
+    ASSERT_TRUE(StringFunctions::regexp_close(ctx.get(), FunctionContext::THREAD_LOCAL).ok());
+}
+
 } // namespace starrocks

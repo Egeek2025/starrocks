@@ -29,6 +29,7 @@
 #include "exprs/expr.h"
 #include "exprs/function_helper.h"
 #include "exprs/math_functions.h"
+#include "exprs/spark_dialect_kernels.h"
 #include "runtime/datetime_value.h"
 #include "runtime/runtime_state.h"
 #include "util/murmur_hash3.h"
@@ -771,6 +772,66 @@ template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_DOUBLE>(FunctionCont
 template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_DECIMAL32>(FunctionContext*, const Columns&);
 template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_DECIMAL64>(FunctionContext*, const Columns&);
 template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_DECIMAL128>(FunctionContext*, const Columns&);
+
+// ====== Spark dialect shiftleft / shiftright / shiftrightunsigned (phase 1, V8) ======
+namespace {
+
+enum class SparkShift { LEFT, RIGHT, RIGHT_UNSIGNED };
+
+template <LogicalType Type, SparkShift Kind>
+StatusOr<ColumnPtr> spark_shift(const Columns& columns) {
+    static_assert(Type == TYPE_INT || Type == TYPE_BIGINT);
+    DCHECK_EQ(columns.size(), 2);
+    using CppType = RunTimeCppType<Type>;
+    if (columns[0]->only_null() || columns[1]->only_null()) {
+        return ColumnHelper::create_const_null_column(columns[0]->size());
+    }
+    const size_t num_rows = columns[0]->size();
+    const bool all_const = ColumnHelper::is_all_const(columns);
+    ColumnViewer<Type> values(columns[0]);
+    ColumnViewer<TYPE_INT> distances(columns[1]);
+    ColumnBuilder<Type> builder(num_rows);
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (values.is_null(row) || distances.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        const CppType value = values.value(row);
+        const int32_t distance = distances.value(row);
+        if constexpr (Kind == SparkShift::LEFT) {
+            builder.append(spark_kernels::shift_left<CppType>(value, distance));
+        } else if constexpr (Kind == SparkShift::RIGHT) {
+            builder.append(spark_kernels::shift_right<CppType>(value, distance));
+        } else {
+            builder.append(spark_kernels::shift_right_unsigned<CppType>(value, distance));
+        }
+    }
+    return builder.build(all_const);
+}
+
+} // namespace
+
+template <LogicalType Type>
+StatusOr<ColumnPtr> MathFunctions::spark_shift_left(FunctionContext* context, const Columns& columns) {
+    return spark_shift<Type, SparkShift::LEFT>(columns);
+}
+
+template <LogicalType Type>
+StatusOr<ColumnPtr> MathFunctions::spark_shift_right(FunctionContext* context, const Columns& columns) {
+    return spark_shift<Type, SparkShift::RIGHT>(columns);
+}
+
+template <LogicalType Type>
+StatusOr<ColumnPtr> MathFunctions::spark_shift_right_unsigned(FunctionContext* context, const Columns& columns) {
+    return spark_shift<Type, SparkShift::RIGHT_UNSIGNED>(columns);
+}
+
+template StatusOr<ColumnPtr> MathFunctions::spark_shift_left<TYPE_INT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_shift_left<TYPE_BIGINT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_shift_right<TYPE_INT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_shift_right<TYPE_BIGINT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_shift_right_unsigned<TYPE_INT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> MathFunctions::spark_shift_right_unsigned<TYPE_BIGINT>(FunctionContext*, const Columns&);
 template <LogicalType Type>
 StatusOr<ColumnPtr> MathFunctions::spark_decimal_to_integral(FunctionContext* context, const Columns& columns) {
     static_assert(Type == TYPE_TINYINT || Type == TYPE_SMALLINT || Type == TYPE_INT || Type == TYPE_BIGINT);

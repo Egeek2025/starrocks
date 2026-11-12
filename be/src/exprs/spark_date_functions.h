@@ -71,6 +71,11 @@ public:
     // spark_from_unixtime(BIGINT[, VARCHAR]) -> VARCHAR: negative seconds allowed, default 'yyyy-MM-dd HH:mm:ss'.
     DEFINE_VECTORIZED_FN(from_unixtime);
     DEFINE_VECTORIZED_FN(months_between);
+    // spark_timestamp_to_tinyint/smallint/int/bigint(DATETIME, BOOLEAN null_on_overflow) -> `Type`: CAST(TIMESTAMP AS
+    // integral). Seconds of the session wall clock as an instant, floored; the low bits of the target width when
+    // null_on_overflow is false (Spark 3.5), NULL when the value does not fit when it is true (Spark 4.2).
+    // BIGINT is the number of seconds, the flag has no effect on it.
+    DEFINE_VECTORIZED_FN_TEMPLATE(timestamp_to_integral);
 };
 
 } // namespace starrocks

@@ -172,6 +172,9 @@ void AggregateFuncResolver::register_others() {
     // Spark collect_list/collect_set: NULL values are dropped and an empty or all-NULL group returns an empty
     // array. They use the same V2 (struct of arrays) intermediate representation as array_agg2, so they support
     // scalar and complex argument types as well as the window form.
+    // spark_collect_set accepts an optional second argument, the constant BOOLEAN dedup_nan (Spark 4.2: all NaN are
+    // one element). General mappings are keyed by name only, so the registration is the same for one and two
+    // arguments; the aggregate itself ignores the extra argument as a value (ArrayAggAggregateStateV2).
     add_general_mapping_notnull(
             "spark_collect_list", false,
             AggregateFactory::MakeSparkCollectAggregateFunctionV2<ArrayAggAggregateStateV2, false>());
