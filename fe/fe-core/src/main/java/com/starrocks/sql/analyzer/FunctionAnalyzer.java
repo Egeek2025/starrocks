@@ -36,6 +36,7 @@ import com.starrocks.catalog.combinator.StateMergeCombinator;
 import com.starrocks.catalog.combinator.StateUnionCombinator;
 import com.starrocks.common.FeConstants;
 import com.starrocks.common.Pair;
+import com.starrocks.connector.parser.spark.SparkTypeNames;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.qe.SessionVariableConstants;
 import com.starrocks.sql.ast.OrderByElement;
@@ -1012,7 +1013,8 @@ public class FunctionAnalyzer {
             Type originType = argumentTypes[0];
             argumentTypes[0] = StringType.STRING;
             fn = new Function(new FunctionName("typeof_internal"), argumentTypes, StringType.STRING, false);
-            Expr newChildExpr = new StringLiteral(originType.toTypeString());
+            Expr newChildExpr = new StringLiteral(node.isSparkDialect()
+                    ? SparkTypeNames.simpleString(originType) : originType.toTypeString());
             node.getParams().exprs().set(0, newChildExpr);
             node.setChild(0, newChildExpr);
         } else if (FunctionSet.CONCAT.equals(fnName) && node.getChildren().stream().anyMatch(child ->

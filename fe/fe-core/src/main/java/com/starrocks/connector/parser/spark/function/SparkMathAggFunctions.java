@@ -76,6 +76,9 @@ final class SparkMathAggFunctions {
         alias("any", "bool_or");
         alias("some", "bool_or");
         alias("approx_percentile", "percentile_approx");
+        // typeof is the StarRocks function of the same name; the analyzer folds it to a constant, and its name
+        // comes from SparkTypeNames for a Spark dialect node
+        alias("typeof", "typeof");
         alias("try_mod", "mod");
         alias("array_size", "array_length");
     }

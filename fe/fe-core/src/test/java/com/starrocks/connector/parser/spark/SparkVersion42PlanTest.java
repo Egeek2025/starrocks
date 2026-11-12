@@ -15,6 +15,12 @@
 
 package com.starrocks.connector.parser.spark;
 
+import com.starrocks.sql.ast.QueryStatement;
+import com.starrocks.sql.ast.SelectRelation;
+import com.starrocks.sql.ast.StatementBase;
+import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.FunctionCallExpr;
+import com.starrocks.sql.ast.expression.StringLiteral;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
@@ -111,5 +117,76 @@ public class SparkVersion42PlanTest extends SparkTestBase {
         connectContext.getSessionVariable().setSparkVersion("3.5");
         analyzeFail("select to_char(date'2026-01-02', 'yyyy/MM/dd')", "does not accept a DATE or TIMESTAMP");
         analyzeFail("select to_char(x'4142', 'hex')", "does not accept a BINARY");
+    }
+
+    // ------------------------------------------------ T0: typeof ------------------------------------------------
+
+    /** The constant the analyzer folds typeof(..) into: the StringLiteral the typeof_internal call carries. */
+    private static String analyzedTypeof(String sql, String version) throws Exception {
+        connectContext.getSessionVariable().setSparkVersion(version);
+        StatementBase stmt = analyzeSuccess(sql);
+        SelectRelation relation = (SelectRelation) ((QueryStatement) stmt).getQueryRelation();
+        Expr expr = relation.getOutputExpression().get(0);
+        if (expr instanceof StringLiteral) {
+            return ((StringLiteral) expr).getValue();
+        }
+        // the analyzer keeps the call name and resolves it to typeof_internal; only the child literal matters
+        Expr child = ((FunctionCallExpr) expr).getChild(0);
+        Assertions.assertTrue(child instanceof StringLiteral, sql + " child: " + child.getClass().getName());
+        return ((StringLiteral) child).getValue();
+    }
+
+    @Test
+    public void testTypeofNamesInSparkDialect() throws Exception {
+        for (String version : new String[] {"3.5", "4.2"}) {
+            Assertions.assertEquals("tinyint", analyzedTypeof("select typeof(cast(1 as tinyint))", version));
+            Assertions.assertEquals("smallint", analyzedTypeof("select typeof(cast(1 as smallint))", version));
+            // StarRocks types an integer literal by its width (TINYINT for 1), Spark types it INT; this is the
+            // phase2-T2 type inference difference and is registered in the harness allowlist, not fixed here
+            // phase2-T2: Spark 4.2/3.5 = int
+            Assertions.assertEquals("tinyint", analyzedTypeof("select typeof(1)", version));
+            Assertions.assertEquals("bigint", analyzedTypeof("select typeof(1L)", version));
+            Assertions.assertEquals("float", analyzedTypeof("select typeof(cast(1 as float))", version));
+            Assertions.assertEquals("double", analyzedTypeof("select typeof(1.0D)", version));
+            Assertions.assertEquals("decimal(2,1)", analyzedTypeof("select typeof(1.5)", version));
+            Assertions.assertEquals("decimal(38,10)",
+                    analyzedTypeof("select typeof(cast(1 as decimal(38,10)))", version));
+            Assertions.assertEquals("string", analyzedTypeof("select typeof('a')", version));
+            Assertions.assertEquals("binary", analyzedTypeof("select typeof(x'01')", version));
+            Assertions.assertEquals("boolean", analyzedTypeof("select typeof(true)", version));
+            Assertions.assertEquals("date", analyzedTypeof("select typeof(date'2026-01-01')", version));
+            Assertions.assertEquals("timestamp",
+                    analyzedTypeof("select typeof(timestamp'2026-01-01 00:00:00')", version));
+            Assertions.assertEquals("void", analyzedTypeof("select typeof(null)", version));
+            // the element types follow the StarRocks literal and string types (see the note above)
+            // phase2-T2: Spark 4.2/3.5 = array<int> / map<string,int> / struct<a:int,b:string>
+            Assertions.assertEquals("array<tinyint>", analyzedTypeof("select typeof(array(1, 2))", version));
+            Assertions.assertEquals("map<string,tinyint>", analyzedTypeof("select typeof(map('a', 1))", version));
+            Assertions.assertEquals("struct<a:tinyint,b:string>",
+                    analyzedTypeof("select typeof(named_struct('a', 1, 'b', 'x'))", version));
+            Assertions.assertEquals("array<map<string,array<tinyint>>>",
+                    analyzedTypeof("select typeof(array(map('a', array(1))))", version));
+        }
+    }
+
+    @Test
+    public void testTypeofSeesTheShiftResultTypes() throws Exception {
+        Assertions.assertEquals("int", analyzedTypeof("select typeof(cast(1 as tinyint) << 1)", "4.2"));
+        Assertions.assertEquals("bigint", analyzedTypeof("select typeof(1L << 1)", "4.2"));
+        Assertions.assertEquals("int", analyzedTypeof("select typeof(5 << cast(1 as bigint))", "4.2"));
+        Assertions.assertEquals("int", analyzedTypeof("select typeof('1'::int)", "4.2"));
+        // typeof only reads the type of the argument
+        Assertions.assertEquals("double", analyzedTypeof("select typeof(rand())", "4.2"));
+    }
+
+    @Test
+    public void testDefaultDialectTypeofKeepsTheStarRocksName() throws Exception {
+        connectContext.getSessionVariable().setSqlDialect("StarRocks");
+        try {
+            Assertions.assertEquals("tinyint", analyzedTypeof("select typeof(1)", "3.5"));
+            Assertions.assertEquals("varchar", analyzedTypeof("select typeof(cast('a' as varchar(3)))", "3.5"));
+        } finally {
+            connectContext.getSessionVariable().setSqlDialect("spark");
+        }
     }
 }

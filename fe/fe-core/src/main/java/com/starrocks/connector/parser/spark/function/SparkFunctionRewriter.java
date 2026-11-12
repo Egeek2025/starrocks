@@ -30,7 +30,6 @@ import com.starrocks.sql.ast.expression.ExprToSql;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.StringLiteral;
-import com.starrocks.sql.ast.expression.TypeDef;
 import com.starrocks.type.ArrayType;
 import com.starrocks.type.DateType;
 import com.starrocks.type.FloatType;
@@ -315,13 +314,6 @@ public final class SparkFunctionRewriter {
     }
 
     /**
-     * {@code spark_collect_set(x)} of a DOUBLE or FLOAT: Spark 3.5 keeps every NaN as a distinct element and Spark
-     * 4.2 keeps one (both treat 0.0 and -0.0 as equal, which the backend does for both). The backend aggregate takes
-     * the choice as a constant second argument {@code dedup_nan}, written here from the snapshot of the statement.
-     * Any other element type has nothing to decide (a NaN inside an array element is deduplicated by both versions),
-     * and the call already carrying the argument is left alone.
-     */
-    /**
      * Spark 4.2 accepts DATE/TIMESTAMP and BINARY inputs of to_char (Spark 3.5 rejects both): a date is
      * formatted by date_format, and binary with 'hex'/'base64'/'utf-8' maps to hex/to_base64/CAST. The parse time
      * rule cannot decide this because the argument type is unknown then, so the rewrite happens at analysis.
@@ -358,6 +350,13 @@ public final class SparkFunctionRewriter {
         return false;
     }
 
+    /**
+     * {@code spark_collect_set(x)} of a DOUBLE or FLOAT: Spark 3.5 keeps every NaN as a distinct element and Spark
+     * 4.2 keeps one (both treat 0.0 and -0.0 as equal, which the backend does for both). The backend aggregate takes
+     * the choice as a constant second argument {@code dedup_nan}, written here from the snapshot of the statement.
+     * Any other element type has nothing to decide (a NaN inside an array element is deduplicated by both versions),
+     * and the call already carrying the argument is left alone.
+     */
     private static boolean rewriteCollectSet(FunctionCallExpr node, List<Expr> args, Context ctx) {
         if (args.size() != 1) {
             return false;

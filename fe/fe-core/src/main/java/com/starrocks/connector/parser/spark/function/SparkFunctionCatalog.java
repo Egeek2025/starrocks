@@ -285,8 +285,6 @@ public final class SparkFunctionCatalog {
                 "no StarRocks equivalent yet (BE)");
         put(map, "try_variant_get",
                 "no StarRocks equivalent yet (map)");
-        put(map, "typeof",
-                "no StarRocks equivalent yet (FE constant-fold (analyzer))");
         put(map, "uniform",
                 "no StarRocks equivalent yet (rewrite)");
         put(map, "unix_micros",

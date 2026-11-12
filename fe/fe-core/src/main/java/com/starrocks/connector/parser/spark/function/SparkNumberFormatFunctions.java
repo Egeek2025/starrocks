@@ -21,17 +21,13 @@ import com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransfo
 import com.starrocks.connector.parser.spark.function.SparkExprs;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
-import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.ast.expression.TypeDef;
-import com.starrocks.type.DateType;
 import com.starrocks.type.PrimitiveType;
 import com.starrocks.type.ScalarType;
-import com.starrocks.type.StringType;
 import com.starrocks.type.Type;
 import com.starrocks.type.TypeFactory;
 
 import static com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.register;
-import static com.starrocks.connector.parser.spark.function.SparkExprs.fn;
 
 /**
  * Number format functions of the Spark adapter, see {@link Spark2SRFunctionCallTransformer}.
