@@ -237,6 +237,10 @@ public final class SparkDiff {
         Path outFile = Paths.get(args[2]);
 
         String policy = System.getenv().getOrDefault("DIFF_POLICY", "LEGACY").toUpperCase();
+        String ansi = System.getenv().getOrDefault("DIFF_ANSI", "false").toLowerCase();
+        if (!ansi.equals("true") && !ansi.equals("false")) {
+            throw new IllegalArgumentException("unknown DIFF_ANSI: " + ansi);
+        }
         if (!policy.equals("LEGACY") && !policy.equals("CORRECTED") && !policy.equals("EXCEPTION")) {
             throw new IllegalArgumentException("unknown DIFF_POLICY: " + policy);
         }
@@ -256,7 +260,7 @@ public final class SparkDiff {
                 .config("spark.driver.host", "127.0.0.1")
                 .config("spark.driver.bindAddress", "127.0.0.1")
                 .config("spark.sql.session.timeZone", TIME_ZONE)
-                .config("spark.sql.ansi.enabled", "false")
+                .config("spark.sql.ansi.enabled", ansi)
                 .config("spark.sql.legacy.timeParserPolicy", policy)
                 .config("spark.sql.shuffle.partitions", "2")
                 .config("spark.default.parallelism", "2")

@@ -46,6 +46,9 @@ from pathlib import Path
 DIFF_DIR = Path(__file__).resolve().parent
 PROBES_DIR = DIFF_DIR / "probes"
 DEFAULT_DB = "spark_diff"
+DEFAULT_ANSI = "false"
+ANSI_VALUES = ("false", "true")
+
 POLICIES = ("LEGACY", "CORRECTED")
 SPARK_VERSIONS = ("3.5", "4.2")
 DEFAULT_SPARK_VERSION = "3.5"
@@ -65,30 +68,32 @@ PRECONNECT = (
 )
 
 
-def preconnect_for(spark_version):
-    """Per-connection prelude; the Spark version selects the dialect semantics.
+def preconnect_for(spark_version, ansi=DEFAULT_ANSI):
+    """Per-connection prelude; the Spark version and the ansi mode select the dialect semantics.
 
-    The harness always compares with ansi=false and timeParserPolicy=LEGACY on the Spark side, so the
-    StarRocks session pins both: 4.2 defaults ansi to true (phase 1 does not implement ANSI), and the
-    default time parser policy follows the version.
+    The Spark side of the harness uses the same ansi value and timeParserPolicy=LEGACY, so the StarRocks
+    session pins both: with ansi=false 4.2 does not turn ANSI on by default, and the default time parser
+    policy follows the version.
     """
     return (PRECONNECT + f"SET spark_version='{spark_version}';\n"
-            "SET spark_ansi_enabled=false;\n"
+            f"SET spark_ansi_enabled={ansi};\n"
             "SET spark_time_parser_policy='LEGACY';\n")
 
 
-def versioned(name, version, ext):
-    """3.5 keeps the historical file names; other versions get a suffix."""
-    return f"{name}{ext}" if version == DEFAULT_SPARK_VERSION else f"{name}_{version}{ext}"
+def versioned(name, version, ext, ansi=DEFAULT_ANSI):
+    """3.5 keeps the historical file names; other versions get a suffix, ansi=true one more."""
+    base = f"{name}{ext}" if version == DEFAULT_SPARK_VERSION else f"{name}_{version}{ext}"
+    return base if ansi == DEFAULT_ANSI else base[:-len(ext)] + "_ansi" + ext
 
 
-def spark_result_name(version, policy):
+def spark_result_name(version, policy, ansi=DEFAULT_ANSI):
     stem = "spark" if version == DEFAULT_SPARK_VERSION else f"spark_{version}"
-    return f"{stem}_{policy}.jsonl"
+    name = f"{stem}_{policy}.jsonl"
+    return name if ansi == DEFAULT_ANSI else name[:-len(".jsonl")] + "_ansi.jsonl"
 
 
-def sr_result_name(version):
-    return versioned("starrocks", version, ".jsonl")
+def sr_result_name(version, ansi=DEFAULT_ANSI):
+    return versioned("starrocks", version, ".jsonl", ansi)
 
 
 def spark_profile(version, spark_home, java_home):
@@ -151,8 +156,9 @@ def is_conn_error(text):
 
 class StarRocks:
     def __init__(self, host, port, user, database, mysql_bin="mysql",
-                 spark_version=DEFAULT_SPARK_VERSION):
+                 spark_version=DEFAULT_SPARK_VERSION, ansi=DEFAULT_ANSI):
         self.spark_version = spark_version
+        self.ansi = ansi
         self.host = host
         self.port = str(port)
         self.user = user
@@ -170,7 +176,7 @@ class StarRocks:
         return cmd
 
     def query(self, sql, *, database=None, dialect=True, timeout=120):
-        prelude = preconnect_for(self.spark_version) if dialect else ""
+        prelude = preconnect_for(self.spark_version, self.ansi) if dialect else ""
         text = prelude + sql.rstrip(";") + ";\n"
         last = None
         for attempt in range(self.attempts):
@@ -539,12 +545,13 @@ def selected_probe_dir(work_dir, groups, version=DEFAULT_SPARK_VERSION):
     return selected
 
 
-def spark_log_name(version, policy):
+def spark_log_name(version, policy, ansi=DEFAULT_ANSI):
     stem = "spark" if version == DEFAULT_SPARK_VERSION else f"spark_{version}"
-    return f"{stem}_{policy}.log"
+    name = f"{stem}_{policy}.log"
+    return name if ansi == DEFAULT_ANSI else name[:-len(".log")] + "_ansi.log"
 
 
-def check_spark_conf(log_file, version, policy):
+def check_spark_conf(log_file, version, policy, ansi=DEFAULT_ANSI):
     """SparkDiff prints the effective session conf; verify what actually ran.
 
     Guards against a wrong classpath (a 3.5 run on 4.2 jars or vice versa) and
@@ -561,8 +568,8 @@ def check_spark_conf(log_file, version, policy):
     problems = []
     if not str(conf.get("spark_version", "")).startswith(prefix):
         problems.append(f"spark_version {conf.get('spark_version')!r} does not start with {prefix!r}")
-    if conf.get("ansi") != "false":
-        problems.append(f"spark.sql.ansi.enabled is {conf.get('ansi')!r}, expected 'false'")
+    if conf.get("ansi") != ansi:
+        problems.append(f"spark.sql.ansi.enabled is {conf.get('ansi')!r}, expected {ansi!r}")
     if conf.get("policy") != policy:
         problems.append(f"timeParserPolicy is {conf.get('policy')!r}, expected {policy!r}")
     if conf.get("timezone") != "Asia/Shanghai":
@@ -574,7 +581,8 @@ def check_spark_conf(log_file, version, policy):
 
 
 def run_spark(work_dir, results_dir, groups, policies, sequential,
-              version=DEFAULT_SPARK_VERSION, spark_home=None, java_home=None):
+              version=DEFAULT_SPARK_VERSION, spark_home=None, java_home=None,
+              ansi=DEFAULT_ANSI):
     profile = spark_profile(version, spark_home, java_home)
     classpath = build_classpath(work_dir, profile)
     classes = build_spark_runner(work_dir, classpath, profile, version)
@@ -585,10 +593,11 @@ def run_spark(work_dir, results_dir, groups, policies, sequential,
     processes = {}
     outputs = {}
     for policy in policies:
-        out_file = results_dir / spark_result_name(version, policy)
-        log_file = results_dir / spark_log_name(version, policy)
+        out_file = results_dir / spark_result_name(version, policy, ansi)
+        log_file = results_dir / spark_log_name(version, policy, ansi)
         env = {
             "DIFF_POLICY": policy,
+            "DIFF_ANSI": ansi,
             "DIFF_WAREHOUSE": str(work_dir / f"{warehouse}_{policy}"),
         }
         if profile["java_home"]:
@@ -621,11 +630,11 @@ def run_spark(work_dir, results_dir, groups, policies, sequential,
             tail = "\n".join(log_file.read_text(errors="replace").splitlines()[-20:])
             raise HarnessError(f"Spark [{policy}] failed (exit {p.returncode}):\n{tail}")
     for policy in policies:
-        conf = check_spark_conf(results_dir / spark_log_name(version, policy),
-                                version, policy)
+        conf = check_spark_conf(results_dir / spark_log_name(version, policy, ansi),
+                                version, policy, ansi)
         log(f"Spark [{policy}]: {conf['spark_version']} java {conf['java']} "
             f"ansi={conf['ansi']} timeParserPolicy={conf['policy']} tz={conf['timezone']}")
-    return {policy: results_dir / spark_result_name(version, policy)
+    return {policy: results_dir / spark_result_name(version, policy, ansi)
             for policy in policies}
 
 
@@ -943,14 +952,41 @@ def cell_text(value, limit=120):
     return text if len(text) <= limit else text[:limit] + "..."
 
 
+_ERROR_CLASS = re.compile(r"\[([A-Z][A-Z0-9_]*(?:\.[A-Z0-9_]+)*)\]")
+
+
+def error_class(message):
+    """The first bracketed Spark error class, truncated at its first segment.
+
+    Spark appends a sub-class (NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION); the harness compares the first
+    segment because that part is the stable rule name. None when the message has no class.
+    """
+    if not message:
+        return None
+    match = _ERROR_CLASS.search(message)
+    if not match:
+        return None
+    return match.group(1).split(".")[0]
+
+
 def compare_probe(probe, policy, spark_record, sr_record):
     tag = probe["tag"]
     group = probe["group"]
     spark_error = spark_record.get("error") if spark_record else "missing Spark result"
     sr_error = sr_record.get("error") if sr_record else "missing StarRocks result"
     if spark_error and sr_error:
+        spark_class = error_class(spark_error)
+        sr_class = error_class(sr_error)
+        mismatch = spark_class != sr_class
+        if group.startswith("ansi_") and spark_class is not None and mismatch:
+            # the ansi_ groups verify the error of the rule, so a missing or different class is a difference
+            return {"status": "diff", "side": "sr",
+                    "sample": {"spark_error_class": spark_class,
+                               "sr_error_class": sr_class,
+                               "spark_error": spark_error,
+                               "sr_error": sr_error}}
         return {"status": "both_error", "spark_error": spark_error,
-                "sr_error": sr_error}
+                "sr_error": sr_error, "class_mismatch": mismatch}
     if spark_error:
         return {"status": "diff", "side": "spark",
                 "sample": {"spark_error": spark_error,
@@ -1011,7 +1047,7 @@ def default_side(group, policy):
 # Allowlist
 # ---------------------------------------------------------------------------
 
-ALLOWLIST_HEADER = ["probe", "version", "policy", "side", "reason",
+ALLOWLIST_HEADER = ["probe", "version", "ansi", "policy", "side", "reason",
                     "spark_expected", "sr_expected"]
 ANY = ("*", "any")
 
@@ -1037,17 +1073,22 @@ def load_allowlist(path):
     entries = []
     with path.open(encoding="utf-8", newline="") as handle:
         reader = csv.DictReader(handle)
-        # A file from before the version column was recorded against 3.5.
-        legacy_default = "" if "version" in (reader.fieldnames or []) else \
-            DEFAULT_SPARK_VERSION
+        # A file from before the version column was recorded against 3.5, and one from before the ansi column
+        # against ansi=false.
+        fields = reader.fieldnames or []
+        legacy_version = "" if "version" in fields else DEFAULT_SPARK_VERSION
+        legacy_ansi = "" if "ansi" in fields else DEFAULT_ANSI
         for row in reader:
             if not row or not row.get("probe"):
                 continue
             version = row.get("version")
-            version = legacy_default if version is None else version.strip()
+            version = legacy_version if version is None else version.strip()
+            ansi = row.get("ansi")
+            ansi = legacy_ansi if ansi is None else ansi.strip()
             entries.append({
                 "probe": row["probe"].strip(),
                 "version": version or "*",
+                "ansi": ansi or "*",
                 "policy": (row.get("policy") or "*").strip() or "*",
                 "side": (row.get("side") or "*").strip() or "*",
                 "reason": (row.get("reason") or "").strip(),
@@ -1058,7 +1099,7 @@ def load_allowlist(path):
 
 
 def allowlist_matches(entries, tag, policy, side=None,
-                      version=DEFAULT_SPARK_VERSION):
+                      version=DEFAULT_SPARK_VERSION, ansi=DEFAULT_ANSI):
     """All entries covering this probe under this policy and Spark version.
 
     ``side`` narrows the result to the side that owns the difference; pass
@@ -1069,6 +1110,8 @@ def allowlist_matches(entries, tag, policy, side=None,
         if not fnmatch.fnmatchcase(tag, entry["probe"]):
             continue
         if entry["version"] not in (*ANY, version):
+            continue
+        if entry.get("ansi", DEFAULT_ANSI) not in (*ANY, ansi):
             continue
         if entry["policy"] not in ("*", "any", policy):
             continue
@@ -1124,13 +1167,14 @@ def append_allowlist(path, entries, additions):
         header = path.read_text(encoding="utf-8").splitlines()[0]
         if header != ",".join(ALLOWLIST_HEADER):
             raise HarnessError(
-                f"{path} does not have the version column; "
-                "run migrate_allowlist_version.py first")
-    existing = {(e["probe"], e["version"], e["policy"], e["side"])
+                f"{path} does not have the ansi column; "
+                "run migrate_allowlist_ansi.py first")
+    existing = {(e["probe"], e["version"], e["ansi"], e["policy"], e["side"])
                 for e in entries}
     new_rows = []
     for item in additions:
-        key = (item["probe"], item["version"], item["policy"], item["side"])
+        key = (item["probe"], item["version"], item.get("ansi", DEFAULT_ANSI),
+               item["policy"], item["side"])
         if key in existing:
             continue
         existing.add(key)
@@ -1144,7 +1188,8 @@ def append_allowlist(path, entries, additions):
             writer.writerow(ALLOWLIST_HEADER)
         for item in new_rows:
             writer.writerow([
-                item["probe"], item["version"], item["policy"], item["side"],
+                item["probe"], item["version"], item.get("ansi", DEFAULT_ANSI),
+                item["policy"], item["side"],
                 item["reason"],
                 json.dumps(item.get("spark_expected"), ensure_ascii=False,
                            sort_keys=True)
@@ -1161,9 +1206,9 @@ def append_allowlist(path, entries, additions):
 # ---------------------------------------------------------------------------
 
 def build_report(probes, policies, spark_results, sr_results, schema_checks,
-                 allowlist, version=DEFAULT_SPARK_VERSION):
+                 allowlist, version=DEFAULT_SPARK_VERSION, ansi=DEFAULT_ANSI):
     report = {"generated_at": datetime.now(timezone.utc).isoformat(),
-              "spark_version": version,
+              "spark_version": version, "ansi": ansi,
               "policies": list(policies), "probe_count": len(probes),
               "groups": {}, "schema": {}}
     tag_groups = {probe["tag"]: probe["group"] for probe in probes}
@@ -1178,7 +1223,7 @@ def build_report(probes, policies, spark_results, sr_results, schema_checks,
             group = probe["group"]
             stats = per_group.setdefault(group, {
                 "pass": 0, "fail": 0, "allowlisted": 0,
-                "both_error": 0, "info": 0})
+                "both_error": 0, "info": 0, "class_mismatch": 0})
             if probe["sr_only"]:
                 stats["info"] += 1
                 continue
@@ -1191,9 +1236,12 @@ def build_report(probes, policies, spark_results, sr_results, schema_checks,
                 stats["pass"] += 1
             elif status == "both_error":
                 stats["both_error"] += 1
+                if outcome.get("class_mismatch"):
+                    stats["class_mismatch"] += 1
             elif status == "diff":
                 matched = allowlist_matches(allowlist, probe["tag"], policy,
-                                            outcome.get("side", "sr"), version)
+                                            outcome.get("side", "sr"), version,
+                                            ansi)
                 reason = matched[0]["reason"] if matched else None
                 if matched:
                     # The entry owns this difference even if its recorded
@@ -1243,6 +1291,8 @@ def build_report(probes, policies, spark_results, sr_results, schema_checks,
     for entry_index, entry in enumerate(allowlist):
         if entry["version"] not in (*ANY, version):
             continue
+        if entry.get("ansi", DEFAULT_ANSI) not in (*ANY, ansi):
+            continue
         for policy in policies:
             if entry["policy"] not in ("*", "any", policy):
                 continue
@@ -1269,7 +1319,7 @@ def build_report(probes, policies, spark_results, sr_results, schema_checks,
                 group = tag_groups.get(tag, "?")
                 report["groups"][policy]["stats"].setdefault(
                     group, {"pass": 0, "fail": 0, "allowlisted": 0,
-                            "both_error": 0, "info": 0})["fail"] += 1
+                            "both_error": 0, "info": 0, "class_mismatch": 0})["fail"] += 1
                 report["groups"][policy]["failures"].append({
                     "group": group, "probe": tag, "policy": policy,
                     "side": "stale",
@@ -1403,7 +1453,8 @@ def print_spark_only(probes, spark_results, policies):
 def write_markdown(report, policies, path):
     lines = ["# Spark dialect differential summary", "",
              f"Generated: {report['generated_at']}",
-             f"Spark version: {report.get('spark_version', DEFAULT_SPARK_VERSION)}",
+             f"Spark version: {report.get('spark_version', DEFAULT_SPARK_VERSION)}, "
+             f"ansi: {report.get('ansi', DEFAULT_ANSI)}",
              f"Probes: {report['probe_count']}", ""]
     lines += ["## Per-group matrix", "",
               "| group | " + " | ".join(policies) + " |",
@@ -1456,6 +1507,9 @@ def write_markdown(report, policies, path):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--ansi", default=DEFAULT_ANSI, choices=ANSI_VALUES,
+                        help="Spark ANSI mode on both sides (default: %(default)s); "
+                             "ansi=true writes _ansi result files")
     parser.add_argument("--policies", default="LEGACY,CORRECTED",
                         help="comma-separated policies (default: both)")
     parser.add_argument("--only", default="",
@@ -1500,24 +1554,25 @@ def main(argv=None):
     results_dir.mkdir(parents=True, exist_ok=True)
 
     version = args.spark_version
+    ansi = args.ansi
     groups = discover_probes(args.only)
     probes = list(all_probes(groups))
     log(f"Probes: {len(probes)} in {len(groups)} groups "
-        f"(Spark {version}, policies: {', '.join(policies)})")
+        f"(Spark {version}, ansi={ansi}, policies: {', '.join(policies)})")
 
     ensure_dataset(work_dir)
 
     if args.spark_only:
         spark_paths = run_spark(work_dir, results_dir, groups, policies,
                                 args.sequential_spark, version,
-                                args.spark_home, args.java_home)
+                                args.spark_home, args.java_home, ansi)
         print_spark_only(probes, {policy: load_spark_results(path)
                                   for policy, path in spark_paths.items()},
                          policies)
         return 0
 
     sr = StarRocks(args.sr_host, args.sr_port, args.sr_user, DEFAULT_DB,
-                   args.mysql_bin, version)
+                   args.mysql_bin, version, ansi)
     sr.wait_ready()
     http_port = args.sr_http_port or fe_http_port(sr, 8030)
     if args.skip_load:
@@ -1525,22 +1580,22 @@ def main(argv=None):
     else:
         load_data(sr, work_dir, http_port, args.sr_user)
 
-    sr_results_path = results_dir / sr_result_name(version)
+    sr_results_path = results_dir / sr_result_name(version, ansi)
     sr_results = execute_sr_probes(sr, groups, sr_results_path)
     schema_checks = execute_schema_checks(sr, groups)
 
     spark_paths = run_spark(work_dir, results_dir, groups, policies,
                             args.sequential_spark, version,
-                            args.spark_home, args.java_home)
+                            args.spark_home, args.java_home, ansi)
     spark_results = {policy: load_spark_results(path)
                      for policy, path in spark_paths.items()}
 
     allowlist_path = DIFF_DIR / "allowlist.csv"
     allowlist = load_allowlist(allowlist_path)
     report = build_report(probes, policies, spark_results, sr_results,
-                          schema_checks, allowlist, version)
-    results_json = results_dir / versioned("results", version, ".json")
-    summary_md = results_dir / versioned("summary", version, ".md")
+                          schema_checks, allowlist, version, ansi)
+    results_json = results_dir / versioned("results", version, ".json", ansi)
+    summary_md = results_dir / versioned("summary", version, ".md", ansi)
     report["results_files"] = {
         "spark": {policy: str(path) for policy, path in spark_paths.items()},
         "starrocks": str(sr_results_path),
@@ -1563,6 +1618,7 @@ def main(argv=None):
                     continue
                 additions.append({
                     "probe": failure["probe"], "version": version,
+                    "ansi": ansi,
                     "policy": policy,
                     "side": failure["side"] or "sr",
                     "reason": "TODO: verify and justify",
@@ -1574,7 +1630,8 @@ def main(argv=None):
             for tag, check in report["schema"].items():
                 if check["status"] == "fail":
                     additions.append({
-                        "probe": tag, "version": version, "policy": policy,
+                        "probe": tag, "version": version, "ansi": ansi,
+                        "policy": policy,
                         "side": "sr",
                         "reason": "TODO: verify and justify schema difference",
                         "spark_expected": check.get("expected"),

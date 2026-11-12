@@ -22,7 +22,7 @@ v42_session_user_eq_current_user ||| select session_user() = current_user()
 # otherwise (the same in 3.5.2 and 4.2.0; session_user is only known to 4.2, 3.5 reports an unresolved column).
 # Measured: handbook research/evidence-p1/su.sql.
 v42_user_words_column ||| select current_user, user from (select 'col' as current_user, 'x' as user) t
-v42_user_words_function ||| select case when current_user = current_user() then 'ok' else 'bad' end, case when user = current_user() then 'ok' else 'bad' end from (select 1 a) t
+v42_user_words_function ||| select typeof(current_user), typeof(user), current_user = current_user() from (select 1 a) t
 v42_user_word_scalar_subquery ||| select (select current_user) = current_user() from (select 'col' as current_user) t
 v42_session_user_column ||| select session_user from (select 'col' as session_user) t
 v42_session_user_fallback ||| select session_user = current_user() from (select 1 a) t

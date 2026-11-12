@@ -117,7 +117,7 @@ class AllowlistFileTest(unittest.TestCase):
         with tmp.open("w", encoding="utf-8", newline="") as handle:
             writer = csv.writer(handle)
             writer.writerow([*harness.ALLOWLIST_HEADER])
-            writer.writerow(["p1", "3.5", "LEGACY", "sr", "why",
+            writer.writerow(["p1", "3.5", "false", "LEGACY", "sr", "why",
                              json.dumps({"rows": [["1"]]}),
                              json.dumps({"error": "no"})])
         entries = harness.load_allowlist(tmp)
@@ -126,14 +126,15 @@ class AllowlistFileTest(unittest.TestCase):
 
     def testHeaderCarriesBothSides(self):
         self.assertEqual(
-            ["probe", "version", "policy", "side", "reason",
+            ["probe", "version", "ansi", "policy", "side", "reason",
              "spark_expected", "sr_expected"],
             harness.ALLOWLIST_HEADER)
 
     def testAppendRecordsBothSideValues(self):
         tmp = Path(tempfile.mkdtemp()) / "allowlist.csv"
         written = harness.append_allowlist(tmp, [], [{
-            "probe": "p1", "version": "4.2", "policy": "LEGACY", "side": "sr",
+            "probe": "p1", "version": "4.2", "ansi": "false",
+            "policy": "LEGACY", "side": "sr",
             "reason": "why",
             "spark_expected": {"rows": [["1"]]},
             "sr_expected": {"rows": [["2"]]},
@@ -315,3 +316,92 @@ class CliHelpersTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AnsiDimensionTest(unittest.TestCase):
+    """The ansi column keys an entry to the ANSI mode it was recorded in."""
+
+    def _entry(self, **kwargs):
+        entry = {"probe": "p1", "version": "3.5", "ansi": "false",
+                 "policy": "LEGACY", "side": "sr", "reason": "why",
+                 "spark_expected": None, "sr_expected": None}
+        entry.update(kwargs)
+        return entry
+
+    def testEntryForAnotherAnsiModeDoesNotApply(self):
+        entries = [self._entry()]
+        self.assertTrue(harness.allowlist_matches(
+            entries, "p1", "LEGACY", "sr", "3.5", "false"))
+        self.assertFalse(harness.allowlist_matches(
+            entries, "p1", "LEGACY", "sr", "3.5", "true"))
+
+    def testStarAnsiMatchesBothModes(self):
+        entries = [self._entry(ansi="*")]
+        for ansi in ("false", "true"):
+            self.assertTrue(harness.allowlist_matches(
+                entries, "p1", "LEGACY", "sr", "3.5", ansi))
+
+    def testLegacyFileWithoutAnsiColumnMeansFalse(self):
+        tmp = Path(tempfile.mkdtemp()) / "allowlist.csv"
+        with tmp.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["probe", "version", "policy", "side", "reason",
+                             "spark_expected", "sr_expected"])
+            writer.writerow(["p1", "3.5", "LEGACY", "sr", "why", "", ""])
+        entries = harness.load_allowlist(tmp)
+        self.assertEqual("false", entries[0]["ansi"])
+
+    def testMigrationAddsTheColumnOnce(self):
+        import migrate_allowlist_ansi
+        tmp = Path(tempfile.mkdtemp()) / "allowlist.csv"
+        with tmp.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["probe", "version", "policy", "side", "reason",
+                             "spark_expected", "sr_expected"])
+            writer.writerow(["p1", "3.5", "LEGACY", "sr", "why", "{}", "{}"])
+        self.assertTrue(migrate_allowlist_ansi.migrate(tmp))
+        entries = harness.load_allowlist(tmp)
+        self.assertEqual("false", entries[0]["ansi"])
+        self.assertEqual("p1", entries[0]["probe"])
+        # idempotent
+        self.assertFalse(migrate_allowlist_ansi.migrate(tmp))
+
+
+class ErrorClassTest(unittest.TestCase):
+    """Spark error classes: the first segment is the rule, the rest are sub-classes."""
+
+    def testFirstSegment(self):
+        message = "[NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION] the value is out of range"
+        self.assertEqual("NUMERIC_VALUE_OUT_OF_RANGE", harness.error_class(message))
+
+    def testSubclassAndPlainClassAgree(self):
+        a = harness.error_class("[NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION] x")
+        b = harness.error_class("[NUMERIC_VALUE_OUT_OF_RANGE] x")
+        self.assertEqual(a, b)
+
+    def testNoClass(self):
+        self.assertIsNone(harness.error_class("Getting analyzing error somewhere"))
+        self.assertIsNone(harness.error_class(None))
+
+    def testFirstBracketWins(self):
+        message = "[DIVIDE_BY_ZERO] [SECOND_CLASS] two brackets"
+        self.assertEqual("DIVIDE_BY_ZERO", harness.error_class(message))
+
+    def testAnsiGroupComparesTheClassAndOtherGroupsStayLenient(self):
+        spark = {"error": "[CAST_OVERFLOW] out of range"}
+        sr = {"error": "invalid value for cast"}
+        strict = harness.compare_probe(
+            {"tag": "ansi_x", "group": "ansi_coercion"}, "LEGACY", spark, sr)
+        self.assertEqual("diff", strict["status"])
+        lenient = harness.compare_probe(
+            {"tag": "cast_x", "group": "cast"}, "LEGACY", spark, sr)
+        self.assertEqual("both_error", lenient["status"])
+        self.assertTrue(lenient["class_mismatch"])
+
+    def testAnsiGroupPassesWhenBothHaveTheSameClass(self):
+        spark = {"error": "[DIVIDE_BY_ZERO] division by zero"}
+        sr = {"error": "ERROR 1064: [DIVIDE_BY_ZERO.WITH_SUGGESTION] division by zero"}
+        outcome = harness.compare_probe(
+            {"tag": "ansi_x", "group": "ansi_short_circuit"}, "LEGACY", spark, sr)
+        self.assertEqual("both_error", outcome["status"])
+        self.assertFalse(outcome["class_mismatch"])
