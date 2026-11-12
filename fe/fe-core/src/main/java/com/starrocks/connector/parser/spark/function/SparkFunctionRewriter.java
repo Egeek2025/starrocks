@@ -16,18 +16,23 @@ package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.collect.Lists;
 import com.starrocks.catalog.FunctionSet;
+import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.BinaryType;
+import com.starrocks.sql.ast.expression.BoolLiteral;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.ExprToSql;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.StringLiteral;
+import com.starrocks.sql.ast.expression.TypeDef;
 import com.starrocks.type.ArrayType;
+import com.starrocks.type.DateType;
 import com.starrocks.type.FloatType;
 import com.starrocks.type.IntegerType;
 import com.starrocks.type.ScalarType;
@@ -75,17 +80,20 @@ public final class SparkFunctionRewriter {
      */
     public static final String CAST_STRING_SOURCE_MARKER = "spark_cast_string_source";
 
+    /** The parse time marker of a Spark {@code CAST(x AS INT)} of a source whose type is known at analysis time. */
+    private static final String CAST_SOURCE_INT_MARKER = "spark_cast_int_source";
+
     /**
      * The digit generation of {@code spark_double_to_string} / {@code spark_float_to_string}: the backend renders
      * the value with the Java rules of Double.toString/Float.toString, and the digits come either from the
      * FloatingDecimal algorithm of Java 8 through 17 (JDK-4511638, not always the shortest) or from the shortest
-     * round-trip algorithm of Java 19 and later. Spark 3.5.2 runs on Java 8/11/17 only, so the dialect writes
-     * {@link #DIGIT_MODE_JDK17}. The mode is a constant argument written at analysis time, so a persisted view keeps
-     * it whatever the session or the frontend JVM; Spark 4.2 on Java 21 will only change {@link #SPARK_DIGIT_MODE}.
+     * round-trip algorithm of Java 19 and later. Spark 3.5.2 runs on Java 8/11/17 only, Spark 4.2 on Java 21. The
+     * mode is a constant argument written at analysis time from {@link SparkSemantics#digitMode()}, so a persisted
+     * view keeps it whatever the session or the frontend JVM. The two values are the codes of
+     * {@link SparkSemantics.DigitMode}.
      */
-    public static final int DIGIT_MODE_JDK17 = 0;
-    public static final int DIGIT_MODE_SHORTEST = 1;
-    static final int SPARK_DIGIT_MODE = DIGIT_MODE_JDK17;
+    public static final int DIGIT_MODE_JDK17 = SparkSemantics.DigitMode.JDK17.code();
+    public static final int DIGIT_MODE_SHORTEST = SparkSemantics.DigitMode.SHORTEST.code();
 
     /**
      * The names handled by the switch of {@link #rewriteInPlace}, kept in sync with it. A rewrite is conditional:
@@ -96,7 +104,8 @@ public final class SparkFunctionRewriter {
             "size", "concat", "concat_ws", "length", "if", "nullif", "round", "pmod", "avg", "sum", "ceil",
             "ceiling", "floor", "percentile_approx", "first", "last", "first_value", "last_value", "sequence",
             "spark_months_between", "spark_cast_tinyint_source", "spark_cast_smallint_source",
-            "spark_cast_int_source", "spark_cast_bigint_source", CAST_STRING_SOURCE_MARKER)));
+            "spark_cast_int_source", "spark_cast_bigint_source", CAST_STRING_SOURCE_MARKER,
+            "spark_collect_set", "shiftleft", "shiftright", "shiftrightunsigned")));
 
     private SparkFunctionRewriter() {
     }
@@ -115,6 +124,12 @@ public final class SparkFunctionRewriter {
 
         /** An independent copy of an analyzed expression, analyzed again: the expression is used a second time. */
         Expr copyOf(Expr analyzed);
+
+        /**
+         * The Spark semantics the call was written for: the snapshot that the parser attached to the call being
+         * rewritten, never the state of the session that analyzes it.
+         */
+        SparkSemantics semantics();
     }
 
     /**
@@ -168,18 +183,31 @@ public final class SparkFunctionRewriter {
                 // the non ANSI parser returns an INT and the enclosing TINYINT cast narrows it to NULL when the
                 // value is out of range; the ANSI variant has to check the TINYINT range itself and raise instead
                 return rewriteCastSource(node, args, ctx, "spark_string_to_int", "spark_string_to_tinyint",
-                        FunctionSet.SPARK_DECIMAL_TO_TINYINT);
+                        FunctionSet.SPARK_DECIMAL_TO_TINYINT, FunctionSet.SPARK_TIMESTAMP_TO_TINYINT,
+                        IntegerType.TINYINT);
             case "spark_cast_smallint_source":
                 return rewriteCastSource(node, args, ctx, "spark_string_to_int", "spark_string_to_smallint",
-                        FunctionSet.SPARK_DECIMAL_TO_SMALLINT);
+                        FunctionSet.SPARK_DECIMAL_TO_SMALLINT, FunctionSet.SPARK_TIMESTAMP_TO_SMALLINT,
+                        IntegerType.SMALLINT);
             case "spark_cast_int_source":
                 return rewriteCastSource(node, args, ctx, "spark_string_to_int", "spark_string_to_int",
-                        FunctionSet.SPARK_DECIMAL_TO_INT);
+                        FunctionSet.SPARK_DECIMAL_TO_INT, FunctionSet.SPARK_TIMESTAMP_TO_INT, IntegerType.INT);
             case "spark_cast_bigint_source":
                 return rewriteCastSource(node, args, ctx, "spark_string_to_bigint", "spark_string_to_bigint",
-                        FunctionSet.SPARK_DECIMAL_TO_BIGINT);
+                        FunctionSet.SPARK_DECIMAL_TO_BIGINT, FunctionSet.SPARK_TIMESTAMP_TO_BIGINT,
+                        IntegerType.BIGINT);
             case CAST_STRING_SOURCE_MARKER:
-                return rewriteCastStringSource(node, args);
+                return rewriteCastStringSource(node, args, ctx);
+            case FunctionSet.SPARK_COLLECT_SET:
+                return rewriteCollectSet(node, args, ctx);
+            case FunctionSet.SPARK_TO_CHAR:
+                return rewriteToChar(node, args, ctx);
+            case "shiftleft":
+                return rewriteShift(node, args, ctx, FunctionSet.SPARK_SHIFT_LEFT);
+            case "shiftright":
+                return rewriteShift(node, args, ctx, FunctionSet.SPARK_SHIFT_RIGHT);
+            case "shiftrightunsigned":
+                return rewriteShift(node, args, ctx, FunctionSet.SPARK_SHIFT_RIGHT_UNSIGNED);
             default:
                 return false;
         }
@@ -188,6 +216,10 @@ public final class SparkFunctionRewriter {
     private static SemanticException unsupported(FunctionCallExpr node) {
         String function = ((StringLiteral) node.getChild(0)).getStringValue();
         String reason = ((StringLiteral) node.getChild(1)).getStringValue();
+        if (function.isEmpty()) {
+            // no function: the reason is the whole message (a Spark 4.2 construct the dialect does not have)
+            return new SemanticException(reason, node.getPos());
+        }
         return new SemanticException("Function %s is not supported in the Spark dialect: %s", function, reason);
     }
 
@@ -211,28 +243,47 @@ public final class SparkFunctionRewriter {
      * Rewrites the marker an unanalyzable {@code CAST(source AS TINYINT/SMALLINT/INT/BIGINT)} leaves at parse time
      * (see the Spark expression builder): the source type decides the target. A string source is parsed by Spark's
      * own integer parser in the backend: the lenient parser in non ANSI mode (whose INT result the enclosing cast
-     * narrows, giving NULL out of range) and the strict ANSI variant when the session has ANSI mode on. A DECIMAL
+     * narrows, giving NULL out of range) and the strict ANSI variant when the statement has ANSI mode on. A DECIMAL
      * source (DECIMAL32/64/128, the Spark DECIMALs) runs {@code fromDecimal} in non ANSI mode: Spark truncates the
      * value toward zero and keeps the low bits of the integer (Decimal.toLong, then toInt/toShort/toByte), so an
      * out of range value wraps (12345678901.9 AS INT is -539222987) where the StarRocks cast returns NULL. In ANSI
      * mode the DECIMAL source keeps the StarRocks cast, which returns NULL out of range (Spark raises
-     * CAST_OVERFLOW there; not emulated). Any other source keeps the StarRocks cast semantics: the marker becomes
-     * an identity {@code coalesce(source)}, so the enclosing CAST still applies, and a single argument means the
-     * source is evaluated only once. The choice is made here, at analysis time, so a view keeps it.
+     * CAST_OVERFLOW there; not emulated).
+     *
+     * <p>A DATETIME source is the epoch seconds of the wall clock in the session time zone, rounded down, not the
+     * {@code yyyyMMddHHmmss} number of the StarRocks cast ({@code fromTimestamp}, with the constant flag
+     * {@code nullOnOverflow}): Spark 3.5 keeps the low bits of the seconds (the integer cast wraps) and Spark 4.2
+     * returns NULL when the seconds do not fit the target type. A DATE source is NULL in both versions. Any other
+     * source keeps the StarRocks cast semantics: the marker becomes an identity {@code coalesce(source)}, so the
+     * enclosing CAST still applies, and a single argument means the source is evaluated only once. The choice is
+     * made here, at analysis time, from the snapshot of the statement, so a view keeps it.
      */
     private static boolean rewriteCastSource(FunctionCallExpr node, List<Expr> args, Context ctx, String lenient,
-                                             String ansi, String fromDecimal) {
+                                             String ansi, String fromDecimal, String fromTimestamp,
+                                             Type targetType) {
         if (args.size() != 1) {
             throw new SemanticException("Spark CAST source marker expects exactly one argument");
         }
         Type type = args.get(0).getType();
-        boolean ansiEnabled = ctx.session().getSessionVariable().isSparkAnsiEnabled();
+        SparkSemantics semantics = ctx.semantics();
+        boolean ansiEnabled = semantics.ansi();
         if (type != null && type.isStringType()) {
             return replace(node, ansiEnabled ? ansi + "_ansi" : lenient, args);
         }
         if (type != null && type.isDecimalV3() && !type.isDecimal256() && !ansiEnabled) {
             // the backend function returns the target type itself, so the enclosing CAST is an identity
             return replace(node, fromDecimal, args);
+        }
+        if (type != null && type.isDatetime()) {
+            // the flag is the only version difference: 3.5 wraps (false), 4.2 returns NULL on overflow (true)
+            return replace(node, fromTimestamp,
+                    Lists.newArrayList(args.get(0), new BoolLiteral(semantics.isV42())));
+        }
+        if (type != null && type.isDate()) {
+            // cast(date as integer) is NULL in Spark 3.5 and 4.2; the typed NULL keeps the enclosing CAST an identity
+            Expr typedNull = cast(targetType, nul());
+            ctx.analyze(typedNull);
+            return replace(node, FunctionSet.COALESCE, Lists.newArrayList(typedNull));
         }
         return replace(node, FunctionSet.COALESCE, args);
     }
@@ -248,7 +299,7 @@ public final class SparkFunctionRewriter {
      * (a coalesce of a VARBINARY source itself does not resolve in StarRocks), and a single argument coalesce is
      * simplified away by the optimizer, so predicate pushdown and pruning see the plain cast.
      */
-    private static boolean rewriteCastStringSource(FunctionCallExpr node, List<Expr> args) {
+    private static boolean rewriteCastStringSource(FunctionCallExpr node, List<Expr> args, Context ctx) {
         if (args.size() != 1) {
             throw new SemanticException("Spark CAST source marker expects exactly one argument");
         }
@@ -257,10 +308,348 @@ public final class SparkFunctionRewriter {
             Expr source = cast.getChild(0);
             String function = sparkToStringFunction(source.getType());
             if (function != null) {
-                return replace(node, function, sparkToStringArgs(function, source));
+                return replace(node, function, sparkToStringArgs(function, source, ctx));
             }
         }
         return replace(node, FunctionSet.COALESCE, args);
+    }
+
+    /**
+     * {@code spark_collect_set(x)} of a DOUBLE or FLOAT: Spark 3.5 keeps every NaN as a distinct element and Spark
+     * 4.2 keeps one (both treat 0.0 and -0.0 as equal, which the backend does for both). The backend aggregate takes
+     * the choice as a constant second argument {@code dedup_nan}, written here from the snapshot of the statement.
+     * Any other element type has nothing to decide (a NaN inside an array element is deduplicated by both versions),
+     * and the call already carrying the argument is left alone.
+     */
+    /**
+     * Spark 4.2 accepts DATE/TIMESTAMP and BINARY inputs of to_char (Spark 3.5 rejects both): a date is
+     * formatted by date_format, and binary with 'hex'/'base64'/'utf-8' maps to hex/to_base64/CAST. The parse time
+     * rule cannot decide this because the argument type is unknown then, so the rewrite happens at analysis.
+     */
+    private static boolean rewriteToChar(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() != 2 || !ctx.semantics().isV42()) {
+            return false;
+        }
+        Type type = args.get(0).getType();
+        if (type == null || !type.isValid()) {
+            return false;
+        }
+        if (type.isDateType()) {
+            // a DATE is implicitly cast to DATETIME by the function resolution; adding an unanalyzed CastExpr
+            // here would be resolved before its type is set
+            return replace(node, "spark_date_format", Lists.newArrayList(args.get(0), args.get(1)));
+        }
+        if (type.isBinaryType()) {
+            String format = args.get(1) instanceof StringLiteral ? ((StringLiteral) args.get(1)).getValue() : null;
+            if ("hex".equalsIgnoreCase(format)) {
+                return replace(node, "hex", Lists.newArrayList(args.get(0)));
+            }
+            if ("base64".equalsIgnoreCase(format)) {
+                return replace(node, "to_base64", Lists.newArrayList(args.get(0)));
+            }
+            if ("utf-8".equalsIgnoreCase(format)) {
+                // StarRocks from_binary only knows 'utf8', and Spark accepts the format case-insensitively
+                return replace(node, "from_binary",
+                        Lists.newArrayList(args.get(0), new StringLiteral("utf8", node.getPos())));
+            }
+            throw new SemanticException(
+                    "Function to_char of a BINARY input requires 'hex', 'base64' or 'utf-8', not %s", sqlOf(args.get(1)));
+        }
+        return false;
+    }
+
+    private static boolean rewriteCollectSet(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() != 1) {
+            return false;
+        }
+        Type type = args.get(0).getType();
+        if (type == null || !type.isFloatingPointType()) {
+            return false;
+        }
+        return replace(node, FunctionSet.SPARK_COLLECT_SET,
+                Lists.newArrayList(args.get(0), new BoolLiteral(ctx.semantics().isV42())));
+    }
+
+    /**
+     * {@code shiftleft/shiftright/shiftrightunsigned(value, amount)} (and the {@code <<}, {@code >>}, {@code >>>}
+     * operators of Spark 4.2, which the parser builds as these calls). Spark takes an INT or a BIGINT value and an
+     * INT amount, and returns the type of the value. Every other operand is cast to INT (measured on Spark 3.5.2 and
+     * 4.2.0, ansi=false): TINYINT and SMALLINT widen (so their results are INT), a DECIMAL wraps to the low 32 bits,
+     * a DOUBLE or FLOAT truncates (and saturates, NaN is 0), a string is parsed ({@code shiftleft('2', 1)} is 4, an
+     * invalid string is NULL), NULL stays NULL, and 1.5 << 1 is 2; a BOOLEAN, a DATE, a TIMESTAMP, binary and the
+     * complex types are analysis errors. A BIGINT value stays BIGINT, and a BIGINT amount wraps to the low 32 bits
+     * of an INT first (shiftleft(1, 3000000000L) is 1). The backend functions spark_shift_* have exactly the
+     * (INT, INT) and (BIGINT, INT) signatures and take the amount modulo the width of the value. The StarRocks
+     * bit_shift_* functions do not: they take a BIGINT amount, keep a TINYINT result (so the unsigned shift of -8
+     * as TINYINT is 124 instead of 2147483644) and do not take the amount modulo the width.
+     */
+    private static boolean rewriteShift(FunctionCallExpr node, List<Expr> args, Context ctx, String target) {
+        if (args.size() != 2) {
+            return false;
+        }
+        String name = node.getFunctionName();
+        Type valueType = args.get(0).getType();
+        Expr value = valueType != null && valueType.isBigint()
+                ? args.get(0) : sparkIntOperand(name, 1, args.get(0), false, ctx);
+        return replace(node, target, Lists.newArrayList(value, sparkIntOperand(name, 2, args.get(1), true, ctx)));
+    }
+
+    /**
+     * The operand of a shift as the INT that Spark casts it to. The conversion of a string, a DECIMAL, a DOUBLE and
+     * a FLOAT is the one of {@code CAST(x AS INT)} of the dialect (the cast source marker), so a shift and the
+     * explicit cast agree, whatever alignment the cast has (the DOUBLE/FLOAT saturation and NaN of the cast are not
+     * emulated by the dialect's CAST, and so not here).
+     *
+     * @param amount a BIGINT amount only matters by its low bits (the backend takes the amount modulo 32 or 64), so
+     *               it is masked with 63 before the cast instead of overflowing it to NULL
+     */
+    private static Expr sparkIntOperand(String function, int position, Expr arg, boolean amount, Context ctx) {
+        Type type = arg.getType();
+        if (type != null && type.isInt()) {
+            return arg;
+        }
+        if (type == null || type.isNull() || type.isTinyint() || type.isSmallint()) {
+            return castToInt(arg, ctx);
+        }
+        if (amount && type.isBigint()) {
+            FunctionCallExpr masked = fn("bitand", arg, lit(63));
+            ctx.analyze(masked);
+            return castToInt(masked, ctx);
+        }
+        if (type.isStringType() || type.isDecimalV3() || type.isFloatingPointType() || type.isBigint()
+                || type.isLargeIntType()) {
+            FunctionCallExpr source = fn(CAST_SOURCE_INT_MARKER, arg);
+            source.setSparkSemantics(ctx.semantics());
+            ctx.analyze(source);
+            return castToInt(source, ctx);
+        }
+        throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Parameter %d of function %s requires "
+                + "the INT%s type, however the argument has the type %s", position, function,
+                position == 1 ? " or BIGINT" : "", type.toSql());
+    }
+
+    private static Expr castToInt(Expr expr, Context ctx) {
+        Expr casted = cast(IntegerType.INT, expr);
+        ctx.analyze(casted);
+        return casted;
+    }
+
+    // ------------------------------------------- date arithmetic --------------------------------------------------
+
+    /**
+     * Spark's meaning of {@code +}, {@code -}, {@code *}, {@code /}, {@code %} and {@code div} when an operand is a
+     * DATE or a TIMESTAMP (measured on Spark 3.5.2 and 4.2.0, ansi=false; the matrix is in the integration notes).
+     * StarRocks computes with the number the date converts to ({@code date'2026-11-12' - 7} is 20261105.0) and
+     * returns it silently. The parser marks the operator ({@link ArithmeticExpr#getDialectContext()}), the analysis
+     * calls this for the marked operators once the operand types are known, and it returns
+     * <ul>
+     *   <li>null if no operand is a DATE or TIMESTAMP: the operator is analyzed as before, plan unchanged;</li>
+     *   <li>{@code date + n}, {@code n + date}, {@code date - n}, n a TINYINT, SMALLINT or INT (or a NULL): the
+     *   existing date_add/date_sub mapping of the dialect, a DATE;</li>
+     *   <li>an error with the error class and parameter text of Spark for every form Spark rejects (a BIGINT,
+     *   DECIMAL, DOUBLE, FLOAT, string, BOOLEAN or date operand next to a date, a number next to a timestamp,
+     *   {@code date * 2}, {@code n - date});</li>
+     *   <li>an error "Spark interval result is not supported yet" for the forms whose result is an interval
+     *   ({@code date - date}, {@code timestamp - timestamp}, {@code date - timestamp}, a NULL or a string minus a
+     *   date), which StarRocks has no type for.</li>
+     * </ul>
+     * The Spark version only changes the message wording and an untyped NULL operand (4.2 gives a TIMESTAMP NULL for
+     * {@code date + NULL} and an interval for {@code date - NULL}; 3.5 treats it as an INT).
+     */
+    public static Expr rewriteArithmetic(ArithmeticExpr node, Context ctx) {
+        if (node.getChildren().size() != 2) {
+            return null;
+        }
+        Expr left = node.getChild(0);
+        Expr right = node.getChild(1);
+        Type lt = left.getType();
+        Type rt = right.getType();
+        if (lt == null || rt == null || !(isDateOrTimestamp(lt) || isDateOrTimestamp(rt))) {
+            return null;
+        }
+        boolean v42 = ctx.semantics().isV42();
+        switch (node.getOp()) {
+            case ADD:
+                return rewriteDateAdd(node, left, right, v42, ctx);
+            case SUBTRACT:
+                return rewriteDateSubtract(node, left, right, v42, ctx);
+            case MULTIPLY:
+            case DIVIDE:
+            case MOD:
+            case INT_DIVIDE:
+                if (lt.isNull() || rt.isNull()) {
+                    return null;
+                }
+                throw binaryOperatorMismatch(node, lt, rt);
+            default:
+                return null;
+        }
+    }
+
+    private static boolean isDateOrTimestamp(Type type) {
+        return type.isDate() || type.isDatetime();
+    }
+
+    private static boolean isNarrowInteger(Type type) {
+        return type.isTinyint() || type.isSmallint() || type.isInt();
+    }
+
+    private static Expr rewriteDateAdd(ArithmeticExpr node, Expr left, Expr right, boolean v42, Context ctx) {
+        Type lt = left.getType();
+        Type rt = right.getType();
+        if (lt.isDate() || rt.isDate()) {
+            // date + n and n + date are date_add(date, n); anything else next to a date is the error of date_add
+            boolean swapped = !lt.isDate();
+            Expr date = swapped ? right : left;
+            Expr days = swapped ? left : right;
+            Type dt = days.getType();
+            if (dt.isNull()) {
+                if (v42) {
+                    // Spark 4.2: date + NULL is a TIMESTAMP NULL
+                    return typedNull(DateType.DATETIME, ctx);
+                }
+                return dateCall(node, true, swapped, date, castToInt(days, ctx), ctx);
+            }
+            if (!isNarrowInteger(dt)) {
+                throw dateFunctionMismatch("date_add", date, days, v42);
+            }
+            return dateCall(node, true, swapped, date, days, ctx);
+        }
+        // a timestamp and no date
+        Type other = lt.isDatetime() ? rt : lt;
+        if (lt.isDatetime() && rt.isDatetime()) {
+            throw new SemanticException("[DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve \"%s\" due to data "
+                    + "type mismatch: the binary operator requires the input type (\"NUMERIC\" or \"INTERVAL DAY TO "
+                    + "SECOND\" or \"INTERVAL YEAR TO MONTH\" or \"INTERVAL\"), not \"TIMESTAMP\".", sqlOf(node));
+        }
+        if (other.isNull() && v42) {
+            return typedNull(DateType.DATETIME, ctx);
+        }
+        throw binaryOperatorMismatch(node, lt, rt);
+    }
+
+    private static Expr rewriteDateSubtract(ArithmeticExpr node, Expr left, Expr right, boolean v42, Context ctx) {
+        Type lt = left.getType();
+        Type rt = right.getType();
+        if (isDateOrTimestamp(lt) && isDateOrTimestamp(rt)) {
+            throw intervalResult(node);
+        }
+        if (lt.isDate()) {
+            if (rt.isNull()) {
+                if (v42) {
+                    throw intervalResult(node);
+                }
+                return dateCall(node, false, false, left, castToInt(right, ctx), ctx);
+            }
+            if (!isNarrowInteger(rt)) {
+                throw dateFunctionMismatch("date_sub", left, right, v42);
+            }
+            return dateCall(node, false, false, left, right, ctx);
+        }
+        if (rt.isDate()) {
+            if (lt.isNull() || lt.isStringType()) {
+                // NULL - date and a string (cast to a date) - date are intervals
+                throw intervalResult(node);
+            }
+            throw parameterMismatch(node, 1, "\"DATE\"", left, lt, v42);
+        }
+        // a timestamp on one side and no date
+        if (lt.isDatetime()) {
+            if (rt.isNull()) {
+                throw intervalResult(node);
+            }
+            throw parameterMismatch(node, 2, "\"(TIMESTAMP OR TIMESTAMP WITHOUT TIME ZONE)\"", right, rt, v42);
+        }
+        if (lt.isNull()) {
+            throw intervalResult(node);
+        }
+        throw parameterMismatch(node, 1, "\"(TIMESTAMP OR TIMESTAMP WITHOUT TIME ZONE)\"", left, lt, v42);
+    }
+
+    /** date_add/date_sub of the dialect on analyzed operands; the node remembers it for the column name. */
+    private static Expr dateCall(ArithmeticExpr node, boolean add, boolean swapped, Expr date, Expr days,
+                                 Context ctx) {
+        Expr call = add ? SparkDateTimeFunctions.dateAdd(date, days) : SparkDateTimeFunctions.dateSub(date, days);
+        ctx.analyze(call.getChild(0));
+        ctx.analyze(call);
+        node.setDialectRewrite(add ? "date_add" : "date_sub", swapped);
+        return call;
+    }
+
+    private static Expr typedNull(Type type, Context ctx) {
+        Expr casted = cast(type, nul());
+        ctx.analyze(casted);
+        return casted;
+    }
+
+    private static String sqlOf(Expr expr) {
+        return ExprToSql.toSql(expr);
+    }
+
+    /** The type name as Spark prints it in a data type mismatch. */
+    private static String sparkTypeName(Type type) {
+        if (type.isNull()) {
+            return "VOID";
+        }
+        if (type.isDatetime()) {
+            return "TIMESTAMP";
+        }
+        if (type.isStringType()) {
+            return "STRING";
+        }
+        if (type.isLargeIntType()) {
+            return "DECIMAL(38,0)";
+        }
+        if (type.isDecimalV3()) {
+            return type.toSql().toUpperCase(Locale.ROOT).replace(" ", "");
+        }
+        if (type.isScalarType() && (type.isIntegerType() || type.isFloatingPointType() || type.isBoolean()
+                || type.isDate())) {
+            return type.getPrimitiveType().name();
+        }
+        return type.toSql().toUpperCase(Locale.ROOT);
+    }
+
+    private static final String[] ORDINALS = {"", "first", "second"};
+
+    /** The text before "requires the ..." in Spark 3.5 ("Parameter 2") and 4.2 ("The second parameter"). */
+    private static String parameterLabel(int position, boolean v42) {
+        return v42 ? "The " + ORDINALS[position] + " parameter" : "Parameter " + position;
+    }
+
+    /** {@code date_add(date, x)} where x is not an INT, SMALLINT or TINYINT: the error of date_add/date_sub. */
+    private static SemanticException dateFunctionMismatch(String function, Expr date, Expr other, boolean v42) {
+        Type type = other.getType();
+        // Spark casts a string to DOUBLE for the INT parameter, and says so
+        String typeName = type.isStringType() ? "DOUBLE" : sparkTypeName(type);
+        return new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"%s(%s, %s)\" due to "
+                + "data type mismatch: %s requires the (\"INT\" or \"SMALLINT\" or \"TINYINT\") type, however \"%s\" "
+                + "has the type \"%s\".", function, sqlOf(date), sqlOf(other), parameterLabel(2, v42), sqlOf(other),
+                typeName);
+    }
+
+    private static SemanticException parameterMismatch(ArithmeticExpr node, int position, String required, Expr operand,
+                                                       Type type, boolean v42) {
+        return new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"%s\" due to data "
+                + "type mismatch: %s requires the %s type, however \"%s\" has the type \"%s\".", sqlOf(node),
+                parameterLabel(position, v42), required, sqlOf(operand), sparkTypeName(type));
+    }
+
+    private static SemanticException binaryOperatorMismatch(ArithmeticExpr node, Type left, Type right) {
+        boolean sameFamily = isDateOrTimestamp(left) && left.isDate() == right.isDate()
+                && isDateOrTimestamp(right);
+        if (sameFamily) {
+            return new SemanticException("[DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve \"%s\" due to data "
+                    + "type mismatch: the binary operator requires the input type \"NUMERIC\", not \"%s\".",
+                    sqlOf(node), sparkTypeName(left));
+        }
+        return new SemanticException("[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"%s\" due to data "
+                + "type mismatch: the left and right operands of the binary operator have incompatible types "
+                + "(\"%s\" and \"%s\").", sqlOf(node), sparkTypeName(left), sparkTypeName(right));
+    }
+
+    private static SemanticException intervalResult(ArithmeticExpr node) {
+        return new SemanticException("Spark interval result is not supported yet: %s", sqlOf(node));
     }
 
     /** The backend function that renders a value of the type as Spark's string cast does, or null if they agree. */
@@ -281,10 +670,10 @@ public final class SparkFunctionRewriter {
     }
 
     /** The arguments of a spark_*_to_string call: the DOUBLE/FLOAT functions take the constant digit mode. */
-    private static List<Expr> sparkToStringArgs(String function, Expr source) {
+    private static List<Expr> sparkToStringArgs(String function, Expr source, Context ctx) {
         List<Expr> args = Lists.newArrayList(source);
         if (!FunctionSet.SPARK_BOOL_TO_STRING.equals(function)) {
-            args.add(new IntLiteral(SPARK_DIGIT_MODE, IntegerType.TINYINT));
+            args.add(new IntLiteral(ctx.semantics().digitMode().code(), IntegerType.TINYINT));
         }
         return args;
     }
@@ -299,7 +688,7 @@ public final class SparkFunctionRewriter {
         if (function == null) {
             return arg;
         }
-        FunctionCallExpr rendered = fn(function, sparkToStringArgs(function, arg));
+        FunctionCallExpr rendered = fn(function, sparkToStringArgs(function, arg, ctx));
         ctx.analyze(rendered);
         return rendered;
     }
@@ -324,7 +713,7 @@ public final class SparkFunctionRewriter {
             return false;
         }
         Type type = args.get(0).getType();
-        boolean legacy = ctx.session() == null || ctx.session().getSessionVariable().isSparkLegacySizeOfNull();
+        boolean legacy = ctx.semantics().sizeOfNull();
         if (type.isNull()) {
             if (legacy) {
                 return replace(node, "ifnull", Lists.newArrayList(args.get(0), lit(-1)));

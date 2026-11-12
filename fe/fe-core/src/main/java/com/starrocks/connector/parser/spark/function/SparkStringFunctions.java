@@ -15,10 +15,12 @@
 package com.starrocks.connector.parser.spark.function;
 
 import com.starrocks.catalog.FunctionSet;
+import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.Call;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.BinaryType;
+import com.starrocks.sql.ast.expression.BoolLiteral;
 import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.IntLiteral;
@@ -384,7 +386,12 @@ final class SparkStringFunctions {
                 return fn("split", c.arg(0), c.arg(1));
             }
             if (hasLimit) {
-                return fn("regexp_split", c.arg(0), c.arg(1), new IntLiteral(limit, IntegerType.INT));
+                // an empty regex with a limit differs between the versions (Spark 3.5 returns the first limit
+                // characters, Spark 4.2 the first limit - 1 characters and the rest), so the choice is the constant
+                // legacy_truncate; it is fixed here, from the snapshot of the statement being parsed
+                boolean legacyTruncate = !SparkSemantics.current().isV42();
+                return fn(FunctionSet.SPARK_SPLIT, c.arg(0), c.arg(1), new IntLiteral(limit, IntegerType.INT),
+                        new BoolLiteral(legacyTruncate));
             }
             return fn("regexp_split", c.arg(0), c.arg(1));
         });

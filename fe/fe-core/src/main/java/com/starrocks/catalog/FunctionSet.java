@@ -421,7 +421,7 @@ public class FunctionSet {
     public static final String SPARK_UPPER = "spark_upper";
     public static final String SPARK_LOWER = "spark_lower";
     // Spark's string cast of BOOLEAN (true/false) and of DOUBLE/FLOAT (Java Double/Float.toString) (N-I7, N-I8);
-    // the DOUBLE/FLOAT functions take a constant TINYINT digit mode, see SparkFunctionRewriter.SPARK_DIGIT_MODE.
+    // the DOUBLE/FLOAT functions take a constant TINYINT digit mode, see SparkSemantics.DigitMode.
     public static final String SPARK_BOOL_TO_STRING = "spark_bool_to_string";
     public static final String SPARK_DOUBLE_TO_STRING = "spark_double_to_string";
     public static final String SPARK_FLOAT_TO_STRING = "spark_float_to_string";
@@ -430,6 +430,20 @@ public class FunctionSet {
     public static final String SPARK_DECIMAL_TO_SMALLINT = "spark_decimal_to_smallint";
     public static final String SPARK_DECIMAL_TO_INT = "spark_decimal_to_int";
     public static final String SPARK_DECIMAL_TO_BIGINT = "spark_decimal_to_bigint";
+    // Spark's integer cast of a timestamp: the epoch seconds of the wall clock in the session time zone, floored. The
+    // second argument is the constant nullOnOverflow flag: false wraps to the low bits (Spark 3.5), true returns
+    // NULL when the seconds do not fit the type (Spark 4.2).
+    public static final String SPARK_TIMESTAMP_TO_TINYINT = "spark_timestamp_to_tinyint";
+    public static final String SPARK_TIMESTAMP_TO_SMALLINT = "spark_timestamp_to_smallint";
+    public static final String SPARK_TIMESTAMP_TO_INT = "spark_timestamp_to_int";
+    public static final String SPARK_TIMESTAMP_TO_BIGINT = "spark_timestamp_to_bigint";
+    // Spark's split(str, regex, limit) with a positive limit; the last argument is the constant legacyTruncate flag:
+    // true for Spark 3.5, false for Spark 4.2 (they differ for an empty regex)
+    public static final String SPARK_SPLIT = "spark_split";
+    // shiftleft/shiftright/shiftrightunsigned: Java << >> >>> on an INT or a BIGINT value with an INT amount.
+    public static final String SPARK_SHIFT_LEFT = "spark_shift_left";
+    public static final String SPARK_SHIFT_RIGHT = "spark_shift_right";
+    public static final String SPARK_SHIFT_RIGHT_UNSIGNED = "spark_shift_right_unsigned";
     public static final String ARRAY_CONCAT = "array_concat";
     public static final String ARRAY_DIFFERENCE = "array_difference";
     public static final String ARRAY_INTERSECT = "array_intersect";
@@ -1349,6 +1363,8 @@ public class FunctionSet {
         addBuiltin(AggregateFunction.createBuiltin(SPARK_COLLECT_SET,
                 Lists.newArrayList(AnyElementType.ANY_ELEMENT), AnyArrayType.ANY_ARRAY, AnyStructType.ANY_STRUCT, true,
                 true, true, true));
+        // spark_collect_set(value, dedup_nan) needs no second signature: the registered one has varargs, and
+        // FunctionAnalyzer fixes the argument types of the call (see SparkFunctionRewriter#rewriteCollectSet).
 
         // Spark avg(DECIMAL) returns DECIMAL(min(p + 4, 38), min(s + 4, 38)). The DECIMAL32/64/128
         // argument types are wildcard signatures; DecimalV3FunctionAnalyzer's spark_avg branch fixes

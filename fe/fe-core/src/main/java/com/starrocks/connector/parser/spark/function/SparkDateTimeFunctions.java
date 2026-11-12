@@ -227,10 +227,23 @@ final class SparkDateTimeFunctions {
         });
     }
 
+    /**
+     * Spark's date_add(date, days) as a StarRocks expression; also what {@code date + n} becomes once the analysis
+     * knows an operand is a DATE (SparkFunctionRewriter#rewriteArithmetic).
+     */
+    static Expr dateAdd(Expr date, Expr days) {
+        return cast(DateType.DATE, fn("days_add", date, days));
+    }
+
+    /** Spark's date_sub(date, days), see {@link #dateAdd}. */
+    static Expr dateSub(Expr date, Expr days) {
+        return cast(DateType.DATE, fn("days_sub", date, days));
+    }
+
     private static void registerArithmetic() {
         // trap 3: date_add/date_sub/add_months return a DATE in Spark and a DATETIME in StarRocks
-        register("date_add", c -> c.size() == 2 ? cast(DateType.DATE, fn("days_add", c.arg(0), c.arg(1))) : null);
-        register("date_sub", c -> c.size() == 2 ? cast(DateType.DATE, fn("days_sub", c.arg(0), c.arg(1))) : null);
+        register("date_add", c -> c.size() == 2 ? dateAdd(c.arg(0), c.arg(1)) : null);
+        register("date_sub", c -> c.size() == 2 ? dateSub(c.arg(0), c.arg(1)) : null);
         register("add_months", c -> c.size() == 2
                 ? cast(DateType.DATE, fn("add_months", c.arg(0), c.arg(1))) : null);
         for (String name : new String[] {"dateadd", "timestampadd"}) {

@@ -38,6 +38,10 @@ public class SelectListItem implements ParseNode {
     // the result-set column name computed by a non-MySQL dialect parser, null when the dialect has no opinion
     private final String outputName;
 
+    // the rendered operands of a top level + or - (left, right) as the dialect would name them in a function call;
+    // set by the Spark dialect parser, used when the analysis turns the operator into date_add/date_sub
+    private String[] outputNameOperands;
+
     public SelectListItem(Expr expr, String alias) {
         this(expr, alias, NodePosition.ZERO);
     }
@@ -81,6 +85,7 @@ public class SelectListItem implements ParseNode {
         isStar = other.isStar;
         alias = other.alias;
         outputName = other.outputName;
+        outputNameOperands = other.outputNameOperands;
         this.excludedColumns = new ArrayList<>(other.excludedColumns);
     }
 
@@ -116,6 +121,14 @@ public class SelectListItem implements ParseNode {
 
     public String getOutputName() {
         return outputName;
+    }
+
+    public String[] getOutputNameOperands() {
+        return outputNameOperands;
+    }
+
+    public void setOutputNameOperands(String[] outputNameOperands) {
+        this.outputNameOperands = outputNameOperands;
     }
 
     public void setAlias(String alias) {

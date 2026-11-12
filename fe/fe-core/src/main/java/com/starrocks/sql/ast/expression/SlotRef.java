@@ -66,6 +66,15 @@ public class SlotRef extends Expr {
 
     private QualifiedName qualifiedName;
 
+    // Spark dialect: current_user, user, current_date, current_timestamp (and session_user, current_time in Spark 4.2)
+    // written without parentheses are a column when the query has a column of that name and the function otherwise.
+    // The parser cannot tell, so it builds a column reference that carries the expression to use when the column
+    // cannot be resolved (an unanalyzed expression, cloned when it is used) and the result column name of that
+    // expression; both null for every other column reference. See ExpressionAnalyzer#sparkFallback. Not part of
+    // equals().
+    private Expr sparkFallback;
+    private String sparkFallbackName;
+
     // results of analysis
     protected SlotDescriptor desc;
 
@@ -157,6 +166,8 @@ public class SlotRef extends Expr {
         desc = other.desc;
         qualifiedName = other.qualifiedName;
         usedStructFieldPos = other.usedStructFieldPos;
+        sparkFallback = other.sparkFallback;
+        sparkFallbackName = other.sparkFallbackName;
     }
 
     public SlotRef(String label, SlotDescriptor desc) {
@@ -213,6 +224,21 @@ public class SlotRef extends Expr {
         type = tmpType;
         // col name like a.b.c
         colName = colStr.toString();
+    }
+
+    /** The expression this reference stands for when no column has its name, null for a plain column. */
+    public Expr getSparkFallback() {
+        return sparkFallback;
+    }
+
+    /** The result column name of the fallback expression, as Spark names it, e.g. current_date(). */
+    public String getSparkFallbackName() {
+        return sparkFallbackName;
+    }
+
+    public void setSparkFallback(Expr fallback, String resultName) {
+        this.sparkFallback = fallback;
+        this.sparkFallbackName = resultName;
     }
 
     @Override

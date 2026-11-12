@@ -1297,8 +1297,11 @@ public class FunctionAnalyzer {
             }
         }
         ArrayList<Type> structTypes = new ArrayList<>(argsTypes.length);
-        for (Type t : argsTypes) {
-            structTypes.add(new ArrayType(t));
+        // spark_collect_set(value, dedup_nan) collects the value only: the flag is a constant of the function, so the
+        // state keeps the layout of the one argument form
+        int collected = fnName.equals(FunctionSet.SPARK_COLLECT_SET) ? 1 : argsTypes.length;
+        for (int i = 0; i < collected; ++i) {
+            structTypes.add(new ArrayType(argsTypes[i]));
         }
         return Pair.create(argsTypes, new StructType(structTypes));
     }

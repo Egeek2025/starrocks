@@ -16,6 +16,7 @@ package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.collect.Lists;
 import com.starrocks.catalog.FunctionSet;
+import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.Call;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.ArrayExpr;
@@ -75,9 +76,6 @@ final class SparkMathAggFunctions {
         alias("any", "bool_or");
         alias("some", "bool_or");
         alias("approx_percentile", "percentile_approx");
-        alias("shiftleft", "bit_shift_left");
-        alias("shiftright", "bit_shift_right");
-        alias("shiftrightunsigned", "bit_shift_right_logical");
         alias("try_mod", "mod");
         alias("array_size", "array_length");
     }
@@ -112,6 +110,14 @@ final class SparkMathAggFunctions {
     }
 
     private static void registerMath() {
+        // shiftleft/shiftright/shiftrightunsigned (and the <<, >>, >>> operators of Spark 4.2, which the parser
+        // builds as these calls): Java shifts on an INT or a BIGINT value and an INT amount, the result has the type
+        // of the value. The operand types are known at analysis time only, SparkFunctionRewriter turns the call into
+        // spark_shift_*. The StarRocks bit_shift_* functions differ (BIGINT amount, a TINYINT stays a TINYINT, no
+        // modulo of the amount), which is the 124 that bit_shift_right_logical(-8, 1) returned for a TINYINT.
+        for (String name : new String[] {"shiftleft", "shiftright", "shiftrightunsigned"}) {
+            register(name, c -> c.size() == 2 ? SparkExprs.sparkFn(name, c.args(), c.pos()) : null);
+        }
         // sign(NaN) is NaN in Spark and 0 in StarRocks; the result is DOUBLE in both (StarRocks returns FLOAT)
         register("signum", c -> c.size() == 1 ? fn("spark_sign", c.arg(0)) : null);
         register("sign", c -> c.size() == 1 ? fn("spark_sign", c.arg(0)) : null);
@@ -310,7 +316,12 @@ final class SparkMathAggFunctions {
      * input, no array_remove pass and no coalesce around the result.
      */
     private static Expr collectResult(Call c, Expr value, boolean distinct) {
-        return fn(distinct ? "spark_collect_set" : "spark_collect_list", value);
+        if (distinct) {
+            // marked as a Spark call: the analyzer adds the NaN handling of the version (dedup_nan) for DOUBLE and
+            // FLOAT, see SparkFunctionRewriter#rewriteCollectSet
+            return SparkExprs.sparkFn(FunctionSet.SPARK_COLLECT_SET, Lists.newArrayList(value), c.pos());
+        }
+        return fn("spark_collect_list", value);
     }
 
     private static void registerRuntimeConcepts() {
@@ -332,7 +343,7 @@ final class SparkMathAggFunctions {
         // call and would otherwise fail to resolve. Use the same information functions as the keyword form so
         // that both spellings agree. A call with an argument is left as written, so the resolver reports it
         // instead of silently resolving it as the zero argument information function. session_user is not a
-        // Spark 3.5.2 function (it fails as an unresolved routine), so it is deliberately not registered.
+        // Spark 3.5.2 function (it fails as an unresolved routine), so it is registered for Spark 4.2 only, below.
         // Spark returns the bare user name ("app"), the StarRocks USER/CURRENT_USER the MySQL form
         // 'user'@'host', which a row filter such as current_user() = 'alice' never matches (N-I2 of the second
         // 2026-11-11 review): both names run SPARK_CURRENT_USER, folded at analysis to the user the statement
@@ -340,6 +351,12 @@ final class SparkMathAggFunctions {
         register("user", c -> c.size() == 0
                 ? new InformationFunction(FunctionSet.SPARK_CURRENT_USER.toUpperCase(), c.pos()) : null);
         register("current_user", c -> c.size() == 0
+                ? new InformationFunction(FunctionSet.SPARK_CURRENT_USER.toUpperCase(), c.pos()) : null);
+        // session_user() is a Spark 4.0 function, the same CurrentUser expression as current_user(); Spark 3.5 has no
+        // such function, so the call stays unregistered there and fails as an unresolved routine. The callback runs
+        // at parse time, so the snapshot of the statement being parsed decides. The unparenthesized form is a column
+        // when the query has one of that name, see SparkExprBuilder#visitColumnReference.
+        register("session_user", c -> c.size() == 0 && SparkSemantics.current().isV42()
                 ? new InformationFunction(FunctionSet.SPARK_CURRENT_USER.toUpperCase(), c.pos()) : null);
     }
 }

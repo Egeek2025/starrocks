@@ -186,9 +186,10 @@ public class SparkCommandMiscTest extends SparkTestBase {
         // the spark_* variables exist with the documented defaults
         SessionVariable sv = new SessionVariable();
         Assertions.assertEquals("3.5", sv.getSparkVersion());
-        Assertions.assertFalse(sv.isSparkAnsiEnabled());
+        Assertions.assertEquals("default", sv.getSparkAnsiEnabledRaw());
+        Assertions.assertEquals("default", sv.getSparkTimeParserPolicy());
         Assertions.assertFalse(sv.isSparkCaseSensitive());
-        Assertions.assertTrue(sv.isSparkLegacySizeOfNull());
+        Assertions.assertTrue(sv.getSparkLegacySizeOfNullRaw());
         Assertions.assertEquals("default_catalog", sv.getSparkDefaultCatalog());
         Assertions.assertEquals("static", sv.getSparkPartitionOverwriteMode());
         Assertions.assertFalse(sv.isSparkStrictConf());

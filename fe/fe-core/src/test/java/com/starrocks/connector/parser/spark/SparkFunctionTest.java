@@ -50,7 +50,7 @@ public class SparkFunctionTest extends SparkTestBase {
         // trap 12: a start position of 0 is the first character in Spark
         assertPlanContains("select substring(ta, 0, 2) from tall", "substring", ", 1, 2)");
         // trap 10: the delimiter of split is a regular expression, the limit keeps the first parts
-        assertPlanContains("select split(ta, ',', 2) from tall", "regexp_split");
+        assertPlanContains("select split(ta, ',', 2) from tall", "spark_split");
         assertPlanContains("select split(ta, ',') from tall", "split");
         assertPlanContains("select regexp_extract(ta, 'a(b)', 1) from tall", "regexp_extract");
         assertPlanContains("select regexp_replace(ta, 'a(b)', '$1') from tall", "regexp_replace");
