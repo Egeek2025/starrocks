@@ -17,6 +17,7 @@ package com.starrocks.connector.parser.spark;
 import com.google.common.collect.Lists;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.util.DateUtils;
+import com.starrocks.connector.parser.spark.function.SparkExprs;
 import com.starrocks.connector.parser.spark.function.SparkFunctionCallTranslator;
 import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
 import com.starrocks.sql.analyzer.SemanticException;
@@ -44,6 +45,7 @@ import com.starrocks.sql.ast.expression.DateLiteral;
 import com.starrocks.sql.ast.expression.DecimalLiteral;
 import com.starrocks.sql.ast.expression.ExistsPredicate;
 import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.ExprToSql;
 import com.starrocks.sql.ast.expression.FloatLiteral;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.FunctionParams;
@@ -103,6 +105,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static com.starrocks.connector.parser.spark.SparkAstBuilder.unsupported;
 import static com.starrocks.connector.parser.spark.SparkParserUtils.pos;
@@ -134,22 +137,22 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
     private final SparkAstBuilder root;
     private final SparkFunctionCallTranslator functionTranslator;
     // Spark folds a constant string cast to an integer at parse time, and in ANSI mode an invalid or
-    // out-of-range literal is an error instead of NULL.
-    private final boolean ansiEnabled;
+    // out-of-range literal is an error instead of NULL. The snapshot is the one of the statement being parsed.
+    private final SparkSemantics semantics;
 
     public SparkExprBuilder(SparkAstBuilder root) {
         this(root, SparkFunctionCallTranslator.INSTANCE);
     }
 
     public SparkExprBuilder(SparkAstBuilder root, SparkFunctionCallTranslator functionTranslator) {
-        this(root, functionTranslator, false);
+        this(root, functionTranslator, SparkSemantics.defaults());
     }
 
     public SparkExprBuilder(SparkAstBuilder root, SparkFunctionCallTranslator functionTranslator,
-                            boolean ansiEnabled) {
+                            SparkSemantics semantics) {
         this.root = root;
         this.functionTranslator = functionTranslator;
-        this.ansiEnabled = ansiEnabled;
+        this.semantics = semantics;
     }
 
     private Expr expr(ParseTree tree) {
@@ -193,6 +196,9 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         }
         NodePosition pos = pos(ctx);
         boolean not = predicate.NOT() != null;
+        if (not) {
+            rejectInfixBang(predicate.NOT());
+        }
         switch (predicate.kind.getType()) {
             case SparkSqlBaseLexer.BETWEEN:
                 return new BetweenPredicate(value, expr(predicate.lower), expr(predicate.upper), not, pos);
@@ -224,6 +230,25 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
                         pos);
             default:
                 throw unsupported(predicate);
+        }
+    }
+
+    // The text of Spark 4.2.0 for the discontinued infix '!' (SYNTAX_DISCONTINUED.BANG_EQUALS_NOT).
+    private static final String BANG_EQUALS_NOT = "[SYNTAX_DISCONTINUED.BANG_EQUALS_NOT] Support of the clause or "
+            + "keyword: ! has been discontinued in this context. The '!' keyword is only supported as an alias for "
+            + "the prefix operator 'NOT'. Use the 'NOT' keyword instead for infix clauses such as `NOT LIKE`, "
+            + "`NOT IN`, `NOT BETWEEN`, etc. To re-enable the '!' keyword, set \"spark.sql.legacy.bangEqualsNot\" "
+            + "to \"true\". SQLSTATE: 42601";
+
+    /**
+     * The 3.5 grammar reads '!' as another spelling of NOT, so {@code a ! in (...)} parses. Spark 4.2 keeps '!' as the
+     * prefix operator only and refuses it in the infix forms BETWEEN, IN, LIKE, ILIKE, RLIKE, IS NULL, IS TRUE /
+     * FALSE / UNKNOWN and IS DISTINCT FROM. The prefix form is {@code visitLogicalNot} and is not affected. The error
+     * is a SemanticException, which the dialect does not hand over to the StarRocks parser.
+     */
+    private static void rejectInfixBang(TerminalNode not) {
+        if ("!".equals(not.getSymbol().getText()) && SparkSemantics.current().isV42()) {
+            throw new SemanticException(BANG_EQUALS_NOT, pos(not.getSymbol()));
         }
     }
 
@@ -310,7 +335,8 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         NodePosition pos = pos(ctx);
         switch (ctx.operator.getType()) {
             case SparkSqlBaseLexer.MINUS:
-                return new ArithmeticExpr(ArithmeticExpr.Operator.MULTIPLY, new IntLiteral(-1), child, pos);
+                return sparkArithmetic(
+                        new ArithmeticExpr(ArithmeticExpr.Operator.MULTIPLY, new IntLiteral(-1), child, pos));
             case SparkSqlBaseLexer.PLUS:
                 return child;
             default:
@@ -362,7 +388,67 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             default:
                 throw unsupported(ctx);
         }
-        return new ArithmeticExpr(op, left, right, pos);
+        return sparkArithmetic(new ArithmeticExpr(op, left, right, pos));
+    }
+
+    /**
+     * Marks the arithmetic operators whose meaning depends on the operand types in Spark: {@code date + 7} is
+     * {@code date_add}, {@code date - date} is an interval, and a DATE or TIMESTAMP in {@code *}, {@code /},
+     * {@code %}, {@code div} is an error, where StarRocks computes with the number the date converts to. The
+     * analyzer, which knows the types, rewrites or rejects them (SparkFunctionRewriter#rewriteArithmetic); the
+     * mark carries the Spark semantics of the statement. The bit operators are left alone.
+     */
+    private static ArithmeticExpr sparkArithmetic(ArithmeticExpr arithmetic) {
+        switch (arithmetic.getOp()) {
+            case ADD:
+            case SUBTRACT:
+            case MULTIPLY:
+            case DIVIDE:
+            case MOD:
+            case INT_DIVIDE:
+                arithmetic.setDialectContext(SparkSemantics.current());
+                break;
+            default:
+                break;
+        }
+        return arithmetic;
+    }
+
+    /**
+     * {@code a << b}, {@code a >> b}, {@code a >>> b} (Spark 4.2): the calls shiftleft, shiftright and
+     * shiftrightunsigned, which go through the function translator like the functions written out. Under Spark 3.5
+     * the operators do not exist; the parse succeeds here only because the grammar knows the tokens, and the error is
+     * the one Spark 3.5 gives for the first character of the operator.
+     */
+    @Override
+    public ParseNode visitShiftExpression(SparkSqlBaseParser.ShiftExpressionContext ctx) {
+        Token operator = ctx.shiftOperator().getStart();
+        if (!SparkSemantics.current().isV42()) {
+            throw syntaxErrorOfSpark35(operator);
+        }
+        String function;
+        switch (operator.getType()) {
+            case SparkSqlBaseLexer.SHIFT_LEFT:
+                function = "shiftleft";
+                break;
+            case SparkSqlBaseLexer.SHIFT_RIGHT:
+                function = "shiftright";
+                break;
+            default:
+                function = "shiftrightunsigned";
+                break;
+        }
+        return functionTranslator.translate(new FunctionCallExpr(function,
+                Lists.newArrayList(expr(ctx.left), expr(ctx.right)), pos(ctx)));
+    }
+
+    /**
+     * What Spark 3.5.2 reports for syntax that only exists since 4.2: the first character of the token. It is a
+     * SemanticException because no other parser could read the statement, so a downgrade would only bury the message.
+     */
+    private static SemanticException syntaxErrorOfSpark35(Token token) {
+        return new SemanticException("[PARSE_SYNTAX_ERROR] Syntax error at or near '" + token.getText().charAt(0)
+                + "'", pos(token));
     }
 
     @Override
@@ -615,7 +701,18 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
 
     @Override
     public ParseNode visitColumnReference(SparkSqlBaseParser.ColumnReferenceContext ctx) {
-        String name = SparkParserUtils.identifier(ctx.identifier());
+        String word = SparkParserUtils.identifier(ctx.identifier());
+        SlotRef literalFunction = literalFunctionOrColumn(word, pos(ctx));
+        if (literalFunction != null) {
+            return literalFunction;
+        }
+        String name = word;
+        if (ctx.identifier().getStart().getType() != SparkSqlBaseLexer.BACKQUOTED_IDENTIFIER
+                && Spark42UnsupportedSyntax.isCurrentLike42(name) && SparkSemantics.current().isV42()) {
+            // CURRENT_PATH is an expression of its own in Spark 4.2, not a column (CURRENT_TIME is column first, see
+            // literalFunctionOrColumn)
+            throw Spark42UnsupportedSyntax.unsupported(name.toUpperCase(Locale.ROOT));
+        }
         return new SlotRef(QualifiedName.of(List.of(name), pos(ctx)));
     }
 
@@ -658,20 +755,64 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
 
     @Override
     public ParseNode visitCurrentLike(SparkSqlBaseParser.CurrentLikeContext ctx) {
-        NodePosition pos = pos(ctx);
-        switch (ctx.name.getType()) {
-            case SparkSqlBaseLexer.CURRENT_DATE:
-                return functionTranslator.translate(new FunctionCallExpr("current_date", new ArrayList<>(), pos));
-            case SparkSqlBaseLexer.CURRENT_TIMESTAMP:
-                return functionTranslator.translate(
+        // CURRENT_DATE, CURRENT_TIMESTAMP, CURRENT_USER and USER, without parentheses: a column when the query has
+        // one of that name and the function otherwise (Spark builds an unresolved attribute and falls back to the
+        // function), which only the analyzer can tell, see literalFunctionOrColumn
+        return literalFunctionOrColumn(ctx.name.getText(), pos(ctx));
+    }
+
+    /**
+     * An unparenthesized {@code current_date}, {@code current_timestamp}, {@code current_user}, {@code user} and, in
+     * Spark 4.2, {@code session_user} and {@code current_time}: the column reference of that name, carrying the
+     * expression the analyzer puts in its place when the query has no such column (Spark's
+     * LiteralFunctionResolution, identical in 3.5.2 and 4.2.0, also for a quoted name; the parenthesized form is
+     * always the function). The fallback is what the parenthesized form translates to, so the analyzed query is the
+     * one of the function form.
+     *
+     * <p>CURRENT_USER and USER are the Spark variant of the user function, which returns the bare user name, while
+     * the StarRocks USER and CURRENT_USER return the MySQL form 'user'@'host' (N-I2 of the second 2026-11-11 review).
+     * Spark 4.2 returns a TIME(6) for current_time, which the dialect does not have.
+     *
+     * @return null if the word is none of these in the Spark version of the statement
+     */
+    private SlotRef literalFunctionOrColumn(String word, NodePosition pos) {
+        Expr fallback;
+        String resultName;
+        switch (word.toLowerCase(Locale.ROOT)) {
+            case "current_date":
+                fallback = functionTranslator.translate(new FunctionCallExpr("current_date", new ArrayList<>(), pos));
+                resultName = "current_date()";
+                break;
+            case "current_timestamp":
+                fallback = functionTranslator.translate(
                         new FunctionCallExpr("current_timestamp", new ArrayList<>(), pos));
-            case SparkSqlBaseLexer.CURRENT_USER:
+                resultName = "current_timestamp()";
+                break;
+            case "current_user":
+            case "user":
+                fallback = new InformationFunction(FunctionSet.SPARK_CURRENT_USER.toUpperCase(), pos);
+                resultName = "current_user()";
+                break;
+            case "session_user":
+                if (!semantics.isV42()) {
+                    return null;
+                }
+                fallback = new InformationFunction(FunctionSet.SPARK_CURRENT_USER.toUpperCase(), pos);
+                resultName = "current_user()";
+                break;
+            case "current_time":
+                if (!semantics.isV42()) {
+                    return null;
+                }
+                fallback = SparkExprs.unsupported("", Spark42UnsupportedSyntax.PREFIX + "CURRENT_TIME", pos);
+                resultName = "current_time(6)";
+                break;
             default:
-                // CURRENT_USER and USER: Spark returns the bare user name, while the StarRocks USER and
-                // CURRENT_USER information functions return the MySQL form 'user'@'host' (N-I2 of the second
-                // 2026-11-11 review), so both run the Spark variant
-                return new InformationFunction(FunctionSet.SPARK_CURRENT_USER.toUpperCase(), pos);
+                return null;
         }
+        SlotRef slot = new SlotRef(QualifiedName.of(List.of(word), pos));
+        slot.setSparkFallback(fallback, resultName);
+        return slot;
     }
 
     @Override
@@ -696,23 +837,41 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
 
     @Override
     public ParseNode visitCast(SparkSqlBaseParser.CastContext ctx) {
-        Type targetType = toType(ctx.dataType());
-        Expr value = expr(ctx.expression());
-        boolean tryCast = ctx.name.getType() == SparkSqlBaseLexer.TRY_CAST;
+        return castOf(ctx, toType(ctx.dataType()), expr(ctx.expression()),
+                ctx.name.getType() == SparkSqlBaseLexer.TRY_CAST);
+    }
+
+    /**
+     * {@code value::type} (Spark 4.2) is {@code CAST(value AS type)}, built by the same path as CAST (never TRY_CAST).
+     * Under Spark 3.5 the token does not exist, see {@link #visitShiftExpression}.
+     */
+    @Override
+    public ParseNode visitCastByColon(SparkSqlBaseParser.CastByColonContext ctx) {
+        if (!SparkSemantics.current().isV42()) {
+            throw syntaxErrorOfSpark35(ctx.DOUBLE_COLON().getSymbol());
+        }
+        return castOf(ctx, toType(ctx.dataType()), expr(ctx.primaryExpression()), false);
+    }
+
+    private ParseNode castOf(ParserRuleContext ctx, Type targetType, Expr value, boolean tryCast) {
         if (value instanceof StringLiteral && isSparkStringParsedIntegral(targetType.getPrimitiveType())) {
             // TRY_CAST always parses the strict integer form, while CAST parses the lenient form in non ANSI mode
             // and the strict form in ANSI mode; a parse failure is an error only for CAST in ANSI mode.
+            boolean ansiEnabled = semantics.ansi();
             return foldStringCast(((StringLiteral) value).getValue(), targetType, ansiEnabled || tryCast,
                     ansiEnabled && !tryCast, pos(ctx));
         }
-        // A DECIMAL literal is marked as well: CAST(12345678901.9 AS INT) wraps in Spark like a DECIMAL column (N-S4)
-        boolean markedSource = !(value instanceof LiteralExpr) || value instanceof DecimalLiteral;
+        // A DECIMAL literal is marked as well: CAST(12345678901.9 AS INT) wraps in Spark like a DECIMAL column (N-S4).
+        // So is a DATE or TIMESTAMP literal: the integer of a timestamp is its epoch seconds and the one of a date
+        // is NULL, like for a column, which is decided by SparkFunctionRewriter once the type is known.
+        boolean markedSource = !(value instanceof LiteralExpr) || value instanceof DecimalLiteral
+                || value instanceof DateLiteral;
         if (!tryCast && markedSource && isSparkStringParsedIntegral(targetType.getPrimitiveType())) {
             // A non-constant source needs the Spark parser at runtime: the source type is not known until analysis,
             // so the call is only marked here and rewritten by SparkFunctionRewriter once the types are known.
             String marker = castSourceMarker(targetType.getPrimitiveType());
             FunctionCallExpr source = new FunctionCallExpr(marker, Lists.newArrayList(value), pos(ctx));
-            source.setSparkDialect(true);
+            source.setSparkSemantics(SparkSemantics.current());
             return new CastExpr(new TypeDef(targetType), source, pos(ctx));
         }
         CastExpr cast = new CastExpr(new TypeDef(targetType), value, pos(ctx));
@@ -722,7 +881,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             // marker that SparkFunctionRewriter turns into the Spark backend function or into an identity coalesce.
             FunctionCallExpr marker = new FunctionCallExpr(SparkFunctionRewriter.CAST_STRING_SOURCE_MARKER,
                     Lists.newArrayList(cast), pos(ctx));
-            marker.setSparkDialect(true);
+            marker.setSparkSemantics(SparkSemantics.current());
             return marker;
         }
         return cast;
@@ -869,7 +1028,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         }
         FunctionCallExpr call = new FunctionCallExpr(FunctionSet.NAMED_STRUCT, args, pos(ctx));
         // the analyzer reports the duplicate field name of a Spark struct with the Spark specific message
-        call.setSparkDialect(true);
+        call.setSparkSemantics(SparkSemantics.current());
         return call;
     }
 
@@ -930,6 +1089,55 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
 
     // ---------------------------------------------- functions --------------------------------------------------
 
+    /**
+     * The BIGINT constant 0. It is a CAST of a literal on purpose: an integer literal in ORDER BY is a position in
+     * StarRocks, while Spark orders by the value.
+     */
+    private static Expr groupingIdOfNoColumn() {
+        return new CastExpr(new TypeDef(IntegerType.BIGINT), new IntLiteral(0));
+    }
+
+    /**
+     * grouping(col...) and grouping_id(col...). Two things depend on the GROUP BY of the enclosing query
+     * specification, see {@link SparkAstBuilder.AggregationScope}:
+     * <ul>
+     *   <li>{@code grouping_id()} without arguments is the grouping_id of all GROUP BY columns, in both Spark
+     *   versions; the columns are built again from the GROUP BY clause, and with no column at all it is the
+     *   constant 0.</li>
+     *   <li>Under Spark 4.2 {@code GROUP BY GROUPING SETS (())} is a global aggregate whose grouping_id is the
+     *   constant 0 (BIGINT); with columns, grouping and grouping_id are errors, as no GROUP BY column exists.</li>
+     * </ul>
+     */
+    private Expr groupingCall(String name, List<Expr> args, NodePosition pos) {
+        SparkAstBuilder.AggregationScope scope = root.aggregationScope();
+        if (scope == null || scope.clause() == null) {
+            return new GroupingFunctionCallExpr(name, args, pos);
+        }
+        boolean groupingId = name.equals("grouping_id");
+        if (scope.isGlobalAggregate()) {
+            if (groupingId && args.isEmpty()) {
+                return groupingIdOfNoColumn();
+            }
+            if (!args.isEmpty()) {
+                String columns = args.stream().map(ExprToSql::toSql).collect(Collectors.joining(", "));
+                throw new SemanticException(groupingId
+                        ? "[GROUPING_ID_COLUMN_MISMATCH] Columns of grouping_id (" + columns
+                        + ") does not match grouping columns (). SQLSTATE: 42803"
+                        : "[GROUPING_COLUMN_MISMATCH] Column of grouping (" + columns
+                        + ") can't be found in grouping columns . SQLSTATE: 42803", pos);
+            }
+        }
+        if (groupingId && args.isEmpty() && SparkGroupingClauses.hasGroupingAnalytics(scope.clause())) {
+            List<SparkSqlBaseParser.ExpressionContext> columns = SparkGroupingClauses.groupingColumns(scope.clause());
+            if (columns.isEmpty()) {
+                // GROUPING SETS ((), ...): no column, so the grouping_id of no columns
+                return groupingIdOfNoColumn();
+            }
+            args = exprs(columns);
+        }
+        return new GroupingFunctionCallExpr(name, args, pos);
+    }
+
     @Override
     public ParseNode visitFunctionCall(SparkSqlBaseParser.FunctionCallContext ctx) {
         String name = functionName(ctx.functionName());
@@ -970,7 +1178,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         }
 
         if (ctx.windowSpec() == null && (name.equals("grouping") || name.equals("grouping_id"))) {
-            return new GroupingFunctionCallExpr(name, args, pos);
+            return groupingCall(name, args, pos);
         }
 
         FunctionCallExpr call;
@@ -1115,11 +1323,32 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
 
     @Override
     public ParseNode visitStringLiteral(SparkSqlBaseParser.StringLiteralContext ctx) {
+        // SPARK-52545: in Spark 4.2, '' inside a quoted string is an escaped quote, while 3.5 reads it as two
+        // adjacent literals. The lexer stops a literal at the first quote, so a doubled quote shows up as two
+        // contiguous parts of the same quote kind; each part is unescaped on its own and the seam gets one quote.
         StringBuilder value = new StringBuilder();
-        for (SparkSqlBaseParser.StringLitContext part : ctx.stringLit()) {
-            value.append(SparkParserUtils.stringLit(part));
+        List<SparkSqlBaseParser.StringLitContext> parts = ctx.stringLit();
+        for (int i = 0; i < parts.size(); i++) {
+            if (i > 0 && SparkSemantics.current().isV42()) {
+                Token previous = parts.get(i - 1).getStop();
+                Token current = parts.get(i).getStart();
+                boolean sameKind = previous.getType() == current.getType();
+                boolean contiguous = previous.getStopIndex() + 1 == current.getStartIndex();
+                // a raw literal (R'...') starts with R and never takes an escaped quote; Spark 4.2 only treats
+                // '' as an escaped quote when both parts are ordinary quoted literals of the same kind
+                boolean bothQuoted = isQuoted(previous) && isQuoted(current);
+                if (sameKind && contiguous && bothQuoted) {
+                    value.append(current.getText().charAt(0));
+                }
+            }
+            value.append(SparkParserUtils.stringLit(parts.get(i)));
         }
         return new StringLiteral(value.toString(), pos(ctx));
+    }
+
+    private static boolean isQuoted(Token token) {
+        String text = token.getText();
+        return !text.isEmpty() && (text.charAt(0) == '\'' || text.charAt(0) == '"');
     }
 
     @Override

@@ -65,6 +65,36 @@ public final class SparkOutputNaming {
         }
     }
 
+    /**
+     * The rendered operands (left, right) of a top level {@code a + b} or {@code a - b}, or {@code null} if the
+     * select item is something else. When the analysis finds a DATE operand, Spark names the item
+     * {@code date_add(date, n)} / {@code date_sub(date, n)} instead of {@code (a + b)}, built from these.
+     */
+    public static String[] getAdditiveOperands(SparkSqlBaseParser.ExpressionContext ctx) {
+        if (ctx == null) {
+            return null;
+        }
+        try {
+            ParseTree node = skipWrappers(ctx);
+            while (node instanceof SparkSqlBaseParser.ParenthesizedExpressionContext) {
+                node = skipWrappers(((SparkSqlBaseParser.ParenthesizedExpressionContext) node).expression());
+            }
+            if (!(node instanceof SparkSqlBaseParser.ArithmeticBinaryContext)) {
+                return null;
+            }
+            SparkSqlBaseParser.ArithmeticBinaryContext binary = (SparkSqlBaseParser.ArithmeticBinaryContext) node;
+            int type = binary.operator.getType();
+            if (type != SparkSqlBaseLexer.PLUS && type != SparkSqlBaseLexer.MINUS) {
+                return null;
+            }
+            String left = render(binary.left);
+            String right = render(binary.right);
+            return left == null || right == null ? null : new String[] {left, right};
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     // ------------------------------------------- select item ---------------------------------------------------
 
     /**
@@ -79,6 +109,12 @@ public final class SparkOutputNaming {
         }
         if (node instanceof SparkSqlBaseParser.CastContext) {
             String name = attributeName(((SparkSqlBaseParser.CastContext) node).expression());
+            if (name != null) {
+                return name;
+            }
+        }
+        if (node instanceof SparkSqlBaseParser.CastByColonContext) {
+            String name = attributeName(((SparkSqlBaseParser.CastByColonContext) node).primaryExpression());
             if (name != null) {
                 return name;
             }
@@ -307,6 +343,16 @@ public final class SparkOutputNaming {
             }
             return "(" + left + " " + operator + " " + right + ")";
         }
+        if (ctx instanceof SparkSqlBaseParser.ShiftExpressionContext) {
+            // Spark 4.2: (a << b), (a >> b), (a >>> b)
+            SparkSqlBaseParser.ShiftExpressionContext shift = (SparkSqlBaseParser.ShiftExpressionContext) ctx;
+            String left = render(shift.left);
+            String right = render(shift.right);
+            if (left == null || right == null) {
+                return null;
+            }
+            return "(" + left + " " + shift.shiftOperator().getText() + " " + right + ")";
+        }
         if (ctx instanceof SparkSqlBaseParser.ComparisonContext) {
             SparkSqlBaseParser.ComparisonContext comparison = (SparkSqlBaseParser.ComparisonContext) ctx;
             String left = render(comparison.left);
@@ -354,6 +400,13 @@ public final class SparkOutputNaming {
         }
         if (ctx instanceof SparkSqlBaseParser.CastContext) {
             return renderCast((SparkSqlBaseParser.CastContext) ctx);
+        }
+        if (ctx instanceof SparkSqlBaseParser.CastByColonContext) {
+            // Spark 4.2: a::t is named like CAST(a AS t)
+            SparkSqlBaseParser.CastByColonContext cast = (SparkSqlBaseParser.CastByColonContext) ctx;
+            String child = render(cast.primaryExpression());
+            String type = renderType(cast.dataType());
+            return child == null || type == null ? null : "CAST(" + child + " AS " + type + ")";
         }
         if (ctx instanceof SparkSqlBaseParser.SearchedCaseContext) {
             return renderSearchedCase((SparkSqlBaseParser.SearchedCaseContext) ctx);

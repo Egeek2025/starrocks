@@ -52,6 +52,17 @@ public class ArithmeticExpr extends Expr {
 
     private final Operator op;
 
+    // Set by a dialect parser that needs the operand types to give the operator its dialect meaning (the Spark
+    // dialect: date + 7 is date_add, date - date is an interval). It is opaque here, the dialect stores its own
+    // semantics object, and the analyzer of the dialect reads it back. Not part of equals() and not printed; null for
+    // every operator of the default dialect.
+    private Object dialectContext;
+
+    // The date function the Spark dialect rewrote this operator into (date_add, date_sub) and whether the operands
+    // were swapped (7 + dt), recorded by the analysis for the result column name; null if not rewritten.
+    private String dialectRewrite;
+    private boolean dialectRewriteSwapped;
+
     public enum OperatorPosition {
         BINARY_INFIX,
         UNARY_PREFIX,
@@ -80,6 +91,28 @@ public class ArithmeticExpr extends Expr {
     protected ArithmeticExpr(ArithmeticExpr other) {
         super(other);
         this.op = other.op;
+        this.dialectContext = other.dialectContext;
+    }
+
+    public Object getDialectContext() {
+        return dialectContext;
+    }
+
+    public void setDialectContext(Object dialectContext) {
+        this.dialectContext = dialectContext;
+    }
+
+    public String getDialectRewrite() {
+        return dialectRewrite;
+    }
+
+    public boolean isDialectRewriteSwapped() {
+        return dialectRewriteSwapped;
+    }
+
+    public void setDialectRewrite(String function, boolean swapped) {
+        this.dialectRewrite = function;
+        this.dialectRewriteSwapped = swapped;
     }
 
     public static boolean isArithmeticExpr(String functionName) {

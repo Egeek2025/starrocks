@@ -18,6 +18,7 @@ import com.starrocks.catalog.FunctionSet;
 import com.starrocks.catalog.TableName;
 import com.starrocks.qe.SessionVariable;
 import com.starrocks.sql.analyzer.RelationId;
+import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.CTERelation;
 import com.starrocks.sql.ast.ExceptRelation;
 import com.starrocks.sql.ast.GroupByClause;
@@ -42,6 +43,7 @@ import com.starrocks.sql.ast.TableFunctionRelation;
 import com.starrocks.sql.ast.TableRelation;
 import com.starrocks.sql.ast.UnionRelation;
 import com.starrocks.sql.ast.ValuesRelation;
+import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.BoolLiteral;
 import com.starrocks.sql.ast.expression.Expr;
@@ -57,17 +59,20 @@ import com.starrocks.sql.parser.NodePosition;
 import com.starrocks.sql.parser.ParsingException;
 import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser;
 import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParserBaseVisitor;
+import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static com.starrocks.connector.parser.spark.SparkAstBuilder.unsupported;
 import static com.starrocks.connector.parser.spark.SparkParserUtils.pos;
@@ -124,6 +129,7 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
         try {
             List<CTERelation> ctes = new ArrayList<>();
             if (ctx.ctes() != null) {
+                checkCteNames(ctx);
                 for (SparkSqlBaseParser.NamedQueryContext namedQuery : ctx.ctes().namedQuery()) {
                     ctes.add(buildCte(namedQuery, scope));
                 }
@@ -131,7 +137,16 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
 
             QueryRelation relation = root.visit(ctx.queryTerm(), QueryRelation.class);
             SparkSqlBaseParser.QueryOrganizationContext org = ctx.queryOrganization();
-            List<OrderByElement> orderBy = buildOrderBy(org, outermost);
+            // the ORDER BY of a plain SELECT sees its GROUP BY, like the select list does
+            SparkSqlBaseParser.AggregationClauseContext aggregation =
+                    SparkGroupingClauses.aggregationOf(ctx.queryTerm());
+            root.pushAggregationScope(aggregation, isGlobalAggregate(aggregation));
+            List<OrderByElement> orderBy;
+            try {
+                orderBy = buildOrderBy(org, outermost);
+            } finally {
+                root.popAggregationScope();
+            }
             // a named WINDOW clause needs no handling here: a window reference looks its definition up
             LimitElement limit = buildLimit(org);
 
@@ -149,6 +164,109 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
             queryDepth--;
             cteScopes.pop();
         }
+    }
+
+    // ---------------------------------------------- CTE names ----------------------------------------------------
+
+    // Spark 3.5.2 AMBIGUOUS_ALIAS_IN_NESTED_CTE (error-classes.json) with spark.sql.legacy.ctePrecedencePolicy at its
+    // default, EXCEPTION
+    private static final String AMBIGUOUS_ALIAS_IN_NESTED_CTE = "[AMBIGUOUS_ALIAS_IN_NESTED_CTE] Name `%s` is "
+            + "ambiguous in nested CTE. Please set \"spark.sql.legacy.ctePrecedencePolicy\" to \"CORRECTED\" so "
+            + "that name defined in inner CTE takes precedence. If set it to \"LEGACY\", outer CTE definitions will "
+            + "take precedence. See 'https://spark.apache.org/docs/3.5.2/sql-migration-guide.html#query-engine'";
+
+    /**
+     * The checks Spark makes on the names of a WITH clause. All errors are SemanticExceptions: the StarRocks parser
+     * would accept these statements with another meaning, so they must not be downgraded.
+     * <ul>
+     *   <li>Duplicate names (parser, {@code AstBuilder.withCTE}): Spark 3.5 compares the names as written, Spark 4.2
+     *   without case, so {@code WITH t AS (...), T AS (...)} is DUPLICATED_CTE_NAMES only under 4.2 (3.5 lets the later
+     *   definition win, which {@code cteScopes} implements).</li>
+     *   <li>Nested names (Spark 3.5 analyzer, {@code CTESubstitution.assertNoNameConflictsInCTE}): a WITH that starts
+     *   the body of a CTE definition or an expression subquery must not define a name that an outer CTE already
+     *   defines, referenced or not. A WITH in a derived table of FROM, below a set operation or an ORDER BY is not
+     *   checked. Spark 4.2 lets the inner definition take precedence.</li>
+     * </ul>
+     */
+    private void checkCteNames(SparkSqlBaseParser.QueryContext ctx) {
+        boolean v42 = SparkSemantics.current().isV42();
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (SparkSqlBaseParser.NamedQueryContext namedQuery : ctx.ctes().namedQuery()) {
+            String name = SparkParserUtils.identifier(namedQuery.name);
+            counts.merge(v42 ? name.toLowerCase(Locale.ROOT) : name, 1, Integer::sum);
+        }
+        List<String> duplicates = new ArrayList<>();
+        counts.forEach((name, count) -> {
+            if (count > 1) {
+                duplicates.add(name);
+            }
+        });
+        if (!duplicates.isEmpty()) {
+            String names;
+            String message;
+            if (v42) {
+                names = duplicates.stream().map(n -> "`" + n + "`").collect(Collectors.joining(", "));
+                message = "[DUPLICATED_CTE_NAMES] CTE definition can't have duplicate names: " + names
+                        + ". SQLSTATE: 42602";
+            } else {
+                names = duplicates.stream().map(n -> "'" + n + "'").collect(Collectors.joining(", "));
+                message = "CTE definition can't have duplicate names: " + names;
+            }
+            throw new SemanticException(message, pos(ctx.ctes()));
+        }
+        if (v42 || !startsQuery(ctx)) {
+            return;
+        }
+        for (SparkSqlBaseParser.NamedQueryContext namedQuery : ctx.ctes().namedQuery()) {
+            String name = SparkParserUtils.identifier(namedQuery.name);
+            if (isDefinedOutside(name.toLowerCase(Locale.ROOT))) {
+                throw new SemanticException(String.format(AMBIGUOUS_ALIAS_IN_NESTED_CTE, name), pos(namedQuery));
+            }
+        }
+    }
+
+    /**
+     * Whether the query is where Spark starts a query for the check of nested names: the body of a CTE definition
+     * or an expression subquery, looking through parentheses that hold nothing but the query.
+     */
+    private static boolean startsQuery(SparkSqlBaseParser.QueryContext query) {
+        ParserRuleContext parent = query.getParent();
+        if (parent instanceof SparkSqlBaseParser.NamedQueryContext
+                || parent instanceof SparkSqlBaseParser.ExistsContext
+                || parent instanceof SparkSqlBaseParser.SubqueryExpressionContext
+                || parent instanceof SparkSqlBaseParser.PredicateContext) {
+            return true;
+        }
+        if (parent instanceof SparkSqlBaseParser.SubqueryContext) {
+            // query -> queryTerm -> queryPrimary -> ( query )
+            ParserRuleContext term = parent.getParent();
+            ParserRuleContext outer = term == null ? null : term.getParent();
+            if (term instanceof SparkSqlBaseParser.QueryTermDefaultContext
+                    && outer instanceof SparkSqlBaseParser.QueryContext) {
+                SparkSqlBaseParser.QueryContext enclosing = (SparkSqlBaseParser.QueryContext) outer;
+                return enclosing.ctes() == null && enclosing.queryOrganization().getChildCount() == 0
+                        && startsQuery(enclosing);
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether an enclosing query defines the CTE name (lower case) so far: its earlier definitions of the same WITH
+     * count, the definitions of the query under construction do not.
+     */
+    private boolean isDefinedOutside(String lowerName) {
+        boolean own = true;
+        for (Map<String, String> scope : cteScopes) {
+            if (own) {
+                own = false;
+                continue;
+            }
+            if (scope.containsKey(lowerName)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -278,6 +396,24 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
 
     @Override
     public ParseNode visitRegularQuerySpecification(SparkSqlBaseParser.RegularQuerySpecificationContext ctx) {
+        SparkSqlBaseParser.AggregationClauseContext aggregation = ctx.aggregationClause();
+        root.pushAggregationScope(aggregation, isGlobalAggregate(aggregation));
+        try {
+            return buildRegularQuerySpecification(ctx);
+        } finally {
+            root.popAggregationScope();
+        }
+    }
+
+    /**
+     * Spark 4.2 plans {@code GROUP BY GROUPING SETS (())} as a global aggregate (one row even for an empty input),
+     * Spark 3.5 as a grouping set that gives no row for an empty input.
+     */
+    private static boolean isGlobalAggregate(SparkSqlBaseParser.AggregationClauseContext aggregation) {
+        return SparkSemantics.current().isV42() && SparkGroupingClauses.isSingleEmptyGroupingSet(aggregation);
+    }
+
+    private ParseNode buildRegularQuerySpecification(SparkSqlBaseParser.RegularQuerySpecificationContext ctx) {
         SparkSqlBaseParser.SelectClauseContext select = ctx.selectClause();
         boolean distinct = select.setQuantifier() != null && select.setQuantifier().DISTINCT() != null;
 
@@ -601,7 +737,16 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
         Expr expr = root.visit(ctx.expression(), Expr.class);
         if (ctx.name == null) {
             // Spark derives the column name of an unaliased item from the parse tree, not from the translated AST
-            return new SelectListItem(expr, null, SparkOutputNaming.getOutputName(ctx.expression()), pos(ctx));
+            // a bare current_date/current_user/... is named after the column or after the function, which the
+            // analyzer decides (SelectAnalyzer)
+            boolean userOrColumn = expr instanceof SlotRef && ((SlotRef) expr).getSparkFallback() != null;
+            SelectListItem item = new SelectListItem(expr, null,
+                    userOrColumn ? null : SparkOutputNaming.getOutputName(ctx.expression()), pos(ctx));
+            if (expr instanceof ArithmeticExpr) {
+                // date + n and n + date are date_add in Spark, and named so, which only the analysis can tell
+                item.setOutputNameOperands(SparkOutputNaming.getAdditiveOperands(ctx.expression()));
+            }
+            return item;
         }
         return new SelectListItem(expr, SparkParserUtils.identifier(ctx.name), pos(ctx));
     }
@@ -609,6 +754,10 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
     // ---------------------------------------------- group by ---------------------------------------------------
 
     private GroupByClause buildGroupBy(SparkSqlBaseParser.AggregationClauseContext ctx) {
+        if (isGlobalAggregate(ctx)) {
+            // an aggregate without GROUP BY; grouping_id() was replaced by the constant 0 where it was built
+            return null;
+        }
         NodePosition pos = pos(ctx);
         if (!ctx.groupingExpressionsWithGroupingAnalytics.isEmpty()) {
             List<SparkSqlBaseParser.GroupByClauseContext> elements = ctx.groupingExpressionsWithGroupingAnalytics;
