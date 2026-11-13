@@ -16,6 +16,7 @@ package com.starrocks.connector.parser.spark;
 
 import com.starrocks.qe.SessionVariable;
 import com.starrocks.sql.analyzer.SemanticException;
+import com.starrocks.sql.ast.expression.Expr;
 
 import java.util.Locale;
 import java.util.Objects;
@@ -117,6 +118,19 @@ public final class SparkSemantics {
     /** Spark 3.5 with its defaults: ANSI off, EXCEPTION, size(NULL) = -1, the JDK 17 digits, case insensitive. */
     public static SparkSemantics defaults() {
         return DEFAULTS;
+    }
+
+    /**
+     * The snapshot the Spark parser attached to a node, or null when the node does not come from the Spark dialect.
+     * Analysis time code reads this instead of {@link #current()}: a statement may be analyzed under another session
+     * state than the one it was parsed in, and a view body under another statement entirely.
+     */
+    public static SparkSemantics of(Expr expr) {
+        if (expr == null) {
+            return null;
+        }
+        Object context = expr.getDialectContext();
+        return context instanceof SparkSemantics ? (SparkSemantics) context : null;
     }
 
     /**

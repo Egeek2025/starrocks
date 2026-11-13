@@ -57,7 +57,6 @@ import com.starrocks.sql.ast.expression.IntervalLiteral;
 import com.starrocks.sql.ast.expression.IsNullPredicate;
 import com.starrocks.sql.ast.expression.LambdaArgument;
 import com.starrocks.sql.ast.expression.LambdaFunctionExpr;
-import com.starrocks.sql.ast.expression.LargeIntLiteral;
 import com.starrocks.sql.ast.expression.LikePredicate;
 import com.starrocks.sql.ast.expression.LiteralExpr;
 import com.starrocks.sql.ast.expression.MapExpr;
@@ -128,11 +127,12 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
     private static final Set<String> EXTRACT_FIELDS = Set.of("year", "quarter", "month", "week", "day", "dayofmonth",
             "dayofweek", "dayofyear", "hour", "minute", "second");
 
+    private static final BigInteger INT_MIN = BigInteger.valueOf(Integer.MIN_VALUE);
+    private static final BigInteger INT_MAX = BigInteger.valueOf(Integer.MAX_VALUE);
     private static final BigInteger LONG_MIN = BigInteger.valueOf(Long.MIN_VALUE);
     private static final BigInteger LONG_MAX = BigInteger.valueOf(Long.MAX_VALUE);
-    private static final BigInteger LARGEINT_MIN = BigInteger.ONE.shiftLeft(127).negate();
-    private static final BigInteger LARGEINT_MAX = BigInteger.ONE.shiftLeft(127).subtract(BigInteger.ONE);
-    private static final BigInteger INT256_MAX = BigInteger.ONE.shiftLeft(255).subtract(BigInteger.ONE);
+    // Spark's maximum DECIMAL precision (DecimalType.MAX_PRECISION)
+    private static final int MAX_DECIMAL_PRECISION = 38;
 
     private final SparkAstBuilder root;
     private final SparkFunctionCallTranslator functionTranslator;
@@ -335,8 +335,10 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         NodePosition pos = pos(ctx);
         switch (ctx.operator.getType()) {
             case SparkSqlBaseLexer.MINUS:
-                return sparkArithmetic(
-                        new ArithmeticExpr(ArithmeticExpr.Operator.MULTIPLY, new IntLiteral(-1), child, pos));
+                ArithmeticExpr negate =
+                        new ArithmeticExpr(ArithmeticExpr.Operator.MULTIPLY, new IntLiteral(-1), child, pos);
+                negate.setDialectUnaryMinus(true);
+                return sparkArithmetic(negate);
             case SparkSqlBaseLexer.PLUS:
                 return child;
             default:
@@ -1383,16 +1385,32 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         return integer(ctx.getText(), pos(ctx));
     }
 
+    /**
+     * Spark's integer literal type (AstBuilder.scala {@code visitIntegerLiteral}): INT when the value fits an int,
+     * BIGINT when it fits a long, otherwise a DECIMAL with the literal's own precision. Above decimal(38,0) Spark
+     * fails the parse with DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION.
+     */
     private static Expr integer(String text, NodePosition pos) {
         BigInteger value = new BigInteger(text);
-        if (value.compareTo(LONG_MIN) >= 0 && value.compareTo(LONG_MAX) <= 0) {
-            return new IntLiteral(value.longValue(), pos);
-        } else if (value.compareTo(LARGEINT_MIN) >= 0 && value.compareTo(LARGEINT_MAX) <= 0) {
-            return new LargeIntLiteral(value.toString(), pos);
-        } else if (value.abs().compareTo(INT256_MAX) <= 0) {
-            return new DecimalLiteral(value.toString(), pos);
+        if (value.compareTo(INT_MIN) >= 0 && value.compareTo(INT_MAX) <= 0) {
+            return integerLiteral(value.longValue(), IntegerType.INT, pos);
         }
-        throw new ParsingException("Numeric overflow " + text, pos);
+        if (value.compareTo(LONG_MIN) >= 0 && value.compareTo(LONG_MAX) <= 0) {
+            return integerLiteral(value.longValue(), IntegerType.BIGINT, pos);
+        }
+        String digits = value.abs().toString();
+        if (digits.length() > MAX_DECIMAL_PRECISION) {
+            throw new ParsingException("[DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION] Decimal precision "
+                    + digits.length() + " exceeds max precision " + MAX_DECIMAL_PRECISION, pos);
+        }
+        return new DecimalLiteral(value.toString(), pos);
+    }
+
+    /** {@code IntLiteral(long, Type)} drops the position, so the width based type is replaced after the init. */
+    private static Expr integerLiteral(long value, Type type, NodePosition pos) {
+        IntLiteral literal = new IntLiteral(value, pos);
+        literal.setType(type);
+        return literal;
     }
 
     @Override

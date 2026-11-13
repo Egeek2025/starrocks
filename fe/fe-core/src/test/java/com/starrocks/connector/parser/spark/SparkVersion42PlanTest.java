@@ -141,10 +141,8 @@ public class SparkVersion42PlanTest extends SparkTestBase {
         for (String version : new String[] {"3.5", "4.2"}) {
             Assertions.assertEquals("tinyint", analyzedTypeof("select typeof(cast(1 as tinyint))", version));
             Assertions.assertEquals("smallint", analyzedTypeof("select typeof(cast(1 as smallint))", version));
-            // StarRocks types an integer literal by its width (TINYINT for 1), Spark types it INT; this is the
-            // phase2-T2 type inference difference and is registered in the harness allowlist, not fixed here
-            // phase2-T2: Spark 4.2/3.5 = int
-            Assertions.assertEquals("tinyint", analyzedTypeof("select typeof(1)", version));
+            // batch2-T2 3.6: a Spark dialect integer literal is typed by Spark's rule, INT when it fits an int
+            Assertions.assertEquals("int", analyzedTypeof("select typeof(1)", version));
             Assertions.assertEquals("bigint", analyzedTypeof("select typeof(1L)", version));
             Assertions.assertEquals("float", analyzedTypeof("select typeof(cast(1 as float))", version));
             Assertions.assertEquals("double", analyzedTypeof("select typeof(1.0D)", version));
@@ -158,13 +156,12 @@ public class SparkVersion42PlanTest extends SparkTestBase {
             Assertions.assertEquals("timestamp",
                     analyzedTypeof("select typeof(timestamp'2026-01-01 00:00:00')", version));
             Assertions.assertEquals("void", analyzedTypeof("select typeof(null)", version));
-            // the element types follow the StarRocks literal and string types (see the note above)
-            // phase2-T2: Spark 4.2/3.5 = array<int> / map<string,int> / struct<a:int,b:string>
-            Assertions.assertEquals("array<tinyint>", analyzedTypeof("select typeof(array(1, 2))", version));
-            Assertions.assertEquals("map<string,tinyint>", analyzedTypeof("select typeof(map('a', 1))", version));
-            Assertions.assertEquals("struct<a:tinyint,b:string>",
+            // batch2-T2 3.6: the element types follow the Spark integer literal type (INT for 1)
+            Assertions.assertEquals("array<int>", analyzedTypeof("select typeof(array(1, 2))", version));
+            Assertions.assertEquals("map<string,int>", analyzedTypeof("select typeof(map('a', 1))", version));
+            Assertions.assertEquals("struct<a:int,b:string>",
                     analyzedTypeof("select typeof(named_struct('a', 1, 'b', 'x'))", version));
-            Assertions.assertEquals("array<map<string,array<tinyint>>>",
+            Assertions.assertEquals("array<map<string,array<int>>>",
                     analyzedTypeof("select typeof(array(map('a', array(1))))", version));
         }
     }

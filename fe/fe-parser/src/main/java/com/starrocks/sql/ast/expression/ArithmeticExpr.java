@@ -52,16 +52,13 @@ public class ArithmeticExpr extends Expr {
 
     private final Operator op;
 
-    // Set by a dialect parser that needs the operand types to give the operator its dialect meaning (the Spark
-    // dialect: date + 7 is date_add, date - date is an interval). It is opaque here, the dialect stores its own
-    // semantics object, and the analyzer of the dialect reads it back. Not part of equals() and not printed; null for
-    // every operator of the default dialect.
-    private Object dialectContext;
-
     // The date function the Spark dialect rewrote this operator into (date_add, date_sub) and whether the operands
     // were swapped (7 + dt), recorded by the analysis for the result column name; null if not rewritten.
     private String dialectRewrite;
     private boolean dialectRewriteSwapped;
+    // The Spark dialect parser rewrites the unary minus as (-1) * x; the analysis has to know that the node is a
+    // unary minus (a string operand is a DOUBLE under ANSI, where the multiply would promote it to BIGINT).
+    private boolean dialectUnaryMinus;
 
     public enum OperatorPosition {
         BINARY_INFIX,
@@ -91,15 +88,7 @@ public class ArithmeticExpr extends Expr {
     protected ArithmeticExpr(ArithmeticExpr other) {
         super(other);
         this.op = other.op;
-        this.dialectContext = other.dialectContext;
-    }
-
-    public Object getDialectContext() {
-        return dialectContext;
-    }
-
-    public void setDialectContext(Object dialectContext) {
-        this.dialectContext = dialectContext;
+        this.dialectUnaryMinus = other.dialectUnaryMinus;
     }
 
     public String getDialectRewrite() {
@@ -113,6 +102,14 @@ public class ArithmeticExpr extends Expr {
     public void setDialectRewrite(String function, boolean swapped) {
         this.dialectRewrite = function;
         this.dialectRewriteSwapped = swapped;
+    }
+
+    public boolean isDialectUnaryMinus() {
+        return dialectUnaryMinus;
+    }
+
+    public void setDialectUnaryMinus(boolean dialectUnaryMinus) {
+        this.dialectUnaryMinus = dialectUnaryMinus;
     }
 
     public static boolean isArithmeticExpr(String functionName) {

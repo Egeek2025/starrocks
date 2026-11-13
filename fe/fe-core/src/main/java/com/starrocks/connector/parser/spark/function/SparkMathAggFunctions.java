@@ -84,16 +84,17 @@ final class SparkMathAggFunctions {
     }
 
     private static void registerConditional() {
-        // nvl2(a, b, c) -> if(a is not null, b, c)
-        register("nvl2", c -> c.size() == 3 ? iff(isNotNull(c.arg(0)), c.arg(1), c.arg(2)) : null);
+        // nvl2(a, b, c) -> if(a is not null, b, c); the inner null check is built here, so it takes the snapshot
+        // of the statement itself (SparkAstBuilder#visit stamps only the returned call)
+        register("nvl2", c -> c.size() == 3
+                ? iff(SparkExprs.sparkSnapshot(isNotNull(c.arg(0))), c.arg(1), c.arg(2)) : null);
         register("isnull", c -> c.size() == 1 ? new IsNullPredicate(c.arg(0), false) : null);
         register("isnotnull", c -> c.size() == 1 ? new IsNullPredicate(c.arg(0), true) : null);
         // equal_null(a, b) is the null safe equality
         register("equal_null", c -> c.size() == 2 ? cmp(BinaryType.EQ_FOR_NULL, c.arg(0), c.arg(1)) : null);
-        // trap 5: greatest/least skip NULL arguments in Spark, StarRocks returns NULL if any argument is NULL;
-        // array_max/array_min skip NULL elements and return NULL only if every element is NULL
-        register("greatest", c -> c.size() >= 2 ? fn("array_max", new ArrayExpr(null, c.args())) : null);
-        register("least", c -> c.size() >= 2 ? fn("array_min", new ArrayExpr(null, c.args())) : null);
+        // greatest/least keep their Spark names until analysis, where SparkFunctionRewriter#rewriteGreatestLeast
+        // builds array_max/array_min over an ArrayExpr it creates. Rewriting them here would erase the difference
+        // from a user written array_max(array(..)), whose array argument uses CreateArray's findWiderCommonType.
         // decode(expr, search, result, ..., default): the Oracle style decode with a null safe comparison; the
         // two argument decode(binary, charset) has no equivalent
         register("decode", c -> {

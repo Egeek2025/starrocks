@@ -17,6 +17,7 @@ package com.starrocks.connector.parser.spark.function;
 import com.google.common.collect.Lists;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.connector.parser.spark.SparkSemantics;
+import com.starrocks.connector.parser.spark.SparkTypeCoercion;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
@@ -45,8 +46,10 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import static com.starrocks.connector.parser.spark.function.SparkExprs.cast;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.cmp;
@@ -100,8 +103,9 @@ public final class SparkFunctionRewriter {
      * calls for the types where the two engines already agree.
      */
     private static final Set<String> REWRITTEN_NAMES = Collections.unmodifiableSet(new TreeSet<>(Arrays.asList(
-            "size", "concat", "concat_ws", "length", "if", "nullif", "round", "pmod", "avg", "sum", "ceil",
-            "ceiling", "floor", "percentile_approx", "first", "last", "first_value", "last_value", "sequence",
+            "size", "concat", "concat_ws", "length", "if", "nullif", "round", "pmod", "conv", "avg", "sum",
+            "ceil", "ceiling", "floor", "greatest", "least", "percentile_approx", "first", "last", "first_value",
+            "last_value", "sequence",
             "spark_months_between", "spark_cast_tinyint_source", "spark_cast_smallint_source",
             "spark_cast_int_source", "spark_cast_bigint_source", CAST_STRING_SOURCE_MARKER,
             "spark_collect_set", "shiftleft", "shiftright", "shiftrightunsigned")));
@@ -154,10 +158,16 @@ public final class SparkFunctionRewriter {
                 return checkIfCondition(node, args);
             case "nullif":
                 return rewriteNullif(node, args, ctx);
+            case "greatest":
+                return rewriteGreatestLeast(node, args, ctx, "array_max");
+            case "least":
+                return rewriteGreatestLeast(node, args, ctx, "array_min");
             case "round":
                 return rewriteRound(node, args);
             case "pmod":
                 return rewritePmod(node, args, ctx);
+            case "conv":
+                return rewriteConv(node, args, ctx);
             case "avg":
                 return rewriteAvg(node, args);
             case "sum":
@@ -609,6 +619,13 @@ public final class SparkFunctionRewriter {
         return type.toSql().toUpperCase(Locale.ROOT);
     }
 
+    /** The error of the functions whose arguments have no common type (measured: greatest(1,'2')). */
+    private static SemanticException dataDiffTypes(Expr node, List<Type> types) {
+        return new SemanticException("[DATATYPE_MISMATCH.DATA_DIFF_TYPES] Cannot resolve \"%s\" due to data "
+                + "type mismatch: the input types (%s) have no common type.", sqlOf(node),
+                types.stream().map(SparkFunctionRewriter::sparkTypeName).collect(Collectors.joining(", ")));
+    }
+
     private static final String[] ORDINALS = {"", "first", "second"};
 
     /** The text before "requires the ..." in Spark 3.5 ("Parameter 2") and 4.2 ("The second parameter"). */
@@ -883,6 +900,36 @@ public final class SparkFunctionRewriter {
         return replace(node, FunctionSet.SPARK_PMOD, Lists.newArrayList(dividend, divisor));
     }
 
+    /**
+     * Spark's {@code conv(num, fromBase, toBase)} has the input types (STRING, INT, INT)
+     * (mathExpressions.scala, {@code Conv.inputTypes}): the number is cast to a string and the two radices are
+     * INT, and a radix outside 2..36 is NULL. StarRocks declares only the (BIGINT, TINYINT, TINYINT) and
+     * (VARCHAR, TINYINT, TINYINT) overloads (functions.py), and an INT radix no longer matches the VARCHAR
+     * overload exactly: the resolver falls through to the BIGINT overload, which parses an invalid number such
+     * as 'zz' as a NULL BIGINT. An integer literal used to be TINYINT here; T2 typed it INT (batch2-T2.md 3.6),
+     * which exposed the difference. Every valid radix is 2..36 and fits a TINYINT, and a value outside TINYINT
+     * becomes NULL through the CAST, which is what Spark's 2..36 check returns as well. The cast is an explicit
+     * one, so it is written into the expression and a view keeps the Spark meaning.
+     */
+    private static boolean rewriteConv(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() != 3) {
+            return false;
+        }
+        List<Expr> rewritten = new ArrayList<>(args);
+        boolean changed = false;
+        for (int i = 1; i <= 2; i++) {
+            Expr radix = args.get(i);
+            Expr cast = SparkTypeCoercion.castTo(radix, IntegerType.TINYINT, ctx.semantics().ansi());
+            if (cast != radix) {
+                ctx.analyze(cast);
+                rewritten.set(i, cast);
+                changed = true;
+            }
+        }
+        // without a conversion the call keeps its name, so the next visit does not rewrite it again
+        return changed && replace(node, "conv", rewritten);
+    }
+
     /** The Spark operand types of a pmod call: the common numeric type, or the two promoted DECIMAL types. */
     private static final class PmodPlan {
         // null for the DECIMAL rewrite, whose result type DecimalV3FunctionAnalyzer derives from the operands
@@ -1096,6 +1143,41 @@ public final class SparkFunctionRewriter {
                     + "no common comparison type", leftType.toSql(), rightType.toSql());
         }
         return comparison;
+    }
+
+    // greatest/least are left with their Spark names until this rewrite, where the argument types are known. Their
+    // common type is findWiderTypeWithoutStringPromotion (TypeCoercionHelper.scala:205-221): the rule does not
+    // promote a string, so greatest(1, '2') is a data type mismatch, while the ArrayExpr of a user written
+    // array_max(array(1, '2')) uses CreateArray's findWiderCommonType and accepts it. Rewriting greatest/least at
+    // parse time into array_max over an ArrayExpr would hide that difference. The rewrite builds the array with the
+    // type of the rule and converts the arguments itself, so the array constructor rule does not run twice.
+    private static boolean rewriteGreatestLeast(FunctionCallExpr node, List<Expr> args, Context ctx, String target) {
+        if (args.size() < 2) {
+            // greatest(x) is x in Spark and the StarRocks call returns x as well: nothing to convert
+            return false;
+        }
+        SparkSemantics semantics = ctx.semantics();
+        List<Type> types = new ArrayList<>();
+        for (Expr arg : args) {
+            types.add(arg.getType());
+        }
+        Optional<Type> common = SparkTypeCoercion.widerWithoutStringPromotion(types, semantics.ansi(),
+                semantics.version());
+        if (common.isEmpty()) {
+            throw dataDiffTypes(node, types);
+        }
+        List<Expr> elements = new ArrayList<>();
+        for (Expr arg : args) {
+            Expr converted = SparkTypeCoercion.castTo(arg, common.get(), semantics.ansi());
+            if (converted != arg) {
+                ctx.analyze(converted);
+            }
+            elements.add(converted);
+        }
+        ArrayExpr array = new ArrayExpr(new ArrayType(common.get()), elements);
+        array.setDialectContext(semantics);
+        ctx.analyze(array);
+        return replace(node, target, Lists.newArrayList(array));
     }
 
     // trap 16: round(DOUBLE) is a DOUBLE in Spark, a BIGINT in StarRocks; the two argument form is a DOUBLE

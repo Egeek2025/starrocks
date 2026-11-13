@@ -66,6 +66,12 @@ public abstract class Expr extends TreeNode<Expr> implements ParseNode, Cloneabl
     // depth is used to indicate the depth of the same operator in the tree
     protected int depth = 0;
 
+    // Opaque context of the dialect that built this expression. The Spark dialect stores its SparkSemantics
+    // snapshot here (see SparkSemantics#of(Expr) in fe-core) so that the analysis reads the semantics of the
+    // statement the expression was parsed in. Not part of equals()/hashCode() and never printed; null for the
+    // default dialect.
+    private Object dialectContext;
+
     protected Expr() {
         pos = NodePosition.ZERO;
         type = InvalidType.INVALID;
@@ -95,6 +101,15 @@ public abstract class Expr extends TreeNode<Expr> implements ParseNode, Cloneabl
 
         hints = Lists.newArrayList(hints);
         depth = other.depth;
+        dialectContext = other.dialectContext;
+    }
+
+    public Object getDialectContext() {
+        return dialectContext;
+    }
+
+    public void setDialectContext(Object dialectContext) {
+        this.dialectContext = dialectContext;
     }
 
     @SuppressWarnings("unchecked")

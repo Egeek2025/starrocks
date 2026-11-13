@@ -38,9 +38,10 @@ import java.util.stream.Stream;
  *
  * <ol>
  *   <li>the raw getters of the variables are called by {@code SparkSemantics} only;</li>
- *   <li>{@code SparkSemantics.of(} is called by the parser entry points that start a statement
+ *   <li>{@code SparkSemantics.of(SessionVariable)} is called only by the parser entry points that start a statement
  *   ({@code SparkDialect}, {@code SparkAstBuilder}) and by {@code SparkCaseInsensitiveNames}, which has no call node
- *   to carry a snapshot (the metadata lookup is a switch of the session);</li>
+ *   to carry a snapshot (the metadata lookup is a switch of the session); {@code SparkSemantics.of(Expr)} is the
+ *   analysis time accessor and may be called anywhere;</li>
  *   <li>the analysis time code never calls {@code SparkSemantics.current()}: it reads the snapshot of the node.</li>
  * </ol>
  */
@@ -57,7 +58,8 @@ public class SparkSemanticsUsageTest {
 
     // rule 3: analysis time code, which must not read the snapshot of the thread
     private static final Set<String> ANALYSIS_TIME = Set.of("SparkFunctionRewriter.java", "ExpressionAnalyzer.java",
-            "FunctionAnalyzer.java", "SparkFunctionAlignment.java", "DecimalV3FunctionAnalyzer.java");
+            "FunctionAnalyzer.java", "SparkFunctionAlignment.java", "DecimalV3FunctionAnalyzer.java",
+            "SparkTypeCoercion.java");
 
     private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
     private static final Pattern LINE_COMMENT = Pattern.compile("//[^\\n]*");
@@ -107,7 +109,8 @@ public class SparkSemanticsUsageTest {
             if (OF_CALLERS.contains(file.getFileName().toString())) {
                 continue;
             }
-            if (Pattern.compile("SparkSemantics\\s*\\.\\s*of\\s*\\(").matcher(code(file)).find()) {
+            if (Pattern.compile("SparkSemantics\\s*\\.\\s*of\\s*\\(\\s*[^)]*(?i:session|sessionVariable|context)"
+                    + "|SparkSemantics\\s*\\.\\s*of\\s*\\(\\s*sv\\b").matcher(code(file)).find()) {
                 violations.add(root.relativize(file).toString());
             }
         }

@@ -240,16 +240,34 @@ final class SparkDateTimeFunctions {
         return cast(DateType.DATE, fn("days_sub", date, days));
     }
 
+    /**
+     * The parse time form of {@link #dateAdd}: the returned CAST is stamped by {@code SparkAstBuilder#visit}, the
+     * inner days_add is not, so it takes the statement snapshot here. The analyzer needs it to apply Spark's
+     * DateTimeOperationsTypeCoercion to a string date.
+     */
+    private static Expr parseDateAdd(Expr date, Expr days) {
+        CastExpr call = (CastExpr) dateAdd(date, days);
+        SparkExprs.sparkSnapshot(call.getChild(0));
+        return call;
+    }
+
+    /** The parse time form of {@link #dateSub}, see {@link #parseDateAdd}. */
+    private static Expr parseDateSub(Expr date, Expr days) {
+        CastExpr call = (CastExpr) dateSub(date, days);
+        SparkExprs.sparkSnapshot(call.getChild(0));
+        return call;
+    }
+
     private static void registerArithmetic() {
         // trap 3: date_add/date_sub/add_months return a DATE in Spark and a DATETIME in StarRocks
-        register("date_add", c -> c.size() == 2 ? dateAdd(c.arg(0), c.arg(1)) : null);
-        register("date_sub", c -> c.size() == 2 ? dateSub(c.arg(0), c.arg(1)) : null);
+        register("date_add", c -> c.size() == 2 ? parseDateAdd(c.arg(0), c.arg(1)) : null);
+        register("date_sub", c -> c.size() == 2 ? parseDateSub(c.arg(0), c.arg(1)) : null);
         register("add_months", c -> c.size() == 2
                 ? cast(DateType.DATE, fn("add_months", c.arg(0), c.arg(1))) : null);
         for (String name : new String[] {"dateadd", "timestampadd"}) {
             register(name, c -> {
                 if (c.size() == 2 && c.name().equals("dateadd")) {
-                    return cast(DateType.DATE, fn("days_add", c.arg(0), c.arg(1)));
+                    return parseDateAdd(c.arg(0), c.arg(1));
                 }
                 if (c.size() != 3) {
                     return null;
@@ -362,11 +380,19 @@ final class SparkDateTimeFunctions {
         });
     }
 
+    /**
+     * The {@code DATE'1970-01-01'} both epoch functions use: the cast and its literal are built here and are not
+     * visited by the parser, so each takes the statement snapshot where it is built.
+     */
+    private static Expr epochDate() {
+        return SparkExprs.sparkSnapshot(cast(DateType.DATE,
+                SparkExprs.sparkSnapshot(str("1970-01-01"))));
+    }
+
     private static void registerEpoch() {
         register("date_from_unix_date", c -> c.size() == 1
-                ? cast(DateType.DATE, fn("days_add", cast(DateType.DATE, str("1970-01-01")), c.arg(0))) : null);
-        register("unix_date", c -> c.size() == 1
-                ? fn("datediff", c.arg(0), cast(DateType.DATE, str("1970-01-01"))) : null);
+                ? parseDateAdd(epochDate(), c.arg(0)) : null);
+        register("unix_date", c -> c.size() == 1 ? fn("datediff", c.arg(0), epochDate()) : null);
         register("timestamp_seconds", c -> c.size() == 1
                 ? cast(DateType.DATETIME, fn("from_unixtime", c.arg(0))) : null);
         register("unix_seconds", c -> c.size() == 1 ? fn("unix_timestamp", c.arg(0)) : null);

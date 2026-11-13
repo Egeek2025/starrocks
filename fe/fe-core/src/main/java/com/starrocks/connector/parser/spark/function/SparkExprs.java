@@ -61,6 +61,16 @@ public final class SparkExprs {
         return new FunctionCallExpr(name, Lists.newArrayList(args));
     }
 
+    /**
+     * Marks a node a parse time rewrite builds inside the node it returns: {@code SparkAstBuilder#visit} stamps only
+     * that returned node, so every inner node takes the statement snapshot where it is built. The analysis time
+     * rewrites read the snapshot through {@code SparkSemantics.of(Expr)}.
+     */
+    public static <T extends Expr> T sparkSnapshot(T expr) {
+        expr.setDialectContext(SparkSemantics.current());
+        return expr;
+    }
+
     public static FunctionCallExpr fn(String name, List<Expr> args) {
         return new FunctionCallExpr(name, Lists.newArrayList(args));
     }

@@ -73,7 +73,7 @@ public final class SparkFunctionAlignment {
     public static final Set<String> PROVEN_EQUIVALENT = names(
             "array_append", "array_distinct", "array_intersect", "array_join", "array_max", "array_min",
             "array_remove", "array_repeat", "ascii", "assert_true", "bin", "bool_or",
-            "character_length", "char_length", "coalesce", "conv", "corr", "count_if",
+            "character_length", "char_length", "coalesce", "corr", "count_if",
             "covar_pop", "covar_samp", "crc32", "cume_dist", "curdate", "current_date", "current_timezone",
             "day", "dayofmonth", "dayofweek", "dayofyear", "degrees", "dense_rank", "e",
             "find_in_set", "grouping", "grouping_id", "hex", "hour", "ifnull", "instr", "last_day",

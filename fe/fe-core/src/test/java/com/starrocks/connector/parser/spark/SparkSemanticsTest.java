@@ -48,7 +48,7 @@ public class SparkSemanticsTest {
         Assertions.assertEquals(DigitMode.JDK17, defaults.digitMode());
         Assertions.assertFalse(defaults.caseSensitive());
         // a null session and a session with the variables left alone both give the defaults
-        Assertions.assertEquals(defaults, SparkSemantics.of(null));
+        Assertions.assertEquals(defaults, SparkSemantics.of((SessionVariable) null));
         Assertions.assertEquals(defaults, SparkSemantics.of(new SessionVariable()));
         Assertions.assertEquals(defaults.hashCode(), SparkSemantics.of(new SessionVariable()).hashCode());
     }
