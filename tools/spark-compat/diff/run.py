@@ -697,23 +697,53 @@ def load_spark_results(path):
     return results
 
 
-def split_top(text, separator=","):
-    parts, current, depth, quoted = [], [], 0, False
-    for ch in text:
-        if ch == "'" and depth == 0:
+def _top_level_separators(text, separator):
+    """Indexes of the separators outside quotes and brackets.
+
+    The field names Spark prints are SQL expressions, so they can contain a comparison (``>``), a parenthesis
+    and a quoted TIMESTAMP literal. A ``<`` only opens a type bracket when it follows a name.
+    """
+    positions, depth, angle, quoted = [], 0, 0, False
+    for index, ch in enumerate(text):
+        if ch == "'":
             quoted = not quoted
-        if not quoted:
-            if ch in "<([":
-                depth += 1
-            elif ch in ">)]":
-                depth -= 1
-            elif ch == separator and depth == 0:
-                parts.append("".join(current))
-                current = []
-                continue
-        current.append(ch)
-    parts.append("".join(current))
+            continue
+        if quoted:
+            continue
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth = max(depth - 1, 0)
+        elif ch == "<" and index and (text[index - 1].isalnum() or text[index - 1] in "._"):
+            angle += 1
+        elif ch == ">" and angle:
+            angle -= 1
+        elif ch == separator and depth == 0 and angle == 0:
+            positions.append(index)
+    return positions
+
+
+def split_top(text, separator=","):
+    parts, start = [], 0
+    for index in _top_level_separators(text, separator):
+        parts.append(text[start:index])
+        start = index + 1
+    parts.append(text[start:])
     return [part.strip() for part in parts]
+
+
+def split_name_and_type(item):
+    """Split a struct field at its last top-level colon.
+
+    Spark prints the projection expression as the field name, so the name can contain colons (a TIMESTAMP
+    literal keeps its time); a nested type keeps its own colons inside angle brackets. Only a colon outside
+    quotes and brackets separates the name from the type.
+    """
+    positions = _top_level_separators(item, ":")
+    if not positions:
+        return item.strip(), ""
+    last = positions[-1]
+    return item[:last].strip(), item[last + 1:].strip()
 
 
 def parse_struct_schema(catalog):
@@ -726,8 +756,8 @@ def parse_struct_schema(catalog):
     for item in split_top(body):
         if not item:
             continue
-        name, _, type_name = item.partition(":")
-        fields.append((name.strip(), type_name.strip().lower().replace(" ", "")))
+        name, type_name = split_name_and_type(item)
+        fields.append((name, type_name.lower().replace(" ", "")))
     return fields
 
 
