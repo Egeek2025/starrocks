@@ -370,9 +370,9 @@ TEST(SparkSumAggregateTest, mergeFittingPartials) {
     ASSERT_EQ(int128_t(6) * spark_decimal_pow10(37), result.value);
 }
 
-// The grouped entry point must give exactly the per-row result for every chunk size: 127/128 stay below the
-// stack buffer, 129 is the first row past it, 4096 is the usual chunk, 5000 exceeds both. A NULL in the value
-// column takes the row-wise fallback, which must agree as well.
+// The grouped entry point must give exactly the per-row result for every chunk size: 127/128/129 were the sizes
+// around the former 256-entry stack buffer (removed in audit-b3-r8, kept as plain sizes), 4096 is the usual chunk,
+// 5000 exceeds it. A NULL in the value column takes the row-wise fallback, which must agree as well.
 TEST(SparkSumAggregateTest, groupedBatchChunkSizesMatchRowWise) {
     const auto* func = find_spark_integer_sum(true);
     ASSERT_NE(nullptr, func);
@@ -392,64 +392,111 @@ TEST(SparkSumAggregateTest, groupedBatchChunkSizesMatchRowWise) {
     }
 }
 
-// N26 item 4: the grouped path must not allocate a buffer for every chunk. The scratch buffer of a thread may
-// grow when a larger chunk arrives than any chunk before it on that thread; after that, repeating the call
-// allocates nothing.
-//
-// Red/green in one binary: with SPARK_TEST_FORCE_HEAP_GROUPED set, the wrapper behaves like the previous
-// implementation (a fresh heap buffer per chunk) and the "no growth" assertions below fail; unset, they pass.
-TEST(SparkSumAggregateTest, groupedBatchReusesItsStateBuffer) {
-    const auto* func = find_spark_integer_sum(true);
-    ASSERT_NE(nullptr, func);
-    auto ctx = make_spark_integer_sum_context();
-    constexpr size_t kSize = 5000;
+namespace {
 
-    GroupedStates states(ctx.get(), func, kSize);
-    ColumnPtr values = make_group_values(kSize, false);
-    ColumnPtr mode = ColumnHelper::create_const_column<TYPE_TINYINT>(0, kSize);
+// A nested aggregate that records what the wrapper's grouped entry point hands to its batch entry.
+struct RecordingState {
+    int64_t rows = 0;
+};
+
+class RecordingBatchFunction final : public AggregateFunctionBatchHelper<RecordingState, RecordingBatchFunction> {
+public:
+    void update(FunctionContext* ctx, const Column** columns, AggDataPtr __restrict state,
+                size_t row_num) const override {
+        ++this->data(state).rows;
+    }
+
+    void update_batch(FunctionContext* ctx, size_t chunk_size, size_t state_offset, const Column** columns,
+                      AggDataPtr* states) const override {
+        ++calls;
+        last_states = states;
+        last_offset = state_offset;
+        for (size_t i = 0; i < chunk_size; ++i) {
+            update(ctx, columns, states[i] + state_offset, i);
+        }
+    }
+
+    void merge(FunctionContext* ctx, const Column* column, AggDataPtr __restrict state, size_t row_num) const override {}
+    void serialize_to_column(FunctionContext* ctx, ConstAggDataPtr __restrict state, Column* to) const override {}
+    void finalize_to_column(FunctionContext* ctx, ConstAggDataPtr __restrict state, Column* to) const override {}
+    void convert_to_serialize_format(FunctionContext* ctx, const Columns& src, size_t chunk_size,
+                                     MutableColumnPtr& dst) const override {}
+    std::string get_name() const override { return "recording"; }
+
+    mutable int calls = 0;
+    mutable AggDataPtr* last_states = nullptr;
+    mutable size_t last_offset = 0;
+};
+
+} // namespace
+
+// audit-b3-r8 (replaces groupedBatchReusesItsStateBuffer of N26 item 4): the grouped entry point hands the
+// aggregator's own state array to the nested batch entry, with the state offset moved to the nested state, instead
+// of copying one nested-state pointer per row into a stack or per-thread buffer. The states sit behind a non-zero
+// offset, as they do when several aggregates share one state block.
+//
+// Red on the r7 wrapper: the nested batch entry received the copied pointer buffer (last_states != the state
+// array) and offset 0, so the two pointer/offset assertions fail; the row counts still pass there.
+TEST(SparkSumAggregateTest, groupedBatchHandsTheAggregatorStatesToTheNestedBatch) {
+    using WrapperState = NullableAggregateFunctionState<RecordingState, false>;
+    RecordingBatchFunction nested;
+    SparkNullableAggregateFunctionVariadic<WrapperState> wrapper(&nested);
+    auto ctx = make_spark_integer_sum_context();
+    constexpr size_t kRows = 5000;
+    constexpr size_t kOffset = 16;
+
+    MemPool pool;
+    std::vector<AggDataPtr> states(kRows);
+    for (size_t i = 0; i < kRows; ++i) {
+        states[i] = pool.allocate_aligned(kOffset + wrapper.size(), 16);
+        wrapper.create(ctx.get(), states[i] + kOffset);
+    }
+    ColumnPtr values = make_group_values(kRows, false);
+    ColumnPtr mode = ColumnHelper::create_const_column<TYPE_TINYINT>(0, kRows);
     const Column* columns[2] = {values.get(), mode.get()};
 
-    // The red run (old per-chunk heap buffer) is selected from the environment, so the same binary produces both.
-    spark_grouped_state_force_heap_allocation() = ::getenv("SPARK_TEST_FORCE_HEAP_GROUPED") != nullptr;
-    spark_grouped_state_buffer_allocation_count() = 0;
     spark_grouped_state_batch_path_count() = 0;
-
-    // First call: the thread's buffer may still have to grow.
-    func->update_batch(ctx.get(), kSize, 0, columns, states.states());
-    const int64_t after_first = spark_grouped_state_buffer_allocation_count();
-    ASSERT_LE(after_first, 1);
-
-    // Every further call of the same (or a smaller) chunk reuses it.
-    for (int i = 0; i < 3; ++i) {
-        func->update_batch(ctx.get(), kSize, 0, columns, states.states());
+    wrapper.update_batch(ctx.get(), kRows, kOffset, columns, states.data());
+    EXPECT_EQ(1, spark_grouped_state_batch_path_count());
+    ASSERT_EQ(1, nested.calls);
+    EXPECT_EQ(states.data(), nested.last_states);
+    auto* first = reinterpret_cast<WrapperState*>(states[0] + kOffset);
+    const auto nested_in_wrapper =
+            static_cast<size_t>(first->mutable_nest_state() - reinterpret_cast<AggDataPtr>(first));
+    EXPECT_EQ(kOffset + nested_in_wrapper, nested.last_offset);
+    for (size_t i = 0; i < kRows; ++i) {
+        const auto* state = reinterpret_cast<const WrapperState*>(states[i] + kOffset);
+        ASSERT_FALSE(state->is_null) << "row " << i;
+        ASSERT_EQ(1, state->nested_state_with_type().rows) << "row " << i;
     }
-    EXPECT_EQ(after_first, spark_grouped_state_buffer_allocation_count());
-    EXPECT_EQ(4, spark_grouped_state_batch_path_count());
 
-    // A chunk that fits the stack buffer never touches the thread buffer.
-    spark_grouped_state_buffer_allocation_count() = 0;
-    GroupedStates small_states(ctx.get(), func, 256);
-    ColumnPtr small_values = make_group_values(256, false);
-    ColumnPtr small_mode = ColumnHelper::create_const_column<TYPE_TINYINT>(0, 256);
-    const Column* small_columns[2] = {small_values.get(), small_mode.get()};
-    func->update_batch(ctx.get(), 256, 0, small_columns, small_states.states());
-    EXPECT_EQ(0, spark_grouped_state_buffer_allocation_count());
-
-    // A chunk with a NULL takes the row-wise fallback, not the buffer.
+    // A chunk with a NULL takes the row-wise fallback: no batch call, the NULL rows stay NULL.
     spark_grouped_state_batch_path_count() = 0;
-    GroupedStates null_states(ctx.get(), func, 4096);
-    ColumnPtr null_values = make_group_values(4096, true);
-    ColumnPtr null_mode = ColumnHelper::create_const_column<TYPE_TINYINT>(0, 4096);
-    const Column* null_columns[2] = {null_values.get(), null_mode.get()};
-    func->update_batch(ctx.get(), 4096, 0, null_columns, null_states.states());
+    std::vector<AggDataPtr> null_states(kRows);
+    for (size_t i = 0; i < kRows; ++i) {
+        null_states[i] = pool.allocate_aligned(kOffset + wrapper.size(), 16);
+        wrapper.create(ctx.get(), null_states[i] + kOffset);
+    }
+    ColumnPtr null_values = make_group_values(kRows, true);
+    const Column* null_columns[2] = {null_values.get(), mode.get()};
+    wrapper.update_batch(ctx.get(), kRows, kOffset, null_columns, null_states.data());
     EXPECT_EQ(0, spark_grouped_state_batch_path_count());
+    EXPECT_EQ(1, nested.calls);
+    for (size_t i = 0; i < kRows; ++i) {
+        const auto* state = reinterpret_cast<const WrapperState*>(null_states[i] + kOffset);
+        const bool is_null_row = i % 7 == 3;
+        ASSERT_EQ(is_null_row, state->is_null) << "row " << i;
+        ASSERT_EQ(is_null_row ? 0 : 1, state->nested_state_with_type().rows) << "row " << i;
+    }
 
-    // The counter detects the old implementation: a forced heap buffer grows on every call.
-    spark_grouped_state_force_heap_allocation() = true;
-    const int64_t before = spark_grouped_state_buffer_allocation_count();
-    func->update_batch(ctx.get(), kSize, 0, columns, states.states());
-    EXPECT_GT(spark_grouped_state_buffer_allocation_count(), before);
-    spark_grouped_state_force_heap_allocation() = ::getenv("SPARK_TEST_FORCE_HEAP_GROUPED") != nullptr;
+    // An empty chunk touches nothing.
+    wrapper.update_batch(ctx.get(), 0, kOffset, columns, states.data());
+    EXPECT_EQ(1, nested.calls);
+
+    for (size_t i = 0; i < kRows; ++i) {
+        wrapper.destroy(ctx.get(), states[i] + kOffset);
+        wrapper.destroy(ctx.get(), null_states[i] + kOffset);
+    }
 }
 
 } // namespace starrocks

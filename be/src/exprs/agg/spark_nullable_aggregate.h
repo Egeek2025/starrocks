@@ -29,22 +29,10 @@
 namespace starrocks {
 
 #ifdef BE_TEST
-// Test-only observability for the grouped path (N26 item 4). `spark_grouped_state_buffer_allocation_count`
-// counts how often the grouped state-pointer buffer had to grow; the force switch reproduces the previous
-// implementation, which allocated a fresh buffer for every chunk, so one test can assert the difference (red)
-// without a second build. Neither symbol exists in a release build.
-inline int64_t& spark_grouped_state_buffer_allocation_count() {
-    static thread_local int64_t count = 0;
-    return count;
-}
-
-inline bool& spark_grouped_state_force_heap_allocation() {
-    static thread_local bool force = false;
-    return force;
-}
-
-// Counts how often the grouped entry point handed the whole chunk to the nested batch call, i.e. how often the
-// tests below actually exercised the buffer instead of the row-wise path.
+// Test-only observability for the grouped path: counts how often the grouped entry point handed the whole chunk
+// to the nested batch call instead of taking the row-wise path. It does not exist in a release build.
+// (audit-b3-r8 removed the state-pointer buffer of N26 item 4, and with it the buffer allocation counter and the
+// force-heap switch that only that buffer had.)
 inline int64_t& spark_grouped_state_batch_path_count() {
     static thread_local int64_t count = 0;
     return count;
@@ -104,11 +92,14 @@ public:
     }
 
     // One state per row (the grouped path). The inherited implementation checks the nullability of every
-    // argument on every row; here that check is done once for the chunk. The nested-state pointers are handed
-    // to the nested batch entry in one call, so the per-row state update is statically dispatched (and inlined
-    // by the nested function's own AggregateFunctionBatchHelper) instead of one virtual `update` per row.
+    // argument on every row; here that check is done once for the chunk. The whole chunk is handed to the nested
+    // batch entry in one call, so the per-row state update is statically dispatched (and inlined by the nested
+    // function's own AggregateFunctionBatchHelper) instead of one virtual `update` per row.
     void update_batch(FunctionContext* ctx, size_t chunk_size, size_t state_offset, const Column** columns,
                       AggDataPtr* states) const override {
+        if (chunk_size == 0) {
+            return;
+        }
         const size_t column_size = ctx->get_num_args();
         const Column* data_columns[column_size];
         if (!build_data_columns(columns, column_size, data_columns)) {
@@ -117,25 +108,21 @@ public:
             }
             return;
         }
-        // The nested batch entry takes the row index from its own loop counter (see
-        // AggregateFunctionBatchHelper::update_batch, be/src/exprs/agg/aggregate.h:413-418), so the state
-        // pointers of the whole chunk have to be handed over in one call: a 256-row block cannot be passed
-        // between the state offset and the row index, and slicing every argument column per block would
-        // allocate more than it saves. The pointers of one chunk therefore stay on the stack up to
-        // kStackStates, and a larger chunk reuses a per-thread buffer that grows at most once per thread, so
-        // no chunk performs its own allocation.
-        constexpr size_t kStackStates = 256;
-        AggDataPtr stack_states[kStackStates];
-        AggDataPtr* nested_states = chunk_size <= kStackStates ? stack_states : grouped_state_scratch(chunk_size);
+        // The nested state sits at the same offset inside every wrapper state, so the nested batch entry gets
+        // the aggregator's own state array and `state_offset + nested offset` (the batch contract is
+        // `states[i] + state_offset`, AggregateFunctionBatchHelper::update_batch, be/src/exprs/agg/aggregate.h).
+        // audit-b3-r8: this replaces a copy of the nested-state pointers into a stack/per-thread buffer, which for
+        // a 4096-row chunk wrote and re-read 32 KB of pointers per chunk on top of the states themselves.
 #ifdef BE_TEST
         ++spark_grouped_state_batch_path_count();
 #endif
         for (size_t i = 0; i < chunk_size; ++i) {
-            AggDataPtr state = states[i] + state_offset;
-            this->data(state).is_null = false;
-            nested_states[i] = this->data(state).mutable_nest_state();
+            this->data(states[i] + state_offset).is_null = false;
         }
-        this->nested_function->update_batch(ctx, chunk_size, 0, data_columns, nested_states);
+        AggDataPtr first = states[0] + state_offset;
+        const size_t nested_offset =
+                state_offset + static_cast<size_t>(this->data(first).mutable_nest_state() - first);
+        this->nested_function->update_batch(ctx, chunk_size, nested_offset, data_columns, states);
     }
 
     // Same as update_batch, but only the rows selected by `filter` (filter[i] == 0 means "update row i").
@@ -280,28 +267,6 @@ public:
     }
 
 private:
-    // Returns a buffer of `size` nested-state pointers. A thread only grows it (and only then allocates), so
-    // every later chunk that fits reuses it without new/delete.
-    static AggDataPtr* grouped_state_scratch(size_t size) {
-#ifdef BE_TEST
-        if (spark_grouped_state_force_heap_allocation()) {
-            // Reproduces the previous implementation: a fresh heap buffer for every chunk.
-            static thread_local std::unique_ptr<std::vector<AggDataPtr>> force_heap_buffer;
-            force_heap_buffer = std::make_unique<std::vector<AggDataPtr>>(size);
-            ++spark_grouped_state_buffer_allocation_count();
-            return force_heap_buffer->data();
-        }
-#endif
-        static thread_local std::vector<AggDataPtr> scratch;
-        if (scratch.size() < size) {
-            scratch.resize(size);
-#ifdef BE_TEST
-            ++spark_grouped_state_buffer_allocation_count();
-#endif
-        }
-        return scratch.data();
-    }
-
     // Builds the columns handed to the nested function and reports whether the whole chunk is NULL-free.
     // `false` means the caller must use the row-wise path: either every row of this chunk is NULL
     // (only_null) or a nullable argument has a NULL somewhere in it.

@@ -85,7 +85,7 @@ struct SparkIntegerSumDispatcher {
     template <LogicalType lt>
     void operator()(AggregateFuncResolver* resolver) {
         if constexpr (lt == TYPE_TINYINT || lt == TYPE_SMALLINT || lt == TYPE_INT || lt == TYPE_BIGINT) {
-            resolver->add_aggregate_mapping_spark_variadic<lt, TYPE_BIGINT, SparkIntegerSumAggregateState,
+            resolver->add_aggregate_mapping_spark_variadic<lt, TYPE_BIGINT, SparkIntegerSumState<lt>,
                                                            AggregateFunctionPtr, SparkIntegerSumNullPred>(
                     "spark_sum", true, AggregateFactory::MakeSparkIntegerSumAggregateFunction<lt>());
         }

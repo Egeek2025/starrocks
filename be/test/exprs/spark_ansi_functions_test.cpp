@@ -16,6 +16,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -30,6 +31,7 @@
 #include "exprs/agg/aggregate_factory.h"
 #include "exprs/agg/base_aggregate_test.h"
 #include "exprs/agg/spark_avg.h"
+#include "exprs/agg/spark_integer_sum.h"
 #include "exprs/function_context.h"
 #include "exprs/math_functions.h"
 #include "exprs/spark_date_functions.h"
@@ -2784,6 +2786,536 @@ TEST(SparkAnsiPerfPathTest, integerSumGroupedBatchReadsTheModeOnce) {
             std::unique_ptr<FunctionContext> finalize_ctx(FunctionContext::create_test_context(
                     {type_of(TYPE_BIGINT), type_of(TYPE_TINYINT)}, type_of(TYPE_BIGINT)));
             expect_integer_sum(finalize_integer_sum(finalize_ctx.get(), func, groups[g]->state()), exact, mode, rows);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// audit-b3-r8: the narrow spark_sum state (TINYINT/SMALLINT/INT input), S = hi * 2^64 + lo in 24 bytes
+// ---------------------------------------------------------------------------------------------------------
+
+namespace {
+
+constexpr int128_t kTwo32 = static_cast<int128_t>(1) << 32;
+constexpr int128_t kTwo62 = static_cast<int128_t>(1) << 62;
+constexpr int128_t kTwo63 = static_cast<int128_t>(1) << 63;
+constexpr int128_t kTwo64 = static_cast<int128_t>(1) << 64;
+
+int64_t wrapped_long(int128_t exact) {
+    return static_cast<int64_t>(static_cast<uint64_t>(static_cast<uint128_t>(exact)));
+}
+
+bool fits_long(int128_t exact) {
+    return exact >= kInt64Min && exact <= kInt64Max;
+}
+
+// The serialized spark_sum(integral) state: int128 exact sum, int64 count, int8 eval_mode (25 bytes).
+constexpr size_t kIntegerSumSerializedSize = sizeof(int128_t) + sizeof(int64_t) + sizeof(int8_t);
+
+void append_integer_sum_partial(BinaryColumn* column, int128_t sum, int64_t count, int8_t mode) {
+    uint8_t buffer[kIntegerSumSerializedSize];
+    memcpy(buffer, &sum, sizeof(int128_t));
+    memcpy(buffer + sizeof(int128_t), &count, sizeof(int64_t));
+    memcpy(buffer + sizeof(int128_t) + sizeof(int64_t), &mode, sizeof(int8_t));
+    column->append(Slice(buffer, sizeof(buffer)));
+}
+
+struct IntegerSumPartial {
+    size_t size = 0;
+    int128_t sum = 0;
+    int64_t count = 0;
+    int8_t mode = 0;
+};
+
+IntegerSumPartial decode_integer_sum_partial(const BinaryColumn* column, size_t row) {
+    const Slice slice = column->get_slice(row);
+    IntegerSumPartial partial;
+    partial.size = slice.size;
+    if (slice.size >= kIntegerSumSerializedSize) {
+        memcpy(&partial.sum, slice.data, sizeof(int128_t));
+        memcpy(&partial.count, slice.data + sizeof(int128_t), sizeof(int64_t));
+        memcpy(&partial.mode, slice.data + sizeof(int128_t) + sizeof(int64_t), sizeof(int8_t));
+    }
+    return partial;
+}
+
+// Merges a constructed partial state into `state`: this is how a test reaches a state that has seen 2^32 or more
+// rows, which no unit test can feed row by row. The partial is consistent with its count: |sum| <= 2^31 * count.
+void merge_integer_sum_partial(const AggregateFunction* func, FunctionContext* ctx, AggDataPtr state, int128_t sum,
+                               int64_t count, int8_t mode) {
+    auto serde = BinaryColumn::create();
+    append_integer_sum_partial(serde.get(), sum, count, mode);
+    func->merge(ctx, serde.get(), state, 0);
+}
+
+// The window path: reads the state through get_values() as the analytic operator does.
+CallResult integer_sum_window_value(FunctionContext* ctx, const AggregateFunction* func, AggDataPtr state) {
+    auto data = Int64Column::create();
+    data->resize(1);
+    auto nulls = NullColumn::create();
+    nulls->resize(1);
+    MutableColumnPtr result = NullableColumn::create(std::move(data), std::move(nulls));
+    func->get_values(ctx, state, result.get(), 0, 1);
+    if (ctx->has_error()) {
+        return CallResult{Status::InternalError(ctx->error_msg()), nullptr};
+    }
+    return CallResult{Status::OK(), std::move(result)};
+}
+
+std::unique_ptr<FunctionContext> integer_sum_context(LogicalType input) {
+    return std::unique_ptr<FunctionContext>(
+            FunctionContext::create_test_context({type_of(input), type_of(TYPE_TINYINT)}, type_of(TYPE_BIGINT)));
+}
+
+enum class IntegerSumPath { kSingleState, kGrouped, kRowWise, kFrame };
+
+// A state that starts from the constructed partial (partial_sum, partial_count) and then sees `rows` through
+// `path`; read back through finalize (window == false) or get_values (window == true).
+template <LogicalType Input>
+CallResult run_integer_sum_after_partial(IntegerSumPath path, bool window, SparkEvalMode mode, int128_t partial_sum,
+                                         int64_t partial_count, const std::vector<RunTimeCppType<Input>>& rows) {
+    const auto* func = spark_integer_sum_function<Input>();
+    if (func == nullptr) {
+        return CallResult{Status::NotFound("spark_sum is not registered"), nullptr};
+    }
+    auto ctx = integer_sum_context(Input);
+    auto state = ManagedAggrState::create(ctx.get(), func);
+    merge_integer_sum_partial(func, ctx.get(), state->state(), partial_sum, partial_count,
+                              static_cast<int8_t>(mode));
+    auto input = RunTimeColumnType<Input>::create();
+    for (auto v : rows) {
+        input->append(v);
+    }
+    ColumnPtr mode_col = aggregate_mode_column(mode, rows.size());
+    const Column* columns[2] = {input.get(), mode_col.get()};
+    switch (path) {
+    case IntegerSumPath::kSingleState:
+        func->update_batch_single_state(ctx.get(), rows.size(), columns, state->state());
+        break;
+    case IntegerSumPath::kGrouped: {
+        std::vector<AggDataPtr> states(rows.size(), state->state());
+        func->update_batch(ctx.get(), rows.size(), 0, columns, states.data());
+        break;
+    }
+    case IntegerSumPath::kRowWise:
+        for (size_t i = 0; i < rows.size(); ++i) {
+            func->update(ctx.get(), columns, state->state(), i);
+        }
+        break;
+    case IntegerSumPath::kFrame:
+        func->update_batch_single_state_with_frame(ctx.get(), state->state(), columns, 0, rows.size(), 0,
+                                                   rows.size());
+        break;
+    }
+    auto read_ctx = integer_sum_context(Input);
+    return window ? integer_sum_window_value(read_ctx.get(), func, state->state())
+                  : finalize_integer_sum(read_ctx.get(), func, state->state());
+}
+
+template <LogicalType Input>
+void check_integer_sum_after_partial(int128_t partial_sum, int64_t partial_count,
+                                     const std::vector<RunTimeCppType<Input>>& rows) {
+    int128_t exact = partial_sum;
+    for (auto v : rows) {
+        exact += v;
+    }
+    for (IntegerSumPath path : {IntegerSumPath::kSingleState, IntegerSumPath::kGrouped, IntegerSumPath::kRowWise,
+                                IntegerSumPath::kFrame}) {
+        for (bool window : {false, true}) {
+            for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+                SCOPED_TRACE(::testing::Message() << "path " << static_cast<int>(path) << " window " << window
+                                                  << " mode " << static_cast<int>(mode));
+                auto result = run_integer_sum_after_partial<Input>(path, window, mode, partial_sum, partial_count, rows);
+                expect_integer_sum(result, exact, mode, 1);
+            }
+        }
+    }
+}
+
+} // namespace
+
+// The narrow types get a 24-byte state (32 bytes with the nullable wrapper); BIGINT keeps the int128 state (48).
+// Red on r7: every input type had the 48-byte int128 state, so the three narrow assertions fail.
+TEST(SparkAnsiPerfPathTest, integerSumNarrowStateIsCompact) {
+    EXPECT_EQ(32u, spark_integer_sum_function<TYPE_TINYINT>()->size());
+    EXPECT_EQ(32u, spark_integer_sum_function<TYPE_SMALLINT>()->size());
+    EXPECT_EQ(32u, spark_integer_sum_function<TYPE_INT>()->size());
+    EXPECT_EQ(8u, spark_integer_sum_function<TYPE_INT>()->alignof_size());
+    EXPECT_EQ(48u, spark_integer_sum_function<TYPE_BIGINT>()->size());
+    EXPECT_EQ(16u, spark_integer_sum_function<TYPE_BIGINT>()->alignof_size());
+}
+
+// The narrow state is an exact encoding of the int128 sum: assignment round-trips, the overflow test is "S does
+// not fit a long", the wrapped value is S mod 2^64, and row adds/subtracts that cross either end of the long range
+// (in both directions, several times) track an int128 reference step by step. The representation is canonical,
+// so the walked state equals the state assigned the same value.
+// Red (mutations): flip the carry of the add (`x < 0 ? 1 : -1`) or of the subtract; test `lo < 0` instead of
+// `hi != 0`; compute hi as `value >> 64` (two's-complement split) in assign. Each fails the crossing rows.
+TEST(SparkAnsiPerfPathTest, integerSumNarrowStateMatchesAnInt128Reference) {
+    const std::vector<int128_t> values = {0,
+                                          1,
+                                          -1,
+                                          kInt64Max,
+                                          kInt64Min,
+                                          static_cast<int128_t>(kInt64Max) + 1,
+                                          static_cast<int128_t>(kInt64Min) - 1,
+                                          kTwo64,
+                                          -kTwo64,
+                                          kTwo64 - 1,
+                                          -kTwo64 + 1,
+                                          kTwo64 + 1,
+                                          3 * kTwo64 + 5,
+                                          -3 * kTwo64 - 5,
+                                          kTwo62 * kTwo32 - 1,
+                                          -kTwo62 * kTwo32 + 1,
+                                          (static_cast<int128_t>(1) << 94),
+                                          -(static_cast<int128_t>(1) << 94)};
+    for (int128_t v : values) {
+        SparkNarrowIntegerSumAggregateState state;
+        spark_integer_sum_assign(state, v);
+        EXPECT_TRUE(spark_integer_sum_exact(state) == v);
+        EXPECT_EQ(!fits_long(v), spark_integer_sum_overflowed(state));
+        EXPECT_EQ(wrapped_long(v), spark_integer_sum_wrapped(state));
+        EXPECT_EQ(fits_long(v), state.hi == 0);
+    }
+
+    struct Step {
+        bool add;
+        int32_t x;
+    };
+    std::vector<Step> steps;
+    // Up across INT64_MAX, back, up again with subtracts of negatives, then down across INT64_MIN (from the
+    // starts next to it) with subtracts of positives.
+    const auto push = [&steps](int times, bool add, int32_t x) {
+        for (int i = 0; i < times; ++i) {
+            steps.push_back({add, x});
+        }
+    };
+    push(4, true, kInt32Max);
+    push(4, true, kInt32Min);
+    push(4, false, kInt32Min);
+    push(9, false, kInt32Max);
+    push(3, true, 1);
+    steps.push_back({true, -1});
+    steps.push_back({false, 1});
+    steps.push_back({false, -1});
+    for (int128_t start : {static_cast<int128_t>(kInt64Max) - 3, static_cast<int128_t>(kInt64Min) + 3,
+                           kTwo64 + kInt64Max - 3, -kTwo64 + kInt64Min + 3, static_cast<int128_t>(0)}) {
+        SCOPED_TRACE(::testing::Message() << "start hi " << static_cast<int64_t>(start >> 64) << " lo "
+                                          << wrapped_long(start));
+        SparkNarrowIntegerSumAggregateState state;
+        spark_integer_sum_assign(state, start);
+        int128_t reference = start;
+        int crossings = 0;
+        for (size_t i = 0; i < steps.size(); ++i) {
+            if (steps[i].add) {
+                spark_integer_sum_add(state, steps[i].x);
+                reference += steps[i].x;
+            } else {
+                spark_integer_sum_subtract(state, steps[i].x);
+                reference -= steps[i].x;
+            }
+            crossings += fits_long(reference) != fits_long(steps[i].add ? reference - steps[i].x
+                                                                         : reference + steps[i].x);
+            ASSERT_TRUE(spark_integer_sum_exact(state) == reference) << "step " << i;
+            ASSERT_EQ(!fits_long(reference), spark_integer_sum_overflowed(state)) << "step " << i;
+            ASSERT_EQ(wrapped_long(reference), spark_integer_sum_wrapped(state)) << "step " << i;
+            SparkNarrowIntegerSumAggregateState assigned;
+            spark_integer_sum_assign(assigned, reference);
+            ASSERT_EQ(assigned.lo, state.lo) << "step " << i;
+            ASSERT_EQ(assigned.hi, state.hi) << "step " << i;
+        }
+        // The walks from the starts next to INT64_MAX / INT64_MIN must actually cross the long range boundary.
+        if (start == static_cast<int128_t>(kInt64Max) - 3 || start == static_cast<int128_t>(kInt64Min) + 3) {
+            EXPECT_GE(crossings, 2);
+        }
+    }
+}
+
+// A narrow state that has seen 2^32 rows (constructed partial: 2^32 rows of INT32_MAX less 2^32, i.e.
+// 2^63 - 2^32) leaves the long range after three more INT32_MAX rows and comes back with three INT32_MIN rows;
+// the same on the negative side. Every update path (single state, grouped, row-wise, window frame), both read
+// paths (finalize, get_values) and every mode: LEGACY wraps, ANSI raises [ARITHMETIC_OVERFLOW], TRY is NULL.
+// Red (mutations): drop the carry into hi in spark_integer_sum_add (the overflowing rows then fit, wrapped, and
+// ANSI does not raise), or assign `lo` without hi in update_batch_single_state.
+TEST(SparkAnsiPerfPathTest, integerSumNarrowCrossesTheLongRangeAfter2To32Rows) {
+    const int64_t many = static_cast<int64_t>(kTwo32);
+    const int128_t high_start = kTwo32 * kInt32Max;  // 2^63 - 2^32
+    const int128_t low_start = kTwo32 * kInt32Min + 5; // -2^63 + 5
+    check_integer_sum_after_partial<TYPE_INT>(high_start, many, {kInt32Max, kInt32Max, kInt32Max});
+    check_integer_sum_after_partial<TYPE_INT>(high_start, many,
+                                              {kInt32Max, kInt32Max, kInt32Max, kInt32Min, kInt32Min, kInt32Min});
+    check_integer_sum_after_partial<TYPE_INT>(high_start, many, {kInt32Max, 0, kInt32Max});
+    check_integer_sum_after_partial<TYPE_INT>(low_start, many, {kInt32Min, -1, -4});
+    check_integer_sum_after_partial<TYPE_INT>(low_start, many, {-5});
+    check_integer_sum_after_partial<TYPE_INT>(low_start, many, {-6});
+    check_integer_sum_after_partial<TYPE_INT>(low_start, many, {kInt32Min, kInt32Min, kInt32Max, kInt32Max, 1});
+    // A partial that is itself out of the long range (hi = 1) and a row that brings it back.
+    check_integer_sum_after_partial<TYPE_INT>(kTwo63 + 7, 2 * many, {-8});
+    check_integer_sum_after_partial<TYPE_INT>(kTwo63 + 7, 2 * many, {-7});
+    // SMALLINT and TINYINT share the state; the same crossings with their own extremes.
+    check_integer_sum_after_partial<TYPE_SMALLINT>(static_cast<int128_t>(kInt64Max) - 100, many,
+                                                   {std::numeric_limits<int16_t>::max(), int16_t(-32768)});
+    check_integer_sum_after_partial<TYPE_SMALLINT>(static_cast<int128_t>(kInt64Max) - 100, many, {int16_t(101)});
+    check_integer_sum_after_partial<TYPE_TINYINT>(static_cast<int128_t>(kInt64Min) + 1, many, {int8_t(-1)});
+    check_integer_sum_after_partial<TYPE_TINYINT>(static_cast<int128_t>(kInt64Min) + 1, many,
+                                                  {int8_t(-2), int8_t(127)});
+    check_integer_sum_after_partial<TYPE_TINYINT>(static_cast<int128_t>(kInt64Min) + 1, many, {int8_t(-2)});
+}
+
+// Merging two exact partial sums is exact: the pairs below either just fit or just overflow the long range, and
+// include a partial that is out of range by itself. The narrow state must agree with the BIGINT state (whose
+// int128 accumulator is unchanged) for both merge orders, every mode, and with an empty partial (mode -1) in
+// between, which must not pin the mode.
+// Red (mutation): add the partial sums in int64 in merge (wrap before the range test).
+TEST(SparkAnsiPerfPathTest, integerSumNarrowMergeOfTwoPartialsIsExact) {
+    const int64_t count = static_cast<int64_t>(kTwo32);
+    struct Pair {
+        int128_t left;
+        int128_t right;
+    };
+    const std::vector<Pair> pairs = {{kTwo62, kTwo62},
+                                     {kTwo62, kTwo62 - 1},
+                                     {-kTwo62, -kTwo62},
+                                     {-kTwo62, -kTwo62 - 1},
+                                     {kInt64Min, -1},
+                                     {kInt64Max, kInt64Min},
+                                     {kInt64Max, 1},
+                                     {kTwo63 + 7, -8},
+                                     {kTwo63 + 7, -7},
+                                     {-kTwo63 - 7, 7}};
+    for (const auto& pair : pairs) {
+        const int128_t exact = pair.left + pair.right;
+        for (bool reversed : {false, true}) {
+            for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+                SCOPED_TRACE(::testing::Message() << "reversed " << reversed << " mode " << static_cast<int>(mode));
+                for (LogicalType input : {TYPE_INT, TYPE_BIGINT}) {
+                    const auto* func = input == TYPE_INT ? spark_integer_sum_function<TYPE_INT>()
+                                                         : spark_integer_sum_function<TYPE_BIGINT>();
+                    ASSERT_NE(nullptr, func);
+                    auto ctx = integer_sum_context(input);
+                    auto state = ManagedAggrState::create(ctx.get(), func);
+                    const int128_t first = reversed ? pair.right : pair.left;
+                    const int128_t second = reversed ? pair.left : pair.right;
+                    merge_integer_sum_partial(func, ctx.get(), state->state(), 0, 0, -1);
+                    merge_integer_sum_partial(func, ctx.get(), state->state(), first, 2 * count,
+                                              static_cast<int8_t>(mode));
+                    merge_integer_sum_partial(func, ctx.get(), state->state(), 0, 0, -1);
+                    merge_integer_sum_partial(func, ctx.get(), state->state(), second, 2 * count,
+                                              static_cast<int8_t>(mode));
+                    auto read_ctx = integer_sum_context(input);
+                    expect_integer_sum(finalize_integer_sum(read_ctx.get(), func, state->state()), exact, mode, 1);
+                }
+            }
+        }
+    }
+}
+
+// The serialized state did not change: 25 bytes {int128 exact sum, int64 count, int8 mode} for the narrow state
+// as for the BIGINT state, also when the narrow state is out of the long range (hi != 0), for an empty state
+// (0, 0, -1) and for the streaming conversion of raw rows. serialize -> merge -> serialize is the identity, and
+// INT and BIGINT produce the same bytes for the same values.
+// Red (mutations): serialize `lo` instead of the exact sum (the hi != 0 rows fail), or drop the mode byte.
+TEST(SparkAnsiPerfPathTest, integerSumNarrowSerializeRoundTrip) {
+    const auto* narrow = spark_integer_sum_function<TYPE_INT>();
+    const auto* wide = spark_integer_sum_function<TYPE_BIGINT>();
+    ASSERT_NE(nullptr, narrow);
+    ASSERT_NE(nullptr, wide);
+    // Consistent with every sum below: 2^31 * 2^40 = 2^71 > |2^70 + 9|.
+    const int64_t count = static_cast<int64_t>(1) << 40;
+    const std::vector<int128_t> sums = {0, -5, kInt64Max, kInt64Min, kTwo63 + 5, -kTwo63 - 5, kTwo64 * 64 + 9,
+                                        -kTwo64 * 64 - 9};
+    for (int128_t sum : sums) {
+        for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+            auto ctx = integer_sum_context(TYPE_INT);
+            auto state = ManagedAggrState::create(ctx.get(), narrow);
+            merge_integer_sum_partial(narrow, ctx.get(), state->state(), sum, count, static_cast<int8_t>(mode));
+            auto first = BinaryColumn::create();
+            narrow->serialize_to_column(ctx.get(), state->state(), first.get());
+            const auto decoded = decode_integer_sum_partial(first.get(), 0);
+            ASSERT_EQ(kIntegerSumSerializedSize, decoded.size);
+            EXPECT_TRUE(decoded.sum == sum);
+            EXPECT_EQ(count, decoded.count);
+            EXPECT_EQ(static_cast<int8_t>(mode), decoded.mode);
+
+            auto again = ManagedAggrState::create(ctx.get(), narrow);
+            narrow->merge(ctx.get(), first.get(), again->state(), 0);
+            auto second = BinaryColumn::create();
+            narrow->serialize_to_column(ctx.get(), again->state(), second.get());
+            EXPECT_EQ(first->get_slice(0).to_string(), second->get_slice(0).to_string());
+
+            auto wide_ctx = integer_sum_context(TYPE_BIGINT);
+            auto wide_state = ManagedAggrState::create(wide_ctx.get(), wide);
+            wide->merge(wide_ctx.get(), first.get(), wide_state->state(), 0);
+            auto wide_bytes = BinaryColumn::create();
+            wide->serialize_to_column(wide_ctx.get(), wide_state->state(), wide_bytes.get());
+            EXPECT_EQ(first->get_slice(0).to_string(), wide_bytes->get_slice(0).to_string());
+        }
+    }
+
+    // A state that never saw a row.
+    {
+        auto ctx = integer_sum_context(TYPE_INT);
+        auto empty = ManagedAggrState::create(ctx.get(), narrow);
+        auto bytes = BinaryColumn::create();
+        narrow->serialize_to_column(ctx.get(), empty->state(), bytes.get());
+        const auto decoded = decode_integer_sum_partial(bytes.get(), 0);
+        ASSERT_EQ(kIntegerSumSerializedSize, decoded.size);
+        EXPECT_TRUE(decoded.sum == 0);
+        EXPECT_EQ(0, decoded.count);
+        EXPECT_EQ(-1, decoded.mode);
+    }
+
+    // Streaming pre-aggregation of raw rows: one 25-byte state per row, the same bytes as for BIGINT rows.
+    {
+        const std::vector<int32_t> rows = {kInt32Max, kInt32Min, -1, 0, 7};
+        ColumnPtr int_input = column_of<TYPE_INT>(std::vector<std::optional<int32_t>>(rows.begin(), rows.end()));
+        ColumnPtr bigint_input =
+                column_of<TYPE_BIGINT>(std::vector<std::optional<int64_t>>(rows.begin(), rows.end()));
+        ColumnPtr mode_col = aggregate_mode_column(SparkEvalMode::ANSI, rows.size());
+        auto int_ctx = integer_sum_context(TYPE_INT);
+        auto bigint_ctx = integer_sum_context(TYPE_BIGINT);
+        MutableColumnPtr int_dst = BinaryColumn::create();
+        MutableColumnPtr bigint_dst = BinaryColumn::create();
+        // The nested functions: the streaming path of the wrapper hands the raw columns to them.
+        const auto* int_nested = get_aggregate_function("spark_sum", TYPE_INT, TYPE_BIGINT, false,
+                                                        TFunctionBinaryType::BUILTIN, 3);
+        const auto* bigint_nested = get_aggregate_function("spark_sum", TYPE_BIGINT, TYPE_BIGINT, false,
+                                                           TFunctionBinaryType::BUILTIN, 3);
+        ASSERT_NE(nullptr, int_nested);
+        ASSERT_NE(nullptr, bigint_nested);
+        int_nested->convert_to_serialize_format(int_ctx.get(), {int_input, mode_col}, rows.size(), int_dst);
+        bigint_nested->convert_to_serialize_format(bigint_ctx.get(), {bigint_input, mode_col}, rows.size(),
+                                                   bigint_dst);
+        const auto* int_bytes = down_cast<const BinaryColumn*>(int_dst.get());
+        const auto* bigint_bytes = down_cast<const BinaryColumn*>(bigint_dst.get());
+        ASSERT_EQ(rows.size(), int_bytes->size());
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const auto decoded = decode_integer_sum_partial(int_bytes, i);
+            ASSERT_EQ(kIntegerSumSerializedSize, decoded.size);
+            EXPECT_TRUE(decoded.sum == rows[i]) << "row " << i;
+            EXPECT_EQ(1, decoded.count) << "row " << i;
+            EXPECT_EQ(int_bytes->get_slice(i).to_string(), bigint_bytes->get_slice(i).to_string()) << "row " << i;
+        }
+    }
+}
+
+// The window removal path (retract, count--) keeps the exact sum in the narrow state: from a constructed state
+// next to either end of the long range, adds leave the range and retracts of the same rows bring it back, a
+// retract (subtract) leaves the range downwards for a positive row and upwards for a negative row, and a frame
+// whose rows are all retracted is empty again (NULL in every mode).
+// Red (mutations): flip the carry of spark_integer_sum_subtract, or decrement hi on every subtract overflow.
+TEST(SparkAnsiPerfPathTest, integerSumNarrowWindowRetractKeepsTheExactSum) {
+    const auto* func = spark_integer_sum_function<TYPE_INT>();
+    ASSERT_NE(nullptr, func);
+    const int64_t many = static_cast<int64_t>(kTwo32);
+    struct Op {
+        bool add;
+        int32_t x;
+    };
+    struct Case {
+        int128_t start;
+        std::vector<Op> ops;
+    };
+    const std::vector<Case> cases = {
+            // up across INT64_MAX with adds, back with retracts of the same rows
+            {kTwo32 * kInt32Max, {{true, kInt32Max}, {true, kInt32Max}, {true, kInt32Max}}},
+            {kTwo32 * kInt32Max,
+             {{true, kInt32Max}, {true, kInt32Max}, {true, kInt32Max}, {false, kInt32Max}, {false, kInt32Max}}},
+            {kTwo32 * kInt32Max,
+             {{true, kInt32Max}, {true, kInt32Max}, {true, kInt32Max}, {false, kInt32Max}, {false, kInt32Max},
+              {false, kInt32Max}}},
+            // down across INT64_MIN with retracts of positive rows, back with retracts of negative rows
+            {kTwo32 * kInt32Min + kTwo32, {{false, kInt32Max}, {false, kInt32Max}, {false, kInt32Max}}},
+            {kTwo32 * kInt32Min + kTwo32,
+             {{false, kInt32Max}, {false, kInt32Max}, {false, kInt32Max}, {false, kInt32Min}, {false, kInt32Min},
+              {false, kInt32Min}}},
+            // up across INT64_MAX with a retract of a negative row
+            {static_cast<int128_t>(kInt64Max) - 3, {{false, -4}}},
+            {static_cast<int128_t>(kInt64Max) - 3, {{false, -4}, {true, -1}}},
+    };
+    for (const auto& c : cases) {
+        int128_t exact = c.start;
+        int64_t rows = many;
+        for (const auto& op : c.ops) {
+            exact += op.add ? op.x : -static_cast<int128_t>(op.x);
+            rows += op.add ? 1 : -1;
+        }
+        for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+            SCOPED_TRACE(::testing::Message() << "mode " << static_cast<int>(mode));
+            auto ctx = integer_sum_context(TYPE_INT);
+            auto state = ManagedAggrState::create(ctx.get(), func);
+            merge_integer_sum_partial(func, ctx.get(), state->state(), c.start, many, static_cast<int8_t>(mode));
+            for (const auto& op : c.ops) {
+                auto input = column_of<TYPE_INT>({op.x});
+                ColumnPtr mode_col = aggregate_mode_column(mode, 1);
+                const Column* columns[2] = {input.get(), mode_col.get()};
+                if (op.add) {
+                    func->update(ctx.get(), columns, state->state(), 0);
+                } else {
+                    func->retract(ctx.get(), columns, state->state(), 0);
+                }
+            }
+            auto read_ctx = integer_sum_context(TYPE_INT);
+            expect_integer_sum(integer_sum_window_value(read_ctx.get(), func, state->state()), exact, mode, rows);
+        }
+    }
+
+    // Every row of the frame retracted: the frame is empty again, NULL in every mode.
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+        auto ctx = integer_sum_context(TYPE_INT);
+        auto state = ManagedAggrState::create(ctx.get(), func);
+        auto input = column_of<TYPE_INT>({kInt32Max, kInt32Min, 5});
+        ColumnPtr mode_col = aggregate_mode_column(mode, 3);
+        const Column* columns[2] = {input.get(), mode_col.get()};
+        for (size_t i = 0; i < 3; ++i) {
+            func->update(ctx.get(), columns, state->state(), i);
+        }
+        for (size_t i = 0; i < 3; ++i) {
+            func->retract(ctx.get(), columns, state->state(), i);
+        }
+        auto read_ctx = integer_sum_context(TYPE_INT);
+        expect_integer_sum(integer_sum_window_value(read_ctx.get(), func, state->state()), 0, mode, 0);
+    }
+}
+
+// The grouped spark_sum(INT) (the gsum shape): several groups, one of them constructed next to INT64_MAX and
+// pushed across it by the chunk, one untouched (NULL), the others exact; every mode.
+// Red (mutation): drop the carry in spark_integer_sum_add (group 0 then wraps silently in ANSI).
+TEST(SparkAnsiPerfPathTest, integerSumNarrowGroupedBatchKeepsEveryGroupExact) {
+    const auto* func = spark_integer_sum_function<TYPE_INT>();
+    ASSERT_NE(nullptr, func);
+    const std::vector<int32_t> values = {kInt32Max, 5, -7, kInt32Max, 11, -13, kInt32Max, kInt32Min, 17};
+    const std::vector<size_t> group_of = {0, 1, 2, 0, 2, 1, 0, 2, 1};
+    const int128_t group0_start = kTwo32 * kInt32Max;
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+        SCOPED_TRACE(::testing::Message() << "mode " << static_cast<int>(mode));
+        auto ctx = integer_sum_context(TYPE_INT);
+        std::vector<std::unique_ptr<ManagedAggrState>> groups;
+        for (int g = 0; g < 4; ++g) {
+            groups.push_back(ManagedAggrState::create(ctx.get(), func));
+        }
+        merge_integer_sum_partial(func, ctx.get(), groups[0]->state(), group0_start, static_cast<int64_t>(kTwo32),
+                                  static_cast<int8_t>(mode));
+        std::vector<AggDataPtr> states;
+        for (size_t row = 0; row < values.size(); ++row) {
+            states.push_back(groups[group_of[row]]->state());
+        }
+        auto input = column_of<TYPE_INT>(std::vector<std::optional<int32_t>>(values.begin(), values.end()));
+        ColumnPtr mode_col = aggregate_mode_column(mode, values.size());
+        const Column* columns[2] = {input.get(), mode_col.get()};
+        func->update_batch(ctx.get(), values.size(), 0, columns, states.data());
+        for (size_t g = 0; g < 4; ++g) {
+            int128_t exact = g == 0 ? group0_start : 0;
+            size_t rows = g == 0 ? 1 : 0;
+            for (size_t row = 0; row < values.size(); ++row) {
+                if (group_of[row] == g) {
+                    exact += values[row];
+                    ++rows;
+                }
+            }
+            auto read_ctx = integer_sum_context(TYPE_INT);
+            expect_integer_sum(finalize_integer_sum(read_ctx.get(), func, groups[g]->state()), exact, mode, rows);
         }
     }
 }
