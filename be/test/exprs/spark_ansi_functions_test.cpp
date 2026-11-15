@@ -39,6 +39,7 @@
 #include "runtime/decimalv3.h"
 #include "runtime/types.h"
 #include "types/date_value.h"
+#include "types/int256.h"
 #include "types/timestamp_value.h"
 
 namespace starrocks {
@@ -2168,6 +2169,623 @@ TEST(SparkAnsiDateTest, makeDateAcceptsTheYearZeroAndKeepsTheContextCleanOutside
                      {column_of<TYPE_INT>({10000}), column_of<TYPE_INT>({1}), column_of<TYPE_INT>({1}),
                       mode_column(SparkEvalMode::ANSI)});
     expect_error(ansi, "DATETIME_FIELD_OUT_OF_BOUNDS");
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// audit-b3-r7 (performance gate): the vectorizable checked integer kernel, the whole-column
+// spark_cast_decimal<BIGINT> and spark_decimal_<op> paths, the fused 128-bit divmod and the int64-lane
+// spark_sum loops must give exactly the results of the row-wise code they replace. Performance is not asserted
+// here; these tests lock the semantics (values, NULLs, error classes and messages, error row order).
+// ---------------------------------------------------------------------------------------------------------
+
+namespace {
+
+template <LogicalType Type>
+ColumnPtr nullable_with_hidden_values(const std::vector<RunTimeCppType<Type>>& values,
+                                      const std::vector<uint8_t>& nulls) {
+    auto data = RunTimeColumnType<Type>::create();
+    for (const auto& value : values) {
+        data->append(value);
+    }
+    auto null_column = NullColumn::create();
+    for (uint8_t is_null : nulls) {
+        null_column->append(is_null);
+    }
+    return NullableColumn::create(std::move(data), std::move(null_column));
+}
+
+enum class IntOp { ADD, SUBTRACT, MULTIPLY };
+
+int128_t exact_int_op(IntOp op, int128_t a, int128_t b) {
+    switch (op) {
+    case IntOp::ADD:
+        return a + b;
+    case IntOp::SUBTRACT:
+        return a - b;
+    default:
+        return a * b;
+    }
+}
+
+// Every pair of |values| through spark_<op><Type> in LEGACY, TRY and ANSI, as two columns and with the right
+// operand as a constant (the `a + 1` shape of the gate's CASE query), against the exact int128 result.
+template <LogicalType Type>
+void check_checked_integral_kernel(SparkFn fn, IntOp op, const std::vector<RunTimeCppType<Type>>& values) {
+    using T = RunTimeCppType<Type>;
+    const int128_t min = std::numeric_limits<T>::min();
+    const int128_t max = std::numeric_limits<T>::max();
+    const char* overflow_class = sizeof(T) < sizeof(int32_t) ? "BINARY_ARITHMETIC_OVERFLOW" : "ARITHMETIC_OVERFLOW";
+    std::vector<std::optional<T>> left;
+    std::vector<std::optional<T>> right;
+    std::vector<std::optional<T>> left_ok;
+    std::vector<std::optional<T>> right_ok;
+    bool any_overflow = false;
+    for (T a : values) {
+        for (T b : values) {
+            left.emplace_back(a);
+            right.emplace_back(b);
+            const int128_t exact = exact_int_op(op, a, b);
+            if (exact >= min && exact <= max) {
+                left_ok.emplace_back(a);
+                right_ok.emplace_back(b);
+            } else {
+                any_overflow = true;
+            }
+        }
+    }
+    auto expect_rows = [&](const CallResult& result, const std::vector<std::optional<T>>& l,
+                           const std::vector<std::optional<T>>& r, SparkEvalMode mode) {
+        ASSERT_TRUE(result.status.ok()) << result.status.message();
+        ASSERT_EQ(l.size(), result.column->size());
+        for (size_t i = 0; i < l.size(); ++i) {
+            const int128_t exact = exact_int_op(op, *l[i], *r[i]);
+            const bool fits = exact >= min && exact <= max;
+            if (mode == SparkEvalMode::TRY && !fits) {
+                ASSERT_TRUE(result.column->is_null(i)) << "row " << i;
+                continue;
+            }
+            ASSERT_FALSE(result.column->is_null(i)) << "row " << i;
+            // In range this is the exact value; out of range (LEGACY) the two's-complement wrap.
+            const T expected = static_cast<T>(static_cast<uint64_t>(static_cast<uint128_t>(exact)));
+            ASSERT_EQ(expected, result.column->get(i).get<T>())
+                    << "row " << i << ": " << static_cast<int64_t>(*l[i]) << " op " << static_cast<int64_t>(*r[i]);
+        }
+    };
+    expect_rows(call_binary_arithmetic<Type>(fn, left, right, SparkEvalMode::LEGACY), left, right,
+                SparkEvalMode::LEGACY);
+    expect_rows(call_binary_arithmetic<Type>(fn, left, right, SparkEvalMode::TRY), left, right, SparkEvalMode::TRY);
+    expect_rows(call_binary_arithmetic<Type>(fn, left_ok, right_ok, SparkEvalMode::ANSI), left_ok, right_ok,
+                SparkEvalMode::ANSI);
+    if (any_overflow) {
+        expect_error(call_binary_arithmetic<Type>(fn, left, right, SparkEvalMode::ANSI), overflow_class);
+    }
+    // Constant right operand.
+    std::vector<std::optional<T>> column_values(values.begin(), values.end());
+    for (T b : values) {
+        std::vector<std::optional<T>> constants(values.size(), b);
+        for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::TRY}) {
+            auto result = call(fn, {type_of(Type), type_of(Type), type_of(TYPE_TINYINT)}, type_of(Type),
+                               {column_of<Type>(column_values), ColumnHelper::create_const_column<Type>(b, values.size()),
+                                mode_column(mode, values.size())});
+            expect_rows(result, column_values, constants, mode);
+        }
+    }
+}
+
+template <LogicalType Type>
+std::vector<RunTimeCppType<Type>> integral_boundaries() {
+    using T = RunTimeCppType<Type>;
+    const T min = std::numeric_limits<T>::min();
+    const T max = std::numeric_limits<T>::max();
+    std::vector<T> values = {min, static_cast<T>(min + 1), static_cast<T>(min / 2), static_cast<T>(min / 2 - 1),
+                             static_cast<T>(-2), static_cast<T>(-1), 0, 1, 2,
+                             static_cast<T>(max / 2), static_cast<T>(max / 2 + 1), static_cast<T>(max - 1), max};
+    if constexpr (sizeof(T) == sizeof(int16_t)) {
+        values.insert(values.end(), {181, 182, -181, -182, 256, -256});
+    } else if constexpr (sizeof(T) == sizeof(int32_t)) {
+        values.insert(values.end(), {46340, 46341, -46340, -46341, 65536, -65536});
+    } else if constexpr (sizeof(T) == sizeof(int64_t)) {
+        values.insert(values.end(), {3037000499LL, 3037000500LL, -3037000499LL, -3037000500LL, 1LL << 32, -(1LL << 32)});
+    }
+    return values;
+}
+
+} // namespace
+
+// The checked (ANSI/TRY) phase 1 now reduces a lane-width overflow word instead of a bool built from int64
+// comparisons. TINYINT is checked exhaustively (all 65536 pairs), the wider types on their overflow boundaries
+// (MIN, MIN + 1, MAX, the halves, sqrt(MAX) for *), as columns and with a constant right operand.
+// Red: replace the subtraction word ((a ^ b) & (a ^ r)) by the addition word ((a ^ r) & (b ^ r)), or drop the
+// `^ static_cast<int32_t>(r)` of the narrow word; MIN - 1, 127 + 1 and 0 - MIN then fail.
+TEST(SparkAnsiPerfPathTest, checkedIntegralKernelMatchesTheExactResult) {
+    std::vector<int8_t> all_tinyint;
+    for (int v = -128; v <= 127; ++v) {
+        all_tinyint.push_back(static_cast<int8_t>(v));
+    }
+    check_checked_integral_kernel<TYPE_TINYINT>(SparkMathFunctions::spark_add<TYPE_TINYINT>, IntOp::ADD, all_tinyint);
+    check_checked_integral_kernel<TYPE_TINYINT>(SparkMathFunctions::spark_subtract<TYPE_TINYINT>, IntOp::SUBTRACT,
+                                                all_tinyint);
+    check_checked_integral_kernel<TYPE_TINYINT>(SparkMathFunctions::spark_multiply<TYPE_TINYINT>, IntOp::MULTIPLY,
+                                                all_tinyint);
+#define CHECK_TYPE(LT)                                                                                              \
+    check_checked_integral_kernel<LT>(SparkMathFunctions::spark_add<LT>, IntOp::ADD, integral_boundaries<LT>());     \
+    check_checked_integral_kernel<LT>(SparkMathFunctions::spark_subtract<LT>, IntOp::SUBTRACT,                       \
+                                      integral_boundaries<LT>());                                                    \
+    check_checked_integral_kernel<LT>(SparkMathFunctions::spark_multiply<LT>, IntOp::MULTIPLY, integral_boundaries<LT>());
+    CHECK_TYPE(TYPE_SMALLINT)
+    CHECK_TYPE(TYPE_INT)
+    CHECK_TYPE(TYPE_BIGINT)
+#undef CHECK_TYPE
+}
+
+// N51: subtraction with both operands as columns, so the vectorized checked kernel (and not the scalar
+// constant path) decides the overflow. Values sit just inside the boundary and exactly on it; INT and BIGINT;
+// ANSI must report the overflow class and TRY must NULL exactly the overflowing rows.
+TEST(SparkAnsiPerfPathTest, checkedIntegralKernelSubtractOnColumnsMatchesTheExactResult) {
+    {
+        const std::vector<std::optional<int32_t>> left = {0, kInt32Min, kInt32Min + 1, kInt32Max - 1, kInt32Max};
+        const std::vector<std::optional<int32_t>> right = {kInt32Min, 1, 1, -1, -1};
+        const size_t rows = left.size();
+        auto run = [&](SparkEvalMode mode) {
+            return call(SparkMathFunctions::spark_subtract<TYPE_INT>,
+                        {type_of(TYPE_INT), type_of(TYPE_INT), type_of(TYPE_TINYINT)}, type_of(TYPE_INT),
+                        {column_of<TYPE_INT>(left), column_of<TYPE_INT>(right), mode_column(mode, rows)});
+        };
+        auto legacy = run(SparkEvalMode::LEGACY);
+        expect_row<int32_t>(legacy, 0, kInt32Min);
+        expect_row<int32_t>(legacy, 1, kInt32Max);
+        expect_row<int32_t>(legacy, 2, kInt32Min);
+        expect_row<int32_t>(legacy, 3, kInt32Max);
+        expect_row<int32_t>(legacy, 4, kInt32Min);
+        expect_error(run(SparkEvalMode::ANSI), "ARITHMETIC_OVERFLOW");
+        auto try_result = run(SparkEvalMode::TRY);
+        expect_row<int32_t>(try_result, 0, std::nullopt);
+        expect_row<int32_t>(try_result, 1, std::nullopt);
+        expect_row<int32_t>(try_result, 2, kInt32Min);
+        expect_row<int32_t>(try_result, 3, kInt32Max);
+        expect_row<int32_t>(try_result, 4, std::nullopt);
+    }
+    {
+        const std::vector<std::optional<int64_t>> left = {0, kInt64Min, kInt64Min + 1, kInt64Max - 1, kInt64Max};
+        const std::vector<std::optional<int64_t>> right = {kInt64Min, 1, 1, -1, -1};
+        const size_t rows = left.size();
+        auto run = [&](SparkEvalMode mode) {
+            return call(SparkMathFunctions::spark_subtract<TYPE_BIGINT>,
+                        {type_of(TYPE_BIGINT), type_of(TYPE_BIGINT), type_of(TYPE_TINYINT)}, type_of(TYPE_BIGINT),
+                        {column_of<TYPE_BIGINT>(left), column_of<TYPE_BIGINT>(right), mode_column(mode, rows)});
+        };
+        auto legacy = run(SparkEvalMode::LEGACY);
+        expect_row<int64_t>(legacy, 0, kInt64Min);
+        expect_row<int64_t>(legacy, 1, kInt64Max);
+        expect_row<int64_t>(legacy, 2, kInt64Min);
+        expect_row<int64_t>(legacy, 3, kInt64Max);
+        expect_row<int64_t>(legacy, 4, kInt64Min);
+        expect_error(run(SparkEvalMode::ANSI), "ARITHMETIC_OVERFLOW");
+        auto try_result = run(SparkEvalMode::TRY);
+        expect_row<int64_t>(try_result, 0, std::nullopt);
+        expect_row<int64_t>(try_result, 1, std::nullopt);
+        expect_row<int64_t>(try_result, 2, kInt64Min);
+        expect_row<int64_t>(try_result, 3, kInt64Max);
+        expect_row<int64_t>(try_result, 4, std::nullopt);
+    }
+}
+
+// An overflowing value behind a NULL operand is computed by phase 1 but never reported: Spark does not evaluate
+// that row (ANSI raises nothing, TRY adds no NULL, the row stays NULL).
+TEST(SparkAnsiPerfPathTest, checkedIntegralKernelIgnoresTheOverflowBehindANull) {
+    for (SparkEvalMode mode : {SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+        auto result = call(SparkMathFunctions::spark_add<TYPE_INT>,
+                           {type_of(TYPE_INT), type_of(TYPE_INT), type_of(TYPE_TINYINT)}, type_of(TYPE_INT),
+                           {nullable_with_hidden_values<TYPE_INT>({kInt32Max, 1}, {1, 0}), column_of<TYPE_INT>({1, 1}),
+                            mode_column(mode, 2)});
+        expect_row<int32_t>(result, 0, std::nullopt);
+        expect_row<int32_t>(result, 1, 2);
+    }
+}
+
+namespace {
+
+CallResult cast_bigint_to_decimal(const ColumnPtr& value, int precision, int scale, LogicalType family,
+                                  SparkEvalMode mode) {
+    const size_t rows = value->size();
+    return call(SparkMathFunctions::cast_decimal<TYPE_BIGINT>,
+                {type_of(TYPE_BIGINT), type_of(TYPE_INT), type_of(TYPE_INT), type_of(TYPE_TINYINT)},
+                type_of(family, precision, scale),
+                {value, column_of<TYPE_INT>({precision}), column_of<TYPE_INT>({scale}), mode_column(mode, rows)});
+}
+
+// Reads a row of a DECIMAL32/64/128 result as int128; nullopt for NULL.
+std::optional<int128_t> decimal_row(const ColumnPtr& column, size_t row) {
+    if (column->is_null(row)) {
+        return std::nullopt;
+    }
+    switch (ColumnHelper::get_data_column(column.get())->type_size()) {
+    case sizeof(int32_t):
+        return column->get(row).get<int32_t>();
+    case sizeof(int64_t):
+        return column->get(row).get<int64_t>();
+    default:
+        return column->get(row).get<int128_t>();
+    }
+}
+
+} // namespace
+
+// spark_cast_decimal<BIGINT> over a column (the `cast(a as decimal(18,4))` of dec_div) takes the whole-column
+// path, and every row equals the row-wise path, which a constant argument still takes: the value, NULL in
+// LEGACY/TRY for |v| >= 10^(p - s), the ANSI message of the first out-of-range row that is not NULL, and the
+// family the FE pinned (DECIMAL32 up to 9 digits, DECIMAL64 up to 18, DECIMAL128 above).
+// Red: with the batch dispatch disabled (the `if (!columns[0]->is_constant() ...)` block skipped), the counter
+// stays 0; with `v <= -bound` written as `v < -bound`, the -10^(p - s) row is not NULL.
+TEST(SparkAnsiPerfPathTest, castBigintToDecimalBatchMatchesTheRowWisePath) {
+    struct Target {
+        int precision;
+        int scale;
+        LogicalType family;
+        size_t type_size;
+    };
+    const std::vector<Target> targets = {{18, 4, TYPE_DECIMAL64, 8},  {9, 2, TYPE_DECIMAL32, 4},
+                                         {4, 4, TYPE_DECIMAL32, 4},   {18, 0, TYPE_DECIMAL64, 8},
+                                         {19, 0, TYPE_DECIMAL128, 16}, {20, 1, TYPE_DECIMAL128, 16},
+                                         {38, 0, TYPE_DECIMAL128, 16}, {38, 19, TYPE_DECIMAL128, 16},
+                                         {38, 38, TYPE_DECIMAL128, 16}};
+    for (const Target& target : targets) {
+        const int digits = target.precision - target.scale;
+        std::vector<int64_t> values = {0, 1, -1, 999999, -999999, kInt64Max, kInt64Min};
+        if (digits < 19) {
+            const int64_t bound = get_scale_factor<int64_t>(digits);
+            values.insert(values.end(), {bound - 1, bound, -(bound - 1), -bound});
+        }
+        const int128_t factor = get_scale_factor<int128_t>(target.scale);
+        auto expected_of = [&](int64_t v) -> std::optional<int128_t> {
+            if (digits < 39 && (digits >= 19 || (v < get_scale_factor<int64_t>(digits) &&
+                                                 v > -get_scale_factor<int64_t>(digits)))) {
+                return static_cast<int128_t>(v) * factor;
+            }
+            return std::nullopt;
+        };
+        std::vector<uint8_t> nulls(values.size(), 0);
+        // A NULL row hiding an out-of-range value.
+        values.push_back(kInt64Max);
+        nulls.push_back(1);
+        const ColumnPtr input = nullable_with_hidden_values<TYPE_BIGINT>(values, nulls);
+        for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::TRY}) {
+            spark_cast_decimal_batch_count() = 0;
+            auto batch = cast_bigint_to_decimal(input, target.precision, target.scale, target.family, mode);
+            ASSERT_TRUE(batch.status.ok()) << batch.status.message();
+            EXPECT_EQ(1, spark_cast_decimal_batch_count()) << target.precision << "," << target.scale;
+            EXPECT_EQ(target.type_size, ColumnHelper::get_data_column(batch.column.get())->type_size());
+            for (size_t row = 0; row < values.size(); ++row) {
+                const std::optional<int128_t> expected = nulls[row] ? std::nullopt : expected_of(values[row]);
+                EXPECT_EQ(expected, decimal_row(batch.column, row))
+                        << "(" << target.precision << "," << target.scale << ") row " << row;
+                if (nulls[row] == 0) {
+                    // The row-wise path (a constant argument) gives the same row.
+                    auto row_wise = cast_bigint_to_decimal(ColumnHelper::create_const_column<TYPE_BIGINT>(values[row], 1),
+                                                           target.precision, target.scale, target.family, mode);
+                    ASSERT_TRUE(row_wise.status.ok()) << row_wise.status.message();
+                    EXPECT_EQ(decimal_row(row_wise.column, 0), decimal_row(batch.column, row)) << "row " << row;
+                }
+            }
+        }
+        // ANSI: the in-range rows and the NULL row hiding an out-of-range value succeed.
+        std::vector<int64_t> ok_values;
+        std::vector<uint8_t> ok_nulls;
+        std::optional<int64_t> first_bad;
+        for (size_t row = 0; row < values.size(); ++row) {
+            if (nulls[row] != 0 || expected_of(values[row]).has_value()) {
+                ok_values.push_back(values[row]);
+                ok_nulls.push_back(nulls[row]);
+            } else if (!first_bad.has_value()) {
+                first_bad = values[row];
+            }
+        }
+        auto ansi_ok = cast_bigint_to_decimal(nullable_with_hidden_values<TYPE_BIGINT>(ok_values, ok_nulls),
+                                              target.precision, target.scale, target.family, SparkEvalMode::ANSI);
+        ASSERT_TRUE(ansi_ok.status.ok()) << ansi_ok.status.message();
+        if (first_bad.has_value()) {
+            // The NULL hiding INT64_MAX comes first; the error names the first non-NULL bad row, with the text
+            // of the row-wise path.
+            auto ansi_bad = cast_bigint_to_decimal(
+                    nullable_with_hidden_values<TYPE_BIGINT>({kInt64Max, 0, *first_bad, kInt64Max}, {1, 0, 0, 0}),
+                    target.precision, target.scale, target.family, SparkEvalMode::ANSI);
+            auto row_wise = cast_bigint_to_decimal(ColumnHelper::create_const_column<TYPE_BIGINT>(*first_bad, 1),
+                                                   target.precision, target.scale, target.family, SparkEvalMode::ANSI);
+            expect_error(ansi_bad, "NUMERIC_VALUE_OUT_OF_RANGE");
+            ASSERT_FALSE(row_wise.status.ok());
+            EXPECT_EQ(std::string(row_wise.status.message()), std::string(ansi_bad.status.message()));
+        }
+    }
+    // The text itself (Spark: "[NUMERIC_VALUE_OUT_OF_RANGE] ... cannot be represented as Decimal(18, 4)").
+    auto ansi = cast_bigint_to_decimal(column_of<TYPE_BIGINT>({1, 100000000000000LL}), 18, 4, TYPE_DECIMAL64,
+                                       SparkEvalMode::ANSI);
+    ASSERT_FALSE(ansi.status.ok());
+    EXPECT_NE(std::string::npos,
+              std::string(ansi.status.message()).find("100000000000000 cannot be represented as Decimal(18, 4)"))
+            << ansi.status.message();
+}
+
+namespace {
+
+// Spark's quotient: the exact a * 10^shift / b rounded HALF_UP, NULL (nullopt) outside 10^precision.
+std::optional<int128_t> reference_decimal_divide(int128_t a, int128_t b, int shift, int precision) {
+    const int256_t dividend = int256_t(a) * get_scale_factor<int256_t>(shift);
+    const int256_t divisor(b);
+    int256_t quotient = dividend / divisor;
+    const int256_t remainder = dividend % divisor;
+    const int256_t abs_remainder = remainder < int256_t(0) ? -remainder : remainder;
+    const int256_t abs_divisor = divisor < int256_t(0) ? -divisor : divisor;
+    if (remainder != int256_t(0) && abs_remainder * int256_t(2) >= abs_divisor) {
+        quotient = ((dividend < int256_t(0)) != (divisor < int256_t(0))) ? quotient - int256_t(1)
+                                                                          : quotient + int256_t(1);
+    }
+    const int256_t limit = get_scale_factor<int256_t>(precision);
+    if (quotient >= limit || quotient <= -limit) {
+        return std::nullopt;
+    }
+    return static_cast<int128_t>(quotient);
+}
+
+} // namespace
+
+// spark_decimal_divide on DECIMAL128 columns takes the whole-column path, and its 128-bit quotient now comes
+// from one fused divmod (one divq when the quotient fits 64 bits, a 64/64 step plus one divq when it does not,
+// the compiler's division for a 128-bit divisor). Every boundary of those branches is checked against an exact
+// int256 reference: a quotient of exactly 2^64 - 1 and 2^64 (high word equal to the divisor), a negative
+// divisor and dividend, a 128-bit divisor, INT128_MIN + 1 (fast path) and INT128_MIN (int256 path), HALF_UP
+// ties, and 10^38 - 1 / 10^38 at the precision limit. The dec_div shape (DECIMAL(18,4) / DECIMAL(18,4) ->
+// DECIMAL(38,20), dividend shifted by 10^20) is checked on all pairs of its value range.
+// Red: with the batch dispatch disabled the counter stays 0; with spark_divmod_int128 returning
+// `(a_high / divisor) << 64` without the low divq (or with the remainder sign taken from the divisor), the
+// 2^64 and negative rows fail.
+TEST(SparkAnsiPerfPathTest, decimalDivideFusedDivmodMatchesTheExactQuotient) {
+    const int128_t pow64 = static_cast<int128_t>(1) << 64;
+    const int128_t pow38 = get_scale_factor<int128_t>(38);
+    const int128_t int128_min = std::numeric_limits<int128_t>::min();
+    const std::vector<std::pair<int128_t, int128_t>> pairs = {
+            {pow64 + 5, 3},            {pow64 + 5, -3},          {-(pow64 + 5), 3},
+            {-(pow64 + 5), -3},        {7 * pow64 + 1, 7},       {7 * pow64 - 1, 7},
+            {7 * pow64, 7},            {pow64 * 1000 + 999, 1000}, {static_cast<int128_t>(1) << 100, pow64 + 1},
+            {-(static_cast<int128_t>(1) << 100), -(pow64 + 1)}, {pow64 * 3, pow64 - 1},
+            {int128_min + 1, 3},       {int128_min, static_cast<int128_t>(1) << 100},
+            {pow38 - 1, 1},            {pow38 - 1, -1},          {pow38, 1},
+            {5, 2},                    {-5, 2},                  {5, -2},
+            {7, static_cast<int128_t>(std::numeric_limits<int64_t>::max())},
+            {0, 7},                    {1, static_cast<int128_t>(std::numeric_limits<uint64_t>::max())}};
+    std::vector<std::optional<int128_t>> left;
+    std::vector<std::optional<int128_t>> right;
+    for (const auto& [a, b] : pairs) {
+        left.emplace_back(a);
+        right.emplace_back(b);
+    }
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::TRY}) {
+        spark_decimal_arithmetic_batch_count() = 0;
+        auto result = call_decimal_arithmetic(SparkMathFunctions::decimal_divide, 38, 0, left, 38, 0, right,
+                                              type_of(TYPE_DECIMAL128, 38, 0), mode);
+        ASSERT_TRUE(result.status.ok()) << result.status.message();
+        EXPECT_EQ(1, spark_decimal_arithmetic_batch_count());
+        for (size_t row = 0; row < pairs.size(); ++row) {
+            EXPECT_EQ(reference_decimal_divide(pairs[row].first, pairs[row].second, 0, 38),
+                      decimal_row(result.column, row))
+                    << "row " << row;
+        }
+    }
+    // ANSI: the representable rows succeed; the first unrepresentable row wins over a later zero divisor.
+    std::vector<std::optional<int128_t>> ok_left;
+    std::vector<std::optional<int128_t>> ok_right;
+    for (const auto& [a, b] : pairs) {
+        if (reference_decimal_divide(a, b, 0, 38).has_value()) {
+            ok_left.emplace_back(a);
+            ok_right.emplace_back(b);
+        }
+    }
+    auto ansi_ok = call_decimal_arithmetic(SparkMathFunctions::decimal_divide, 38, 0, ok_left, 38, 0, ok_right,
+                                           type_of(TYPE_DECIMAL128, 38, 0), SparkEvalMode::ANSI);
+    ASSERT_TRUE(ansi_ok.status.ok()) << ansi_ok.status.message();
+    for (size_t row = 0; row < ok_left.size(); ++row) {
+        EXPECT_EQ(reference_decimal_divide(*ok_left[row], *ok_right[row], 0, 38), decimal_row(ansi_ok.column, row));
+    }
+    expect_error(call_decimal_arithmetic(SparkMathFunctions::decimal_divide, 38, 0, {1, pow38, 1}, 38, 0,
+                                         {std::nullopt, 1, 0}, type_of(TYPE_DECIMAL128, 38, 0), SparkEvalMode::ANSI),
+                 "NUMERIC_VALUE_OUT_OF_RANGE");
+    expect_error(call_decimal_arithmetic(SparkMathFunctions::decimal_divide, 38, 0, {1, 1, pow38}, 38, 0,
+                                         {std::nullopt, 0, 1}, type_of(TYPE_DECIMAL128, 38, 0), SparkEvalMode::ANSI),
+                 "DIVIDE_BY_ZERO");
+
+    // The dec_div shape: DECIMAL(18,4) / DECIMAL(18,4) is DECIMAL(38,20) in Spark; the dividend is shifted by
+    // 10^20, so the 128-bit quotient is about 10^23 (it does not fit 64 bits).
+    const std::vector<int128_t> dividends = {9999990000LL, -9999990000LL, 1, -1, 0, 12345, 999999999999999999LL};
+    const std::vector<int128_t> divisors = {1, -1, 3, -3, 7, 10000, 9990000, -9990000, 999999999999999999LL};
+    std::vector<std::optional<int128_t>> shape_left;
+    std::vector<std::optional<int128_t>> shape_right;
+    for (int128_t a : dividends) {
+        for (int128_t b : divisors) {
+            shape_left.emplace_back(a);
+            shape_right.emplace_back(b);
+        }
+    }
+    shape_left.emplace_back(1);
+    shape_right.emplace_back(std::nullopt);
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+        auto result = call_decimal_arithmetic(SparkMathFunctions::decimal_divide, 18, 4, shape_left, 18, 4,
+                                              shape_right, type_of(TYPE_DECIMAL128, 38, 20), mode);
+        ASSERT_TRUE(result.status.ok()) << result.status.message();
+        for (size_t row = 0; row + 1 < shape_left.size(); ++row) {
+            EXPECT_EQ(reference_decimal_divide(*shape_left[row], *shape_right[row], 20, 38),
+                      decimal_row(result.column, row))
+                    << "row " << row;
+        }
+        EXPECT_TRUE(result.column->is_null(shape_left.size() - 1));
+    }
+    // 2 / 3 at scale 20 rounds the last digit up (Spark: 0.66666666666666666667).
+    auto two_thirds = call_decimal_arithmetic(SparkMathFunctions::decimal_divide, 18, 4, {20000}, 18, 4, {30000},
+                                              type_of(TYPE_DECIMAL128, 38, 20), SparkEvalMode::ANSI);
+    expect_row<int128_t>(two_thirds, 0, int128_of("66666666666666666667"));
+}
+
+// The decimal + - * share the whole-column loop: same values and NULLs as the row-wise loop, which the DECIMAL64
+// result family still takes.
+// Red: with the batch dispatch disabled the counter stays 0.
+TEST(SparkAnsiPerfPathTest, decimalAddSubtractMultiplyBatchMatchesTheRowWisePath) {
+    const int128_t scale10 = get_scale_factor<int128_t>(10);
+    const std::vector<std::optional<int128_t>> left = {scale10, -scale10, std::nullopt, int128_of("12345678901234567890")};
+    const std::vector<std::optional<int128_t>> right = {3 * scale10, std::nullopt, scale10, 7 * scale10};
+    const std::vector<SparkFn> functions = {SparkMathFunctions::decimal_add, SparkMathFunctions::decimal_subtract,
+                                            SparkMathFunctions::decimal_multiply};
+    for (SparkFn fn : functions) {
+        for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+            spark_decimal_arithmetic_batch_count() = 0;
+            auto batch = call_decimal_arithmetic(fn, 38, 10, left, 38, 10, right, type_of(TYPE_DECIMAL128, 38, 6), mode);
+            ASSERT_TRUE(batch.status.ok()) << batch.status.message();
+            EXPECT_EQ(1, spark_decimal_arithmetic_batch_count());
+            auto row_wise =
+                    call_decimal_arithmetic(fn, 38, 10, left, 38, 10, right, type_of(TYPE_DECIMAL64, 18, 6), mode);
+            ASSERT_TRUE(row_wise.status.ok()) << row_wise.status.message();
+            for (size_t row = 0; row < left.size(); ++row) {
+                const std::optional<int128_t> wide = decimal_row(batch.column, row);
+                const std::optional<int128_t> narrow = decimal_row(row_wise.column, row);
+                // Both families hold every non-NULL row here; the guard only keeps the NULL rows out of the
+                // value comparison.
+                if (wide.has_value() && narrow.has_value()) {
+                    EXPECT_EQ(*wide, *narrow) << "row " << row;
+                }
+                EXPECT_EQ(left[row].has_value() && right[row].has_value(), wide.has_value()) << "row " << row;
+            }
+        }
+    }
+}
+
+namespace {
+
+template <LogicalType Input>
+const AggregateFunction* spark_integer_sum_function() {
+    return get_aggregate_function("spark_sum", Input, TYPE_BIGINT, true, TFunctionBinaryType::BUILTIN, 3);
+}
+
+CallResult finalize_integer_sum(FunctionContext* ctx, const AggregateFunction* func, AggDataPtr state) {
+    auto result = NullableColumn::create(RunTimeColumnType<TYPE_BIGINT>::create(), NullColumn::create());
+    func->finalize_to_column(ctx, state, result.get());
+    if (ctx->has_error()) {
+        return CallResult{Status::InternalError(ctx->error_msg()), nullptr};
+    }
+    return CallResult{Status::OK(), std::move(result)};
+}
+
+// Spark's sum(integral): the exact sum as a Java long; out of range -> LEGACY wraps, ANSI raises, TRY NULL.
+void expect_integer_sum(const CallResult& result, int128_t exact, SparkEvalMode mode, size_t rows) {
+    if (rows == 0) {
+        expect_row<int64_t>(result, 0, std::nullopt);
+        return;
+    }
+    const bool fits = exact >= kInt64Min && exact <= kInt64Max;
+    if (!fits && mode == SparkEvalMode::ANSI) {
+        expect_error(result, "ARITHMETIC_OVERFLOW");
+        return;
+    }
+    if (!fits && mode == SparkEvalMode::TRY) {
+        expect_row<int64_t>(result, 0, std::nullopt);
+        return;
+    }
+    expect_row<int64_t>(result, 0, static_cast<int64_t>(static_cast<uint64_t>(static_cast<uint128_t>(exact))));
+}
+
+template <LogicalType Input>
+void check_integer_sum_single_state(const std::vector<RunTimeCppType<Input>>& values) {
+    const auto* func = spark_integer_sum_function<Input>();
+    ASSERT_NE(nullptr, func);
+    int128_t exact = 0;
+    for (auto v : values) {
+        exact += v;
+    }
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+        std::unique_ptr<FunctionContext> ctx(
+                FunctionContext::create_test_context({type_of(Input), type_of(TYPE_TINYINT)}, type_of(TYPE_BIGINT)));
+        auto state = ManagedAggrState::create(ctx.get(), func);
+        auto input = RunTimeColumnType<Input>::create();
+        for (auto v : values) {
+            input->append(v);
+        }
+        ColumnPtr mode_col = aggregate_mode_column(mode, values.size());
+        const Column* columns[2] = {input.get(), mode_col.get()};
+        func->update_batch_single_state(ctx.get(), values.size(), columns, state->state());
+        expect_integer_sum(finalize_integer_sum(ctx.get(), func, state->state()), exact, mode, values.size());
+
+        // A window frame [1, n - 1) of the same rows.
+        if (values.size() > 2) {
+            std::unique_ptr<FunctionContext> frame_ctx(FunctionContext::create_test_context(
+                    {type_of(Input), type_of(TYPE_TINYINT)}, type_of(TYPE_BIGINT)));
+            auto frame_state = ManagedAggrState::create(frame_ctx.get(), func);
+            func->update_batch_single_state_with_frame(frame_ctx.get(), frame_state->state(), columns, 0,
+                                                       values.size(), 1, values.size() - 1);
+            const int128_t frame_exact = exact - values.front() - values.back();
+            expect_integer_sum(finalize_integer_sum(frame_ctx.get(), func, frame_state->state()), frame_exact, mode,
+                               values.size() - 2);
+        }
+    }
+}
+
+} // namespace
+
+// The single-state spark_sum adds in int64 lanes (BIGINT split into its high int32 and low uint32 halves) and
+// keeps the exact int128 total: the result equals the exact sum, including a sum whose running value leaves
+// the long range but whose total does not (Spark's final value, as before), an overflowing total (LEGACY wrap,
+// ANSI [ARITHMETIC_OVERFLOW], TRY NULL), negative values (the arithmetic high half), and a window frame.
+// Red: write the BIGINT high half as `x >> 31`, or recombine with `high + low` (no 2^32), or accumulate the
+// narrow types in int32; the BIGINT and the 4096 x INT32_MIN rows fail.
+TEST(SparkAnsiPerfPathTest, integerSumInt64LanesKeepTheExactSum) {
+    check_integer_sum_single_state<TYPE_BIGINT>({kInt64Max, 1, -2});
+    check_integer_sum_single_state<TYPE_BIGINT>({kInt64Max, kInt64Max, 3});
+    check_integer_sum_single_state<TYPE_BIGINT>({kInt64Min, kInt64Min, kInt64Max});
+    check_integer_sum_single_state<TYPE_BIGINT>({kInt64Min, -1});
+    check_integer_sum_single_state<TYPE_BIGINT>(
+            {-1, 1LL << 32, -(1LL << 32) - 1, 0xFFFFFFFFLL, -0xFFFFFFFFLL, 0x7FFFFFFF00000000LL, kInt64Min + 1});
+    check_integer_sum_single_state<TYPE_INT>(std::vector<int32_t>(4096, kInt32Min));
+    check_integer_sum_single_state<TYPE_INT>(std::vector<int32_t>(4096, kInt32Max));
+    check_integer_sum_single_state<TYPE_INT>({kInt32Max, kInt32Min, -1, 1, 0});
+    check_integer_sum_single_state<TYPE_SMALLINT>({std::numeric_limits<int16_t>::min(), -1, 7});
+    check_integer_sum_single_state<TYPE_TINYINT>({-128, 127, -1});
+}
+
+// The grouped spark_sum (GROUP BY, gsum) reads the mode once per chunk: every group gets the exact sum and the
+// mode of the call, an untouched group stays NULL, and an overflowing group follows the mode.
+// Red: drop `agg_state.count++` from the grouped loop (every group then finalizes as empty, NULL), or leave the
+// mode unset (an ANSI overflow then wraps as LEGACY).
+TEST(SparkAnsiPerfPathTest, integerSumGroupedBatchReadsTheModeOnce) {
+    const auto* func = spark_integer_sum_function<TYPE_BIGINT>();
+    ASSERT_NE(nullptr, func);
+    const std::vector<int64_t> values = {kInt64Max, 5, -7, 1, 11, -13, kInt64Max, 17};
+    // Group of row i: 0 for the kInt64Max rows (overflows), otherwise 1 or 2; group 3 never sees a row.
+    const std::vector<size_t> group_of = {0, 1, 2, 1, 2, 1, 0, 2};
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+        // The context outlives the states (their destructor calls destroy() with it).
+        std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+                {type_of(TYPE_BIGINT), type_of(TYPE_TINYINT)}, type_of(TYPE_BIGINT)));
+        std::vector<std::unique_ptr<ManagedAggrState>> groups;
+        for (int g = 0; g < 4; ++g) {
+            groups.push_back(ManagedAggrState::create(ctx.get(), func));
+        }
+        std::vector<AggDataPtr> states;
+        for (size_t row = 0; row < values.size(); ++row) {
+            states.push_back(groups[group_of[row]]->state());
+        }
+        auto input = column_of<TYPE_BIGINT>(std::vector<std::optional<int64_t>>(values.begin(), values.end()));
+        ColumnPtr mode_col = aggregate_mode_column(mode, values.size());
+        const Column* columns[2] = {input.get(), mode_col.get()};
+        func->update_batch(ctx.get(), values.size(), 0, columns, states.data());
+        for (size_t g = 0; g < 4; ++g) {
+            int128_t exact = 0;
+            size_t rows = 0;
+            for (size_t row = 0; row < values.size(); ++row) {
+                if (group_of[row] == g) {
+                    exact += values[row];
+                    ++rows;
+                }
+            }
+            std::unique_ptr<FunctionContext> finalize_ctx(FunctionContext::create_test_context(
+                    {type_of(TYPE_BIGINT), type_of(TYPE_TINYINT)}, type_of(TYPE_BIGINT)));
+            expect_integer_sum(finalize_integer_sum(finalize_ctx.get(), func, groups[g]->state()), exact, mode, rows);
+        }
+    }
 }
 
 } // namespace starrocks

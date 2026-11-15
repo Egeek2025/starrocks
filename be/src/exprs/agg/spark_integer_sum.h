@@ -118,6 +118,40 @@ public:
         return AggStateTableKind::INTERMEDIATE;
     }
 
+    // Exact sum of data[begin, end) (audit-b3-r7 P5). The previous loops added every row into the int128
+    // accumulator, which GCC cannot vectorize (one add/adc pair per row); the native sum adds into int64 lanes.
+    // Here the rows are added in int64 lanes and only the per-block partial goes into int128, with the same exact
+    // result:
+    //   * TINYINT/SMALLINT/INT: |x| <= 2^31, so a block of at most 2^31 rows cannot overflow int64;
+    //   * BIGINT: x is split into its arithmetic high half (int32, x >> 32) and its low half (uint32), and
+    //     x = high * 2^32 + low; over a block of at most 2^31 rows the high sum stays within 2^62 and the low
+    //     sum below 2^63, so neither lane overflows, and the block total is recombined in int128.
+    static int128_t sum_range(const RunTimeCppType<LT>* __restrict data, size_t begin, size_t end) {
+        constexpr size_t kBlock = size_t(1) << 31;
+        int128_t total = 0;
+        while (begin < end) {
+            const size_t block_end = end - begin > kBlock ? begin + kBlock : end;
+            if constexpr (LT == TYPE_BIGINT) {
+                int64_t high = 0;
+                uint64_t low = 0;
+                for (size_t i = begin; i < block_end; ++i) {
+                    const int64_t x = data[i];
+                    high += static_cast<int64_t>(static_cast<int32_t>(x >> 32));
+                    low += static_cast<uint64_t>(static_cast<uint32_t>(x));
+                }
+                total += static_cast<int128_t>(high) * (static_cast<int128_t>(1) << 32) + static_cast<int128_t>(low);
+            } else {
+                int64_t partial = 0;
+                for (size_t i = begin; i < block_end; ++i) {
+                    partial += static_cast<int64_t>(data[i]);
+                }
+                total += static_cast<int128_t>(partial);
+            }
+            begin = block_end;
+        }
+        return total;
+    }
+
     // Tight loop over the raw argument data, mirroring the native SumAggregateFunction: a single group over a
     // whole chunk must not go through the row-wise `update` (per-row column down_cast, nullability checks and
     // eval_mode probe). The mode is read once per batch; the int128 accumulator keeps Spark's exact sum so the
@@ -131,13 +165,30 @@ public:
                                              : static_cast<int8_t>(SparkEvalMode::LEGACY);
         }
         const auto* column = down_cast<const InputColumnType*>(columns[0]);
-        const auto* data = column->immutable_data().data();
-        int128_t sum = agg_state.sum;
-        for (size_t i = 0; i < chunk_size; ++i) {
-            sum += static_cast<int128_t>(data[i]);
-        }
-        agg_state.sum = sum;
+        agg_state.sum += sum_range(column->immutable_data().data(), 0, chunk_size);
         agg_state.count += static_cast<int64_t>(chunk_size);
+    }
+
+    // One state per row (the grouped path, audit-b3-r7 P6). The inherited batch helper calls `update` per row,
+    // which re-probes the mode and re-derives the column on every row. The mode argument is a literal, so it is
+    // read once; a state takes it the first time it sees a row, as `do_update` does.
+    void update_batch(FunctionContext* ctx, size_t chunk_size, size_t state_offset, const Column** columns,
+                      AggDataPtr* states) const override {
+        if (chunk_size == 0) {
+            return;
+        }
+        const bool has_mode_column = ctx->get_num_args() > 1 && columns[1] != nullptr;
+        const int8_t mode = has_mode_column ? spark_agg_eval_mode(columns[1], 0)
+                                            : static_cast<int8_t>(SparkEvalMode::LEGACY);
+        const auto* data = down_cast<const InputColumnType*>(columns[0])->immutable_data().data();
+        for (size_t i = 0; i < chunk_size; ++i) {
+            auto& agg_state = this->data(states[i] + state_offset);
+            if (agg_state.mode < 0) {
+                agg_state.mode = mode;
+            }
+            agg_state.count++;
+            agg_state.sum += static_cast<int128_t>(data[i]);
+        }
     }
 
     void update_batch_single_state_with_frame(FunctionContext* ctx, AggDataPtr __restrict state, const Column** columns,
@@ -153,12 +204,8 @@ public:
                                              : static_cast<int8_t>(SparkEvalMode::LEGACY);
         }
         const auto* column = down_cast<const InputColumnType*>(columns[0]);
-        const auto* data = column->immutable_data().data();
-        int128_t sum = agg_state.sum;
-        for (int64_t i = frame_start; i < frame_end; ++i) {
-            sum += static_cast<int128_t>(data[i]);
-        }
-        agg_state.sum = sum;
+        agg_state.sum += sum_range(column->immutable_data().data(), static_cast<size_t>(frame_start),
+                                   static_cast<size_t>(frame_end));
         agg_state.count += frame_end - frame_start;
     }
 

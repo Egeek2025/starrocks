@@ -14,10 +14,29 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include "exprs/function_context.h"
 #include "exprs/function_helper.h"
 
 namespace starrocks {
+
+#ifdef BE_TEST
+// Test-only observability for the whole-column paths of audit-b3-r7 (P2/P3): how often spark_cast_decimal<BIGINT>
+// and spark_decimal_<op> took the batch path instead of the row-wise ColumnViewer/ColumnBuilder loop. A test
+// resets the counter, calls the function on a non-constant column and asserts the batch path ran; the semantic
+// assertions of the same test compare its output with the row-wise path. Neither symbol exists in a release
+// build.
+inline int64_t& spark_cast_decimal_batch_count() {
+    static thread_local int64_t count = 0;
+    return count;
+}
+
+inline int64_t& spark_decimal_arithmetic_batch_count() {
+    static thread_local int64_t count = 0;
+    return count;
+}
+#endif
 
 // Spark dialect arithmetic that has to raise a Spark error class in ANSI mode (phase 2, batch 3).
 //

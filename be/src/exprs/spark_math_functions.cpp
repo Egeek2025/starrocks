@@ -244,19 +244,93 @@ void binary_integral_loop_legacy(const IntegralArg<Type>& left, const IntegralAr
 // wrapped result is exactly the LEGACY one, so the hot loop only computes the operation and ORs one overflow
 // flag. `|=` of a bool is a setcc/or pair, so the loop has no per-row branch; the error message and the TRY
 // NULL bits are produced by phase 2, which runs only when the flag is set.
+// The per-row kernel of the checked phase 1 (audit-b3-r7 P1). The previous loop widened every row to int64 and
+// OR-ed a `bool` built from two int64 comparisons; GCC kept that loop scalar (one row per iteration, ~11
+// instructions, no vpadd, see the disassembly in audit-b3-r7-perf.md), while the LEGACY loop next to it is
+// vectorized. This kernel returns an overflow word of the lane width instead of a bool, so the reduction is a
+// plain bitwise OR that the vectorizer handles:
+//   * TINYINT/SMALLINT: the exact result is computed in int32 (no overflow possible, a 16x16 product included);
+//     the word is v ^ sign_extend(narrow(v)), non-zero exactly when v does not fit the type.
+//   * INT/BIGINT add and subtract: two's-complement wrap plus the classic sign test
+//     ((a ^ r) & (b ^ r)) for a + b and ((a ^ b) & (a ^ r)) for a - b; the sign bit of the word is the overflow.
+//   * INT multiply: the exact int64 product; the word is v ^ sign_extend(int32(v)).
+//   * BIGINT multiply: __builtin_mul_overflow, as before (no vector form; not on a measured path).
+// The written value is the wrapped result in every case, i.e. exactly what static_cast<T>(int64 value) wrote
+// before, and integral_op_overflowed() (phase 2) still decides the rows exactly, so ANSI/TRY are unchanged.
+template <BinaryOp op, LogicalType Type>
+struct CheckedBinaryKernel {
+    using T = RunTimeCppType<Type>;
+    static constexpr bool kNarrow = sizeof(T) < sizeof(int32_t);
+    static constexpr bool kSignForm = !kNarrow && op != BinaryOp::MULTIPLY;
+    using Flag = std::conditional_t<(kNarrow || (kSignForm && sizeof(T) == sizeof(int32_t))), uint32_t, uint64_t>;
+
+    static ALWAYS_INLINE Flag apply(T a, T b, T* out) {
+        if constexpr (kNarrow) {
+            const int32_t x = a;
+            const int32_t y = b;
+            int32_t v = 0;
+            if constexpr (op == BinaryOp::ADD) {
+                v = x + y;
+            } else if constexpr (op == BinaryOp::SUBTRACT) {
+                v = x - y;
+            } else {
+                v = x * y;
+            }
+            const T r = static_cast<T>(v);
+            *out = r;
+            return static_cast<Flag>(v ^ static_cast<int32_t>(r));
+        } else if constexpr (kSignForm) {
+            using U = std::make_unsigned_t<T>;
+            const T r = wrap_binary_op<op, Type>(a, b);
+            *out = r;
+            if constexpr (op == BinaryOp::ADD) {
+                return static_cast<Flag>(static_cast<U>((a ^ r) & (b ^ r)));
+            } else {
+                return static_cast<Flag>(static_cast<U>((a ^ b) & (a ^ r)));
+            }
+        } else if constexpr (sizeof(T) == sizeof(int32_t)) {
+            const int64_t v = static_cast<int64_t>(a) * static_cast<int64_t>(b);
+            const T r = static_cast<T>(v);
+            *out = r;
+            return static_cast<Flag>(v ^ static_cast<int64_t>(r));
+        } else {
+            int64_t v = 0;
+            const bool overflow = __builtin_mul_overflow(static_cast<int64_t>(a), static_cast<int64_t>(b), &v);
+            *out = static_cast<T>(v);
+            return static_cast<Flag>(overflow);
+        }
+    }
+
+    static bool overflowed(Flag word) {
+        if constexpr (kSignForm) {
+            return (word >> (sizeof(Flag) * 8 - 1)) != 0;
+        } else {
+            return word != 0;
+        }
+    }
+};
+
 template <BinaryOp op, LogicalType Type, bool LeftConst, bool RightConst>
 bool binary_integral_loop_checked(const IntegralArg<Type>& left, const IntegralArg<Type>& right, size_t num_rows,
-                                  RunTimeCppType<Type>* dst) {
+                                  RunTimeCppType<Type>* dst_out) {
     using T = RunTimeCppType<Type>;
-    bool overflowed = false;
+    using Kernel = CheckedBinaryKernel<op, Type>;
+    // The result column is freshly allocated and never aliases an operand; saying so lets the compiler drop the
+    // runtime alias checks in front of the vector loop. The scalars are hoisted for the same reason.
+    T* __restrict dst = dst_out;
+    const T* __restrict lhs = left.data;
+    const T* __restrict rhs = right.data;
+    const T left_scalar = left.scalar;
+    const T right_scalar = right.scalar;
+    typename Kernel::Flag word = 0;
     for (size_t i = 0; i < num_rows; ++i) {
-        const T a = LeftConst ? left.scalar : left.data[i];
-        const T b = RightConst ? right.scalar : right.data[i];
-        int64_t value = 0;
-        overflowed |= integral_op_overflowed<op, Type>(a, b, &value);
-        dst[i] = static_cast<T>(value);
+        const T a = LeftConst ? left_scalar : lhs[i];
+        const T b = RightConst ? right_scalar : rhs[i];
+        T r;
+        word |= Kernel::apply(a, b, &r);
+        dst[i] = r;
     }
-    return overflowed;
+    return Kernel::overflowed(word);
 }
 
 // ANSI/TRY, phase 2 (entered only when phase 1 set the overflow flag): locate the offending rows. ANSI reports
@@ -907,37 +981,73 @@ ColumnPtr decimal_column_with_nulls(LogicalType type, const ColumnViewer<TYPE_DE
 }
 
 // Rescales an int128 unscaled value with HALF_UP rounding; false when the rescale overflows int128.
-bool rescale_spark_decimal_int128(int128_t value, int value_scale, int target_scale, int128_t* rescaled) {
-    const int shift = target_scale - value_scale;
-    if (shift == 0) {
+// Everything that depends only on the two scales (the factor, the int128 overflow bounds of a scale-up and the
+// half of a scale-down) is computed once per call into a SparkRescalePlan (audit-b3-r7 P2: the previous
+// function divided INT128_MAX by the factor on every row, two 128/64 hardware divisions per row and per bound).
+struct SparkRescalePlan {
+    int shift = 0;
+    // shift > 0: value * factor overflows int128 exactly when value > max_value or value < min_value.
+    // shift < 0: value / factor rounded HALF_UP, with half = factor / 2.
+    int128_t factor = 1;
+    int128_t max_value = 0;
+    int128_t min_value = 0;
+    int128_t half = 0;
+    // shift > 38: every non-zero value overflows int128 (10^shift does not fit).
+    bool scale_up_overflows = false;
+    // shift < -38: |value| < 2^127 < 10^39, so every value rounds to zero.
+    bool scale_down_to_zero = false;
+};
+
+inline SparkRescalePlan make_spark_rescale_plan(int value_scale, int target_scale) {
+    SparkRescalePlan plan;
+    plan.shift = target_scale - value_scale;
+    if (plan.shift > 0) {
+        if (plan.shift > decimal_precision_limit<int128_t>) {
+            plan.scale_up_overflows = true;
+            return plan;
+        }
+        plan.factor = get_scale_factor<int128_t>(plan.shift);
+        plan.max_value = std::numeric_limits<int128_t>::max() / plan.factor;
+        plan.min_value = std::numeric_limits<int128_t>::min() / plan.factor;
+    } else if (plan.shift < 0) {
+        const int diff = -plan.shift;
+        if (diff > decimal_precision_limit<int128_t>) {
+            plan.scale_down_to_zero = true;
+            return plan;
+        }
+        plan.factor = get_scale_factor<int128_t>(diff);
+        plan.half = plan.factor / 2;
+    }
+    return plan;
+}
+
+// Same result as the per-row rescale it replaces, bit for bit: the bounds are the same quotients, only computed
+// once. A scale-up beyond 38 digits is false even for 0, exactly as before.
+ALWAYS_INLINE inline bool rescale_spark_decimal_int128(const SparkRescalePlan& plan, int128_t value,
+                                                       int128_t* rescaled) {
+    if (plan.shift == 0) {
         *rescaled = value;
         return true;
     }
-    if (shift > 0) {
-        if (shift > decimal_precision_limit<int128_t>) {
+    if (plan.shift > 0) {
+        if (plan.scale_up_overflows) {
             return false;
         }
-        const int128_t factor = get_scale_factor<int128_t>(shift);
-        if ((value > 0 && value > std::numeric_limits<int128_t>::max() / factor) ||
-            (value < 0 && value < std::numeric_limits<int128_t>::min() / factor)) {
+        if ((value > 0 && value > plan.max_value) || (value < 0 && value < plan.min_value)) {
             return false;
         }
-        *rescaled = value * factor;
+        *rescaled = value * plan.factor;
         return true;
     }
-    const int diff = -shift;
-    // 10^diff would not fit in int128, and |value| < 2^127 < 10^39, so the value rounds to zero.
-    if (diff > decimal_precision_limit<int128_t>) {
+    if (plan.scale_down_to_zero) {
         *rescaled = 0;
         return true;
     }
-    const int128_t divisor = get_scale_factor<int128_t>(diff);
-    int128_t quotient = value / divisor;
-    const int128_t remainder = value % divisor;
-    const int128_t half = divisor / 2;
-    if (remainder >= half) {
+    int128_t quotient = value / plan.factor;
+    const int128_t remainder = value - quotient * plan.factor;
+    if (remainder >= plan.half) {
         ++quotient;
-    } else if (remainder <= -half) {
+    } else if (remainder <= -plan.half) {
         --quotient;
     }
     *rescaled = quotient;
@@ -989,6 +1099,8 @@ struct DecimalArithmeticPlan {
     bool fast_divide = false;
     int128_t fast_factor = 1;
     int128_t fast_limit = 0;
+    // 10^result_precision, the exclusive bound of the 128-bit quotient.
+    int128_t result_limit = 0;
 };
 
 bool make_decimal_arithmetic_plan(DecimalOp op, int left_scale, int right_scale, int result_precision,
@@ -1004,6 +1116,7 @@ bool make_decimal_arithmetic_plan(DecimalOp op, int left_scale, int right_scale,
     plan->right_scale = right_scale;
     plan->result_precision = result_precision;
     plan->result_scale = result_scale;
+    plan->result_limit = get_scale_factor<int128_t>(result_precision);
     if (op == DecimalOp::ADD || op == DecimalOp::SUBTRACT) {
         plan->exact_scale = std::max(left_scale, right_scale);
         plan->left_factor = get_scale_factor<int256_t>(plan->exact_scale - left_scale);
@@ -1079,6 +1192,67 @@ bool decimal_add_subtract_multiply(const DecimalArithmeticPlan& plan, int128_t l
     return fit_decimal_result(exact, plan.exact_scale, plan.result_precision, plan.result_scale, result);
 }
 
+// 128/64 -> 64 unsigned division with a 64-bit quotient. Precondition: high < divisor (so the quotient fits 64
+// bits and x86 divq cannot fault). This is the step libdivide calls libdivide_128_div_64_to_64 and Hacker's
+// Delight / Knuth algorithm D performs per digit; on x86-64 it is one divq, elsewhere the compiler's 128-bit
+// division (the fallback is exact, only slower).
+ALWAYS_INLINE inline uint64_t spark_udiv128by64(uint64_t high, uint64_t low, uint64_t divisor, uint64_t* remainder) {
+#if defined(__x86_64__) && defined(__GNUC__)
+    uint64_t quotient;
+    // clang-format off
+    __asm__("divq %[v]" : "=a"(quotient), "=d"(*remainder) : [v] "r"(divisor), "a"(low), "d"(high));
+    // clang-format on
+    return quotient;
+#else
+    const uint128_t dividend = (static_cast<uint128_t>(high) << 64) | low;
+    const uint64_t quotient = static_cast<uint64_t>(dividend / divisor);
+    *remainder = static_cast<uint64_t>(dividend - static_cast<uint128_t>(quotient) * divisor);
+    return quotient;
+#endif
+}
+
+// a / b and a % b in one pass (audit-b3-r7 P3): truncated quotient, remainder with the sign of the dividend,
+// bit for bit what the two operators give. Precondition: b != 0 and not (a == INT128_MIN && b == -1); every
+// other INT128_MIN operand is handled (the magnitudes are taken in uint128).
+// `/` and `%` on int128 are two libgcc calls (__divti3 and __modti3), each repeating the same long division. When
+// |b| fits 64 bits, the division here costs one divq when the quotient also fits 64 bits (|a| >> 64 < |b|),
+// and one 64/64 division plus one divq otherwise (the quotient of spark_decimal_divide at scale 20 is about
+// 10^23, so dec_div takes the second branch). A 128-bit |b| keeps the compiler's division and gets the remainder
+// as a - q * b instead of a second call.
+ALWAYS_INLINE inline void spark_divmod_int128(int128_t a, int128_t b, int128_t* quotient, int128_t* remainder) {
+    const bool a_negative = a < 0;
+    const bool b_negative = b < 0;
+    const uint128_t ua = a_negative ? uint128_t(0) - static_cast<uint128_t>(a) : static_cast<uint128_t>(a);
+    const uint128_t ub = b_negative ? uint128_t(0) - static_cast<uint128_t>(b) : static_cast<uint128_t>(b);
+    uint128_t uq = 0;
+    uint128_t ur = 0;
+    if (LIKELY(static_cast<uint64_t>(ub >> 64) == 0)) {
+        const uint64_t divisor = static_cast<uint64_t>(ub);
+        const uint64_t a_high = static_cast<uint64_t>(ua >> 64);
+        const uint64_t a_low = static_cast<uint64_t>(ua);
+        uint64_t r64 = 0;
+        if (a_high == 0) {
+            const uint64_t q64 = a_low / divisor;
+            r64 = a_low - q64 * divisor;
+            uq = q64;
+        } else if (a_high < divisor) {
+            uq = spark_udiv128by64(a_high, a_low, divisor, &r64);
+        } else {
+            const uint64_t q_high = a_high / divisor;
+            const uint64_t r_high = a_high - q_high * divisor;
+            const uint64_t q_low = spark_udiv128by64(r_high, a_low, divisor, &r64);
+            uq = (static_cast<uint128_t>(q_high) << 64) | q_low;
+        }
+        ur = r64;
+    } else {
+        uq = ua / ub;
+        ur = ua - uq * ub;
+    }
+    // Negated in uint128 so that INT128_MIN / 1 (a magnitude of 2^127) does not overflow a signed negation.
+    *quotient = static_cast<int128_t>((a_negative != b_negative) ? uint128_t(0) - uq : uq);
+    *remainder = static_cast<int128_t>(a_negative ? uint128_t(0) - ur : ur);
+}
+
 // One row of spark_decimal_divide; |right| is not zero. Spark divides with BigDecimal at 39 fractional digits,
 // rounding down, and then rounds HALF_UP to the result scale (Decimal./ and Decimal.toPrecision). The result
 // scale is at most 38, so the digit that decides the HALF_UP rounding is never changed by the first step and
@@ -1089,8 +1263,10 @@ bool decimal_divide_row(const DecimalArithmeticPlan& plan, int128_t left, int128
         const int128_t abs_left = left < 0 ? -left : left;
         if (abs_left <= plan.fast_limit) {
             const int128_t dividend = left * plan.fast_factor;
-            int128_t quotient = dividend / right;
-            const int128_t remainder = dividend % right;
+            // One long division for both (audit-b3-r7 P3); |dividend| <= INT128_MAX, so never MIN / -1.
+            int128_t quotient = 0;
+            int128_t remainder = 0;
+            spark_divmod_int128(dividend, right, &quotient, &remainder);
             if (remainder != 0) {
                 const int128_t abs_remainder = remainder < 0 ? -remainder : remainder;
                 const int128_t abs_right = right < 0 ? -right : right;
@@ -1099,8 +1275,7 @@ bool decimal_divide_row(const DecimalArithmeticPlan& plan, int128_t left, int128
                     quotient += ((dividend < 0) != (right < 0)) ? -1 : 1;
                 }
             }
-            const int128_t limit = get_scale_factor<int128_t>(plan.result_precision);
-            if (quotient >= limit || quotient <= -limit) {
+            if (quotient >= plan.result_limit || quotient <= -plan.result_limit) {
                 return false;
             }
             *result = quotient;
@@ -1130,15 +1305,83 @@ bool decimal_divide_row(const DecimalArithmeticPlan& plan, int128_t left, int128
     return true;
 }
 
+// The whole-column form of spark_decimal_<op> for the DECIMAL128 result family (audit-b3-r7 P3). Per row it does
+// exactly what the ColumnViewer loop below does, in the same row order: a row with a NULL operand is NULL and
+// not evaluated; a zero divisor is NULL in LEGACY/TRY and [DIVIDE_BY_ZERO] in ANSI; a result outside the return
+// precision is NULL in LEGACY/TRY and [NUMERIC_VALUE_OUT_OF_RANGE] in ANSI, raised for the first such row. The
+// value behind a NULL row is 0 (the builder appended the default).
+template <DecimalOp op>
+StatusOr<ColumnPtr> decimal_arithmetic_batch(FunctionContext* context, SparkEvalMode mode,
+                                             const DecimalArithmeticPlan& plan,
+                                             const IntegralArg<TYPE_DECIMAL128>& left,
+                                             const IntegralArg<TYPE_DECIMAL128>& right, size_t num_rows) {
+#ifdef BE_TEST
+    ++spark_decimal_arithmetic_batch_count();
+#endif
+    auto data_column = RunTimeColumnType<TYPE_DECIMAL128>::create(plan.result_precision, plan.result_scale);
+    data_column->resize_uninitialized(num_rows);
+    int128_t* __restrict dst = data_column->get_data().data();
+    NullColumn::MutablePtr null_column;
+    init_result_nulls<TYPE_DECIMAL128>(left, right, num_rows, &null_column);
+    uint8_t* null_out = null_column != nullptr ? null_column->get_data().data() : nullptr;
+    auto mark_null = [&](size_t row) {
+        if (null_out == nullptr) {
+            null_column = NullColumn::create();
+            null_column->resize(num_rows);
+            null_out = null_column->get_data().data();
+        }
+        null_out[row] = 1;
+        dst[row] = 0;
+    };
+    const int128_t* lhs = left.data;
+    const int128_t* rhs = right.data;
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (null_out != nullptr && null_out[row] != 0) {
+            dst[row] = 0;
+            continue;
+        }
+        const int128_t l = left.constant ? left.scalar : lhs[row];
+        const int128_t r = right.constant ? right.scalar : rhs[row];
+        int128_t result = 0;
+        bool fits = false;
+        if constexpr (op == DecimalOp::DIVIDE) {
+            if (UNLIKELY(r == 0)) {
+                if (mode == SparkEvalMode::ANSI) {
+                    return raise(context, "DIVIDE_BY_ZERO", "Division by zero");
+                }
+                mark_null(row);
+                continue;
+            }
+            fits = decimal_divide_row(plan, l, r, &result);
+        } else {
+            fits = decimal_add_subtract_multiply(plan, l, r, &result);
+        }
+        if (UNLIKELY(!fits)) {
+            if (mode == SparkEvalMode::ANSI) {
+                return raise(context, "NUMERIC_VALUE_OUT_OF_RANGE",
+                             "the result cannot be represented as Decimal(" + std::to_string(plan.result_precision) +
+                                     ", " + std::to_string(plan.result_scale) + ")");
+            }
+            mark_null(row);
+            continue;
+        }
+        dst[row] = result;
+    }
+    if (null_column != nullptr) {
+        return ColumnPtr(NullableColumn::create(std::move(data_column), std::move(null_column)));
+    }
+    return ColumnPtr(std::move(data_column));
+}
+
 StatusOr<ColumnPtr> spark_decimal_arithmetic(FunctionContext* context, const Columns& columns, DecimalOp op) {
     ASSIGN_OR_RETURN(SparkEvalMode mode, spark_eval_mode(context, columns, 2));
     const size_t num_rows = columns[0]->size();
     const auto& return_type = context->get_return_type();
-    // The result column must use the family the FE pinned as the return type (SparkDecimalColumnBuilder).
-    SparkDecimalColumnBuilder builder(return_type.type, num_rows, return_type.precision, return_type.scale);
     if (columns[0]->only_null() || columns[1]->only_null()) {
         // A NULL operand makes every row NULL, whatever the other operand: Spark does not evaluate the
         // operator, so a zero divisor is not reported either.
+        // The result column must use the family the FE pinned as the return type (SparkDecimalColumnBuilder).
+        SparkDecimalColumnBuilder builder(return_type.type, num_rows, return_type.precision, return_type.scale);
         for (size_t row = 0; row < num_rows; ++row) {
             builder.append_null();
         }
@@ -1153,6 +1396,29 @@ StatusOr<ColumnPtr> spark_decimal_arithmetic(FunctionContext* context, const Col
                                       return_type.scale, &plan)) {
         return Status::InternalError("spark decimal arithmetic: invalid Decimal precision/scale");
     }
+    // Whole-column path (audit-b3-r7 P3) for the DECIMAL128 result family: raw operand arrays and a result
+    // column written in place, instead of ColumnViewer reads and one ColumnBuilder append per row.
+    if (return_type.type == TYPE_DECIMAL128 && num_rows > 0) {
+        const IntegralArg<TYPE_DECIMAL128> left_arg = make_integral_arg<TYPE_DECIMAL128>(columns[0]);
+        const IntegralArg<TYPE_DECIMAL128> right_arg = make_integral_arg<TYPE_DECIMAL128>(columns[1]);
+        if (left_arg.ok && right_arg.ok) {
+            switch (op) {
+            case DecimalOp::ADD:
+                return decimal_arithmetic_batch<DecimalOp::ADD>(context, mode, plan, left_arg, right_arg, num_rows);
+            case DecimalOp::SUBTRACT:
+                return decimal_arithmetic_batch<DecimalOp::SUBTRACT>(context, mode, plan, left_arg, right_arg,
+                                                                     num_rows);
+            case DecimalOp::MULTIPLY:
+                return decimal_arithmetic_batch<DecimalOp::MULTIPLY>(context, mode, plan, left_arg, right_arg,
+                                                                     num_rows);
+            case DecimalOp::DIVIDE:
+                return decimal_arithmetic_batch<DecimalOp::DIVIDE>(context, mode, plan, left_arg, right_arg,
+                                                                   num_rows);
+            }
+        }
+    }
+    // The result column must use the family the FE pinned as the return type (SparkDecimalColumnBuilder).
+    SparkDecimalColumnBuilder builder(return_type.type, num_rows, return_type.precision, return_type.scale);
     ColumnViewer<TYPE_DECIMAL128> left(columns[0]);
     ColumnViewer<TYPE_DECIMAL128> right(columns[1]);
     for (size_t row = 0; row < num_rows; ++row) {
@@ -1238,6 +1504,87 @@ int64_t java_to_int64(double value) {
         return std::numeric_limits<int64_t>::min();
     }
     return static_cast<int64_t>(value);
+}
+
+// spark_cast_decimal<BIGINT> over a whole column (audit-b3-r7 P2). Spark's Decimal.changePrecision for an
+// integral value v at scale s and precision p requires |v * 10^s| < 10^p. For an integer v that is exactly
+// |v| < 10^(p - s), so the range test needs neither a multiplication nor an int128 division; a value in range
+// then multiplies without overflow in the computing width (|v * 10^s| < 10^p). The computing width follows the
+// target precision: int64 up to 18 digits (the DECIMAL32/64 families), int128 above.
+// A row out of range is NULL in LEGACY/TRY; ANSI raises [NUMERIC_VALUE_OUT_OF_RANGE] for the first such row that
+// is not NULL, with the text the row-wise path builds ("<v> cannot be represented as Decimal(p, s)").
+// Phase 1 writes every row (the value behind a NULL or an out-of-range row is the wrapped product, computed in
+// unsigned arithmetic so no signed overflow occurs) and ORs one flag; phase 2 runs only when the flag is set.
+// The caller guarantees a non-constant column and precision <= the family limit.
+template <LogicalType ResultType>
+StatusOr<ColumnPtr> cast_bigint_to_decimal_batch(FunctionContext* context, SparkEvalMode mode,
+                                                 const IntegralArg<TYPE_BIGINT>& arg, size_t num_rows, int precision,
+                                                 int scale) {
+    using CppType = RunTimeCppType<ResultType>;
+    constexpr bool kNarrowFamily = sizeof(CppType) <= sizeof(int64_t);
+    using Wide = std::conditional_t<kNarrowFamily, int64_t, int128_t>;
+    using UWide = std::conditional_t<kNarrowFamily, uint64_t, uint128_t>;
+#ifdef BE_TEST
+    ++spark_cast_decimal_batch_count();
+#endif
+
+    auto data_column = RunTimeColumnType<ResultType>::create(precision, scale);
+    data_column->resize_uninitialized(num_rows);
+    CppType* __restrict dst = data_column->get_data().data();
+    const int64_t* __restrict src = arg.data;
+    const uint8_t* nulls = arg.nulls;
+
+    const int integer_digits = precision - scale;
+    // |INT64_MIN| < 10^19, so from 19 integer digits on every BIGINT fits (only the int128 family gets there).
+    const bool bounded = integer_digits < 19;
+    const int64_t bound = bounded ? get_scale_factor<int64_t>(integer_digits) : 0;
+    const UWide factor = static_cast<UWide>(get_scale_factor<Wide>(scale));
+
+    uint8_t out_of_range = 0;
+    if (bounded) {
+        for (size_t i = 0; i < num_rows; ++i) {
+            const int64_t v = src[i];
+            out_of_range |= static_cast<uint8_t>((v >= bound) | (v <= -bound));
+            dst[i] = static_cast<CppType>(static_cast<Wide>(static_cast<UWide>(static_cast<Wide>(v)) * factor));
+        }
+    } else {
+        for (size_t i = 0; i < num_rows; ++i) {
+            dst[i] = static_cast<CppType>(static_cast<Wide>(static_cast<UWide>(static_cast<Wide>(src[i])) * factor));
+        }
+    }
+
+    NullColumn::MutablePtr null_column;
+    if (nulls != nullptr) {
+        null_column = NullColumn::create();
+        null_column->resize_uninitialized(num_rows);
+        std::memcpy(null_column->get_data().data(), nulls, num_rows);
+    }
+    if (UNLIKELY(out_of_range != 0)) {
+        for (size_t i = 0; i < num_rows; ++i) {
+            if (nulls != nullptr && nulls[i] != 0) {
+                continue;
+            }
+            const int64_t v = src[i];
+            if (v < bound && v > -bound) {
+                continue;
+            }
+            if (mode == SparkEvalMode::ANSI) {
+                return raise(context, "NUMERIC_VALUE_OUT_OF_RANGE",
+                             LargeIntValue::to_string(static_cast<int128_t>(v)) + " cannot be represented as Decimal(" +
+                                     std::to_string(precision) + ", " + std::to_string(scale) + ")");
+            }
+            if (null_column == nullptr) {
+                null_column = NullColumn::create();
+                null_column->resize(num_rows);
+            }
+            null_column->get_data()[i] = 1;
+            dst[i] = 0;
+        }
+    }
+    if (null_column != nullptr) {
+        return ColumnPtr(NullableColumn::create(std::move(data_column), std::move(null_column)));
+    }
+    return ColumnPtr(std::move(data_column));
 }
 
 } // namespace
@@ -1649,6 +1996,8 @@ StatusOr<ColumnPtr> SparkMathFunctions::cast_decimal(FunctionContext* context, c
     if constexpr (SourceType == TYPE_DECIMAL128) {
         ColumnViewer<TYPE_DECIMAL128> viewer(columns[0]);
         const int value_scale = decimal_column_scale<TYPE_DECIMAL128>(columns[0]);
+        // The bounds of the rescale depend only on the two scales (audit-b3-r7 P2).
+        const SparkRescalePlan plan = make_spark_rescale_plan(value_scale, scale);
         for (size_t row = 0; row < num_rows; ++row) {
             if (viewer.is_null(row)) {
                 builder.append_null();
@@ -1656,8 +2005,7 @@ StatusOr<ColumnPtr> SparkMathFunctions::cast_decimal(FunctionContext* context, c
             }
             const int128_t value = static_cast<int128_t>(viewer.value(row));
             int128_t rescaled = 0;
-            if (rescale_spark_decimal_int128(value, value_scale, scale, &rescaled) && rescaled < limit &&
-                rescaled > -limit) {
+            if (rescale_spark_decimal_int128(plan, value, &rescaled) && rescaled < limit && rescaled > -limit) {
                 builder.append(rescaled);
                 continue;
             }
@@ -1666,7 +2014,37 @@ StatusOr<ColumnPtr> SparkMathFunctions::cast_decimal(FunctionContext* context, c
                                                         scale));
         }
     } else if constexpr (SourceType == TYPE_BIGINT) {
+        // Whole-column path (audit-b3-r7 P2): a non-constant column into a DECIMAL32/64/128 slot.
+        if (!columns[0]->is_constant() && !columns[0]->only_null()) {
+            const IntegralArg<TYPE_BIGINT> arg = make_integral_arg<TYPE_BIGINT>(columns[0]);
+            if (arg.ok && !arg.constant) {
+                switch (return_type.type) {
+                case TYPE_DECIMAL32:
+                    if (precision > 9) {
+                        break;
+                    }
+                    return cast_bigint_to_decimal_batch<TYPE_DECIMAL32>(context, mode, arg, num_rows, precision,
+                                                                       scale);
+                case TYPE_DECIMAL64:
+                    if (precision > 18) {
+                        break;
+                    }
+                    return cast_bigint_to_decimal_batch<TYPE_DECIMAL64>(context, mode, arg, num_rows, precision,
+                                                                       scale);
+                case TYPE_DECIMAL128:
+                    if (precision > 38) {
+                        break;
+                    }
+                    return cast_bigint_to_decimal_batch<TYPE_DECIMAL128>(context, mode, arg, num_rows, precision,
+                                                                        scale);
+                default:
+                    break;
+                }
+            }
+        }
+        // Row-wise path for a constant argument (and any other shape): same semantics.
         ColumnViewer<TYPE_BIGINT> viewer(columns[0]);
+        const SparkRescalePlan plan = make_spark_rescale_plan(0, scale);
         for (size_t row = 0; row < num_rows; ++row) {
             if (viewer.is_null(row)) {
                 builder.append_null();
@@ -1674,8 +2052,7 @@ StatusOr<ColumnPtr> SparkMathFunctions::cast_decimal(FunctionContext* context, c
             }
             const int128_t value = static_cast<int128_t>(viewer.value(row));
             int128_t rescaled = 0;
-            if (rescale_spark_decimal_int128(value, 0, scale, &rescaled) && rescaled < limit &&
-                rescaled > -limit) {
+            if (rescale_spark_decimal_int128(plan, value, &rescaled) && rescaled < limit && rescaled > -limit) {
                 builder.append(rescaled);
                 continue;
             }
