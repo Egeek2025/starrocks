@@ -18,6 +18,7 @@ import com.google.common.collect.Lists;
 import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.AnalysisException;
+import com.starrocks.connector.parser.spark.function.SparkFunctionAlignment;
 import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.analyzer.Scope;
@@ -140,6 +141,15 @@ public final class SparkDialectHooks {
     /**
      * The Spark replacements that run instead of the visit. Precondition: {@link #isSparkExpr}.
      *
+     * <p>The fallback: Spark resolves an unparenthesized {@code current_user}, {@code user}, {@code current_date},
+     * {@code current_timestamp} (and {@code session_user}, {@code current_time} in Spark 4.2) as a column first and
+     * as the function only when the attribute does not resolve in its own query (the parser builds an unresolved
+     * attribute and the literal function resolution runs for the names it knows; measured on Spark 3.5.2 and 4.2.0:
+     * a scalar subquery without FROM in a query whose table has a column current_date is the function, an outer
+     * column is not considered). The parser marks the column reference (SlotRef#getSparkFallback); here, where the
+     * scope is known, the reference is replaced by a copy of that expression, analyzed, when the fields of the scope
+     * have no column of that name. An ambiguous name is not replaced, so the usual path raises as Spark does.
+     *
      * @return the analyzed replacement of {@code expr}, or null when the native visit runs as usual
      */
     public static Expr beforeVisit(Expr expr, Scope scope, Bridge bridge) {
@@ -168,7 +178,11 @@ public final class SparkDialectHooks {
     }
 
     /**
-     * The Spark replacements that need the analyzed node. Precondition: {@link #isSparkExpr}, and the visit ran.
+     * The Spark replacements that need the analyzed node. Precondition: {@link #isSparkExpr}, and the visit ran. They
+     * need a different root node, so the visitor cannot do them in place; they land as explicit StarRocks AST (a
+     * subfield access), so a view definition keeps them. The constant fold of {@code abs}/{@code negate} is here as
+     * well: the call is renamed in place to {@code spark_abs}, and only a replacement of the whole node can turn it
+     * into the literal the backend would compute.
      *
      * @return the replacement, or {@code expr} itself
      */
@@ -336,8 +350,9 @@ public final class SparkDialectHooks {
     // ================================================== ExpressionAnalyzer.Visitor (F13g, F13j, F13k, F13m, F13n)
 
     /**
-     * Spark's StringRegexExpression implicitly casts both operands to STRING ({@code 'abc' like 1} is
-     * {@code 'abc' like '1'}). Call site gate: {@code node.getDialectContext() != null}.
+     * Spark's StringRegexExpression implicitly casts both operands to STRING (ImplicitCastInputTypes), so
+     * {@code 'abc' like 1} is {@code 'abc' like '1'} and false (measured ansi_an_74); StarRocks otherwise rejects the
+     * integer operand. Call site gate: {@code node.getDialectContext() != null}.
      */
     public static void analyzeLike(LikePredicate node, Bridge bridge) {
         SparkSemantics semantics = SparkSemantics.of(node);
@@ -359,14 +374,19 @@ public final class SparkDialectHooks {
      *         resolution continues
      */
     public static boolean rewriteFunctionCall(FunctionCallExpr node, String fnName, Bridge bridge) {
-        // TODO(batch 5a WP3): body = HEAD ExpressionAnalyzer:1719-1735 after WP1 moved the argument analysis:
-        //   SparkExpressionAnalysis.analyzeFunctionArguments(node);
-        //   if (SparkFunctionRewriter.rewriteInPlace(node, bridge.rewriteContext(node.getSparkSemantics()))) {
-        //       return true;
-        //   }
-        //   SparkFunctionAlignment.checkAligned(fnName);
-        //   return false;
-        throw new UnsupportedOperationException("SparkDialectHooks.rewriteFunctionCall is wired in batch 5a WP3");
+        // the argument types of coalesce/ifnull/if/concat and of the days_add/days_sub calls the parser builds for
+        // date_add/date_sub, before the rewrite that depends on those types
+        SparkExpressionAnalysis.analyzeFunctionArguments(node);
+        // rewrites that depend on the argument types, in place like the native date_part rewrite; the semantics are
+        // the snapshot the parser attached to the call, whatever the session is by now
+        if (SparkFunctionRewriter.rewriteInPlace(node, bridge.rewriteContext(node.getSparkSemantics()))) {
+            return true;
+        }
+        // a call that no disposition covers must not silently run the StarRocks function. A rewritten call is
+        // revisited by the caller under its target name (spark_* or a StarRocks name with a disposition); a name
+        // StarRocks does not have is left to the resolver.
+        SparkFunctionAlignment.checkAligned(fnName);
+        return false;
     }
 
     /**
@@ -377,21 +397,25 @@ public final class SparkDialectHooks {
      *         raises "No matching function", as before)
      */
     public static Function resolvePinned(FunctionCallExpr node, String fnName, Type[] argumentTypes) {
-        // TODO(batch 5a WP3): body = HEAD ExpressionAnalyzer:1744-1754 after WP1 moved F15d:
-        //   Function fn = SparkFunctionResolution.getPinnedFunction(fnName, argumentTypes,
-        //           node.getSparkPinnedReturnType());
-        //   if (fn != null) {
-        //       fn = fn.copy();
-        //       fn.setRetType(node.getSparkPinnedReturnType());
-        //       SparkFunctionResolution.bindPinnedDecimalArgs(fn, argumentTypes);
-        //   }
-        //   return fn;
-        throw new UnsupportedOperationException("SparkDialectHooks.resolvePinned is wired in batch 5a WP3");
+        // the ordinary resolution cannot tell the overloads apart and returns the first one identical on the
+        // arguments
+        Function fn = SparkFunctionResolution.getPinnedFunction(fnName, argumentTypes, node.getSparkPinnedReturnType());
+        if (fn != null) {
+            fn = fn.copy();
+            // the registered signature may carry a wildcard return type (e.g. DECIMAL128 for a DECIMAL target or a
+            // variadic element type); the concrete Spark return type is the pinned one
+            fn.setRetType(node.getSparkPinnedReturnType());
+            // a wildcard DECIMAL argument (spark_cast_integral's DECIMAL128 source) would be rejected by the plan
+            // time implicit cast rule; the rewrite already built the concrete DECIMAL argument
+            SparkFunctionResolution.bindPinnedDecimalArgs(fn, argumentTypes);
+        }
+        return fn;
     }
 
     /**
-     * Spark's class for a function the catalog does not resolve. Runs on the error path only; returns {@code msg}
-     * unchanged for a non-Spark call.
+     * Spark's class for a function the catalog does not resolve; a function only a later Spark version has (try_mod,
+     * try_to_date) is exactly that on Spark 3.5.2 (tools/spark-compat/diff/results/spark_LEGACY.jsonl lines 178 and
+     * 182). Runs on the error path only; returns {@code msg} unchanged for a non-Spark call.
      */
     public static String unresolvedMessage(FunctionCallExpr node, String msg) {
         return node.isSparkDialect() ? "[UNRESOLVED_ROUTINE] " + msg : msg;
