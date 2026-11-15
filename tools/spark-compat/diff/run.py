@@ -1154,10 +1154,22 @@ def allowlist_matches(entries, tag, policy, side=None,
 # The StarRocks prelude adds SET statements, so the "at line N" of a mysql error moves with the
 # number of prelude lines. Compare and record the failures without the line number.
 _LINE_NUMBER = re.compile(r"at line \d+")
+# Spark analysis errors embed expression ids that change between sessions, so
+# the same error text never repeats verbatim.
+_EXPRESSION_ID = re.compile(r"#[0-9]+")
+# A stage failure reports the task, stage and TID numbers of that run.
+_STAGE_IDS = [
+    (re.compile(r"Task \d+(?:\.\d+)? in stage \d+\.\d+"), "Task N in stage N.N"),
+    (re.compile(r"stage \d+\.\d+"), "stage N.N"),
+    (re.compile(r"TID \d+"), "TID N"),
+]
 
 
 def normalize_error(text):
-    return _LINE_NUMBER.sub("at line N", text)
+    text = _EXPRESSION_ID.sub("#N", _LINE_NUMBER.sub("at line N", text))
+    for pattern, replacement in _STAGE_IDS:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 def side_outcome(record):
@@ -1319,6 +1331,10 @@ def build_report(probes, policies, spark_results, sr_results, schema_checks,
     # A matched entry whose probe no longer differs (or only differs on the
     # other side) is stale: it would silently accept a future regression.
     for entry_index, entry in enumerate(allowlist):
+        if entry["side"] == "schema":
+            # Schema-only entries are consumed by the schema check above; the
+            # value-probe comparison cannot judge them.
+            continue
         if entry["version"] not in (*ANY, version):
             continue
         if entry.get("ansi", DEFAULT_ANSI) not in (*ANY, ansi):
@@ -1375,7 +1391,12 @@ def build_report(probes, policies, spark_results, sr_results, schema_checks,
                  "actual": actual_type, "actual_raw": check["fields"]}
         if status == "fail":
             for policy in policies:
-                matched = allowlist_matches(allowlist, tag, policy, "sr", version)
+                # A probe whose value comparison fails on one side can still be
+                # a known schema gap. Such an entry uses the dedicated
+                # ``schema`` side so the value-probe stale check ignores it.
+                matched = allowlist_matches(allowlist, tag, policy, "schema", version, ansi)
+                if not matched:
+                    matched = allowlist_matches(allowlist, tag, policy, "sr", version, ansi)
                 if not matched:
                     continue
                 drift = {}
