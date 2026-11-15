@@ -19,6 +19,7 @@ import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 import com.starrocks.catalog.AggregateFunction;
 import com.starrocks.catalog.FunctionSet;
+import com.starrocks.connector.parser.spark.plan.SparkAggregates;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.optimizer.OptExpression;
 import com.starrocks.sql.optimizer.Utils;
@@ -178,16 +179,11 @@ public abstract class SplitAggregateRule extends TransformationRule {
             return false;
         }
 
-        // 3. group_concat distinct or avg distinct is not support two stage aggregate.
-        //    spark_sum(distinct) keeps the Spark overflow semantics only when the distinct values are
-        //    deduplicated first (the multi-phase plan removes DISTINCT before the final aggregation), so it
-        //    must not be rewritten to multi_distinct_sum by the two stage rule.
+        // 3. group_concat distinct or avg distinct is not support two stage aggregate
         // 4. array_agg with order by clause or decimal distinct col is not support two stage aggregate
         String fnName = distinctCall.getFnName();
         if (FunctionSet.GROUP_CONCAT.equalsIgnoreCase(fnName) || FunctionSet.AVG.equalsIgnoreCase(fnName)
-                || FunctionSet.SPARK_AVG.equalsIgnoreCase(fnName)
-                || FunctionSet.SPARK_SUM.equalsIgnoreCase(fnName)
-                || FunctionSet.SPARK_PERCENTILE_APPROX.equalsIgnoreCase(fnName)) {
+                || SparkAggregates.isTwoStageUnsafeDistinct(fnName)) {
             return false;
         } else if (FunctionSet.ARRAY_AGG.equalsIgnoreCase(fnName)) {
             AggregateFunction aggregateFunction = (AggregateFunction) distinctCall.getFunction();

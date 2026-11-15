@@ -227,7 +227,7 @@ public class TableQueryPlanAction extends RestBaseAction {
             long limit = context.getSessionVariable().getSqlSelectLimit();
             context.getSessionVariable().setSqlSelectLimit(SessionVariable.DEFAULT_SELECT_LIMIT);
             statementBase =
-                    com.starrocks.sql.parser.SqlParser.parseOneWithStarRocksDialect(sql, context.getSessionVariable());
+                    com.starrocks.sql.parser.SqlParser.parseInternal(sql, context.getSessionVariable()).get(0);
             execPlan = StatementPlanner.plan(statementBase, context);
             context.getSessionVariable().setSingleNodeExecPlan(false);
             context.getSessionVariable().setSqlSelectLimit(limit);

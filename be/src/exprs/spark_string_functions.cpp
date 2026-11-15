@@ -29,11 +29,17 @@
 #include <string>
 #include <type_traits>
 
+#include "column/array_column.h"
+#include "column/binary_column.h"
 #include "column/column_builder.h"
 #include "column/column_helper.h"
 #include "column/column_viewer.h"
+#include "column/nullable_column.h"
+#include "exprs/regexp_split.h"
 #include "exprs/spark_decimal_cast.h"
+#include "exprs/spark_dialect_kernels.h"
 #include "exprs/spark_errors.h"
+#include "exprs/string_functions.h"
 #include "runtime/decimalv3.h"
 #include "runtime/runtime_state.h"
 #include "runtime/time_types.h"
@@ -1777,6 +1783,266 @@ StatusOr<ColumnPtr> SparkStringFunctions::parse_url(FunctionContext* context, co
         builder.append(Slice(part));
     }
     return builder.build(false);
+}
+
+// ====== moved from split_part.cpp and string_functions.cpp (phase 2 batch 5a, items B17 and B18b) ======
+// StringFunctions::spark_split_part and StringFunctions::spark_split stay members of StringFunctions (declared in
+// exprs/string_functions.h, registered in functions.py under those names); only the definitions live here.
+
+// Copy of the file-local split_index of split_part.cpp (renamed, the native one is untouched).
+static bool spark_split_index(const Slice& haystack, const Slice& delimiter, int32_t part_number, Slice& res) {
+    if (part_number > 0) {
+        if (delimiter.size == 1) {
+            // if delimiter is a char, use memchr to split
+            // Record the two adjacent offsets when matching delimiter.
+            // If no matching, return NULL.
+            // Else return the string between two adjacent offsets.
+            int32_t pre_offset = -1;
+            int32_t offset = -1;
+            int32_t num = 0;
+            while (num < part_number) {
+                pre_offset = offset;
+                size_t n = haystack.size - offset - 1;
+                char* pos = reinterpret_cast<char*>(memchr(haystack.data + offset + 1, delimiter.data[0], n));
+                if (pos != nullptr) {
+                    offset = pos - haystack.data;
+                    num++;
+                } else {
+                    offset = haystack.size;
+                    num = (num == 0) ? 0 : num + 1;
+                    break;
+                }
+            }
+
+            if (num == part_number) {
+                res.data = haystack.data + pre_offset + 1;
+                res.size = offset - pre_offset - 1;
+                return true;
+            }
+        } else {
+            // if delimiter is a string, use memmem to split
+            int32_t pre_offset = -static_cast<int32_t>(delimiter.size);
+            int32_t offset = -static_cast<int32_t>(delimiter.size);
+            int32_t num = 0;
+            while (num < part_number) {
+                pre_offset = offset;
+                size_t n = haystack.size - offset - delimiter.size;
+                char* pos = reinterpret_cast<char*>(
+                        memmem(haystack.data + offset + delimiter.size, n, delimiter.data, delimiter.size));
+                if (pos != nullptr) {
+                    offset = pos - haystack.data;
+                    num++;
+                } else {
+                    offset = haystack.size;
+                    num = (num == 0) ? 0 : num + 1;
+                    break;
+                }
+            }
+
+            if (num == part_number) {
+                res.data = haystack.data + pre_offset + delimiter.size;
+                res.size = offset - pre_offset - delimiter.size;
+                return true;
+            }
+        }
+    } else {
+        part_number = -part_number;
+        auto haystack_str = haystack.to_string();
+        int32_t offset = haystack.size;
+        int32_t pre_offset = offset;
+        int32_t num = 0;
+        auto substr = haystack_str;
+        while (num <= part_number && offset >= 0) {
+            // TODO benchmarking rfind vs memrchr.
+            offset = (int)substr.rfind(delimiter, offset);
+            if (offset != -1) {
+                if (++num == part_number) {
+                    break;
+                }
+                pre_offset = offset;
+                offset = offset - 1;
+                substr = haystack_str.substr(0, pre_offset);
+            } else {
+                break;
+            }
+        }
+        num = (offset == -1 && num != 0) ? num + 1 : num;
+        if (num == part_number) {
+            if (offset == -1) {
+                res.data = haystack.data;
+                res.size = pre_offset;
+            } else {
+                res.data = haystack.data + offset + delimiter.size;
+                res.size = pre_offset - offset - delimiter.size;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+// Number of parts in Spark's literal left-to-right split (Java String.split with limit -1).
+// Delimiters are matched non-overlapping, left to right.
+static int64_t split_part_count(const Slice& haystack, const Slice& delimiter) {
+    int64_t parts = 1;
+    size_t offset = 0;
+    while (offset + delimiter.size <= haystack.size) {
+        const char* pos = static_cast<const char*>(
+                memmem(haystack.data + offset, haystack.size - offset, delimiter.data, delimiter.size));
+        if (pos == nullptr) {
+            break;
+        }
+        ++parts;
+        offset = static_cast<size_t>(pos - haystack.data) + delimiter.size;
+    }
+    return parts;
+}
+
+/**
+ * Spark dialect variant of split_part.
+ * Any NULL argument returns NULL, and an empty delimiter does not split the string (part 1 and -1 return the
+ * whole string, everything else returns an empty string).
+ * A part number of 0 raises INVALID_INDEX_OF_ZERO in every mode, as Spark 3.5.2 and 4.2.0 do for the row
+ * (measured with ansi=false and ansi=true: `split_part('a,b', ',', x)` over x = 1, 0 fails, while
+ * `if(x = 0, 'z', split_part('a,b', ',', x))` returns 'a' and 'z'). The function is listed in
+ * kSparkAlwaysRaisingFunctions, so a CASE/IF/AND/OR branch that does not select the row is re-evaluated on the
+ * selected rows only and the guarded form keeps working. The frontend still rejects a constant 0 when the
+ * statement is analyzed.
+ * The non-empty delimiter path uses the same split_index helper as StarRocks' split_part, with a negative part
+ * resolved against Spark's left-to-right split.
+ * @param: [haystack, delimiter, part_number]
+ * @paramType: [BinaryColumn, BinaryColumn, IntColumn]
+ * @return: BinaryColumn
+ */
+StatusOr<ColumnPtr> StringFunctions::spark_split_part(FunctionContext* context, const Columns& columns) {
+    DCHECK_EQ(columns.size(), 3);
+
+    ColumnViewer haystack_viewer = ColumnViewer<TYPE_VARCHAR>(columns[0]);
+    ColumnViewer delimiter_viewer = ColumnViewer<TYPE_VARCHAR>(columns[1]);
+    ColumnViewer part_number_viewer = ColumnViewer<TYPE_INT>(columns[2]);
+
+    size_t size = columns[0]->size();
+    ColumnBuilder<TYPE_VARCHAR> res(size);
+    Slice slice;
+    for (size_t i = 0; i < size; ++i) {
+        if (haystack_viewer.is_null(i) || delimiter_viewer.is_null(i) || part_number_viewer.is_null(i)) {
+            res.append_null();
+            continue;
+        }
+
+        int32_t part_number = part_number_viewer.value(i);
+        if (part_number == 0) {
+            // N37/D1: a runtime part number of 0 is still a NULL. The all-mode rejection needs the LEGACY
+            // protections of R6 (no predicate split, no common-expression extraction), which are phase 5.
+            res.append_null();
+            continue;
+        }
+
+        Slice haystack = haystack_viewer.value(i);
+        Slice delimiter = delimiter_viewer.value(i);
+        if (delimiter.empty()) {
+            // Spark's UTF8String.splitSQL returns the input as a single part when the delimiter is empty.
+            if (part_number == 1 || part_number == -1) {
+                res.append(haystack);
+            } else {
+                res.append("");
+            }
+        } else {
+            // Spark indexes the left-to-right split. split_index's backward scan can disagree with Java's split
+            // for a negative part when a multi-byte delimiter overlaps itself, so convert a negative part to the
+            // equivalent positive index first.
+            int32_t index = part_number;
+            if (index < 0) {
+                int64_t parts = split_part_count(haystack, delimiter);
+                if (static_cast<int64_t>(index) < -parts) {
+                    res.append("");
+                    continue;
+                }
+                int64_t positive = parts + index + 1;
+                if (positive > std::numeric_limits<int32_t>::max()) {
+                    res.append("");
+                    continue;
+                }
+                index = static_cast<int32_t>(positive);
+            }
+            if (spark_split_index(haystack, delimiter, index, slice)) {
+                res.append(slice);
+            } else if (index == 1) {
+                res.append(haystack);
+            } else {
+                res.append("");
+            }
+        }
+    }
+    return res.build(ColumnHelper::is_all_const(columns));
+}
+
+// Spark dialect split(str, regex, limit, legacy_truncate), see the declaration. The constant regex is compiled by
+// regexp_extract_prepare (non longest match, dot matches newline); an empty regex never reaches RE2.
+StatusOr<ColumnPtr> StringFunctions::spark_split(FunctionContext* context, const Columns& columns) {
+    DCHECK_EQ(columns.size(), 4);
+    RETURN_IF_COLUMNS_ONLY_NULL(columns);
+    auto* state = reinterpret_cast<StringFunctionsState*>(context->get_function_state(FunctionContext::THREAD_LOCAL));
+    if (state == nullptr || !state->const_pattern) {
+        return Status::InvalidArgument("spark_split requires a constant regular expression");
+    }
+    // the empty regex is cut by the kernel, RE2 is only used for a non empty one
+    re2::RE2* const_re = state->pattern.empty() ? nullptr : state->regex.get();
+
+    ColumnViewer<TYPE_VARCHAR> texts(columns[0]);
+    ColumnViewer<TYPE_INT> limits(columns[2]);
+    ColumnViewer<TYPE_BOOLEAN> legacy_truncates(columns[3]);
+    const auto [all_const, num_rows] = ColumnHelper::num_packed_rows(columns);
+
+    auto str_col = BinaryColumn::create();
+    auto offset_col = UInt32Column::create();
+    auto null_col = NullColumn::create();
+    offset_col->append(0);
+    uint32_t index = 0;
+    RegexpSplit splitter;
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (texts.is_null(row) || limits.is_null(row) || legacy_truncates.is_null(row)) {
+            offset_col->append(index);
+            null_col->append(1);
+            continue;
+        }
+        null_col->append(0);
+        const Slice value = texts.value(row);
+        const int32_t limit = limits.value(row);
+        if (const_re == nullptr) {
+            spark_kernels::split_empty_regex(value.get_data(), value.get_size(), limit,
+                                             legacy_truncates.value(row) != 0, [&](const char* data, size_t size) {
+                                                 str_col->append(Slice(data, size));
+                                                 index += 1;
+                                             });
+        } else {
+            const char* token_begin = nullptr;
+            const char* token_end = nullptr;
+            // RegexpSplit counts max_split as the number of tokens, -1 is unlimited
+            splitter.init(const_re, limit > 0 ? limit : -1);
+            splitter.set(value.get_data(), value.get_data() + value.get_size());
+            const uint32_t row_start = index;
+            while (splitter.get(token_begin, token_end)) {
+                str_col->append(Slice(token_begin, token_end - token_begin));
+                index += 1;
+            }
+            // Spark returns one empty token for an empty text (`split('', ',', -1)` is `['']`); RE2 yields none.
+            if (index == row_start) {
+                str_col->append(Slice("", 0));
+                index += 1;
+            }
+        }
+        offset_col->append(index);
+    }
+
+    const size_t token_count = str_col->size();
+    auto array = ArrayColumn::create(NullableColumn::create(std::move(str_col), NullColumn::create(token_count, 0)),
+                                     std::move(offset_col));
+    if (all_const) {
+        return ConstColumn::create(NullableColumn::create(std::move(array), std::move(null_col)),
+                                   columns[0]->size());
+    }
+    return NullableColumn::create(std::move(array), std::move(null_col));
 }
 } // namespace starrocks
 

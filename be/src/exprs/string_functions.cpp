@@ -49,7 +49,6 @@
 #include "exprs/binary_function.h"
 #include "exprs/math_functions.h"
 #include "exprs/regexp_split.h"
-#include "exprs/spark_dialect_kernels.h"
 #include "exprs/unary_function.h"
 #include "gutil/strings/fastmem.h"
 #include "gutil/strings/strip.h"
@@ -4286,74 +4285,6 @@ StatusOr<ColumnPtr> StringFunctions::regexp_split(FunctionContext* context, cons
 
     re2::RE2::Options* options = state->options.get();
     return regexp_split_general(context, options, columns);
-}
-
-// Spark dialect split(str, regex, limit, legacy_truncate), see the declaration. The constant regex is compiled by
-// regexp_extract_prepare (non longest match, dot matches newline); an empty regex never reaches RE2.
-StatusOr<ColumnPtr> StringFunctions::spark_split(FunctionContext* context, const Columns& columns) {
-    DCHECK_EQ(columns.size(), 4);
-    RETURN_IF_COLUMNS_ONLY_NULL(columns);
-    auto* state = reinterpret_cast<StringFunctionsState*>(context->get_function_state(FunctionContext::THREAD_LOCAL));
-    if (state == nullptr || !state->const_pattern) {
-        return Status::InvalidArgument("spark_split requires a constant regular expression");
-    }
-    // the empty regex is cut by the kernel, RE2 is only used for a non empty one
-    re2::RE2* const_re = state->pattern.empty() ? nullptr : state->regex.get();
-
-    ColumnViewer<TYPE_VARCHAR> texts(columns[0]);
-    ColumnViewer<TYPE_INT> limits(columns[2]);
-    ColumnViewer<TYPE_BOOLEAN> legacy_truncates(columns[3]);
-    const auto [all_const, num_rows] = ColumnHelper::num_packed_rows(columns);
-
-    auto str_col = BinaryColumn::create();
-    auto offset_col = UInt32Column::create();
-    auto null_col = NullColumn::create();
-    offset_col->append(0);
-    uint32_t index = 0;
-    RegexpSplit splitter;
-    for (size_t row = 0; row < num_rows; ++row) {
-        if (texts.is_null(row) || limits.is_null(row) || legacy_truncates.is_null(row)) {
-            offset_col->append(index);
-            null_col->append(1);
-            continue;
-        }
-        null_col->append(0);
-        const Slice value = texts.value(row);
-        const int32_t limit = limits.value(row);
-        if (const_re == nullptr) {
-            spark_kernels::split_empty_regex(value.get_data(), value.get_size(), limit,
-                                             legacy_truncates.value(row) != 0, [&](const char* data, size_t size) {
-                                                 str_col->append(Slice(data, size));
-                                                 index += 1;
-                                             });
-        } else {
-            const char* token_begin = nullptr;
-            const char* token_end = nullptr;
-            // RegexpSplit counts max_split as the number of tokens, -1 is unlimited
-            splitter.init(const_re, limit > 0 ? limit : -1);
-            splitter.set(value.get_data(), value.get_data() + value.get_size());
-            const uint32_t row_start = index;
-            while (splitter.get(token_begin, token_end)) {
-                str_col->append(Slice(token_begin, token_end - token_begin));
-                index += 1;
-            }
-            // Spark returns one empty token for an empty text (`split('', ',', -1)` is `['']`); RE2 yields none.
-            if (index == row_start) {
-                str_col->append(Slice("", 0));
-                index += 1;
-            }
-        }
-        offset_col->append(index);
-    }
-
-    const size_t token_count = str_col->size();
-    auto array = ArrayColumn::create(NullableColumn::create(std::move(str_col), NullColumn::create(token_count, 0)),
-                                     std::move(offset_col));
-    if (all_const) {
-        return ConstColumn::create(NullableColumn::create(std::move(array), std::move(null_col)),
-                                   columns[0]->size());
-    }
-    return NullableColumn::create(std::move(array), std::move(null_col));
 }
 
 Status StringFunctions::regexp_count_prepare(FunctionContext* context, FunctionContext::FunctionStateScope scope) {

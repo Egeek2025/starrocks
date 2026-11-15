@@ -21,6 +21,7 @@ import com.google.common.collect.Streams;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.catalog.TableName;
 import com.starrocks.common.FeConstants;
+import com.starrocks.connector.parser.spark.SparkOutputNaming;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.ast.AstVisitorExtendInterface;
 import com.starrocks.sql.ast.GroupByClause;
@@ -32,7 +33,6 @@ import com.starrocks.sql.ast.SelectList;
 import com.starrocks.sql.ast.SelectListItem;
 import com.starrocks.sql.ast.TreeNode;
 import com.starrocks.sql.ast.expression.AnalyticExpr;
-import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.ExprToSql;
@@ -313,20 +313,7 @@ public class SelectAnalyzer {
                 SlotRef fallbackSlot = item.getAlias() == null && item.getExpr() instanceof SlotRef
                         && ((SlotRef) item.getExpr()).getSparkFallback() != null ? (SlotRef) item.getExpr() : null;
                 item.setExpr(analyzeExpression(item.getExpr(), analyzeState, scope));
-                if (originalExpr instanceof ArithmeticExpr && item.getAlias() == null
-                        && ((ArithmeticExpr) originalExpr).getDialectRewrite() != null
-                        && item.getOutputNameOperands() != null) {
-                    // date + 7 became date_add: Spark names the item after the function it is
-                    ArithmeticExpr arithmetic = (ArithmeticExpr) originalExpr;
-                    String[] operands = item.getOutputNameOperands();
-                    boolean swapped = arithmetic.isDialectRewriteSwapped();
-                    name = arithmetic.getDialectRewrite() + "(" + operands[swapped ? 1 : 0] + ", "
-                            + operands[swapped ? 0 : 1] + ")";
-                }
-                if (fallbackSlot != null && !(item.getExpr() instanceof SlotRef)) {
-                    // no column of that name: Spark names the result of the function, e.g. current_date()
-                    name = fallbackSlot.getSparkFallbackName();
-                }
+                name = SparkOutputNaming.selectItemName(item, originalExpr, fallbackSlot, name);
                 outputExpressionBuilder.add(item.getExpr());
 
                 if (item.getExpr() instanceof SlotRef) {

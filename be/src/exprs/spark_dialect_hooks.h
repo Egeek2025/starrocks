@@ -1,0 +1,138 @@
+// Copyright 2021-present StarRocks, Inc. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#pragma once
+
+// The one entry point of the Spark dialect into the native backend expression files (phase 2 batch 5a, solution 2).
+//
+// Every native file that needs Spark behavior calls a function of this header and nothing else; the Spark code
+// itself lives in spark_*.cpp. The contract (call sites, inputs and outputs, why the native dialect pays nothing)
+// is handbook/plans/active/2026-11-12-spark42-alignment/drafts-p2/audit-b5a-hooks.md section 1.
+//
+// Rules every hook follows:
+//   * the native caller decides with one field read per chunk (a cached may_raise_error(), an int8 kind) whether
+//     the hook runs at all; with the native dialect the gate is always false and the native code is the baseline
+//     code unchanged;
+//   * no hook adds work to a per-row loop of a native operator;
+//   * set_error() keeps its existing one-line hook, spark_suppress_function_context_error() of
+//     spark_error_suppression.h, which runs only on the error path.
+
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+
+#include "column/column.h"
+#include "common/statusor.h"
+#include "exprs/selective_eval.h" // evaluate_eager_or_lazy, the test counters; includes expr.h and chunk.h
+
+namespace starrocks::spark_hooks {
+
+// ------------------------------------------------------------------------------------------------ expr.cpp (B12b)
+
+// The uncached check behind Expr::may_raise_error(): some child may raise, or this node is a Spark function that
+// always raises or raises under the ANSI eval_mode literal. Only public accessors of Expr are used (children(),
+// fn(), type(), is_literal()). Defined in spark_dialect_hooks.cpp (WP2).
+//
+// Native: called once per node from Expr::may_raise_error() under std::call_once (prepare time). A native function
+// name is not in the Spark name sets, so the result is false and every conditional gate below stays closed.
+bool compute_may_raise_error(const Expr& expr);
+
+// ------------------------------------------------------------------------ array_element_expr.cpp (B7b, B7c)
+
+// The Spark array access kinds that can raise (CollectionElementExpr.SPARK_ARRAY_ACCESS_*): 1 arr[i] ANSI,
+// 3 element_at ANSI, 4 try_element_at (index 0 still raises), 5 elt ANSI. Kind 0 is the native access.
+inline bool array_access_may_raise(int8_t kind) {
+    return kind == 1 || kind == 3 || kind == 4 || kind == 5;
+}
+
+// The Spark element access for kind != 0. arg0 is the array column and arg1 the INT subscript column, both already
+// unfolded to num_rows rows by the caller (exactly the state of ArrayElementExpr::evaluate_checked right before the
+// baseline `if (_check_is_out_of_bounds)`). Returns the nullable element column, or the Spark error status
+// (INVALID_ARRAY_INDEX, INVALID_ARRAY_INDEX_IN_ELEMENT_AT, INVALID_INDEX_OF_ZERO). Defined in
+// spark_array_access.cpp (WP2).
+//
+// Native: the caller tests `kind != 0` once per chunk; kind is 0 for every native node, so this is never called.
+StatusOr<ColumnPtr> evaluate_array_element(int8_t kind, const ColumnPtr& arg0, const ColumnPtr& arg1,
+                                           size_t num_rows);
+
+// ----------------------------------------------- compound_predicate.cpp, condition_expr.cpp, case_expr.cpp (B8-B10)
+
+// The row-selective (lazy) evaluation of each conditional operator. They are not templates: the result is built
+// with ColumnHelper::create_column(node->type(), ...) and the children are read through node->children(), so one
+// definition serves every LogicalType instantiation. Defined in spark_lazy_eval.cpp (WP2), moved from the private
+// _evaluate_lazy / evaluate_case_lazy / evaluate_no_case_lazy members (mechanical replacement R1: `_children[i]`
+// becomes `node->get_child(i)`, `this->type()` becomes `node->type()`).
+StatusOr<ColumnPtr> lazy_and(const Expr* node, ExprContext* context, Chunk* chunk);
+StatusOr<ColumnPtr> lazy_or(const Expr* node, ExprContext* context, Chunk* chunk);
+StatusOr<ColumnPtr> lazy_ifnull(const Expr* node, ExprContext* context, Chunk* chunk);
+StatusOr<ColumnPtr> lazy_if(const Expr* node, ExprContext* context, Chunk* chunk);
+StatusOr<ColumnPtr> lazy_coalesce(const Expr* node, ExprContext* context, Chunk* chunk);
+StatusOr<ColumnPtr> lazy_case(const Expr* node, ExprContext* context, Chunk* chunk, bool has_case_expr,
+                              bool has_else_expr);
+
+// Eager first, lazy only when the eager attempt reports a row error (N26 item 5), for an operator whose selected
+// branch may raise. `eager` is the operator's baseline evaluation (`[&] { return _evaluate_eager(context, ptr); }`).
+// Precondition: the caller's gate held (chunk != nullptr and the gate child may_raise_error()). The body is the
+// former call `evaluate_eager_or_lazy(node, true, eager, lazy)`, so the nesting depth, the counters of
+// selective_eval.h and the nondeterministic and slot-free exits are unchanged.
+//
+// Native: never called. The caller's gate is `ptr != nullptr && <child>->may_raise_error()`, a virtual call per
+// chunk that returns the value cached at prepare time (false for the native dialect), and the caller then returns
+// `_evaluate_eager(context, ptr)`, the baseline body.
+template <class Eager>
+StatusOr<ColumnPtr> evaluate_and(const Expr* node, ExprContext* context, Chunk* chunk, Eager&& eager) {
+    return evaluate_eager_or_lazy(node, true, std::forward<Eager>(eager),
+                                  [&] { return lazy_and(node, context, chunk); });
+}
+
+template <class Eager>
+StatusOr<ColumnPtr> evaluate_or(const Expr* node, ExprContext* context, Chunk* chunk, Eager&& eager) {
+    return evaluate_eager_or_lazy(node, true, std::forward<Eager>(eager),
+                                  [&] { return lazy_or(node, context, chunk); });
+}
+
+template <class Eager>
+StatusOr<ColumnPtr> evaluate_ifnull(const Expr* node, ExprContext* context, Chunk* chunk, Eager&& eager) {
+    return evaluate_eager_or_lazy(node, true, std::forward<Eager>(eager),
+                                  [&] { return lazy_ifnull(node, context, chunk); });
+}
+
+template <class Eager>
+StatusOr<ColumnPtr> evaluate_if(const Expr* node, ExprContext* context, Chunk* chunk, Eager&& eager) {
+    return evaluate_eager_or_lazy(node, true, std::forward<Eager>(eager),
+                                  [&] { return lazy_if(node, context, chunk); });
+}
+
+template <class Eager>
+StatusOr<ColumnPtr> evaluate_coalesce(const Expr* node, ExprContext* context, Chunk* chunk, Eager&& eager) {
+    return evaluate_eager_or_lazy(node, true, std::forward<Eager>(eager),
+                                  [&] { return lazy_coalesce(node, context, chunk); });
+}
+
+template <class Eager>
+StatusOr<ColumnPtr> evaluate_case(const Expr* node, ExprContext* context, Chunk* chunk, bool has_case_expr,
+                                  bool has_else_expr, Eager&& eager) {
+    return evaluate_eager_or_lazy(node, true, std::forward<Eager>(eager),
+                                  [&] { return lazy_case(node, context, chunk, has_case_expr, has_else_expr); });
+}
+
+// ------------------------------------------------------------------------------- function_context.cpp (B13)
+// Unchanged: FunctionContext::set_error() keeps calling spark_suppress_function_context_error() of
+// exprs/spark_error_suppression.h. It runs only when an error is set and reads one thread_local depth.
+
+// ------------------------------------------------------------------------------------- array_agg.h (B3b)
+// No hook: the window result branch is wrapped in `if constexpr (SkipNull)`, so the native instantiation
+// (SkipNull = false) compiles to the baseline get_values().
+
+} // namespace starrocks::spark_hooks

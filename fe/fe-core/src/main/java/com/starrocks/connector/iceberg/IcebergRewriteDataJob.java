@@ -170,9 +170,11 @@ public class IcebergRewriteDataJob {
 
     public void prepare() throws Exception {
         this.parsedStmt = com.starrocks.sql.parser.SqlParser
-                .parseOneWithStarRocksDialect(executionSql, context.getSessionVariable());
+                .parseInternal(executionSql, context.getSessionVariable())
+                .get(0);
         StatementBase planningParsedStmt = com.starrocks.sql.parser.SqlParser
-                .parseOneWithStarRocksDialect(planningSql, context.getSessionVariable());
+                .parseInternal(planningSql, context.getSessionVariable())
+                .get(0);
 
         this.rewriteStmt = new IcebergRewriteStmt(
                 (InsertStmt) planningParsedStmt, rewriteAll, writeRowLineage, hasPartitionFilter);

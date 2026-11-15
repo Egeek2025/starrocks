@@ -30,7 +30,6 @@ import com.starrocks.common.util.ParseUtil;
 import com.starrocks.common.util.TimeUtils;
 import com.starrocks.connector.ConnectorSinkShuffleMode;
 import com.starrocks.connector.PlanMode;
-import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.datacache.DataCachePopulateMode;
 import com.starrocks.monitor.unit.TimeValue;
 import com.starrocks.mysql.privilege.AuthPlugin;
@@ -39,6 +38,7 @@ import com.starrocks.qe.ConnectContext;
 import com.starrocks.qe.GlobalVariable;
 import com.starrocks.qe.SessionVariable;
 import com.starrocks.qe.SessionVariableConstants;
+import com.starrocks.qe.SparkConfMapper;
 import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.ast.QueryStatement;
 import com.starrocks.sql.ast.SelectList;
@@ -75,7 +75,6 @@ import org.apache.commons.lang3.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 public class SetStmtAnalyzer {
@@ -285,39 +284,7 @@ public class SetStmtAnalyzer {
             }
         }
 
-        // Spark dialect switches: the values are stored in their canonical spelling, SparkSemantics reads them
-        if (variable.equalsIgnoreCase(SessionVariable.SPARK_VERSION)) {
-            try {
-                resolvedExpression = new StringLiteral(
-                        SparkSemantics.Version.parse(resolvedExpression.getStringValue()).text());
-            } catch (IllegalArgumentException e) {
-                throw new SemanticException(String.format("%s must be one of 3.5, 4.2, got '%s'",
-                        SessionVariable.SPARK_VERSION, resolvedExpression.getStringValue()));
-            }
-        }
-
-        if (variable.equalsIgnoreCase(SessionVariable.SPARK_ANSI_ENABLED)) {
-            String value = resolvedExpression.getStringValue().trim().toLowerCase(Locale.ROOT);
-            if (!value.equals("default") && !value.equals("true") && !value.equals("false")) {
-                throw new SemanticException(String.format("%s must be one of default, true, false, got '%s'",
-                        SessionVariable.SPARK_ANSI_ENABLED, resolvedExpression.getStringValue()));
-            }
-            resolvedExpression = new StringLiteral(value);
-        }
-
-        if (variable.equalsIgnoreCase(SessionVariable.SPARK_TIME_PARSER_POLICY)) {
-            String value = resolvedExpression.getStringValue().trim();
-            if (value.equalsIgnoreCase("default")) {
-                value = "default";
-            } else if (EnumUtils.isValidEnumIgnoreCase(SparkSemantics.TimeParserPolicy.class, value)) {
-                value = value.toUpperCase(Locale.ROOT);
-            } else {
-                throw new SemanticException(String.format(
-                        "%s must be one of default, LEGACY, CORRECTED, EXCEPTION, got '%s'",
-                        SessionVariable.SPARK_TIME_PARSER_POLICY, resolvedExpression.getStringValue()));
-            }
-            resolvedExpression = new StringLiteral(value);
-        }
+        resolvedExpression = SparkConfMapper.normalizeSetValue(variable, resolvedExpression);
 
         if (variable.equalsIgnoreCase(SessionVariable.CBO_EQ_BASE_TYPE)) {
             String baseType = resolvedExpression.getStringValue();

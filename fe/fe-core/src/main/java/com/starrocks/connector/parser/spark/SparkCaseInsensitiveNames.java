@@ -14,16 +14,25 @@
 
 package com.starrocks.connector.parser.spark;
 
+import com.starrocks.catalog.Database;
 import com.starrocks.catalog.Table;
 import com.starrocks.catalog.TableName;
 import com.starrocks.qe.ConnectContext;
+import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.ParsedDialect;
+import com.starrocks.sql.ast.QualifiedName;
 import com.starrocks.sql.ast.StatementBase;
+import com.starrocks.sql.ast.TableRef;
 
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Database and table names of a Spark statement are case-insensitive ({@code spark.sql.caseSensitive=false}).
@@ -47,20 +56,33 @@ public final class SparkCaseInsensitiveNames {
 
     /** Restores the session when closed. */
     public static final class Scope implements AutoCloseable {
-        private static final Scope NOOP = new Scope(null, false);
+        private static final Scope NOOP = new Scope(null, false, false, false, false);
 
         private final ConnectContext context;
+        private final boolean restoreNames;
         private final boolean previous;
+        private final boolean restoreAlias;
+        private final boolean previousAlias;
 
-        private Scope(ConnectContext context, boolean previous) {
+        private Scope(ConnectContext context, boolean restoreNames, boolean previous, boolean restoreAlias,
+                      boolean previousAlias) {
             this.context = context;
+            this.restoreNames = restoreNames;
             this.previous = previous;
+            this.restoreAlias = restoreAlias;
+            this.previousAlias = previousAlias;
         }
 
         @Override
         public void close() {
-            if (context != null) {
+            if (context == null) {
+                return;
+            }
+            if (restoreNames) {
                 context.setMetadataNameCaseInsensitive(previous);
+            }
+            if (restoreAlias) {
+                context.setRelationAliasCaseInSensitive(previousAlias);
             }
         }
     }
@@ -78,7 +100,29 @@ public final class SparkCaseInsensitiveNames {
         }
         boolean previous = context.isMetadataNameCaseInsensitive();
         context.setMetadataNameCaseInsensitive(true);
-        return new Scope(context, previous);
+        return new Scope(context, true, previous, false, false);
+    }
+
+
+    /**
+     * The binding of {@code Analyzer.analyze}: for a statement parsed by the Spark dialect, relation aliases are
+     * case-insensitive, and database and table names fall back to other cases as in {@link #bind}. The parser does
+     * not touch the session, so both flags are bound here from the dialect that parsed the statement and restored
+     * when the scope is closed. Statements of other dialects keep whatever the session already has (the Trino dialect
+     * sets the alias flag while parsing).
+     */
+    public static Scope bindAnalysis(ConnectContext context, StatementBase statement) {
+        if (context == null || statement.getParsedDialect() != ParsedDialect.SPARK) {
+            return Scope.NOOP;
+        }
+        boolean bindNames = !SparkSemantics.of(context.getSessionVariable()).caseSensitive();
+        boolean previousNames = context.isMetadataNameCaseInsensitive();
+        boolean previousAlias = context.isRelationAliasCaseInsensitive();
+        context.setRelationAliasCaseInSensitive(true);
+        if (bindNames) {
+            context.setMetadataNameCaseInsensitive(true);
+        }
+        return new Scope(context, bindNames, previousNames, true, previousAlias);
     }
 
     /** Whether lookups for the session (the given one, or the one of the thread) fall back to other cases. */
@@ -112,6 +156,44 @@ public final class SparkCaseInsensitiveNames {
     }
 
     /**
+     * The database whose name equals {@code dbName} ignoring case, for {@code MetadataMgr#getDb} after the exact lookup
+     * missed: null when there is none, or when the only match is spelled exactly like {@code dbName}.
+     *
+     * @param dbNames the names of the databases of the catalog
+     * @param exactDb the exact lookup of a database by name
+     */
+    public static <D> D resolveDb(String dbName, Supplier<? extends Collection<String>> dbNames,
+                                  Function<String, D> exactDb) {
+        // Spark dialect: the exact name wins, a name that differs by case is the fallback
+        String resolved = pick("database", dbName, dbNames.get(), null);
+        if (resolved != null && !resolved.equals(dbName)) {
+            return exactDb.apply(resolved);
+        }
+        return null;
+    }
+
+    /**
+     * The table whose database and table names equal the given ones ignoring case, for {@code MetadataMgr#getTable}
+     * after the exact lookup missed; null when there is none.
+     */
+    public static <T> T resolveTable(String dbName, String tblName, Predicate<String> dbExists,
+                                     Supplier<? extends Collection<String>> dbNames,
+                                     Function<String, ? extends Collection<String>> tableNames,
+                                     BiFunction<String, String, T> exactTable) {
+        // Spark dialect: the exact names win, names that differ by case are the fallback
+        String realDb = dbExists.test(dbName)
+                ? dbName : pick("database", dbName, dbNames.get(), null);
+        if (realDb != null) {
+            String realTable = pick("table", tblName,
+                    tableNames.apply(realDb), realDb);
+            if (realTable != null && (!realDb.equals(dbName) || !realTable.equals(tblName))) {
+                return exactTable.apply(realDb, realTable);
+            }
+        }
+        return null;
+    }
+
+    /**
      * Writes the names of the resolved objects into the name of the relation. Only a spelling that differs by case
      * is replaced; the database is the real one of the metadata when known.
      *
@@ -139,5 +221,24 @@ public final class SparkCaseInsensitiveNames {
                 && !realTable.equals(name.getTbl())) {
             name.setTbl(realTable);
         }
+    }
+
+    /**
+     * The target of an INSERT with the names of the metadata (database and table differing only by case), so the
+     * privilege check goes by the real names (former {@code InsertAnalyzer#canonicalTargetRef}). Returns {@code ref}
+     * when the spelling is already the real one.
+     */
+    public static TableRef canonicalTargetRef(ConnectContext session, TableRef ref, Table table) {
+        Database database = GlobalStateMgr.getCurrentState().getMetadataMgr()
+                .getDb(session, ref.getCatalogName(), ref.getDbName());
+        String db = database != null ? database.getFullName() : ref.getDbName();
+        String tbl = table.getName() != null && table.getName().equalsIgnoreCase(ref.getTableName())
+                ? table.getName() : ref.getTableName();
+        if (db.equals(ref.getDbName()) && tbl.equals(ref.getTableName())) {
+            return ref;
+        }
+        String alias = ref.hasExplicitAlias() ? ref.getExplicitAlias() : null;
+        return new TableRef(QualifiedName.of(Arrays.asList(ref.getCatalogName(), db, tbl), ref.getPos()),
+                ref.getPartitionRef(), alias, ref.getPos());
     }
 }

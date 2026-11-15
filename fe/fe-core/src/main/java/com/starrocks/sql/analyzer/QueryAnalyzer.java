@@ -45,8 +45,9 @@ import com.starrocks.common.Pair;
 import com.starrocks.common.profile.Timer;
 import com.starrocks.common.profile.Tracers;
 import com.starrocks.connector.parser.spark.SparkCaseInsensitiveNames;
+import com.starrocks.connector.parser.spark.SparkDialectHooks;
 import com.starrocks.connector.parser.spark.SparkGenerators;
-import com.starrocks.connector.parser.spark.SparkSemantics;
+import com.starrocks.connector.parser.spark.SparkTemporalClause;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.server.CatalogMgr;
 import com.starrocks.server.GlobalStateMgr;
@@ -827,7 +828,8 @@ public class QueryAnalyzer {
 
                     r = viewRelation;
                 } else {
-                    if (hasTemporalClause(tableRelation) && !table.isTemporal()) {
+                    if ((tableRelation.getQueryPeriodString() != null
+                            || SparkTemporalClause.isSparkPeriod(tableRelation, session)) && !table.isTemporal()) {
                         throw unsupportedException("Unsupported table type for temporal clauses, table type: " +
                                 table.getType());
                     }
@@ -1809,19 +1811,9 @@ public class QueryAnalyzer {
                     List<CaseWhenClause> clauses = Lists.newArrayList(caseWhenClause);
 
                     CaseExpr caseWhen = new CaseExpr(null, clauses, null);
-                    // Spark dialect only: the rewritten aggregate keeps every argument after the measure. The
-                    // Spark dialect made the eval_mode of spark_sum/spark_avg (and the flags of
-                    // collect_list/collect_set) a second argument at parse/analysis time, and dropping it leaves a
-                    // call the resolver cannot match. Every other dialect keeps the measure alone, as before.
                     FunctionCallExpr originalCall = pivotAggregation.getFunctionCallExpr();
-                    List<Expr> rewrittenArgs = Lists.newArrayList(caseWhen);
-                    if (originalCall.isSparkDialect() || SparkSemantics.of(originalCall) != null) {
-                        for (int j = 1; j < originalCall.getChildren().size(); j++) {
-                            rewrittenArgs.add(originalCall.getChild(j));
-                        }
-                    }
-                    FunctionCallExpr functionCallExpr = new FunctionCallExpr(
-                            originalCall.getFnName().toString(), rewrittenArgs);
+                    FunctionCallExpr functionCallExpr = new FunctionCallExpr(originalCall.getFnName().toString(),
+                            SparkDialectHooks.pivotArguments(originalCall, caseWhen));
                     analyzeExpression(functionCallExpr, analyzeState, queryScope);
                     node.addRewrittenAggFunction(functionCallExpr);
                 }

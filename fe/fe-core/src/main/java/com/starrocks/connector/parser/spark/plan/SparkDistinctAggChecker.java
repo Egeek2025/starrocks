@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package com.starrocks.sql.optimizer.validate;
+package com.starrocks.connector.parser.spark.plan;
 
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Lists;
@@ -24,6 +24,7 @@ import com.starrocks.sql.optimizer.OptExpressionVisitor;
 import com.starrocks.sql.optimizer.operator.physical.PhysicalHashAggregateOperator;
 import com.starrocks.sql.optimizer.operator.scalar.CallOperator;
 import com.starrocks.sql.optimizer.task.TaskContext;
+import com.starrocks.sql.optimizer.validate.PlanValidator;
 
 import java.util.List;
 import java.util.Locale;
@@ -51,7 +52,7 @@ import java.util.Set;
  * view created in another dialect is re-parsed as StarRocks SQL and keeps running in a Spark session. A plan of
  * the default dialect is never rejected.
  */
-public class DistinctAggChecker implements PlanValidator.Checker {
+public class SparkDistinctAggChecker implements PlanValidator.Checker {
     /**
      * The aggregates whose backend implementation deduplicates by itself when the DISTINCT marker reaches it
      * (FunctionContext::get_is_distinct): ArrayAggAggregateFunctionV2 (array_agg2, spark_collect_list and
@@ -71,12 +72,12 @@ public class DistinctAggChecker implements PlanValidator.Checker {
     static final Set<String> EXECUTION_DEDUPLICATES = ImmutableSet.of(
             FunctionSet.COUNT, FunctionSet.SUM, FunctionSet.ARRAY_AGG);
 
-    private static final DistinctAggChecker INSTANCE = new DistinctAggChecker();
+    private static final SparkDistinctAggChecker INSTANCE = new SparkDistinctAggChecker();
 
-    private DistinctAggChecker() {
+    private SparkDistinctAggChecker() {
     }
 
-    public static DistinctAggChecker getInstance() {
+    public static SparkDistinctAggChecker getInstance() {
         return INSTANCE;
     }
 

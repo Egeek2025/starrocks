@@ -36,10 +36,10 @@ import com.starrocks.catalog.combinator.StateMergeCombinator;
 import com.starrocks.catalog.combinator.StateUnionCombinator;
 import com.starrocks.common.FeConstants;
 import com.starrocks.common.Pair;
+import com.starrocks.connector.parser.spark.SparkFunctionResolution;
 import com.starrocks.connector.parser.spark.SparkTypeNames;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.qe.SessionVariableConstants;
-import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.ast.OrderByElement;
 import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.CastExpr;
@@ -1372,20 +1372,8 @@ public class FunctionAnalyzer {
 
                 fn.setRetType(new ArrayType(argsTypes[0]));     // return null if scalar agg with empty input
                 outputConst = argumentIsConstants[0];
-            } else if (fnName.equals(FunctionSet.SPARK_COLLECT_LIST) ||
-                       fnName.equals(FunctionSet.SPARK_COLLECT_SET)) {
-                // Spark collect_list/collect_set use the same struct-of-arrays intermediate type as array_agg.
-                if (argsTypes.length != 0 && argsTypes[0].isArrayType() &&
-                        ((ArrayType) argsTypes[0]).getItemType().isDecimal256()) {
-                    throw new SemanticException(
-                            "Array function '" + fnName + "' is not supported for DECIMAL256 type");
-                }
-
-                fn.setRetType(new ArrayType(argsTypes[0]));
-                // An empty or all-NULL group must produce an empty array, never NULL, so the aggregate result
-                // must not be nullable. Otherwise the aggregator replaces the zero-row result with NULL.
-                fn.setIsNullable(false);
-                outputConst = argumentIsConstants[0];
+            } else if (SparkFunctionResolution.isCollect(fnName)) {
+                outputConst = SparkFunctionResolution.rectifyCollect(fn, fnName, argsTypes, argumentIsConstants);
             } else {
                 fn.setRetType(VarcharType.VARCHAR);
                 for (int i = 0; i < argSize - isAscOrder.size() - 1; i++) {
@@ -1396,24 +1384,10 @@ public class FunctionAnalyzer {
                 }
             }
             // need to distinct output columns in finalize phase
-            // collect_set always deduplicates, regardless of whether the caller wrote DISTINCT.
-            ((AggregateFunction) fn).setIsDistinct(
-                    fnName.equals(FunctionSet.SPARK_COLLECT_SET) ||
-                    (isDistinct && (!isAscOrder.isEmpty() || outputConst)));
+            ((AggregateFunction) fn).setIsDistinct(isDistinct && (!isAscOrder.isEmpty() || outputConst));
+            SparkFunctionResolution.rectifyCollectDistinct(fnName, (AggregateFunction) fn);
         } else if (fnName.equals(FunctionSet.SPARK_PERCENTILE_APPROX)) {
-            // Spark's percentile_approx keeps the child type, so the builtin is registered with a wildcard child
-            // and the concrete argument and return types are set here, once the child type is known. The
-            // rewriter already cast the percentage to DOUBLE or ARRAY<DOUBLE> and the accuracy to BIGINT, so
-            // this also keeps the argument types the backend expects. An array percentage returns ARRAY<child>.
-            boolean arrayPercentage = argumentTypes[1].isArrayType();
-            Type percentageType = arrayPercentage ? new ArrayType(FloatType.DOUBLE) : FloatType.DOUBLE;
-            Type[] argsTypes = argSize == 3
-                    ? new Type[] {argumentTypes[0], percentageType, IntegerType.BIGINT}
-                    : new Type[] {argumentTypes[0], percentageType};
-            fn = ExprUtils.getBuiltinFunction(fnName, argsTypes, Function.CompareMode.IS_NONSTRICT_SUPERTYPE_OF);
-            fn = fn.copy();
-            fn.setArgsType(argsTypes); // as accepting various types
-            fn.setRetType(arrayPercentage ? new ArrayType(argumentTypes[0]) : argumentTypes[0]);
+            fn = SparkFunctionResolution.rectifyPercentileApprox(fnName, argumentTypes, argSize);
         } else if (FunctionSet.PERCENTILE_DISC.equals(fnName) || FunctionSet.LC_PERCENTILE_DISC.equals(fnName)) {
             argumentTypes[1] = FloatType.DOUBLE;
             fn = ExprUtils.getBuiltinFunction(fnName, argumentTypes, Function.CompareMode.IS_IDENTICAL);
@@ -1465,70 +1439,6 @@ public class FunctionAnalyzer {
             return fn;
         }
         return getAnalyzedBuiltInFunction(session, fnName, params, argumentTypes, pos);
-    }
-
-    /**
-     * Resolve a Spark dialect rewrite that pinned the return type. The ordinary resolution returns the first
-     * overload that is identical on the arguments, so overloads that only differ in the return type (for example
-     * the integer {@code spark_sum} returning BIGINT next to the DECIMAL one) cannot be told apart. The rewrite
-     * knows the return type Spark chose, so this selects the overload with that return primitive.
-     *
-     * @return the matching function, or null when no registered overload has the pinned return type
-     */
-    public static Function getPinnedSparkFunction(String fnName, Type[] argumentTypes, Type returnType) {
-        if (returnType == null) {
-            return null;
-        }
-        List<Function> functions = GlobalStateMgr.getCurrentState().getBuiltinFunctions();
-        for (Function function : functions) {
-            if (!function.getFunctionName().getFunction().equalsIgnoreCase(fnName)) {
-                continue;
-            }
-            Type[] registeredArgs = function.getArgs();
-            if (registeredArgs.length != argumentTypes.length) {
-                continue;
-            }
-            boolean argumentsMatch = true;
-            for (int i = 0; i < argumentTypes.length; i++) {
-                if (!argumentTypes[i].matchesType(registeredArgs[i])) {
-                    argumentsMatch = false;
-                    break;
-                }
-            }
-            // a pinned DECIMAL target accepts any registered DECIMAL32/64/128 return: the concrete precision and
-            // scale are the pinned type, set on the function by the caller (spark_string_to_decimal and
-            // spark_cast_integral register a bare DECIMAL128)
-            boolean returnMatches = function.getReturnType().getPrimitiveType() == returnType.getPrimitiveType()
-                    || (function.getReturnType().isDecimalV3() && returnType.isDecimalV3());
-            if (argumentsMatch && returnMatches) {
-                return function;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Bind the DECIMAL arguments of a pinned Spark overload to the actual types. A pinned overload is taken from
-     * the builtin registry, which registers the DECIMAL source of {@code spark_cast_integral} as a wildcard
-     * DECIMAL128; the plan time implicit cast rule rejects a wildcard decimal argument outside an aggregate
-     * ("Resolved function spark_cast_integral has wildcard decimal as argument type"). The Spark rewrite has
-     * already widened the argument to DECIMAL128 with its own precision and scale, which is exactly what the
-     * backend function reads, so the wildcard is replaced by the actual DECIMAL argument type.
-     */
-    public static void bindPinnedSparkDecimalArgs(Function function, Type[] argumentTypes) {
-        Type[] registered = function.getArgs();
-        Type[] bound = null;
-        for (int i = 0; i < registered.length && i < argumentTypes.length; i++) {
-            if (registered[i].isWildcardDecimal() && argumentTypes[i].isDecimalV3()) {
-                if (bound == null) {
-                    bound = Arrays.copyOf(registered, registered.length);
-                }
-                bound[i] = argumentTypes[i];
-            }
-        }
-        if (bound != null) {
-            function.setArgsType(bound);
-        }
     }
 
     /**

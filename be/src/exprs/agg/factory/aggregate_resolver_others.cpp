@@ -34,64 +34,6 @@ struct PercentileDiscDispatcher {
     }
 };
 
-struct SparkPercentileApproxDispatcher {
-    template <LogicalType lt>
-    void operator()(AggregateFuncResolver* resolver) {
-        if constexpr (lt == TYPE_TINYINT || lt == TYPE_SMALLINT || lt == TYPE_INT || lt == TYPE_BIGINT ||
-                      lt == TYPE_FLOAT || lt == TYPE_DOUBLE || lt == TYPE_DECIMAL32 || lt == TYPE_DECIMAL64 ||
-                      lt == TYPE_DECIMAL128 || lt == TYPE_DATE || lt == TYPE_DATETIME) {
-            // Result: the argument type for a scalar percentage, ARRAY<argument type> for an array one.
-            // The null predicate is type aware: a scalar DECIMAL result that overflows the argument
-            // precision is NULL, exactly like Spark's cast of the percentile value.
-            resolver->add_aggregate_mapping_variadic<lt, lt, SparkPercentileApproxState, AggregateFunctionPtr,
-                                                     SparkPercentileApproxNullPred<lt, false>>(
-                    "spark_percentile_approx", false,
-                    AggregateFactory::MakeSparkPercentileApproxAggregateFunction<lt, false>());
-            resolver->add_aggregate_mapping_variadic<lt, TYPE_ARRAY, SparkPercentileApproxState,
-                                                     AggregateFunctionPtr, SparkPercentileApproxNullPred<lt, true>>(
-                    "spark_percentile_approx", false,
-                    AggregateFactory::MakeSparkPercentileApproxAggregateFunction<lt, true>());
-        }
-    }
-};
-
-struct SparkAvgDispatcher {
-    template <LogicalType lt>
-    void operator()(AggregateFuncResolver* resolver) {
-        if constexpr (lt == TYPE_DECIMAL32 || lt == TYPE_DECIMAL64 || lt == TYPE_DECIMAL128) {
-            // SparkAvgNullPred is not the default AggNonNullPred, so the nullable wrapper (and its
-            // is_result_always_nullable behavior) is mandatory even when the input is non-nullable. The
-            // variadic wrapper keeps the eval_mode argument, which the per-row update reads.
-            resolver->add_aggregate_mapping_spark_variadic<lt, TYPE_DECIMAL128, SparkAvgAggregateState,
-                                                           AggregateFunctionPtr, SparkAvgNullPred>(
-                    "spark_avg", true, AggregateFactory::MakeSparkAvgAggregateFunction<lt>());
-        }
-    }
-};
-
-struct SparkSumDispatcher {
-    template <LogicalType lt>
-    void operator()(AggregateFuncResolver* resolver) {
-        if constexpr (lt == TYPE_DECIMAL32 || lt == TYPE_DECIMAL64 || lt == TYPE_DECIMAL128) {
-            resolver->add_aggregate_mapping_spark_variadic<lt, TYPE_DECIMAL128, SparkSumAggregateState,
-                                                           AggregateFunctionPtr, SparkSumNullPred>(
-                    "spark_sum", true, AggregateFactory::MakeSparkSumAggregateFunction<lt>());
-        }
-    }
-};
-
-// Spark sum(TINYINT/SMALLINT/INT/BIGINT) returns BIGINT and wraps in ansi=false.
-struct SparkIntegerSumDispatcher {
-    template <LogicalType lt>
-    void operator()(AggregateFuncResolver* resolver) {
-        if constexpr (lt == TYPE_TINYINT || lt == TYPE_SMALLINT || lt == TYPE_INT || lt == TYPE_BIGINT) {
-            resolver->add_aggregate_mapping_spark_variadic<lt, TYPE_BIGINT, SparkIntegerSumState<lt>,
-                                                           AggregateFunctionPtr, SparkIntegerSumNullPred>(
-                    "spark_sum", true, AggregateFactory::MakeSparkIntegerSumAggregateFunction<lt>());
-        }
-    }
-};
-
 struct LowCardPercentileDispatcher {
     template <LogicalType pt>
     void operator()(AggregateFuncResolver* resolver) {
@@ -110,14 +52,6 @@ void AggregateFuncResolver::register_others() {
             "percentile_approx", false, AggregateFactory::MakePercentileApproxAggregateFunction());
     add_aggregate_mapping_variadic<TYPE_DOUBLE, TYPE_DOUBLE, PercentileApproxState>(
             "percentile_approx", false, AggregateFactory::MakePercentileApproxAggregateFunction());
-
-    // Spark percentile_approx: an exact Greenwald-Khanna (QuantileSummaries) port. The result type is the
-    // argument type, ARRAY<argument type> when the percentage is an array; LARGEINT and DECIMAL256 stay on
-    // the native DOUBLE + t-digest path above (the FE keeps those calls on percentile_approx).
-    for (auto type : {TYPE_TINYINT, TYPE_SMALLINT, TYPE_INT, TYPE_BIGINT, TYPE_FLOAT, TYPE_DOUBLE, TYPE_DECIMAL32,
-                      TYPE_DECIMAL64, TYPE_DECIMAL128, TYPE_DATE, TYPE_DATETIME}) {
-        type_dispatch_all(type, SparkPercentileApproxDispatcher(), this);
-    }
 
     // percentile_approx(expr, ARRAY<DOUBLE>) -> ARRAY<DOUBLE>
     add_aggregate_mapping_variadic<TYPE_BIGINT, TYPE_ARRAY, PercentileApproxState>(
@@ -181,40 +115,10 @@ void AggregateFuncResolver::register_others() {
                                 AggregateFactory::MakeArrayAggAggregateFunctionV2<ArrayAggAggregateStateV2>());
     add_general_window_mapping_notnull("array_agg2",
                                        AggregateFactory::MakeArrayAggAggregateFunctionV2<ArrayAggWindowStateV2>());
-
-    // Spark collect_list/collect_set: NULL values are dropped and an empty or all-NULL group returns an empty
-    // array. They use the same V2 (struct of arrays) intermediate representation as array_agg2, so they support
-    // scalar and complex argument types as well as the window form.
-    // spark_collect_set accepts an optional second argument, the constant BOOLEAN dedup_nan (Spark 4.2: all NaN are
-    // one element). General mappings are keyed by name only, so the registration is the same for one and two
-    // arguments; the aggregate itself ignores the extra argument as a value (ArrayAggAggregateStateV2).
-    add_general_mapping_notnull(
-            "spark_collect_list", false,
-            AggregateFactory::MakeSparkCollectAggregateFunctionV2<ArrayAggAggregateStateV2, false>());
-    add_general_window_mapping_notnull(
-            "spark_collect_list",
-            AggregateFactory::MakeSparkCollectAggregateFunctionV2<ArrayAggWindowStateV2, false>());
-    add_general_mapping_notnull(
-            "spark_collect_set", false,
-            AggregateFactory::MakeSparkCollectAggregateFunctionV2<ArrayAggAggregateStateV2, true>());
-    add_general_window_mapping_notnull(
-            "spark_collect_set",
-            AggregateFactory::MakeSparkCollectAggregateFunctionV2<ArrayAggWindowStateV2, true>());
-
-    // Spark avg/sum(DECIMAL): checked accumulators that return NULL exactly where Spark 3.5.2 (ansi=false)
-    // returns NULL. avg divides once at DECIMAL(min(p + 4, 38), min(s + 4, 38)); sum returns
-    // DECIMAL(min(p + 10, 38), s). Only DECIMAL32/64/128 are supported.
-    for (auto type : {TYPE_DECIMAL32, TYPE_DECIMAL64, TYPE_DECIMAL128}) {
-        type_dispatch_all(type, SparkAvgDispatcher(), this);
-        type_dispatch_all(type, SparkSumDispatcher(), this);
-    }
-    // Spark sum(TINYINT/SMALLINT/INT/BIGINT) -> BIGINT (ansi=false wraps, ansi=true raises).
-    for (auto type : {TYPE_TINYINT, TYPE_SMALLINT, TYPE_INT, TYPE_BIGINT}) {
-        type_dispatch_all(type, SparkIntegerSumDispatcher(), this);
-    }
     add_general_mapping_notnull("group_concat2", false, AggregateFactory::MakeGroupConcatAggregateFunctionV2());
 
     add_general_mapping_notnull("dict_merge", false, AggregateFactory::MakeDictMergeAggregateFunction());
+    register_spark();
 }
 
 } // namespace starrocks

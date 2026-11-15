@@ -1619,7 +1619,7 @@ public class ConnectContext {
     }
 
     public StmtExecutor executeSql(String sql) throws Exception {
-        StatementBase sqlStmt = SqlParser.parseOneWithStarRocksDialect(sql, getSessionVariable());
+        StatementBase sqlStmt = SqlParser.parseInternal(sql, getSessionVariable()).get(0);
         sqlStmt.setOrigStmt(new OriginStatement(sql, 0));
         StmtExecutor executor = StmtExecutor.newInternalExecutor(this, sqlStmt);
         setExecutor(executor);

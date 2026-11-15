@@ -50,11 +50,6 @@
 #include "exprs/agg/percentile_cont.h"
 #include "exprs/agg/percentile_union.h"
 #include "exprs/agg/retention.h"
-#include "exprs/agg/spark_avg.h"
-#include "exprs/agg/spark_integer_sum.h"
-#include "exprs/agg/spark_nullable_aggregate.h"
-#include "exprs/agg/spark_percentile_approx.h"
-#include "exprs/agg/spark_sum.h"
 #include "exprs/agg/stream/retract_maxmin.h"
 #include "exprs/agg/sum.h"
 #include "exprs/agg/sum_map.h"
@@ -125,37 +120,6 @@ public:
         return new ArrayAggAggregateFunctionV2<ArrayAggState>();
     }
 
-    // Spark collect_list/collect_set: drop NULL values and always return an array.
-    template <typename ArrayAggState, bool IsSet>
-    static AggregateFunctionPtr MakeSparkCollectAggregateFunctionV2() {
-        return new ArrayAggAggregateFunctionV2<ArrayAggState, /*SkipNull=*/true, IsSet>();
-    }
-
-    // Spark avg(DECIMAL): checked int128 sum/count state, divides once at min(scale + 4, 38), NULL on overflow.
-    template <LogicalType LT>
-    static auto MakeSparkAvgAggregateFunction() {
-        return new SparkAvgAggregateFunction<LT>();
-    }
-
-    // Spark sum(DECIMAL): checked int128 sum, NULL when it does not fit DECIMAL(min(p + 10, 38), s).
-    template <LogicalType LT>
-    static auto MakeSparkSumAggregateFunction() {
-        return new SparkSumAggregateFunction<LT>();
-    }
-
-    // Spark sum(TINYINT/SMALLINT/INT/BIGINT) -> BIGINT: int128 accumulator, wrapped in ansi=false and
-    // [ARITHMETIC_OVERFLOW] in ansi=true.
-    template <LogicalType LT>
-    static auto MakeSparkIntegerSumAggregateFunction() {
-        return new SparkIntegerSumAggregateFunction<LT>();
-    }
-
-    // Spark percentile_approx: exact Greenwald-Khanna port, result type = argument type (or ARRAY<LT>).
-    template <LogicalType LT, bool IsArrayPct>
-    static auto MakeSparkPercentileApproxAggregateFunction() {
-        return new SparkPercentileApproxAggregateFunction<LT, IsArrayPct>();
-    }
-
     static AggregateFunctionPtr MakeGroupConcatAggregateFunctionV2() { return new GroupConcatAggregateFunctionV2(); }
 
     static auto MakeMannWhitneyUTestAggregateFunction() { return new MannWhitneyUTestAggregateFunction(); }
@@ -186,11 +150,6 @@ public:
     template <typename NestedState, IsAggNullPred<NestedState> AggNullPredType = AggNonNullPred<NestedState>>
     static AggregateFunctionPtr MakeNullableAggregateFunctionVariadic(AggregateFunctionPtr nested_function,
                                                                       AggNullPredType null_pred = AggNullPredType());
-
-    // Spark-only variant: same wrapper, plus a no-NULL batch fast path for the nested Spark aggregate.
-    template <typename NestedState, IsAggNullPred<NestedState> AggNullPredType = AggNonNullPred<NestedState>>
-    static AggregateFunctionPtr MakeSparkNullableAggregateFunctionVariadic(
-            AggregateFunctionPtr nested_function, AggNullPredType null_pred = AggNullPredType());
 
     template <LogicalType LT>
     static auto MakeSumAggregateFunction();
@@ -397,14 +356,6 @@ AggregateFunctionPtr AggregateFactory::MakeNullableAggregateFunctionVariadic(Agg
     using AggregateDataType = NullableAggregateFunctionState<NestedState, false>;
     return new NullableAggregateFunctionVariadic<AggregateDataType, AggNullPredType>(nested_function,
                                                                                      std::move(null_pred));
-}
-
-template <typename NestedState, IsAggNullPred<NestedState> AggNullPredType>
-AggregateFunctionPtr AggregateFactory::MakeSparkNullableAggregateFunctionVariadic(
-        AggregateFunctionPtr nested_function, AggNullPredType null_pred) {
-    using AggregateDataType = NullableAggregateFunctionState<NestedState, false>;
-    return new SparkNullableAggregateFunctionVariadic<AggregateDataType, AggNullPredType>(nested_function,
-                                                                                          std::move(null_pred));
 }
 
 template <LogicalType LT>

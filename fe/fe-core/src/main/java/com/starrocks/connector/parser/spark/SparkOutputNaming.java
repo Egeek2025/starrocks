@@ -14,6 +14,10 @@
 
 package com.starrocks.connector.parser.spark;
 
+import com.starrocks.sql.ast.SelectListItem;
+import com.starrocks.sql.ast.expression.ArithmeticExpr;
+import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.SlotRef;
 import com.starrocks.sql.parser.spark.gen.SparkSqlBaseLexer;
 import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser;
 import org.antlr.v4.runtime.tree.ParseTree;
@@ -936,4 +940,25 @@ public final class SparkOutputNaming {
         }
     }
 
+    /**
+     * The name of a select item whose root a Spark rewrite replaced (former part of {@code SelectAnalyzer}): date + 7
+     * became date_add, and an unresolved column fell back to a function. Returns {@code name} otherwise.
+     */
+    public static String selectItemName(SelectListItem item, Expr originalExpr, SlotRef fallbackSlot, String name) {
+        if (originalExpr instanceof ArithmeticExpr && item.getAlias() == null
+                && ((ArithmeticExpr) originalExpr).getDialectRewrite() != null
+                && item.getOutputNameOperands() != null) {
+            // date + 7 became date_add: Spark names the item after the function it is
+            ArithmeticExpr arithmetic = (ArithmeticExpr) originalExpr;
+            String[] operands = item.getOutputNameOperands();
+            boolean swapped = arithmetic.isDialectRewriteSwapped();
+            name = arithmetic.getDialectRewrite() + "(" + operands[swapped ? 1 : 0] + ", "
+                    + operands[swapped ? 0 : 1] + ")";
+        }
+        if (fallbackSlot != null && !(item.getExpr() instanceof SlotRef)) {
+            // no column of that name: Spark names the result of the function, e.g. current_date()
+            name = fallbackSlot.getSparkFallbackName();
+        }
+        return name;
+    }
 }

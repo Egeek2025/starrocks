@@ -490,7 +490,7 @@ public abstract class MVRefreshProcessor {
                                            PCellSortedSet mvTargetPartitionNames,
                                            String definition) throws AnalysisException {
         final InsertStmt insertStmt =
-                (InsertStmt) SqlParser.parseOneWithStarRocksDialect(definition, ctx.getSessionVariable());
+                (InsertStmt) SqlParser.parseInternal(definition, ctx.getSessionVariable()).get(0);
         // set target partitions
         if (PCellUtils.isNotEmpty(mvTargetPartitionNames)) {
             PartitionRef partitionRef = new PartitionRef(Lists.newArrayList(mvTargetPartitionNames.getPartitionNames()),

@@ -264,17 +264,10 @@ public class MetadataMgr {
     public Database getDb(ConnectContext context, String catalogName, String dbName) {
         Database db = getDbExact(context, catalogName, dbName);
         if (db == null && dbName != null && SparkCaseInsensitiveNames.isEnabled(context)) {
-            // Spark dialect: the exact name wins, a name that differs by case is the fallback
-            String resolved = resolveDbNameIgnoringCase(context, catalogName, dbName);
-            if (resolved != null && !resolved.equals(dbName)) {
-                db = getDbExact(context, catalogName, resolved);
-            }
+            db = SparkCaseInsensitiveNames.resolveDb(dbName, () -> listDbNames(context, catalogName),
+                    name -> getDbExact(context, catalogName, name));
         }
         return db;
-    }
-
-    private String resolveDbNameIgnoringCase(ConnectContext context, String catalogName, String dbName) {
-        return SparkCaseInsensitiveNames.pick("database", dbName, listDbNames(context, catalogName), null);
     }
 
     private Database getDbExact(ConnectContext context, String catalogName, String dbName) {
@@ -542,16 +535,9 @@ public class MetadataMgr {
     public Table getTable(ConnectContext context, String catalogName, String dbName, String tblName) {
         Table table = getTableExact(context, catalogName, dbName, tblName);
         if (table == null && dbName != null && tblName != null && SparkCaseInsensitiveNames.isEnabled(context)) {
-            // Spark dialect: the exact names win, names that differ by case are the fallback
-            String realDb = getDbExact(context, catalogName, dbName) != null
-                    ? dbName : resolveDbNameIgnoringCase(context, catalogName, dbName);
-            if (realDb != null) {
-                String realTable = SparkCaseInsensitiveNames.pick("table", tblName,
-                        listTableNames(context, catalogName, realDb), realDb);
-                if (realTable != null && (!realDb.equals(dbName) || !realTable.equals(tblName))) {
-                    table = getTableExact(context, catalogName, realDb, realTable);
-                }
-            }
+            table = SparkCaseInsensitiveNames.resolveTable(dbName, tblName,
+                    db -> getDbExact(context, catalogName, db) != null, () -> listDbNames(context, catalogName),
+                    db -> listTableNames(context, catalogName, db), (db, tbl) -> getTableExact(context, catalogName, db, tbl));
         }
         return table;
     }

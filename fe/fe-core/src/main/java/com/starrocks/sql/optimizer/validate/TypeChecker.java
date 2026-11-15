@@ -14,6 +14,7 @@
 
 package com.starrocks.sql.optimizer.validate;
 
+import com.starrocks.connector.parser.spark.plan.SparkPercentileApproxChecks;
 import com.starrocks.sql.common.ErrorType;
 import com.starrocks.sql.common.StarRocksPlannerException;
 import com.starrocks.sql.optimizer.JoinHelper;
@@ -31,7 +32,6 @@ import com.starrocks.sql.optimizer.operator.physical.PhysicalWindowOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ArrayOperator;
 import com.starrocks.sql.optimizer.operator.scalar.BinaryPredicateOperator;
 import com.starrocks.sql.optimizer.operator.scalar.CallOperator;
-import com.starrocks.sql.optimizer.operator.scalar.CastOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ColumnRefOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ConstantOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ScalarOperator;
@@ -404,93 +404,6 @@ public class TypeChecker implements PlanValidator.Checker {
             }
         }
 
-        /**
-         * Check the Spark percentile_approx arguments: a constant percentage between 0 and 1, a constant array
-         * of such values, or a constant accuracy. An empty array is valid and yields NULL for every group,
-         * unlike the StarRocks percentile_approx, whose array must not be empty.
-         */
-        private void checkSparkPercentileApprox(List<ScalarOperator> arguments) {
-            checkSparkPercentileParameter(arguments.get(1));
-            if (arguments.size() == 3) {
-                checkSparkAccuracyParameter(arguments.get(2));
-            }
-        }
-
-        private void checkSparkPercentileParameter(ScalarOperator percentileArg) {
-            if (!percentileArg.isConstant()) {
-                throw new StarRocksPlannerException(
-                        String.format("%s percentile_approx requires a constant percentage in the Spark dialect, "
-                                + "but got: %s", PREFIX, percentileArg),
-                        ErrorType.USER_ERROR);
-            }
-
-            ScalarOperator arg = percentileArg;
-            if (arg instanceof CastOperator && arg.getChild(0) instanceof ArrayOperator) {
-                // a constant array is folded element by element, except an empty one, which keeps the cast
-                // that adapts its element type
-                arg = arg.getChild(0);
-            }
-            if (arg instanceof ArrayOperator) {
-                List<ScalarOperator> elements = ((ArrayOperator) arg).getChildren();
-                for (int i = 0; i < elements.size(); i++) {
-                    ScalarOperator element = elements.get(i);
-                    if (!(element instanceof ConstantOperator) || ((ConstantOperator) element).isNull()) {
-                        throw new StarRocksPlannerException(
-                                String.format("%s percentile_approx requires ARRAY<DOUBLE> as the percentage in "
-                                        + "the Spark dialect, but element[%s] is %s", PREFIX, i, element),
-                                ErrorType.USER_ERROR);
-                    }
-                    validatePercentileValue(((ConstantOperator) element).getDouble(), "percentile_approx");
-                }
-                // an empty array is valid: every group yields NULL
-                return;
-            }
-            if (!(arg instanceof ConstantOperator)) {
-                throw new StarRocksPlannerException(
-                        String.format("%s percentile_approx requires a constant percentage in the Spark dialect, "
-                                + "but got: %s", PREFIX, percentileArg),
-                        ErrorType.USER_ERROR);
-            }
-            ConstantOperator constant = (ConstantOperator) arg;
-            if (constant.isNull()) {
-                // Spark evaluates the percentage and rejects a NULL with UNEXPECTED_NULL (percentage)
-                throw new StarRocksPlannerException(
-                        String.format("%s percentile_approx percentage must not be NULL in the Spark dialect",
-                                PREFIX),
-                        ErrorType.USER_ERROR);
-            }
-            validatePercentileValue(constant.getDouble(), "percentile_approx");
-        }
-
-        private void checkSparkAccuracyParameter(ScalarOperator accuracyArg) {
-            if (!accuracyArg.isConstant() || !(accuracyArg instanceof ConstantOperator)) {
-                throw new StarRocksPlannerException(
-                        String.format("%s percentile_approx requires a constant accuracy in the Spark dialect, "
-                                + "but got: %s", PREFIX, accuracyArg),
-                        ErrorType.USER_ERROR);
-            }
-            ConstantOperator accuracy = (ConstantOperator) accuracyArg;
-            if (accuracy.isNull()) {
-                throw new StarRocksPlannerException(
-                        String.format("%s percentile_approx accuracy must not be NULL in the Spark dialect",
-                                PREFIX),
-                        ErrorType.USER_ERROR);
-            }
-            if (!accuracy.getType().isIntegerType()) {
-                throw new StarRocksPlannerException(
-                        String.format("%s percentile_approx requires the INTEGRAL type for the accuracy in the "
-                                + "Spark dialect, but got: %s", PREFIX, accuracy.getType()),
-                        ErrorType.USER_ERROR);
-            }
-            long value = accuracy.getBigint();
-            if (value <= 0 || value > Integer.MAX_VALUE) {
-                throw new StarRocksPlannerException(
-                        String.format("%s percentile_approx accuracy must be in (0, 2147483647] in the Spark "
-                                + "dialect, but got: %s", PREFIX, value),
-                        ErrorType.USER_ERROR);
-            }
-        }
-
         private void checkPercentileApproxWeighted(List<ScalarOperator> arguments) {
             // Check percentile parameter (third argument)
             checkPercentileParameter(arguments.get(2), "percentile_approx_weighted");
@@ -543,7 +456,7 @@ public class TypeChecker implements PlanValidator.Checker {
                     }
                     break;
                 case SPARK_PERCENTILE_APPROX:
-                    checkSparkPercentileApprox(arguments);
+                    SparkPercentileApproxChecks.check(arguments, value -> validatePercentileValue(value, "percentile_approx"));
                     if (!isMergeAggFn) {
                         checkColType(arguments.get(0), aggCall, definedTypes[0], argTypes.get(0));
                     } else {

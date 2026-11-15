@@ -93,6 +93,19 @@ public class SqlParser {
         }
     }
 
+    /**
+     * Parses SQL text the engine wrote or stored itself (an MV definition, an internal INSERT, a SPM binding, ...),
+     * which is StarRocks SQL. A Spark dialect session parses it with the StarRocks parser; every other session,
+     * Trino included, parses it exactly as {@link #parse(String, SessionVariable)} does (its own dialect first,
+     * then the StarRocks fallback of that dialect).
+     */
+    public static List<StatementBase> parseInternal(String sql, SessionVariable sessionVariable) {
+        if (sessionVariable != null && SparkDialect.NAME.equalsIgnoreCase(sessionVariable.getSqlDialect())) {
+            return parseWithStarRocksDialect(sql, sessionVariable);
+        }
+        return parse(sql, sessionVariable);
+    }
+
     private static List<StatementBase> parseWithTrinoDialect(String sql, SessionVariable sessionVariable) {
         List<StatementBase> statements = Lists.newArrayList();
         try {

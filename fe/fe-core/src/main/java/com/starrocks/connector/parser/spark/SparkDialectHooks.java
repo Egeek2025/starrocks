@@ -1,0 +1,467 @@
+// Copyright 2021-present StarRocks, Inc. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package com.starrocks.connector.parser.spark;
+
+import com.google.common.collect.Lists;
+import com.starrocks.catalog.Function;
+import com.starrocks.catalog.FunctionSet;
+import com.starrocks.common.AnalysisException;
+import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
+import com.starrocks.qe.ConnectContext;
+import com.starrocks.sql.analyzer.Scope;
+import com.starrocks.sql.analyzer.SemanticException;
+import com.starrocks.sql.ast.expression.AnalyticExpr;
+import com.starrocks.sql.ast.expression.ArithmeticExpr;
+import com.starrocks.sql.ast.expression.BoolLiteral;
+import com.starrocks.sql.ast.expression.CastExpr;
+import com.starrocks.sql.ast.expression.CollectionElementExpr;
+import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.ExprCastFunction;
+import com.starrocks.sql.ast.expression.FunctionCallExpr;
+import com.starrocks.sql.ast.expression.InPredicate;
+import com.starrocks.sql.ast.expression.IntLiteral;
+import com.starrocks.sql.ast.expression.LikePredicate;
+import com.starrocks.sql.ast.expression.SlotRef;
+import com.starrocks.sql.ast.expression.StringLiteral;
+import com.starrocks.sql.ast.expression.SubfieldExpr;
+import com.starrocks.sql.plan.ExecPlan;
+import com.starrocks.type.ArrayType;
+import com.starrocks.type.IntegerType;
+import com.starrocks.type.MapType;
+import com.starrocks.type.PrimitiveType;
+import com.starrocks.type.StructField;
+import com.starrocks.type.StructType;
+import com.starrocks.type.Type;
+
+import java.util.List;
+
+/**
+ * The one entry point of the Spark dialect into the native frontend analysis and planning files (phase 2 batch 5a,
+ * solution 2). The contract (call sites, inputs and outputs, why the native dialect pays nothing) is
+ * {@code handbook/plans/active/2026-11-12-spark42-alignment/drafts-p2/audit-b5a-hooks.md} section 1.
+ *
+ * <p>Rules every hook follows:
+ * <ul>
+ *   <li>the native caller decides with one field read ({@link #isSparkExpr}, {@link #isSparkCollectionElement},
+ *   {@code isSparkDialect()}, {@code getDialectContext() != null}) whether the hook runs at all, and only then builds
+ *   the {@link Bridge}; a native statement never reaches a hook body and never allocates a bridge;</li>
+ *   <li>the hooks are static (invokestatic) and run at analysis or plan time only, never per row;</li>
+ *   <li>the extension points that already exist stay where they are and are not wrapped again:
+ *   {@code SparkDialect.INSTANCE} (parsing), {@code SparkConstantFolding.fold}, {@code SparkCaseInsensitiveNames},
+ *   {@code SparkSetStmt.beforeExecute}, {@code SparkRaisingFunctions.allowThrowException} of the expression reuse.</li>
+ * </ul>
+ */
+public final class SparkDialectHooks {
+
+    private SparkDialectHooks() {
+    }
+
+    /**
+     * What a hook needs from the analyzer that calls it. The native {@code ExpressionAnalyzer.Visitor} builds one per
+     * gated call (F13k: {@code sparkBridge(scope, bottomUp)} replaces the former {@code sparkRewriteContext}); the
+     * native side never builds one for a native expression.
+     */
+    public interface Bridge {
+        ConnectContext session();
+
+        Scope scope();
+
+        /** {@code visitor.visit(node, scope)}: analyzes one node whose children are analyzed. */
+        void analyze(Expr node);
+
+        /** {@code Visitor.analyzeTree(node, scope)}: analyzes a tree bottom-up, node by node, without lambdas. */
+        void analyzeTree(Expr node);
+
+        /**
+         * {@code ExpressionAnalyzer.bottomUpAnalyze(visitor, expr, scope)}, with the child replacement of F13a. Only
+         * the bridge built in {@code bottomUpAnalyze} has it; the bridges of the visitor methods throw
+         * {@link IllegalStateException}.
+         */
+        Expr analyzeBottomUp(Expr expr);
+
+        /**
+         * The rewrite context for the semantics snapshot of the node being rewritten (never the session state):
+         * identical to the former {@code Visitor.sparkRewriteContext(semantics, scope)}.
+         */
+        default SparkFunctionRewriter.Context rewriteContext(SparkSemantics semantics) {
+            Bridge bridge = this;
+            return new SparkFunctionRewriter.Context() {
+                @Override
+                public ConnectContext session() {
+                    return bridge.session();
+                }
+
+                @Override
+                public SparkSemantics semantics() {
+                    return semantics;
+                }
+
+                @Override
+                public void analyze(Expr node) {
+                    bridge.analyze(node);
+                }
+
+                @Override
+                public Expr copyOf(Expr analyzed) {
+                    Expr copy = analyzed.clone();
+                    bridge.analyzeTree(copy);
+                    return copy;
+                }
+            };
+        }
+    }
+
+    // ============================================================== ExpressionAnalyzer.bottomUpAnalyze (F13b, F13c)
+
+    /**
+     * The gate of {@link #beforeVisit}/{@link #afterVisit}. Every Spark rewrite of the bottom-up analysis keys on the
+     * dialect context (ArithmeticExpr, CastExpr, InPredicate, a Spark FunctionCallExpr), on a SlotRef with a Spark
+     * fallback, or on a zero-based CollectionElementExpr (struct['field']). A native or Trino expression has none of
+     * them: the native parsers never set a dialect context, a fallback or the zero-based flag.
+     */
+    public static boolean isSparkExpr(Expr expr) {
+        return expr.getDialectContext() != null
+                || (expr instanceof SlotRef slot && slot.getSparkFallback() != null)
+                || (expr instanceof CollectionElementExpr element && element.isZeroBasedSubscript());
+    }
+
+    /**
+     * The Spark replacements that run instead of the visit. Precondition: {@link #isSparkExpr}.
+     *
+     * @return the analyzed replacement of {@code expr}, or null when the native visit runs as usual
+     */
+    public static Expr beforeVisit(Expr expr, Scope scope, Bridge bridge) {
+        if (expr instanceof SlotRef slot && slot.getSparkFallback() != null
+                && scope.getRelationFields().resolveFields(slot).isEmpty()) {
+            // Spark resolves an unparenthesized current_user, current_date, ... as a column first and as the
+            // function only when no column of that name resolves (former ExpressionAnalyzer#sparkFallback)
+            return bridge.analyzeBottomUp(slot.getSparkFallback().clone());
+        }
+        if (expr instanceof ArithmeticExpr arithmetic && arithmetic.getDialectContext() != null) {
+            // Spark: the meaning of +, -, *, / on a DATE or TIMESTAMP depends on the operand types
+            Expr dateArithmetic = SparkFunctionRewriter.rewriteArithmetic(arithmetic,
+                    bridge.rewriteContext((SparkSemantics) arithmetic.getDialectContext()));
+            if (dateArithmetic != null) {
+                return dateArithmetic;
+            }
+        }
+        if (expr instanceof CastExpr cast && cast.getDialectContext() instanceof SparkSemantics semantics) {
+            // Spark CAST(string AS DECIMAL/DATE/TIMESTAMP/DOUBLE/FLOAT/BOOLEAN) runs the Spark error-variant function
+            Expr sparkCast = SparkFunctionRewriter.rewriteSparkCast(cast, bridge.rewriteContext(semantics));
+            if (sparkCast != null) {
+                return sparkCast;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The Spark replacements that need the analyzed node. Precondition: {@link #isSparkExpr}, and the visit ran.
+     *
+     * @return the replacement, or {@code expr} itself
+     */
+    public static Expr afterVisit(Expr expr, Scope scope, Bridge bridge) {
+        if (expr instanceof InPredicate in) {
+            // Spark's IN stops at the first matching list item (SparkFunctionRewriter#rewriteInPredicate)
+            SparkSemantics semantics = SparkSemantics.of(in);
+            if (semantics != null) {
+                Expr rewritten = SparkFunctionRewriter.rewriteInPredicate(in, bridge.rewriteContext(semantics));
+                if (rewritten != null) {
+                    return rewritten;
+                }
+            }
+            return expr;
+        }
+        if (expr instanceof CollectionElementExpr element) {
+            return rewriteStructSubscript(element);
+        }
+        if (expr instanceof FunctionCallExpr call && call.isSparkDialect()) {
+            // the constant fold of abs/negate needs a replacement of the whole node
+            Expr folded = SparkFunctionRewriter.foldConstantUnaryFunction(call);
+            if (folded != null) {
+                return folded;
+            }
+        }
+        return expr;
+    }
+
+    /**
+     * Spark resolves {@code struct['field']} by name, while StarRocks only allows a map there: the analyzed element
+     * access becomes an explicit SubfieldExpr once the base type is known (former
+     * ExpressionAnalyzer#rewriteSparkStructSubscript).
+     */
+    private static Expr rewriteStructSubscript(CollectionElementExpr element) {
+        if (!element.isZeroBasedSubscript() || !(element.getChild(1) instanceof StringLiteral)
+                || !element.getChild(0).getType().isStructType()) {
+            return element;
+        }
+        StructType structType = (StructType) element.getChild(0).getType();
+        StructField field = structType.getField(((StringLiteral) element.getChild(1)).getValue());
+        // analyzeCollectionElement raised when the field does not exist
+        return new SubfieldExpr(element.getChild(0), field.getType(), List.of(field.getName()), element.getPos());
+    }
+
+    // ================================================== ExpressionAnalyzer.Visitor.visitCollectionElementExpr (F13e)
+
+    /**
+     * The gate of {@link #analyzeCollectionElement}: the node carries a Spark flag. The native parsers and the
+     * Trino parser build CollectionElementExpr with every flag false and kind 0; only the Spark parser and the Spark
+     * function builders set them (SparkExprBuilder#visitSubscript, SparkCollectionFunctions element_at/get,
+     * SparkStringFunctions elt), and ScalarOperatorToExpr copies a kind the analysis of a Spark node set.
+     */
+    public static boolean isSparkCollectionElement(CollectionElementExpr node) {
+        return node.isZeroBasedSubscript() || node.isSparkElementAt() || node.isSparkElementAtTry()
+                || node.isSparkElt() || node.getSparkArrayAccess() != CollectionElementExpr.SPARK_ARRAY_ACCESS_NONE;
+    }
+
+    /**
+     * The Spark analysis of an element access: the 0-based subscript, element_at, elt, get() and struct['field'].
+     * Precondition: {@link #isSparkCollectionElement}. The native method then returns; its own body is the
+     * baseline body. This is the HEAD (cfdbe59aff5) body of visitCollectionElementExpr, with
+     * {@code visitArithmeticExpr(subscript, scope)} replaced by {@code bridge.analyze(subscript)} (the same virtual
+     * target through accept()).
+     */
+    public static void analyzeCollectionElement(CollectionElementExpr node, Bridge bridge) {
+        Expr expr = node.getChild(0);
+        Expr subscript = node.getChild(1);
+        boolean zeroBased = node.isZeroBasedSubscript();
+        boolean sparkElementAt = node.isSparkElementAt();
+        boolean sparkElementAtTry = node.isSparkElementAtTry();
+        boolean sparkElt = node.isSparkElt();
+        int sparkArrayAccess = node.getSparkArrayAccess();
+        node.setSparkElementAt(false);
+        if (expr.getType().isArrayType()) {
+            // clear the flag so that analyzing the node again does not shift the subscript twice
+            node.setZeroBasedSubscript(false);
+            if (!subscript.getType().isNumericType()) {
+                throw new SemanticException("array subscript must have type integer", subscript.getPos());
+            }
+            boolean sparkSubscript = sparkArrayAccess == CollectionElementExpr.SPARK_ARRAY_ACCESS_SUBSCRIPT_ANSI
+                    || sparkArrayAccess == CollectionElementExpr.SPARK_ARRAY_ACCESS_SUBSCRIPT_LEGACY;
+            if (sparkElementAt) {
+                // element_at: 1-based, a negative index counts from the end, index 0 is an error; the kind selects
+                // the error class (contract section 6) and try_element_at returns NULL in both modes
+                boolean ansi = SparkSemantics.of(node) != null && SparkSemantics.of(node).ansi();
+                node.setSparkArrayAccess(sparkElementAtTry || !ansi
+                        ? CollectionElementExpr.SPARK_ARRAY_ACCESS_ELEMENT_AT_LEGACY
+                        : CollectionElementExpr.SPARK_ARRAY_ACCESS_ELEMENT_AT_ANSI);
+            } else if (!sparkElt && !sparkSubscript) {
+                // get(): 0-based like Spark, but with the StarRocks out of bounds semantics
+                node.setSparkArrayAccess(CollectionElementExpr.SPARK_ARRAY_ACCESS_NONE);
+            }
+            if (zeroBased && !sparkSubscript) {
+                // Spark arrays are 0-based, StarRocks arrays are 1-based
+                if (subscript instanceof IntLiteral) {
+                    subscript = new IntLiteral(((IntLiteral) subscript).getLongValue() + 1);
+                } else {
+                    subscript = new ArithmeticExpr(ArithmeticExpr.Operator.ADD, subscript, new IntLiteral(1));
+                    bridge.analyze(subscript);
+                }
+                node.setChild(1, subscript);
+            }
+            try {
+                if (subscript.getType().getPrimitiveType() != PrimitiveType.INT) {
+                    ExprCastFunction.castChild(node, IntegerType.INT, 1);
+                }
+                node.setType(((ArrayType) expr.getType()).getItemType());
+            } catch (AnalysisException e) {
+                throw new SemanticException(e.getMessage());
+            }
+        } else if (expr.getType().isMapType()) {
+            node.setZeroBasedSubscript(false);
+            // a map key has no Spark array access kind
+            node.setSparkArrayAccess(CollectionElementExpr.SPARK_ARRAY_ACCESS_NONE);
+            try {
+                if (subscript.getType().getPrimitiveType() !=
+                        ((MapType) expr.getType()).getKeyType().getPrimitiveType()) {
+                    ExprCastFunction.castChild(node, ((MapType) expr.getType()).getKeyType(), 1);
+                }
+                node.setType(((MapType) expr.getType()).getValueType());
+            } catch (AnalysisException e) {
+                throw new SemanticException(e.getMessage());
+            }
+        } else if (expr.getType().isStructType()) {
+            // the field access is a SubfieldExpr after analysis, never a Spark array access
+            node.setSparkArrayAccess(CollectionElementExpr.SPARK_ARRAY_ACCESS_NONE);
+            StructType structType = (StructType) expr.getType();
+            if (zeroBased && subscript instanceof StringLiteral) {
+                // struct['field'] is a field access by name. The zeroBased flag stays set: afterVisit uses it to
+                // replace this node with an explicit SubfieldExpr.
+                StructField structField = structType.getField(((StringLiteral) subscript).getValue());
+                if (structField == null) {
+                    throw new SemanticException(String.format("Struct subfield '%s' cannot be resolved",
+                            ((StringLiteral) subscript).getValue()), subscript.getPos());
+                }
+                node.setType(structField.getType());
+                return;
+            }
+            node.setZeroBasedSubscript(false);
+            if (zeroBased) {
+                // Spark has no integer subscript on a struct, not even a positive one
+                throw new SemanticException("Spark does not support subscripting a STRUCT; "
+                        + "use expr.field or expr['field']", subscript.getPos());
+            }
+            if (!(subscript instanceof IntLiteral)) {
+                throw new SemanticException("struct subscript must have integer pos", subscript.getPos());
+            }
+            long index = ((IntLiteral) subscript).getValue();
+            long fieldSize = structType.getFields().size();
+            if (fieldSize < Math.abs(index)) {
+                throw new SemanticException("the pos is out of struct subfields", subscript.getPos());
+            } else if (index == 0) {
+                throw new SemanticException("the pos can't set to zero", subscript.getPos());
+            }
+
+            index = index > 0 ? index - 1 : fieldSize + index;
+            StructField structField = structType.getFields().get((int) index);
+            node.setType(structField.getType());
+        } else {
+            throw new SemanticException("cannot subscript type " + expr.getType()
+                    + " because it is not an array or a map or a struct", expr.getPos());
+        }
+    }
+
+    // ================================================== ExpressionAnalyzer.Visitor (F13g, F13j, F13k, F13m, F13n)
+
+    /**
+     * Spark's StringRegexExpression implicitly casts both operands to STRING ({@code 'abc' like 1} is
+     * {@code 'abc' like '1'}). Call site gate: {@code node.getDialectContext() != null}.
+     */
+    public static void analyzeLike(LikePredicate node, Bridge bridge) {
+        SparkSemantics semantics = SparkSemantics.of(node);
+        if (semantics == null) {
+            return;
+        }
+        SparkFunctionRewriter.Context rewriteContext = bridge.rewriteContext(semantics);
+        node.setChild(0, SparkFunctionRewriter.likeOperand(node.getChild(0), rewriteContext));
+        node.setChild(1, SparkFunctionRewriter.likeOperand(node.getChild(1), rewriteContext));
+    }
+
+    /**
+     * The argument analysis of coalesce/ifnull/if/concat/days_add/days_sub, the in-place rewrite and the alignment
+     * check of a Spark call. Precondition (call site gate): {@code node.isSparkDialect()}.
+     *
+     * @param fnName the visitor's local {@code fnName} (node.getFunctionName() read at the top of visitFunctionCall)
+     * @return true when the call was rewritten in place and the caller has to return
+     *         {@code visitFunctionCall(node, scope)}; false when the call passed the alignment check and the native
+     *         resolution continues
+     */
+    public static boolean rewriteFunctionCall(FunctionCallExpr node, String fnName, Bridge bridge) {
+        // TODO(batch 5a WP3): body = HEAD ExpressionAnalyzer:1719-1735 after WP1 moved the argument analysis:
+        //   SparkExpressionAnalysis.analyzeFunctionArguments(node);
+        //   if (SparkFunctionRewriter.rewriteInPlace(node, bridge.rewriteContext(node.getSparkSemantics()))) {
+        //       return true;
+        //   }
+        //   SparkFunctionAlignment.checkAligned(fnName);
+        //   return false;
+        throw new UnsupportedOperationException("SparkDialectHooks.rewriteFunctionCall is wired in batch 5a WP3");
+    }
+
+    /**
+     * Resolves a call whose return type the rewrite pinned (the overloads differ only in it). Precondition (call site
+     * gate): {@code node.getSparkPinnedReturnType() != null}.
+     *
+     * @return the resolved copy with the pinned return type, or null when no overload matches (the caller then
+     *         raises "No matching function", as before)
+     */
+    public static Function resolvePinned(FunctionCallExpr node, String fnName, Type[] argumentTypes) {
+        // TODO(batch 5a WP3): body = HEAD ExpressionAnalyzer:1744-1754 after WP1 moved F15d:
+        //   Function fn = SparkFunctionResolution.getPinnedFunction(fnName, argumentTypes,
+        //           node.getSparkPinnedReturnType());
+        //   if (fn != null) {
+        //       fn = fn.copy();
+        //       fn.setRetType(node.getSparkPinnedReturnType());
+        //       SparkFunctionResolution.bindPinnedDecimalArgs(fn, argumentTypes);
+        //   }
+        //   return fn;
+        throw new UnsupportedOperationException("SparkDialectHooks.resolvePinned is wired in batch 5a WP3");
+    }
+
+    /**
+     * Spark's class for a function the catalog does not resolve. Runs on the error path only; returns {@code msg}
+     * unchanged for a non-Spark call.
+     */
+    public static String unresolvedMessage(FunctionCallExpr node, String msg) {
+        return node.isSparkDialect() ? "[UNRESOLVED_ROUTINE] " + msg : msg;
+    }
+
+    /**
+     * The named_struct duplicate field message: Spark creates the struct but rejects any access by that name. Runs on
+     * the error path only; returns {@code message} unchanged for a non-Spark call.
+     */
+    public static String decorateMessage(FunctionCallExpr node, String message) {
+        if (!node.isSparkDialect()) {
+            return message;
+        }
+        return message + ". Spark creates the struct but any reference to the duplicate "
+                + "field fails with AMBIGUOUS_REFERENCE_TO_FIELDS";
+    }
+
+    /**
+     * A Spark analytic call whose argument the bottom-up analysis replaced (a Spark CAST becomes a function call)
+     * still holds the unanalyzed node; refresh it. An analyzed call keeps its own children. The native dialect never
+     * replaces a child during the analysis, and the gate below is false for it.
+     */
+    public static void beforeAnalytic(AnalyticExpr node) {
+        if (node.getFnCall().getFn() == null
+                && (SparkSemantics.of(node) != null || node.getFnCall().isSparkDialect())) {
+            node.syncWithChildren();
+        }
+    }
+
+    /**
+     * spark_collect_set(value, dedup_nan): the second argument is a constant BOOLEAN that is not collected
+     * (SparkFunctionRewriter#rewriteCollectSet). Former Visitor#isCollectSetWithDedupNan; the name test fails first
+     * for every native aggregate.
+     */
+    public static boolean isCollectSetWithDedupNan(String fnName, int start, FunctionCallExpr node) {
+        return fnName.equals(FunctionSet.SPARK_COLLECT_SET) && start == 2 && node.getChildren().size() == 2
+                && node.getChild(1) instanceof BoolLiteral;
+    }
+
+    // ===================================================================================== QueryAnalyzer (F18e)
+
+    /**
+     * The arguments of the aggregate a PIVOT rewrites: the CASE measure, then, for a Spark call only, every argument
+     * after the original measure (the eval_mode of spark_sum/spark_avg, the flags of collect_list/collect_set).
+     * Every other dialect keeps the measure alone, as the baseline {@code Lists.newArrayList(caseWhen)}.
+     */
+    public static List<Expr> pivotArguments(FunctionCallExpr originalCall, Expr measure) {
+        List<Expr> rewrittenArgs = Lists.newArrayList(measure);
+        if (originalCall.isSparkDialect() || SparkSemantics.of(originalCall) != null) {
+            for (int j = 1; j < originalCall.getChildren().size(); j++) {
+                rewrittenArgs.add(originalCall.getChild(j));
+            }
+        }
+        return rewrittenArgs;
+    }
+
+    // ======================================================= PlanFragmentBuilder.createPhysicalPlan (F45, solution A)
+
+    /**
+     * Regroups the conjuncts of every plan node so that a raising Spark conjunct is evaluated inside one AND with the
+     * guards the optimizer ordered before it (batch5a-isolation.md section 3). Called once per plan between
+     * createOutputFragment and finalizeFragments. Returns at once unless the session is Spark with ANSI on
+     * ({@link SparkRaisingFunctions#skipConditionalReuse}): the native dialect and Spark LEGACY keep the plan
+     * unchanged.
+     */
+    public static void groupRaisingConjuncts(ExecPlan plan) {
+        ConnectContext context = plan.getConnectContext();
+        if (context == null || !SparkRaisingFunctions.skipConditionalReuse(context.getSessionVariable())) {
+            return;
+        }
+        // TODO(batch 5a WP4): SparkConjunctGrouping.apply(plan) (audit-b5a-conjuncts.md)
+    }
+}

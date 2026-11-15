@@ -111,7 +111,6 @@ import com.starrocks.sql.ast.InsertStmt;
 import com.starrocks.sql.ast.InstallPluginStmt;
 import com.starrocks.sql.ast.LoadStmt;
 import com.starrocks.sql.ast.OriginStatement;
-import com.starrocks.sql.ast.ParsedDialect;
 import com.starrocks.sql.ast.PauseRoutineLoadStmt;
 import com.starrocks.sql.ast.PrepareStmt;
 import com.starrocks.sql.ast.QueryStatement;
@@ -199,21 +198,9 @@ public class Analyzer {
     }
 
     public static void analyze(StatementBase statement, ConnectContext context) {
-        // Relation aliases of a Spark statement are case-insensitive. The parser does not touch the session, so the
-        // flag is bound here from the dialect that parsed the statement and restored afterwards. Statements of other
-        // dialects keep whatever the session already has (the Trino dialect sets it while parsing).
-        boolean bindSparkAlias = context != null && statement.getParsedDialect() == ParsedDialect.SPARK;
-        boolean previousAliasCaseInsensitive = bindSparkAlias && context.isRelationAliasCaseInsensitive();
-        if (bindSparkAlias) {
-            context.setRelationAliasCaseInSensitive(true);
-        }
-        // Database and table names of a Spark statement resolve case-insensitively when there is no exact match
-        try (SparkCaseInsensitiveNames.Scope ignored = SparkCaseInsensitiveNames.bind(context, statement)) {
+        // Spark dialect: relation aliases, database and table names are case-insensitive (SparkCaseInsensitiveNames)
+        try (SparkCaseInsensitiveNames.Scope ignored = SparkCaseInsensitiveNames.bindAnalysis(context, statement)) {
             GlobalStateMgr.getCurrentState().getAnalyzer().analyzerVisitor.visit(statement, context);
-        } finally {
-            if (bindSparkAlias) {
-                context.setRelationAliasCaseInSensitive(previousAliasCaseInsensitive);
-            }
         }
     }
 

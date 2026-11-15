@@ -25,6 +25,7 @@ import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionName;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.connector.parser.spark.SparkConstantFolding;
+import com.starrocks.connector.parser.spark.SparkConstantFunctions;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.common.ErrorType;
@@ -79,9 +80,10 @@ public enum ScalarOperatorEvaluator {
 
         Class<?> metaFunctions = MetaFunctions.class;
         Class<?> clazz = ScalarOperatorFunctions.class;
-        for (Method method : ListUtils.union(
+        for (Method method : ListUtils.union(ListUtils.union(
                 Lists.newArrayList(clazz.getDeclaredMethods()),
-                Lists.newArrayList(metaFunctions.getDeclaredMethods()))) {
+                Lists.newArrayList(metaFunctions.getDeclaredMethods())),
+                Lists.newArrayList(SparkConstantFunctions.class.getDeclaredMethods()))) {
             ConstantFunction annotation = method.getAnnotation(ConstantFunction.class);
             registerFunction(mapBuilder, method, annotation);
 

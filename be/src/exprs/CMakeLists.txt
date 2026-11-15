@@ -32,6 +32,7 @@ set(EXPR_FILES
   agg/factory/aggregate_resolver_utility.cpp
   agg/factory/aggregate_resolver_variance.cpp
   agg/factory/aggregate_resolver_window.cpp
+  agg/factory/spark_aggregate_resolver.cpp
   agg/combinator/agg_state_utils.cpp
   base64.cpp
   binary_functions.cpp
@@ -93,6 +94,7 @@ set(EXPR_FILES
   regexp_split.cpp
   spark_date_functions.cpp
   spark_math_functions.cpp
+  spark_native_math_functions.cpp
   spark_number_format_functions.cpp
   spark_string_functions.cpp
   split_part.cpp

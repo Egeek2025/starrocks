@@ -17,6 +17,7 @@ package com.starrocks.sql.optimizer.validate;
 import com.google.common.collect.ImmutableList;
 import com.starrocks.common.profile.Timer;
 import com.starrocks.common.profile.Tracers;
+import com.starrocks.connector.parser.spark.plan.SparkDistinctAggChecker;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.common.ErrorType;
 import com.starrocks.sql.common.StarRocksPlannerException;
@@ -61,7 +62,7 @@ public final class PlanValidator {
                 CTEUniqueChecker.getInstance(),
                 InputDependenciesChecker.getInstance(),
                 ColumnReuseChecker.getInstance(),
-                DistinctAggChecker.getInstance());
+                SparkDistinctAggChecker.getInstance());
     }
 
     public void validatePlan(OptExpression optExpression, TaskContext taskContext) {

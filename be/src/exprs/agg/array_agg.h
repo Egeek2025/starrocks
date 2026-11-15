@@ -23,8 +23,8 @@
 #include "column/type_traits.h"
 #include "exec/sorting/sorting.h"
 #include "exprs/agg/aggregate.h"
+#include "exprs/agg/spark_collect_set.h"
 #include "exprs/function_context.h"
-#include "exprs/spark_dialect_kernels.h"
 #include "runtime/mem_pool.h"
 #include "runtime/runtime_state.h"
 #include "types/logical_type.h"
@@ -532,11 +532,12 @@ public:
         // IsSet marks spark_collect_set, whose dedup is implicit in the function rather than requested by a SQL
         // DISTINCT clause, so it does not depend on the thrift is_distinct flag.
         Buffer<uint8_t> duplicated_flags;
-        const FloatingSetMode floating_mode = floating_set_mode(ctx);
+        const spark_kernels::FloatingSetMode floating_mode = spark_kernels::floating_set_mode<IsSet>(ctx);
         if (floating_mode.applies) {
             // collect_set over FLOAT/DOUBLE: -0.0 equals 0.0 and the NaN rule of the Spark version, which the
             // byte wise fnv hash and the NaN-as-zero comparison of the generic path below cannot express.
-            mark_floating_set_duplicates(ctx, *res, elem_size, floating_mode.dedup_nan, &duplicated_flags);
+            spark_kernels::mark_floating_set_duplicates(ctx, *res, elem_size, floating_mode.dedup_nan,
+                                                        &duplicated_flags);
         } else if (IsSet || ctx->get_is_distinct()) {
             duplicated_flags.resize(elem_size);
             bool is_duplicated = false;
@@ -589,7 +590,7 @@ public:
         }
         if (floating_mode.applies && floating_mode.dedup_nan) {
             // Spark 4.2 returns the normalized element: -0.0 as 0.0 and the canonical NaN
-            normalize_floating_elements(ctx, elements_col, elements_before);
+            spark_kernels::normalize_floating_elements(ctx, elements_col, elements_before);
         }
         // for window function, we can not clear State::data_columns, since its data are used to produce
         // result,for an example: array_agg(c) over(partition by a order by b)
@@ -680,64 +681,6 @@ public:
     // A skip-NULL aggregate always emits an array (at least an empty one) and never NULL.
     bool is_result_non_nullable() const override { return SkipNull; }
 
-private:
-    // spark_collect_set(x[, dedup_nan]) with x FLOAT or DOUBLE. dedup_nan is a constant BOOLEAN parameter that
-    // the FE passes as the second argument: false (Spark 3.5, also when the argument is absent) keeps every NaN,
-    // true (Spark 4.2) keeps one. -0.0 and 0.0 are one element in both. See spark_kernels::mark_floating_duplicates.
-    struct FloatingSetMode {
-        bool applies = false;
-        bool dedup_nan = false;
-    };
-
-    static FloatingSetMode floating_set_mode(FunctionContext* ctx) {
-        FloatingSetMode mode;
-        if constexpr (IsSet) {
-            const LogicalType type = ctx->get_arg_type(0)->type;
-            if (type != TYPE_DOUBLE && type != TYPE_FLOAT) {
-                return mode;
-            }
-            mode.applies = true;
-            if (ctx->get_num_args() > 1) {
-                ColumnPtr flag = ctx->get_constant_column(1);
-                if (flag != nullptr && !flag->only_null()) {
-                    mode.dedup_nan = ColumnHelper::get_const_value<TYPE_BOOLEAN>(flag);
-                }
-            }
-        }
-        return mode;
-    }
-
-    static void mark_floating_set_duplicates(FunctionContext* ctx, const Column& values, size_t count, bool dedup_nan,
-                                             Buffer<uint8_t>* duplicated) {
-        duplicated->resize(count);
-        const Column* data = ColumnHelper::get_data_column(&values);
-        if (ctx->get_arg_type(0)->type == TYPE_DOUBLE) {
-            spark_kernels::mark_floating_duplicates<double, phmap::flat_hash_set<uint64_t>>(
-                    down_cast<const DoubleColumn*>(data)->immutable_data().data(), count, dedup_nan,
-                    duplicated->data());
-        } else {
-            spark_kernels::mark_floating_duplicates<float, phmap::flat_hash_set<uint64_t>>(
-                    down_cast<const FloatColumn*>(data)->immutable_data().data(), count, dedup_nan,
-                    duplicated->data());
-        }
-    }
-
-    static void normalize_floating_elements(FunctionContext* ctx, Column* elements, size_t from) {
-        Column* data = ColumnHelper::get_data_column(elements);
-        if (ctx->get_arg_type(0)->type == TYPE_DOUBLE) {
-            auto& values = down_cast<DoubleColumn*>(data)->get_data();
-            for (size_t i = from; i < values.size(); ++i) {
-                values[i] = spark_kernels::normalize_floating(values[i]);
-            }
-        } else {
-            auto& values = down_cast<FloatColumn*>(data)->get_data();
-            for (size_t i = from; i < values.size(); ++i) {
-                values[i] = spark_kernels::normalize_floating(values[i]);
-            }
-        }
-    }
-
-public:
     // V2 support order by
     std::string get_name() const override {
         if constexpr (SkipNull) {

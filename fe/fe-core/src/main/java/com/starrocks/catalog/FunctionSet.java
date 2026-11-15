@@ -49,6 +49,8 @@ import com.starrocks.catalog.combinator.AggStateUtils;
 import com.starrocks.catalog.combinator.StateFunctionCombinator;
 import com.starrocks.catalog.combinator.StateMergeCombinator;
 import com.starrocks.catalog.combinator.StateUnionCombinator;
+import com.starrocks.connector.parser.spark.function.SparkAggregateBuiltins;
+import com.starrocks.connector.parser.spark.function.SparkFunctionNames;
 import com.starrocks.sql.analyzer.PolymorphicFunctionAnalyzer;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.type.AnyArrayType;
@@ -826,12 +828,7 @@ public class FunctionSet {
                     "gl_date_delta", "gl_date_diff", "gl_date_format", "gl_how_many_day", "gl_date_first",
                     "gl_date_last", "date_delta",
                     // decode compares values, so a NULL expression matches a NULL search and must reach the backend
-                    "gl_decode", "decode",
-                    // Spark's DECIMAL + - * / checks: a NULL operand may still be a division by zero
-                    // (spark_decimal_div_check raises DIVIDE_BY_ZERO in ANSI mode even when the native division
-                    // folded the result to NULL), so the optimizer must not fold the call to NULL with the
-                    // NULL argument shortcut (measured ansi_an_48/ansi_err_09, 1.0 / 0 and 1.5 / 0)
-                    SPARK_DECIMAL_CHECK, SPARK_DECIMAL_DIV_CHECK);
+                    "gl_decode", "decode");
 
     // If low cardinality string column with global dict, for some string functions,
     // we could evaluate the function only with the dict content, not all string column data.
@@ -1179,6 +1176,7 @@ public class FunctionSet {
 
     public boolean isNotAlwaysNullResultWithNullParamFunctions(String funcName) {
         return notAlwaysNullResultWithNullParamFunctions.contains(funcName)
+                || SparkFunctionNames.NULL_ARG_NO_FOLD.contains(funcName)
                 || isAlwaysReturnNonNullableFunction(funcName);
     }
 
@@ -1400,58 +1398,7 @@ public class FunctionSet {
                 Lists.newArrayList(AnyElementType.ANY_ELEMENT), AnyArrayType.ANY_ARRAY, AnyStructType.ANY_STRUCT, true,
                 true, true, false));
 
-        // Spark collect_list/collect_set: NULL inputs are dropped and the result is never NULL, an empty or
-        // all-NULL group yields an empty array.
-        addBuiltin(AggregateFunction.createBuiltin(SPARK_COLLECT_LIST,
-                Lists.newArrayList(AnyElementType.ANY_ELEMENT), AnyArrayType.ANY_ARRAY, AnyStructType.ANY_STRUCT, true,
-                true, true, true));
-        addBuiltin(AggregateFunction.createBuiltin(SPARK_COLLECT_SET,
-                Lists.newArrayList(AnyElementType.ANY_ELEMENT), AnyArrayType.ANY_ARRAY, AnyStructType.ANY_STRUCT, true,
-                true, true, true));
-        // spark_collect_set(value, dedup_nan) needs no second signature: the registered one has varargs, and
-        // FunctionAnalyzer fixes the argument types of the call (see SparkFunctionRewriter#rewriteCollectSet).
-
-        // Spark avg(DECIMAL) returns DECIMAL(min(p + 4, 38), min(s + 4, 38)). The DECIMAL32/64/128
-        // argument types are wildcard signatures; DecimalV3FunctionAnalyzer's spark_avg branch fixes
-        // up the concrete precision/scale once the actual argument type is known. The last argument is the
-        // constant eval_mode of SparkEvalMode (batch 3); the aggregate reads it from its second input column.
-        for (ScalarType type : Arrays.asList(DecimalType.DECIMAL32, DecimalType.DECIMAL64, DecimalType.DECIMAL128)) {
-            addBuiltin(AggregateFunction.createBuiltin(SPARK_AVG,
-                    Lists.newArrayList(type, IntegerType.TINYINT), DecimalType.DECIMAL128, VarbinaryType.VARBINARY,
-                    false, true, false));
-        }
-
-        // Spark sum(DECIMAL) returns DECIMAL(min(p + 10, 38), s) and is NULL when the accumulated sum does
-        // not fit. As for spark_avg, the concrete precision/scale is filled in by DecimalV3FunctionAnalyzer.
-        for (ScalarType type : Arrays.asList(DecimalType.DECIMAL32, DecimalType.DECIMAL64, DecimalType.DECIMAL128)) {
-            addBuiltin(AggregateFunction.createBuiltin(SPARK_SUM,
-                    Lists.newArrayList(type, IntegerType.TINYINT), DecimalType.DECIMAL128, VarbinaryType.VARBINARY,
-                    false, true, false));
-        }
-        // Spark sum of an integral column is a BIGINT that wraps in LEGACY mode and raises in ANSI mode.
-        for (ScalarType type : Arrays.asList(IntegerType.TINYINT, IntegerType.SMALLINT, IntegerType.INT,
-                IntegerType.BIGINT)) {
-            addBuiltin(AggregateFunction.createBuiltin(SPARK_SUM,
-                    Lists.newArrayList(type, IntegerType.TINYINT), IntegerType.BIGINT, VarbinaryType.VARBINARY,
-                    false, true, false));
-        }
-
-        // Spark percentile_approx keeps the child type, so the child is a wildcard and the concrete argument
-        // and return types are filled in by FunctionAnalyzer once the actual child type is known. The result
-        // is NULL when the percentage array is empty or when the group has no value, and DISTINCT is left to
-        // the aggregate node of the plan.
-        addBuiltin(AggregateFunction.createBuiltin(SPARK_PERCENTILE_APPROX,
-                Lists.newArrayList(AnyElementType.ANY_ELEMENT, FloatType.DOUBLE), AnyElementType.ANY_ELEMENT,
-                VarbinaryType.VARBINARY, false, false, false));
-        addBuiltin(AggregateFunction.createBuiltin(SPARK_PERCENTILE_APPROX,
-                Lists.newArrayList(AnyElementType.ANY_ELEMENT, new ArrayType(FloatType.DOUBLE)),
-                AnyArrayType.ANY_ARRAY, VarbinaryType.VARBINARY, false, false, false));
-        addBuiltin(AggregateFunction.createBuiltin(SPARK_PERCENTILE_APPROX,
-                Lists.newArrayList(AnyElementType.ANY_ELEMENT, FloatType.DOUBLE, IntegerType.BIGINT),
-                AnyElementType.ANY_ELEMENT, VarbinaryType.VARBINARY, false, false, false));
-        addBuiltin(AggregateFunction.createBuiltin(SPARK_PERCENTILE_APPROX,
-                Lists.newArrayList(AnyElementType.ANY_ELEMENT, new ArrayType(FloatType.DOUBLE),
-                        IntegerType.BIGINT), AnyArrayType.ANY_ARRAY, VarbinaryType.VARBINARY, false, false, false));
+        SparkAggregateBuiltins.register(this::addBuiltin);
 
         addBuiltin(AggregateFunction.createBuiltin(GROUP_CONCAT,
                 Lists.newArrayList(AnyElementType.ANY_ELEMENT), VarcharType.VARCHAR, AnyStructType.ANY_STRUCT, true,

@@ -14,7 +14,9 @@
 
 package com.starrocks.connector.parser.spark;
 
+import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.ast.QueryPeriod;
+import com.starrocks.sql.ast.TableRelation;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.LiteralExpr;
@@ -41,7 +43,7 @@ import static com.starrocks.connector.parser.spark.SparkParserUtils.pos;
  * less specific analyzer error. Whether the table supports time travel at all (Iceberg, Paimon, ...) is left to the
  * analyzer, which rejects native tables with its own message.
  */
-final class SparkTemporalClause {
+public final class SparkTemporalClause {
     private SparkTemporalClause() {
     }
 
@@ -84,5 +86,15 @@ final class SparkTemporalClause {
                     + "requires a constant, use a literal such as TIMESTAMP AS OF TIMESTAMP '2024-01-01 00:00:00'");
         }
         return value;
+    }
+
+    /**
+     * The analyzer's temporal clause check on a table (QueryAnalyzer, F18b): the Spark parser sets only the period
+     * object, so in a Spark session the object counts as a temporal clause too. Every other session keeps the baseline
+     * check on the clause text: the Trino parser also sets only the object, and the baseline lets that through.
+     */
+    public static boolean isSparkPeriod(TableRelation relation, ConnectContext session) {
+        return relation.getQueryPeriod() != null && session != null
+                && SparkDialect.NAME.equalsIgnoreCase(session.getSessionVariable().getSqlDialect());
     }
 }

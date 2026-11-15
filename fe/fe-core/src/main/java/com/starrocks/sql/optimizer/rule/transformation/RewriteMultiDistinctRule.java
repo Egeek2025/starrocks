@@ -21,6 +21,7 @@ import com.google.common.collect.Sets;
 import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.FeConstants;
+import com.starrocks.connector.parser.spark.plan.SparkAggregates;
 import com.starrocks.sql.ast.expression.ExprUtils;
 import com.starrocks.sql.common.ErrorType;
 import com.starrocks.sql.common.StarRocksPlannerException;
@@ -68,11 +69,8 @@ public class RewriteMultiDistinctRule extends TransformationRule {
             return true;
         }
 
-        // The Spark aggregates keep Spark semantics, so they cannot become multi_distinct_* functions and the
-        // two stage aggregate rule refuses them: the DISTINCT marker would survive into a single phase
-        // aggregate whose backend implementation ignores it. The CTE rewriter removes DISTINCT into an
-        // explicit deduplication aggregation instead.
-        if (containsSparkDistinctAggregate(agg)) {
+        // Spark: a Spark DISTINCT aggregate goes to the CTE rewriter, see SparkAggregates
+        if (SparkAggregates.containsSparkDistinctAggregate(agg)) {
             return true;
         }
 
@@ -105,19 +103,6 @@ public class RewriteMultiDistinctRule extends TransformationRule {
             MultiDistinctByMultiFuncRewriter rewriter = new MultiDistinctByMultiFuncRewriter();
             return rewriter.transformImpl(input, context);
         }
-    }
-
-    // spark_percentile_approx (N-I5 of the second 2026-11-11 review) is deduplicated the same way: its summary
-    // has no multi_distinct form, and the backend aggregate ignores the DISTINCT marker
-    static boolean isSparkDistinctAggregate(CallOperator call) {
-        return call.isDistinct() && (FunctionSet.SPARK_SUM.equalsIgnoreCase(call.getFnName())
-                || FunctionSet.SPARK_AVG.equalsIgnoreCase(call.getFnName())
-                || FunctionSet.SPARK_PERCENTILE_APPROX.equalsIgnoreCase(call.getFnName()));
-    }
-
-    private static boolean containsSparkDistinctAggregate(LogicalAggregationOperator agg) {
-        return agg.getAggregations().values().stream()
-                .anyMatch(RewriteMultiDistinctRule::isSparkDistinctAggregate);
     }
 
     private boolean isComplexConstantCountDistinct(OptExpression input) {
@@ -159,9 +144,8 @@ public class RewriteMultiDistinctRule extends TransformationRule {
         List<CallOperator> distinctAggOperatorList = agg.getAggregations().values().stream()
                 .filter(CallOperator::isDistinct).collect(Collectors.toList());
 
-        // Spark distinct aggregates have to go through the CTE rewriter regardless of the one tablet shortcuts,
-        // because the multi function rewriter has no fused equivalent for them.
-        if (containsSparkDistinctAggregate(agg)) {
+        // Spark: the CTE rewriter is the only one that removes DISTINCT of a Spark aggregate, see SparkAggregates
+        if (SparkAggregates.containsSparkDistinctAggregate(agg)) {
             if (!context.getSessionVariable().isCboCteReuse()) {
                 throw new StarRocksPlannerException(ErrorType.USER_ERROR,
                         "%s is unsupported when cbo_cte_reuse is disabled", distinctAggOperatorList);
