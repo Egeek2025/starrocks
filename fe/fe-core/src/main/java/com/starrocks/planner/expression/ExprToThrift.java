@@ -350,6 +350,9 @@ public final class ExprToThrift {
                 msg.setNode_type(TExprNodeType.MAP_ELEMENT_EXPR);
             }
             msg.setCheck_is_out_of_bounds(node.isCheckIsOutOfBounds());
+            if (node.getSparkArrayAccess() != 0) {
+                msg.setSpark_array_access((byte) node.getSparkArrayAccess());
+            }
             return null;
         }
 

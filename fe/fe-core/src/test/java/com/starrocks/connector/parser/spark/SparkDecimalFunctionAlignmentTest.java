@@ -137,12 +137,25 @@ public class SparkDecimalFunctionAlignmentTest extends SparkTestBase {
     }
 
     @Test
-    public void testSumIntegerAndDoubleKeepStarRocksName() {
-        // sum of an integer or a float is BIGINT/DOUBLE in both engines, the StarRocks aggregate is already right
+    public void testSumIntegerKeepsTheNativeNameInLegacyAndUsesSparkSumInAnsi() {
+        // N26: Spark's LEGACY integral sum wraps a Java long, is NULL on an empty set and is typed BIGINT
+        // (Sum.scala 3.5.2 lines 74-105; measured -9223372036854775808 for sum over (BIGINT_MAX, 1),
+        // tools/spark-compat/diff/results/spark_LEGACY.jsonl lines 112 and 158), which is the native StarRocks
+        // sum. Only ANSI (ARITHMETIC_OVERFLOW) and the TRY form run spark_sum; the result is BIGINT in both modes.
         FunctionCallExpr integer = call("select sum(v1) from t0");
         Assertions.assertEquals("sum", integer.getFunctionName());
         Assertions.assertEquals(IntegerType.BIGINT, integer.getType());
+        connectContext.getSessionVariable().setSparkAnsiEnabled(true);
+        try {
+            FunctionCallExpr ansi = call("select sum(v1) from t0");
+            Assertions.assertEquals("spark_sum", ansi.getFunctionName());
+            Assertions.assertEquals(IntegerType.BIGINT, ansi.getType());
+        } finally {
+            connectContext.getSessionVariable().setSparkAnsiEnabled(false);
+        }
 
+        // a floating point sum is DOUBLE in both engines and needs no Spark error variant: the StarRocks
+        // aggregate is already right (spark_sum has no DOUBLE overload)
         FunctionCallExpr doubleCall = call("select sum(cast(v1 as double)) from t0");
         Assertions.assertEquals("sum", doubleCall.getFunctionName());
         Assertions.assertEquals(FloatType.DOUBLE, doubleCall.getType());

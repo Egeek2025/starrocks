@@ -59,6 +59,8 @@ public class ArithmeticExpr extends Expr {
     // The Spark dialect parser rewrites the unary minus as (-1) * x; the analysis has to know that the node is a
     // unary minus (a string operand is a DOUBLE under ANSI, where the multiply would promote it to BIGINT).
     private boolean dialectUnaryMinus;
+    // The Spark dialect statement wrote try_divide/try_div/try_add/... : the analysis chooses the TRY eval mode.
+    private boolean dialectTryArithmetic;
 
     public enum OperatorPosition {
         BINARY_INFIX,
@@ -89,6 +91,7 @@ public class ArithmeticExpr extends Expr {
         super(other);
         this.op = other.op;
         this.dialectUnaryMinus = other.dialectUnaryMinus;
+        this.dialectTryArithmetic = other.dialectTryArithmetic;
     }
 
     public String getDialectRewrite() {
@@ -110,6 +113,14 @@ public class ArithmeticExpr extends Expr {
 
     public void setDialectUnaryMinus(boolean dialectUnaryMinus) {
         this.dialectUnaryMinus = dialectUnaryMinus;
+    }
+
+    public boolean isDialectTryArithmetic() {
+        return dialectTryArithmetic;
+    }
+
+    public void setDialectTryArithmetic(boolean dialectTryArithmetic) {
+        this.dialectTryArithmetic = dialectTryArithmetic;
     }
 
     public static boolean isArithmeticExpr(String functionName) {

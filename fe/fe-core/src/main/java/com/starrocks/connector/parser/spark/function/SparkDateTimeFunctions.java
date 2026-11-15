@@ -16,6 +16,7 @@ package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.collect.ImmutableMap;
 import com.starrocks.catalog.FunctionSet;
+import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.connector.parser.spark.function.JavaDateTimePatternTranslator.UnsupportedPatternException;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
@@ -25,7 +26,6 @@ import com.starrocks.sql.ast.expression.TypeDef;
 import com.starrocks.type.DateType;
 import com.starrocks.type.IntegerType;
 import com.starrocks.type.Type;
-import com.starrocks.type.VarcharType;
 
 import java.util.Locale;
 import java.util.Map;
@@ -34,6 +34,7 @@ import java.util.Set;
 import static com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.register;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.cast;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.constStr;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.evalMode;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.fn;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.list;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.nul;
@@ -184,8 +185,15 @@ final class SparkDateTimeFunctions {
         // the current time, which the native function already returns
         for (String name : new String[] {"unix_timestamp", "to_unix_timestamp"}) {
             register(name, c -> {
-                if (c.size() == 1 || c.size() == 2) {
-                    return fn(FunctionSet.SPARK_UNIX_TIMESTAMP, c.args());
+                if (c.size() == 2) {
+                    // contract section 2: the pattern form is (value, format, eval_mode)
+                    return fn(FunctionSet.SPARK_UNIX_TIMESTAMP,
+                            list(c.arg(0), c.arg(1), evalMode(SparkSemantics.current(), false)));
+                }
+                if (c.size() == 1) {
+                    // the type is unknown here: a string adds the eval_mode argument at analysis time, a DATE or
+                    // DATETIME uses the mode free overload
+                    return sparkFn(FunctionSet.SPARK_UNIX_TIMESTAMP, c.args(), c.pos());
                 }
                 return fn("unix_timestamp", c.args());
             });
@@ -193,24 +201,43 @@ final class SparkDateTimeFunctions {
     }
 
     private static void registerConversions() {
+        // contract section 11: the one argument form is the Spark default date parsing (the same parser as a cast),
+        // the two argument form uses the pattern. Both take the eval_mode constant, so the backend never reads a
+        // spark_* variable.
         register("to_date", c -> {
             if (c.size() == 1) {
-                return cast(DateType.DATE, c.arg(0));
+                return fn("spark_string_to_date", c.arg(0), evalMode(SparkSemantics.current(), false));
             }
             if (c.size() != 2) {
                 return null;
             }
-            return fn("spark_to_date", c.arg(0), c.arg(1));
+            return fn("spark_to_date", c.arg(0), c.arg(1), evalMode(SparkSemantics.current(), false));
+        });
+        // try_to_date is a Spark 4.2 function
+        register("try_to_date", c -> {
+            if (!SparkSemantics.current().isV42()) {
+                return null;
+            }
+            if (c.size() == 1) {
+                return fn("spark_string_to_date", c.arg(0), evalMode(SparkSemantics.current(), true));
+            }
+            if (c.size() != 2) {
+                return null;
+            }
+            return fn("spark_to_date", c.arg(0), c.arg(1), evalMode(SparkSemantics.current(), true));
         });
         for (String name : new String[] {"to_timestamp", "try_to_timestamp"}) {
             register(name, c -> {
+                boolean tryForm = name.startsWith("try_");
                 if (c.size() == 1) {
-                    return cast(DateType.DATETIME, c.arg(0));
+                    return fn("spark_string_to_timestamp", c.arg(0),
+                            evalMode(SparkSemantics.current(), tryForm));
                 }
                 if (c.size() != 2) {
                     return null;
                 }
-                return fn("spark_to_timestamp", c.arg(0), c.arg(1));
+                return fn("spark_to_timestamp", c.arg(0), c.arg(1),
+                        evalMode(SparkSemantics.current(), tryForm));
             });
         }
         for (String name : new String[] {"timestamp", "to_timestamp_ntz", "to_timestamp_ltz"}) {
@@ -221,9 +248,11 @@ final class SparkDateTimeFunctions {
             if (c.size() != 3) {
                 return null;
             }
-            Expr text = fn("concat", cast(VarcharType.VARCHAR, c.arg(0)), str("-"),
-                    cast(VarcharType.VARCHAR, c.arg(1)), str("-"), cast(VarcharType.VARCHAR, c.arg(2)));
-            return cast(DateType.DATE, fn("str_to_date", text, str("%Y-%m-%d")));
+            // contract section 1: spark_make_date(INT, INT, INT, eval_mode); LEGACY returns NULL for an invalid
+            // date, ANSI raises
+            return fn(FunctionSet.SPARK_MAKE_DATE,
+                    cast(IntegerType.INT, c.arg(0)), cast(IntegerType.INT, c.arg(1)),
+                    cast(IntegerType.INT, c.arg(2)), evalMode(SparkSemantics.current(), false));
         });
     }
 

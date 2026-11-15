@@ -46,6 +46,7 @@ import com.starrocks.sql.ast.AstVisitorExtendInterface;
 import com.starrocks.sql.ast.FunctionRef;
 import com.starrocks.sql.ast.QualifiedName;
 import com.starrocks.sql.parser.NodePosition;
+import com.starrocks.type.Type;
 
 import java.util.List;
 import java.util.Objects;
@@ -64,6 +65,18 @@ public class FunctionCallExpr extends Expr {
     // instead of the update symbol. This flag also affects the behavior of
     // resetAnalysisState() which is used during expr substitution.
     private boolean isMergeAggFn;
+
+    // Spark dialect (batch 3): the return type a rewritten call must resolve to. Function resolution picks the
+    // first overload that is identical on the arguments, so two overloads that differ only in the return type
+    // (e.g. the integer spark_sum returning BIGINT next to the DECIMAL one) cannot be told apart by the arguments.
+    // The rewrite knows the return type Spark chose, so it pins it here and the analyzer selects the matching
+    // registered function.
+    private Type sparkPinnedReturnType;
+
+    // Spark dialect (batch 3): the statement wrote try_xxx, whose Spark contract returns NULL instead of raising.
+    // A plain function call cannot tell try_mod from mod once the name is rewritten, so the parse-time rule records
+    // the try intent here and the analysis chooses the TRY eval mode.
+    private boolean sparkTryForm;
 
     // TODO(yan): add more known functions which are monotonic.
     private static final ImmutableSet<String> MONOTONIC_FUNCTION_SET =
@@ -90,6 +103,24 @@ public class FunctionCallExpr extends Expr {
 
     public void setSparkSemantics(SparkSemantics sparkSemantics) {
         setDialectContext(sparkSemantics);
+    }
+
+    /** The return type a Spark dialect rewrite pinned, or null when the overload is chosen from the arguments. */
+    public Type getSparkPinnedReturnType() {
+        return sparkPinnedReturnType;
+    }
+
+    public void setSparkPinnedReturnType(Type sparkPinnedReturnType) {
+        this.sparkPinnedReturnType = sparkPinnedReturnType;
+    }
+
+    /** True when the Spark dialect statement called a try_xxx function (or the cast rewrote it to one). */
+    public boolean isSparkTryForm() {
+        return sparkTryForm;
+    }
+
+    public void setSparkTryForm(boolean sparkTryForm) {
+        this.sparkTryForm = sparkTryForm;
     }
 
     public void setIsAnalyticFnCall(boolean v) {
@@ -203,6 +234,8 @@ public class FunctionCallExpr extends Expr {
         // Just inherit the function object from 'e'.
         fn = e.fn;
         this.isMergeAggFn = e.isMergeAggFn;
+        this.sparkPinnedReturnType = e.sparkPinnedReturnType;
+        this.sparkTryForm = e.sparkTryForm;
         setDialectContext(e.getDialectContext());
         if (params.exprs() != null) {
             children.addAll(params.exprs());
@@ -213,6 +246,8 @@ public class FunctionCallExpr extends Expr {
         super(other);
         fn = other.fn;
         fnRef = other.fnRef;
+        sparkPinnedReturnType = other.sparkPinnedReturnType;
+        sparkTryForm = other.sparkTryForm;
         isAnalyticFnCall = other.isAnalyticFnCall;
         //   aggOp = other.aggOp;
         // fnParams = other.fnParams;
@@ -257,6 +292,10 @@ public class FunctionCallExpr extends Expr {
         if (!isMergeAggFn) {
             fn = null;
         }
+        // sparkPinnedReturnType and sparkTryForm are kept: they are what the Spark rewrite decided (which overload
+        // of spark_cast_integral or which DECIMAL(p, s) the call returns, and that the statement wrote try_xxx),
+        // not a result of the analysis. Clearing them made a second analysis (ExprUtils.reset) resolve the first
+        // registered overload, a TINYINT for every spark_cast_integral.
     }
 
     public FunctionParams getFnParams() {

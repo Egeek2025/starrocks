@@ -39,9 +39,12 @@ import java.util.stream.Stream;
  * <ol>
  *   <li>the raw getters of the variables are called by {@code SparkSemantics} only;</li>
  *   <li>{@code SparkSemantics.of(SessionVariable)} is called only by the parser entry points that start a statement
- *   ({@code SparkDialect}, {@code SparkAstBuilder}) and by {@code SparkCaseInsensitiveNames}, which has no call node
- *   to carry a snapshot (the metadata lookup is a switch of the session); {@code SparkSemantics.of(Expr)} is the
- *   analysis time accessor and may be called anywhere;</li>
+ *   ({@code SparkDialect}, {@code SparkAstBuilder}), by {@code SparkCaseInsensitiveNames}, which has no call node
+ *   to carry a snapshot (the metadata lookup is a switch of the session), and by {@code SparkRaisingFunctions},
+ *   which is a pure constant table of function names: only {@code skipConditionalReuse(SessionVariable)} touches a
+ *   snapshot, it receives the session as a parameter and never reads the thread state (the optimizer has no call
+ *   node to carry one, and the session it passes is the statement's, the same snapshot the parser took);
+ *   {@code SparkSemantics.of(Expr)} is the analysis time accessor and may be called anywhere;</li>
  *   <li>the analysis time code never calls {@code SparkSemantics.current()}: it reads the snapshot of the node.</li>
  * </ol>
  */
@@ -54,7 +57,7 @@ public class SparkSemanticsUsageTest {
 
     // rule 2: where a snapshot may be computed from a session
     private static final Set<String> OF_CALLERS = Set.of("SparkSemantics.java", "SparkDialect.java",
-            "SparkAstBuilder.java", "SparkCaseInsensitiveNames.java");
+            "SparkAstBuilder.java", "SparkCaseInsensitiveNames.java", "SparkRaisingFunctions.java");
 
     // rule 3: analysis time code, which must not read the snapshot of the thread
     private static final Set<String> ANALYSIS_TIME = Set.of("SparkFunctionRewriter.java", "ExpressionAnalyzer.java",

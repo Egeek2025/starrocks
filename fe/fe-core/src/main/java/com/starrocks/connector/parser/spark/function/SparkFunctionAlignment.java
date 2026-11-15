@@ -87,8 +87,8 @@ public final class SparkFunctionAlignment {
 
     /**
      * Measured differences that the plan accepts and records instead of rewriting: D1 (NaN and Infinity become
-     * NULL in StarRocks, catalog 2.4 #12-#18), the narrower Spark types with the true value kept (catalog 2.6),
-     * the pending probes (2.4 #24), the re-serialized JSON text (2.4 #10) and the engine identity (2.4 #19).
+     * NULL in StarRocks, catalog 2.4 #12-#18), the pending probes (2.4 #24), the re-serialized JSON text
+     * (2.4 #10) and the engine identity (2.4 #19).
      * The case mapping of upper/lower/ucase/lcase is no longer accepted: it runs spark_upper/spark_lower (N-I3 of
      * the second 2026-11-11 review).
      * A name here is a known difference, not a proof of equivalence, so it must not grow without a plan entry.
@@ -103,8 +103,6 @@ public final class SparkFunctionAlignment {
         // mapping is needed; they stay here until a fuzz run confirms it.
         accepted.put("ln", "D1: measured aligned; NaN/Infinity propagate, non-positive is NULL");
         accepted.put("log10", "D1: measured aligned; NaN/Infinity propagate, non-positive is NULL");
-        // catalog 2.6: the value is the true one, only the declared type of Spark is narrower.
-        accepted.put("abs", "2.6: an integer abs keeps the true value, Spark wraps at the minimum");
         // catalog 2.4 #24: measured pending, no difference in the value observed so far.
         accepted.put("any_value", "2.4 #24: ignoreNulls pending");
         accepted.put("max_by", "2.4 #24: ties and NULL pending");

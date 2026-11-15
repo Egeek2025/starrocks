@@ -16,25 +16,36 @@ package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.collect.Lists;
 import com.starrocks.catalog.FunctionSet;
+import com.starrocks.connector.parser.spark.SparkEvalMode;
+import com.starrocks.connector.parser.spark.SparkRaisingFunctions;
 import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.connector.parser.spark.SparkTypeCoercion;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.ArrayExpr;
+import com.starrocks.sql.ast.expression.BinaryPredicate;
 import com.starrocks.sql.ast.expression.BinaryType;
 import com.starrocks.sql.ast.expression.BoolLiteral;
+import com.starrocks.sql.ast.expression.CaseExpr;
+import com.starrocks.sql.ast.expression.CaseWhenClause;
 import com.starrocks.sql.ast.expression.CastExpr;
-import com.starrocks.sql.ast.expression.CollectionElementExpr;
+import com.starrocks.sql.ast.expression.CompoundPredicate;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.ExprToSql;
+import com.starrocks.sql.ast.expression.FloatLiteral;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
+import com.starrocks.sql.ast.expression.InPredicate;
 import com.starrocks.sql.ast.expression.IntLiteral;
+import com.starrocks.sql.ast.expression.IsNullPredicate;
 import com.starrocks.sql.ast.expression.StringLiteral;
+import com.starrocks.sql.ast.expression.Subquery;
 import com.starrocks.type.ArrayType;
+import com.starrocks.type.BooleanType;
 import com.starrocks.type.DateType;
 import com.starrocks.type.FloatType;
 import com.starrocks.type.IntegerType;
+import com.starrocks.type.PrimitiveType;
 import com.starrocks.type.ScalarType;
 import com.starrocks.type.Type;
 import com.starrocks.type.TypeFactory;
@@ -54,10 +65,14 @@ import java.util.stream.Collectors;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.cast;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.cmp;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.constInt;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.evalMode;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.fn;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.iff;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.isNull;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.lit;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.not;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.nul;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.or;
 
 /**
  * The analysis time part of the Spark function adapter (L2b): rewrites that depend on the type of the arguments,
@@ -104,10 +119,11 @@ public final class SparkFunctionRewriter {
      */
     private static final Set<String> REWRITTEN_NAMES = Collections.unmodifiableSet(new TreeSet<>(Arrays.asList(
             "size", "concat", "concat_ws", "length", "if", "nullif", "round", "pmod", "conv", "avg", "sum",
-            "ceil", "ceiling", "floor", "greatest", "least", "percentile_approx", "first", "last", "first_value",
-            "last_value", "sequence",
+            "abs", "ceil", "ceiling", "floor", "greatest", "least", "percentile_approx", "first", "last",
+            "first_value", "last_value", "sequence",
             "spark_months_between", "spark_cast_tinyint_source", "spark_cast_smallint_source",
             "spark_cast_int_source", "spark_cast_bigint_source", CAST_STRING_SOURCE_MARKER,
+            FunctionSet.SPARK_UNIX_TIMESTAMP,
             "spark_collect_set", "shiftleft", "shiftright", "shiftrightunsigned")));
 
     private SparkFunctionRewriter() {
@@ -163,15 +179,19 @@ public final class SparkFunctionRewriter {
             case "least":
                 return rewriteGreatestLeast(node, args, ctx, "array_min");
             case "round":
-                return rewriteRound(node, args);
+                return rewriteRound(node, args, ctx);
             case "pmod":
                 return rewritePmod(node, args, ctx);
             case "conv":
                 return rewriteConv(node, args, ctx);
+            case "abs":
+                return rewriteAbs(node, args, ctx);
+            case FunctionSet.SPARK_UNIX_TIMESTAMP:
+                return rewriteUnixTimestamp(node, args, ctx);
             case "avg":
-                return rewriteAvg(node, args);
+                return rewriteAvg(node, args, ctx);
             case "sum":
-                return rewriteSum(node, args);
+                return rewriteSum(node, args, ctx);
             case "percentile_approx":
                 return rewritePercentileApprox(node, args, ctx);
             case "ceil":
@@ -229,7 +249,12 @@ public final class SparkFunctionRewriter {
             // no function: the reason is the whole message (a Spark 4.2 construct the dialect does not have)
             return new SemanticException(reason, node.getPos());
         }
-        return new SemanticException("Function %s is not supported in the Spark dialect: %s", function, reason);
+        // [UNRESOLVED_ROUTINE] is the class Spark reports for a function its catalog does not resolve, measured
+        // on 3.5.2 for the names only a later version has (try_mod, try_parse_url, try_to_date:
+        // tools/spark-compat/diff/results/spark_LEGACY.jsonl lines 178, 181 and 182). A name the Spark dialect
+        // knows but cannot implement is unresolved for the same reason; the detail is kept.
+        return new SemanticException("[UNRESOLVED_ROUTINE] Function %s is not supported in the Spark dialect: %s",
+                function, reason);
     }
 
     // Spark's MonthsBetween input types are (TIMESTAMP, TIMESTAMP, BOOLEAN): a NULL is cast to BOOLEAN, an
@@ -256,8 +281,8 @@ public final class SparkFunctionRewriter {
      * source (DECIMAL32/64/128, the Spark DECIMALs) runs {@code fromDecimal} in non ANSI mode: Spark truncates the
      * value toward zero and keeps the low bits of the integer (Decimal.toLong, then toInt/toShort/toByte), so an
      * out of range value wraps (12345678901.9 AS INT is -539222987) where the StarRocks cast returns NULL. In ANSI
-     * mode the DECIMAL source keeps the StarRocks cast, which returns NULL out of range (Spark raises
-     * CAST_OVERFLOW there; not emulated).
+     * mode the DECIMAL source widens to DECIMAL128 and goes through {@code spark_cast_integral} as well, whose
+     * backend raises CAST_OVERFLOW out of range.
      *
      * <p>A DATETIME source is the epoch seconds of the wall clock in the session time zone, rounded down, not the
      * {@code yyyyMMddHHmmss} number of the StarRocks cast ({@code fromTimestamp}, with the constant flag
@@ -279,9 +304,26 @@ public final class SparkFunctionRewriter {
         if (type != null && type.isStringType()) {
             return replace(node, ansiEnabled ? ansi + "_ansi" : lenient, args);
         }
-        if (type != null && type.isDecimalV3() && !type.isDecimal256() && !ansiEnabled) {
-            // the backend function returns the target type itself, so the enclosing CAST is an identity
-            return replace(node, fromDecimal, args);
+        if (type != null && isIntegral(type)) {
+            // an integral source goes through the Spark cast function, so the ANSI overflow raises and the
+            // LEGACY wrap match Spark; the source is widened to BIGINT (Spark's integer cast input)
+            Expr source = castTo(IntegerType.BIGINT, args.get(0), ctx);
+            return replaceSparkCastIntegral(node, source, targetType, ctx);
+        }
+        if (type != null && type.isFloatingPointType()) {
+            return replaceSparkCastIntegral(node, args.get(0), targetType, ctx);
+        }
+        if (type != null && type.isDecimalV3() && !type.isDecimal256()) {
+            if (!ansiEnabled) {
+                // the backend function returns the target type itself, so the enclosing CAST is an identity
+                return replace(node, fromDecimal, args);
+            }
+            // ANSI mode raises CAST_OVERFLOW instead of returning NULL; the backend cast function implements the
+            // raise, and the DECIMAL source is widened to DECIMAL128 like spark_decimal_to_*
+            ScalarType scalar = (ScalarType) type;
+            Expr source = castTo(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                    scalar.getScalarPrecision(), scalar.getScalarScale()), args.get(0), ctx);
+            return replaceSparkCastIntegral(node, source, targetType, ctx);
         }
         if (type != null && type.isDatetime()) {
             // the flag is the only version difference: 3.5 wraps (false), 4.2 returns NULL on overflow (true)
@@ -295,6 +337,186 @@ public final class SparkFunctionRewriter {
             return replace(node, FunctionSet.COALESCE, Lists.newArrayList(typedNull));
         }
         return replace(node, FunctionSet.COALESCE, args);
+    }
+
+    /** The target-typed spark_cast_integral call; the four return types share one signature, so it is pinned. */
+    private static boolean replaceSparkCastIntegral(FunctionCallExpr node, Expr source, Type targetType,
+                                                    Context ctx) {
+        replace(node, FunctionSet.SPARK_CAST_INTEGRAL,
+                Lists.newArrayList(source, evalMode(ctx.semantics(), false)));
+        node.setSparkPinnedReturnType(targetType);
+        return true;
+    }
+
+    /**
+     * The analysis time fold of a Spark {@code CAST(constant AS TINYINT/SMALLINT/INT/BIGINT)} whose source took the
+     * spark_cast_integral call (an integral or floating point constant; a string constant is folded by the parser
+     * and a DECIMAL constant keeps the backend call). LEGACY keeps Spark's non ANSI cast: an integral source wraps
+     * to the low bits of the target width
+     * ({@code cast(300 as tinyint)} is 44, out-t3-35-false.txt line 24) and a floating point source is Java's
+     * narrowing, saturating to the INT (BIGINT) range before the width wraps it
+     * ({@code cast(3e10 as int)} is 2147483647, line 25). ANSI raises CAST_OVERFLOW out of range
+     * (out-t3-35-true.txt lines 25 and 26, the ANSI output has a one line header), so only an in range constant is
+     * folded and the backend keeps the call
+     * that raises otherwise.
+     *
+     * @return the folded target typed literal, or null when the value has to be computed by the backend
+     */
+    private static Expr foldConstantIntegralCast(CastExpr node, Type target, SparkSemantics semantics) {
+        Expr child = node.getChild(0);
+        if (!(child instanceof FunctionCallExpr)) {
+            return null;
+        }
+        FunctionCallExpr call = (FunctionCallExpr) child;
+        if (!FunctionSet.SPARK_CAST_INTEGRAL.equalsIgnoreCase(call.getFunctionName())
+                || call.getChildren().size() != 2) {
+            return null;
+        }
+        Long integral = constantIntegral(call.getChild(0));
+        if (integral != null) {
+            if (semantics.ansi() && !fitsIntegral(integral, target)) {
+                return null;
+            }
+            return new IntLiteral(wrapIntegral(integral, target), target).asFoldedConstant();
+        }
+        Double floating = constantFloating(call.getChild(0));
+        if (floating == null) {
+            return null;
+        }
+        double value = floating;
+        if (Double.isNaN(value) || Double.isInfinite(value)) {
+            return semantics.ansi() ? null : new IntLiteral(0L, target).asFoldedConstant();
+        }
+        if (semantics.ansi()) {
+            if (value < integralMin(target) || value > integralMax(target)) {
+                return null;
+            }
+            return new IntLiteral((long) value, target).asFoldedConstant();
+        }
+        long narrowed = target.isBigint() ? (long) value : (int) value;
+        return new IntLiteral(wrapIntegral(narrowed, target), target).asFoldedConstant();
+    }
+
+    /** The value of an integer constant, also through the BIGINT widening cast of the Spark cast source. */
+    private static Long constantIntegral(Expr expr) {
+        Long constant = constInt(expr);
+        if (constant != null) {
+            return constant;
+        }
+        if (expr instanceof CastExpr && expr.getChildren().size() == 1) {
+            Type source = expr.getChild(0).getType();
+            if (source != null && isIntegral(source)) {
+                return constantIntegral(expr.getChild(0));
+            }
+        }
+        return null;
+    }
+
+    /** The value of a floating point constant, also through an identity cast. */
+    private static Double constantFloating(Expr expr) {
+        if (expr instanceof FloatLiteral) {
+            return ((FloatLiteral) expr).getDoubleValue();
+        }
+        if (expr instanceof CastExpr && expr.getChildren().size() == 1) {
+            Type source = expr.getChild(0).getType();
+            if (source != null && source.isFloatingPointType()) {
+                return constantFloating(expr.getChild(0));
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The analysis time rewrite of a Spark {@code CAST(source AS DECIMAL(p, s))}: a numeric source runs
+     * {@code spark_cast_decimal(value, p, s, eval_mode)}, which applies Spark's conversion for the statement's
+     * mode. A value that does not fit the target is NULL in LEGACY and TRY and raises
+     * NUMERIC_VALUE_OUT_OF_RANGE in ANSI. Measured on Spark 3.5.2 and 4.2.0: {@code cast(123.45 as decimal(4,2))}
+     * is NULL with ansi=false (tools/spark-compat/diff/results/spark_LEGACY.jsonl line 147) and an out of range
+     * DECIMAL cast raises [NUMERIC_VALUE_OUT_OF_RANGE] with ansi=true
+     * (tools/spark-compat/diff/results/results_ansi.json and results_4.2_ansi.json line 696). The argument is the
+     * Spark cast input: BIGINT for an integral source, DOUBLE for a floating point source, and the source's own
+     * precision and scale widened to DECIMAL128 for a DECIMAL source (like spark_cast_integral). A string source
+     * keeps {@code spark_string_to_decimal}, whose behaviour is the same, and every other source (DATE, TIMESTAMP,
+     * BOOLEAN, NULL) keeps the native cast. A target with a precision above Spark's 38 digit maximum is a
+     * StarRocks DECIMAL256 target that Spark cannot spell, so it keeps the native cast as well.
+     *
+     * @return the replacement call, or null when the cast keeps its existing path
+     */
+    private static Expr decimalCastFunction(Expr source, Type target, Context ctx) {
+        ScalarType decimal = (ScalarType) target;
+        // Spark's DECIMAL stops at a precision of 38. A wider target is a StarRocks DECIMAL256 that Spark cannot
+        // spell, so it keeps the native cast (the same rule the DECIMAL256 arithmetic keeps).
+        if (decimal.getScalarPrecision() > 38) {
+            return null;
+        }
+        Type type = source.getType();
+        if (type == null || type.isStringType() || type.isNull()) {
+            return null;
+        }
+        Expr value;
+        if (isIntegral(type)) {
+            value = castTo(IntegerType.BIGINT, source, ctx);
+        } else if (type.isFloatingPointType()) {
+            value = castTo(FloatType.DOUBLE, source, ctx);
+        } else if (type.isDecimalV3() && !type.isDecimal256()) {
+            ScalarType sourceDecimal = (ScalarType) type;
+            value = castTo(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                    sourceDecimal.getScalarPrecision(), sourceDecimal.getScalarScale()), source, ctx);
+        } else {
+            return null;
+        }
+        FunctionCallExpr call = new FunctionCallExpr(FunctionSet.SPARK_CAST_DECIMAL, Lists.newArrayList(
+                value, new IntLiteral(decimal.getScalarPrecision(), IntegerType.INT),
+                new IntLiteral(decimal.getScalarScale(), IntegerType.INT), evalMode(ctx.semantics(), false)));
+        // the registered return type is a bare DECIMAL128; the concrete target is pinned, and the snapshot makes
+        // the call keep the Spark meaning in a view
+        call.setType(target);
+        call.setDialectContext(ctx.semantics());
+        call.setSparkPinnedReturnType(target);
+        ctx.analyze(call);
+        return call;
+    }
+
+    /**
+     * The analysis time rewrite of an explicit Spark {@code CAST(string AS ...)}: the source type is known here, so
+     * the conversion runs the Spark backend parser instead of the StarRocks cast. A numeric DECIMAL target is
+     * rewritten to {@code spark_cast_decimal} in both ANSI settings (see {@link #decimalCastFunction}); the integer
+     * targets are handled by the parse time marker; TRY_CAST and a non-string source keep the native cast for the
+     * other targets. The string casts of DECIMAL, DATE/TIMESTAMP, DOUBLE/FLOAT and BOOLEAN are the batch3 error
+     * variants.
+     *
+     * @return the replacement, or null when the cast is analyzed as before
+     */
+    public static Expr rewriteSparkCast(CastExpr node, Context ctx) {
+        if (node.isTryCast() || node.getTargetTypeDef() == null) {
+            return null;
+        }
+        Type target = node.getTargetTypeDef().getType();
+        if (target != null && target.isDecimalV3()) {
+            Expr converted = decimalCastFunction(node.getChild(0), target, ctx);
+            if (converted != null) {
+                return converted;
+            }
+        }
+        if (target != null && isIntegral(target)) {
+            // the parse time marker of an integral target is rewritten by the analyzer already, so a constant
+            // source reaches us as the spark_cast_integral call (batch3-T3)
+            Expr folded = foldConstantIntegralCast(node, target, ctx.semantics());
+            if (folded != null) {
+                return folded;
+            }
+            return null;
+        }
+        Type source = node.getChild(0).getType();
+        if (target == null || source == null || !source.isStringType() || target.isStringType()) {
+            return null;
+        }
+        Expr converted = SparkTypeCoercion.castTo(node.getChild(0), target, ctx.semantics().ansi());
+        if (!(converted instanceof FunctionCallExpr)) {
+            return null;
+        }
+        ctx.analyze(converted);
+        return converted;
     }
 
     /**
@@ -466,6 +688,9 @@ public final class SparkFunctionRewriter {
      * {@code date + NULL} and an interval for {@code date - NULL}; 3.5 treats it as an INT).
      */
     public static Expr rewriteArithmetic(ArithmeticExpr node, Context ctx) {
+        if (node.isDialectUnaryMinus()) {
+            return rewriteUnaryMinus(node, ctx);
+        }
         if (node.getChildren().size() != 2) {
             return null;
         }
@@ -473,26 +698,720 @@ public final class SparkFunctionRewriter {
         Expr right = node.getChild(1);
         Type lt = left.getType();
         Type rt = right.getType();
-        if (lt == null || rt == null || !(isDateOrTimestamp(lt) || isDateOrTimestamp(rt))) {
+        if (lt == null || rt == null) {
             return null;
         }
-        boolean v42 = ctx.semantics().isV42();
+        if (isDateOrTimestamp(lt) || isDateOrTimestamp(rt)) {
+            boolean v42 = ctx.semantics().isV42();
+            switch (node.getOp()) {
+                case ADD:
+                    return rewriteDateAdd(node, left, right, v42, ctx);
+                case SUBTRACT:
+                    return rewriteDateSubtract(node, left, right, v42, ctx);
+                case MULTIPLY:
+                case DIVIDE:
+                case MOD:
+                case INT_DIVIDE:
+                    if (lt.isNull() || rt.isNull()) {
+                        return null;
+                    }
+                    throw binaryOperatorMismatch(node, lt, rt);
+                default:
+                    return null;
+            }
+        }
+        return rewriteNumericArithmetic(node, left, right, ctx);
+    }
+
+    // -------------------------------------------------- numeric arithmetic (T3) -----------------------------------
+
+    private static boolean isIntegral(Type type) {
+        return type.isTinyint() || type.isSmallint() || type.isInt() || type.isBigint();
+    }
+
+    /** A numeric type Spark has: LARGEINT, DECIMAL256 and DECIMALV2 do not. */
+    private static boolean isSparkNumeric(Type type) {
+        if (type == null || !type.isValid() || type.isLargeint() || type.isDecimal256() || type.isDecimalV2()) {
+            return false;
+        }
+        return isIntegral(type) || type.isFloatingPointType() || type.isDecimalV3()
+                || type.isStringType() || type.isNull();
+    }
+
+    /**
+     * The Spark type of an integral operand: a bare integer literal is an INT in Spark (BIGINT when it does not
+     * fit), any other expression keeps its own type. A literal that already has a narrow type keeps it: it carries
+     * the type of a {@code CAST} or of a suffixed literal (a folded {@code cast(127 as tinyint)} is a TINYINT, so
+     * {@code cast(127 as tinyint) + cast(1 as tinyint)} has to stay a TINYINT sum, out-t3-35-false.txt line 7).
+     * A folded constant expression keeps its type as well: {@code cast(5 as bigint) + 1} is a BIGINT sum although
+     * the folded value fits an INT, because Spark types the CAST expression, not the literal it folds to.
+     */
+    private static Type sparkIntegralType(Expr expr) {
+        Type declared = expr.getType();
+        if (declared != null && (declared.isTinyint() || declared.isSmallint())) {
+            return declared;
+        }
+        if (isFoldedConstant(expr)) {
+            return declared;
+        }
+        Long constant = constInt(expr);
+        if (constant != null) {
+            return constant >= Integer.MIN_VALUE && constant <= Integer.MAX_VALUE
+                    ? IntegerType.INT : IntegerType.BIGINT;
+        }
+        return declared;
+    }
+
+    private static int integralWidth(Type type) {
+        if (type.isBigint()) {
+            return 4;
+        }
+        if (type.isInt()) {
+            return 3;
+        }
+        if (type.isSmallint()) {
+            return 2;
+        }
+        return 1;
+    }
+
+    private static Type widerIntegral(Type a, Type b) {
+        return integralWidth(a) >= integralWidth(b) ? a : b;
+    }
+
+    private static boolean fitsIntegral(long value, Type type) {
+        if (type.isTinyint()) {
+            return value >= Byte.MIN_VALUE && value <= Byte.MAX_VALUE;
+        }
+        if (type.isSmallint()) {
+            return value >= Short.MIN_VALUE && value <= Short.MAX_VALUE;
+        }
+        if (type.isInt()) {
+            return value >= Integer.MIN_VALUE && value <= Integer.MAX_VALUE;
+        }
+        return true;
+    }
+
+    /** The low bits of the value that the integral type keeps: Spark's non ANSI integer cast wraps. */
+    private static long wrapIntegral(long value, Type type) {
+        if (type.isTinyint()) {
+            return (byte) value;
+        }
+        if (type.isSmallint()) {
+            return (short) value;
+        }
+        if (type.isInt()) {
+            return (int) value;
+        }
+        return value;
+    }
+
+    private static long integralMin(Type type) {
+        if (type.isTinyint()) {
+            return Byte.MIN_VALUE;
+        }
+        if (type.isSmallint()) {
+            return Short.MIN_VALUE;
+        }
+        if (type.isInt()) {
+            return Integer.MIN_VALUE;
+        }
+        return Long.MIN_VALUE;
+    }
+
+    private static long integralMax(Type type) {
+        if (type.isTinyint()) {
+            return Byte.MAX_VALUE;
+        }
+        if (type.isSmallint()) {
+            return Short.MAX_VALUE;
+        }
+        if (type.isInt()) {
+            return Integer.MAX_VALUE;
+        }
+        return Long.MAX_VALUE;
+    }
+
+    /**
+     * The analysis time fold of a Spark {@code + - *} whose two operands are integer constants (batch3-T3), with the
+     * rule of {@code binary_integral_arithmetic} in the backend. LEGACY wraps, so {@code 2147483647 + 1} is the INT
+     * -2147483648 and {@code cast(127 as tinyint) + cast(1 as tinyint)} is the TINYINT -128
+     * (out-t3-35-false.txt lines 1 and 7), and the constant is computed with the same Java width. ANSI raises
+     * ARITHMETIC_OVERFLOW (out-t3-35-true.txt line 2, the ANSI output has a one line header), so an overflow keeps
+     * the spark_add call and the backend raises. TRY returns NULL for the same overflow in either mode
+     * ({@code try_add(2147483647, 1)} is NULL, fresh Spark 3.5.2/4.2.0 probe, /tmp/n9probe/out-n9b-*-ansi-*.txt
+     * line 2), so the fold is the typed NULL. The folded literal is the same constant Spark's own optimizer
+     * computes, so predicate constant-ization and range partition pruning still run.
+     */
+    private static Expr foldIntegralArithmetic(ArithmeticExpr.Operator op, long left, long right, Type result,
+                                               boolean ansi, boolean tryArithmetic, Context ctx) {
+        if (tryArithmetic) {
+            Long exact = exactIntegral(op, left, right);
+            if (exact == null || !fitsIntegral(exact, result)) {
+                return typedNull(result, ctx);
+            }
+            return new IntLiteral(exact, result).asFoldedConstant();
+        }
+        if (!ansi) {
+            long raw = op == ArithmeticExpr.Operator.ADD ? left + right
+                    : op == ArithmeticExpr.Operator.SUBTRACT ? left - right : left * right;
+            return new IntLiteral(wrapIntegral(raw, result), result).asFoldedConstant();
+        }
+        Long exact = exactIntegral(op, left, right);
+        return exact != null && fitsIntegral(exact, result)
+                ? new IntLiteral(exact, result).asFoldedConstant() : null;
+    }
+
+    /** The exact integral result, or null when it does not fit a long (only a BIGINT result can overflow there). */
+    private static Long exactIntegral(ArithmeticExpr.Operator op, long left, long right) {
+        try {
+            switch (op) {
+                case ADD:
+                    return Math.addExact(left, right);
+                case SUBTRACT:
+                    return Math.subtractExact(left, right);
+                case MULTIPLY:
+                    return Math.multiplyExact(left, right);
+                default:
+                    return null;
+            }
+        } catch (ArithmeticException overflow) {
+            return null;
+        }
+    }
+
+    /** An analyzed copy of the cast, or the argument itself when it already has the type. */
+    private static Expr castTo(Type type, Expr expr, Context ctx) {
+        Type source = expr.getType();
+        if (source != null && source.equals(type)) {
+            return expr;
+        }
+        Expr casted = cast(type, expr);
+        ctx.analyze(casted);
+        return casted;
+    }
+
+    /** A call whose arguments are analyzed already; it is analyzed here and returned as the replacement. */
+    private static FunctionCallExpr analyzedCall(String name, List<Expr> args, Context ctx) {
+        FunctionCallExpr call = fn(name, args);
+        ctx.analyze(call);
+        return call;
+    }
+
+    private static Expr rewriteNumericArithmetic(ArithmeticExpr node, Expr left, Expr right, Context ctx) {
+        Type lt = left.getType();
+        Type rt = right.getType();
+        if (!isSparkNumeric(lt) || !isSparkNumeric(rt)) {
+            return null;
+        }
         switch (node.getOp()) {
             case ADD:
-                return rewriteDateAdd(node, left, right, v42, ctx);
             case SUBTRACT:
-                return rewriteDateSubtract(node, left, right, v42, ctx);
             case MULTIPLY:
+                return rewriteAddSubtractMultiply(node, left, right, ctx);
             case DIVIDE:
-            case MOD:
+                return rewriteDivide(node, left, right, ctx);
             case INT_DIVIDE:
-                if (lt.isNull() || rt.isNull()) {
-                    return null;
-                }
-                throw binaryOperatorMismatch(node, lt, rt);
+                return rewriteIntDivide(node, left, right, ctx);
+            case MOD:
+                return rewriteRemainder(node, left, right, ctx);
             default:
                 return null;
         }
+    }
+
+    /**
+     * Spark's {@code + - *} of two integral operands keeps the wider operand type instead of widening to BIGINT
+     * ({@code typeof(2147483647 + 1)} is {@code int}). The literal typing is Spark's: a bare integer literal is an
+     * INT (a BIGINT when it does not fit). A DECIMAL operand next to another DECIMAL or an integral one keeps the
+     * native operator, wrapped by the ANSI/TRY check (contract section 4): Spark promotes the integral side to
+     * DECIMAL first (DecimalPrecision.nondecimalAndDecimal). A floating point or string operand next to a DECIMAL
+     * keeps the existing promotion path (Spark's nondecimalAndDecimal returns a DOUBLE).
+     */
+    private static Expr rewriteAddSubtractMultiply(ArithmeticExpr node, Expr left, Expr right, Context ctx) {
+        Type lt = left.getType();
+        Type rt = right.getType();
+        if (lt.isDecimalV3() || rt.isDecimalV3()) {
+            return rewriteDecimalArithmetic(node, left, right, ctx);
+        }
+        if (!isIntegral(lt) || !isIntegral(rt)) {
+            return null;
+        }
+        Type result = widerIntegral(sparkIntegralType(left), sparkIntegralType(right));
+        Long leftValue = constInt(left);
+        Long rightValue = constInt(right);
+        if (leftValue != null && rightValue != null) {
+            Expr folded = foldIntegralArithmetic(node.getOp(), leftValue, rightValue, result,
+                    ctx.semantics().ansi(), node.isDialectTryArithmetic(), ctx);
+            if (folded != null) {
+                return folded;
+            }
+        }
+        String name;
+        switch (node.getOp()) {
+            case ADD:
+                name = FunctionSet.SPARK_ADD;
+                break;
+            case SUBTRACT:
+                name = FunctionSet.SPARK_SUBTRACT;
+                break;
+            default:
+                name = FunctionSet.SPARK_MULTIPLY;
+                break;
+        }
+        Expr lhs = castTo(result, left, ctx);
+        Expr rhs = castTo(result, right, ctx);
+        return analyzedCall(name, Lists.newArrayList(lhs, rhs, arithmeticEvalMode(node, ctx)), ctx);
+    }
+
+    /**
+     * Spark's {@code /}: a DOUBLE division for every non-DECIMAL operand, so the operands are converted with the
+     * Spark string cast; a DECIMAL divided by a DECIMAL or an integral operand keeps the native DECIMAL division,
+     * wrapped by the ANSI/TRY check (contract section 4). A floating point operand next to a DECIMAL makes the
+     * division a DOUBLE division in Spark as well, so it keeps the spark_divide path.
+     */
+    private static Expr rewriteDivide(ArithmeticExpr node, Expr left, Expr right, Context ctx) {
+        Type lt = left.getType();
+        Type rt = right.getType();
+        if ((lt.isDecimalV3() || rt.isDecimalV3()) && !lt.isDecimal256() && !rt.isDecimal256()
+                && decimalOperandType(left) != null && decimalOperandType(right) != null) {
+            return rewriteDecimalArithmetic(node, left, right, ctx);
+        }
+        if (lt.isNull() && rt.isNull()) {
+            return null;
+        }
+        Expr lhs = toDouble(left, ctx);
+        Expr rhs = toDouble(right, ctx);
+        return analyzedCall(FunctionSet.SPARK_DIVIDE,
+                Lists.newArrayList(lhs, rhs, arithmeticEvalMode(node, ctx)), ctx);
+    }
+
+    private static Expr toDouble(Expr expr, Context ctx) {
+        Expr converted = SparkTypeCoercion.castTo(expr, FloatType.DOUBLE, ctx.semantics().ansi());
+        if (converted != expr) {
+            ctx.analyze(converted);
+        }
+        return converted;
+    }
+
+    /**
+     * Spark's {@code div}: the integral operands are cast to BIGINT and the result is BIGINT (IntegralDivide's
+     * input type is LongType). The casts are the explicit Spark conversion of the batch 2 coercion, so a view
+     * keeps them (SparkTypeCoercion.castTo; the native arithmetic widening uses the implicit cast of the
+     * StarRocks rule instead). A DECIMAL or floating point operand keeps the native operator.
+     */
+    private static Expr rewriteIntDivide(ArithmeticExpr node, Expr left, Expr right, Context ctx) {
+        if (!isIntegral(left.getType()) || !isIntegral(right.getType())) {
+            return null;
+        }
+        Expr lhs = SparkTypeCoercion.castTo(left, IntegerType.BIGINT, ctx.semantics().ansi());
+        Expr rhs = SparkTypeCoercion.castTo(right, IntegerType.BIGINT, ctx.semantics().ansi());
+        if (lhs != left) {
+            ctx.analyze(lhs);
+        }
+        if (rhs != right) {
+            ctx.analyze(rhs);
+        }
+        return analyzedCall(FunctionSet.SPARK_INT_DIVIDE,
+                Lists.newArrayList(lhs, rhs, arithmeticEvalMode(node, ctx)), ctx);
+    }
+
+    /**
+     * Spark's {@code %}: the integral operands keep the wider integral type, a string operand follows the Spark
+     * promotion (BIGINT next to an integral in ANSI, DOUBLE in LEGACY), a floating point operand makes the result
+     * FLOAT or DOUBLE, and two DECIMAL operands (or a DECIMAL next to an integral one) run through the backend's
+     * Spark remainder at DECIMAL128 (contract section 4).
+     */
+    private static Expr rewriteRemainder(ArithmeticExpr node, Expr left, Expr right, Context ctx) {
+        Type lt = left.getType();
+        Type rt = right.getType();
+        if (lt.isDecimalV3() || rt.isDecimalV3()) {
+            return rewriteDecimalRemainder(node, left, right, ctx);
+        }
+        if (lt.isNull() && rt.isNull()) {
+            return null;
+        }
+        Expr lhs;
+        Expr rhs;
+        if (isIntegral(lt) && isIntegral(rt)) {
+            Type result = widerIntegral(sparkIntegralType(left), sparkIntegralType(right));
+            lhs = castTo(result, left, ctx);
+            rhs = castTo(result, right, ctx);
+        } else if (lt.isStringType() || rt.isStringType()) {
+            // Spark's operand promotion for a string: ANSI promotes a string with an integral to BIGINT
+            // (AnsiStringPromotionTypeCoercion.findWiderTypeForString) where LEGACY uses DOUBLE
+            // (StringPromotionTypeCoercion). A string paired with a type that has no numeric promotion (a
+            // string, a BOOLEAN or a NULL in ANSI) leaves the operator to the analyzer, which raises the
+            // Spark data type error; casting both to DOUBLE here would silently accept it.
+            Optional<Type> promoted = SparkTypeCoercion.arithmetic(lt, rt, ctx.semantics().ansi());
+            if (promoted.isEmpty()) {
+                return null;
+            }
+            Type result = promoted.get();
+            lhs = SparkTypeCoercion.castTo(left, result, ctx.semantics().ansi());
+            rhs = SparkTypeCoercion.castTo(right, result, ctx.semantics().ansi());
+            if (lhs != left) {
+                ctx.analyze(lhs);
+            }
+            if (rhs != right) {
+                ctx.analyze(rhs);
+            }
+        } else {
+            Type result = lt.isDouble() || rt.isDouble() ? FloatType.DOUBLE : FloatType.FLOAT;
+            lhs = SparkTypeCoercion.castTo(left, result, ctx.semantics().ansi());
+            rhs = SparkTypeCoercion.castTo(right, result, ctx.semantics().ansi());
+            if (lhs != left) {
+                ctx.analyze(lhs);
+            }
+            if (rhs != right) {
+                ctx.analyze(rhs);
+            }
+        }
+        return analyzedCall(FunctionSet.SPARK_REMAINDER,
+                Lists.newArrayList(lhs, rhs, arithmeticEvalMode(node, ctx)), ctx);
+    }
+
+    private static IntLiteral arithmeticEvalMode(ArithmeticExpr node, Context ctx) {
+        return evalMode(ctx.semantics(), node.isDialectTryArithmetic());
+    }
+
+    /**
+     * The DECIMAL {@code + - * /} of Spark, with Spark's result type ({@link #decimalArithmeticResult}). An integral
+     * operand is promoted to DECIMAL first, with Spark's operand type (DecimalPrecision.nondecimalAndDecimal: the
+     * literal's own digits, otherwise DecimalType.forType), so {@code decimal(38,0) + 1} is a DECIMAL add of
+     * decimal(38,0) and decimal(1,0). A floating point, string or NULL operand has no DECIMAL promotion: the caller
+     * keeps its existing path.
+     *
+     * <p>There are two shapes:
+     * <ul>
+     *   <li>{@code + - *} whose exact result fits 38 digits (no precision adjustment): the native operator stays,
+     *   wrapped in spark_decimal_check so the backend can tell an overflow from a NULL input (contract section 4).
+     *   The check is wrapped in every mode, LEGACY included: Spark's non ANSI arithmetic also returns NULL on an
+     *   overflow, and the StarRocks native operator does not. ({@code decimal(38,0) + 1}, measured NULL in
+     *   Spark 3.5.2/4.2.0 with ansi=false, tools/spark-compat/diff/results/spark_LEGACY.jsonl line 146, has an
+     *   exact result of 39 digits and takes the second shape.)</li>
+     *   <li>{@code /}, and {@code + - *} whose exact result needs more than 38 digits: the backend computes the
+     *   exact value in 256 bits and rounds it HALF_UP to the adjusted result scale
+     *   (spark_decimal_add/subtract/multiply/divide). The native operator cannot do this: it works at the
+     *   unadjusted scale in 128 bits, so {@code decimal(38,10) * decimal(38,10)} overflowed for any value above
+     *   1e18, and the native division keeps fewer fractional digits than Spark
+     *   ({@code decimal(10,2) / decimal(10,2)} is a decimal(23,13) in Spark, 0.3333333333333, where the native
+     *   quotient has 8 digits).</li>
+     * </ul>
+     * The mode is the statement's (LEGACY 0, ANSI 1, TRY 2), so only ANSI raises.
+     */
+    private static Expr rewriteDecimalArithmetic(ArithmeticExpr node, Expr left, Expr right, Context ctx) {
+        Type leftRaw = left.getType();
+        Type rightRaw = right.getType();
+        if ((leftRaw.isDecimalV3() && leftRaw.isDecimal256())
+                || (rightRaw.isDecimalV3() && rightRaw.isDecimal256())) {
+            return null;
+        }
+        ScalarType leftType = decimalOperandType(left);
+        ScalarType rightType = decimalOperandType(right);
+        if (leftType == null || rightType == null) {
+            return null;
+        }
+        ScalarType resultType = decimalArithmeticResult(node.getOp(), leftType, rightType);
+        if (resultType == null) {
+            return null;
+        }
+        if (node.getOp() == ArithmeticExpr.Operator.DIVIDE
+                || decimalArithmeticNeedsAdjustment(node.getOp(), leftType, rightType)) {
+            return sparkDecimalFunction(node, left, right, leftType, rightType, resultType, ctx);
+        }
+        Expr leftNative = castTo(decimal128(leftType), ctx.copyOf(left), ctx);
+        Expr rightNative = castTo(decimal128(rightType), ctx.copyOf(right), ctx);
+        ArithmeticExpr nativeOp = new ArithmeticExpr(node.getOp(), leftNative, rightNative);
+        ctx.analyze(nativeOp);
+        Expr value = castTo(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                resultType.getScalarPrecision(), resultType.getScalarScale()), nativeOp, ctx);
+        Expr leftCheck = ctx.copyOf(leftNative);
+        Expr rightCheck = ctx.copyOf(rightNative);
+        FunctionCallExpr call = fn(FunctionSet.SPARK_DECIMAL_CHECK, Lists.newArrayList(value, leftCheck, rightCheck,
+                arithmeticEvalMode(node, ctx)));
+        // The check returns the DECIMAL128(p_res, s_res) of the wrapped arithmetic result (the analyzer branch
+        // sets it from the first argument); the native Spark node type is the narrower DECIMAL32/64, so cast the
+        // call back outside to keep the statement type.
+        ctx.analyze(call);
+        return castTo(resultType, call, ctx);
+    }
+
+    /**
+     * {@code spark_decimal_<op>(left, right, eval_mode)}: each operand keeps its own precision and scale, widened
+     * to DECIMAL128 so the signature has no wildcard decimal, and the Spark result type is pinned as the return
+     * type (the registered one is a bare DECIMAL128), which is where the backend reads the result precision and
+     * scale from.
+     */
+    private static Expr sparkDecimalFunction(ArithmeticExpr node, Expr left, Expr right, ScalarType leftType,
+                                             ScalarType rightType, ScalarType resultType, Context ctx) {
+        String name;
+        switch (node.getOp()) {
+            case ADD:
+                name = FunctionSet.SPARK_DECIMAL_ADD;
+                break;
+            case SUBTRACT:
+                name = FunctionSet.SPARK_DECIMAL_SUBTRACT;
+                break;
+            case MULTIPLY:
+                name = FunctionSet.SPARK_DECIMAL_MULTIPLY;
+                break;
+            default:
+                name = FunctionSet.SPARK_DECIMAL_DIVIDE;
+                break;
+        }
+        Expr lhs = castTo(decimal128(leftType), left, ctx);
+        Expr rhs = castTo(decimal128(rightType), right, ctx);
+        FunctionCallExpr call = new FunctionCallExpr(name,
+                Lists.newArrayList(lhs, rhs, arithmeticEvalMode(node, ctx)));
+        call.setType(resultType);
+        call.setDialectContext(ctx.semantics());
+        call.setSparkPinnedReturnType(resultType);
+        ctx.analyze(call);
+        return call;
+    }
+
+    /**
+     * The DECIMAL {@code %} of Spark: each operand keeps its own precision and scale, widened to DECIMAL128 so the
+     * signature has no wildcard decimal; the backend computes the Remainder result
+     * (scale max(s1, s2), precision min(p1 - s1, p2 - s2) + scale).
+     */
+    private static Expr rewriteDecimalRemainder(ArithmeticExpr node, Expr left, Expr right, Context ctx) {
+        Type lt = left.getType();
+        Type rt = right.getType();
+        if ((lt.isDecimalV3() && lt.isDecimal256()) || (rt.isDecimalV3() && rt.isDecimal256())) {
+            return null;
+        }
+        ScalarType leftType = decimalOperandType(left);
+        ScalarType rightType = decimalOperandType(right);
+        if (leftType == null || rightType == null) {
+            return null;
+        }
+        Expr lhs = castTo(decimal128(leftType), left, ctx);
+        Expr rhs = castTo(decimal128(rightType), right, ctx);
+        return analyzedCall(FunctionSet.SPARK_REMAINDER,
+                Lists.newArrayList(lhs, rhs, arithmeticEvalMode(node, ctx)), ctx);
+    }
+
+    private static ScalarType decimalOperandType(Expr expr) {
+        Type type = expr.getType();
+        if (type.isDecimalV3()) {
+            ScalarType scalar = (ScalarType) type;
+            return TypeFactory.createDecimalV3NarrowestType(scalar.getScalarPrecision(), scalar.getScalarScale());
+        }
+        if (isIntegral(type)) {
+            Long constant = isFoldedConstant(expr) ? null : constInt(expr);
+            if (constant != null) {
+                int digits = BigInteger.valueOf(constant).abs().toString().length();
+                return TypeFactory.createDecimalV3NarrowestType(Math.max(digits, 1), 0);
+            }
+            if (type.isTinyint()) {
+                return TypeFactory.createDecimalV3NarrowestType(3, 0);
+            }
+            if (type.isSmallint()) {
+                return TypeFactory.createDecimalV3NarrowestType(5, 0);
+            }
+            if (type.isInt()) {
+                return TypeFactory.createDecimalV3NarrowestType(10, 0);
+            }
+            return TypeFactory.createDecimalV3NarrowestType(20, 0);
+        }
+        return null;
+    }
+
+    private static ScalarType decimal128(ScalarType type) {
+        return TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                type.getScalarPrecision(), type.getScalarScale());
+    }
+
+    /** Spark's {@code DecimalType.MAX_PRECISION}. */
+    private static final int SPARK_MAX_DECIMAL_PRECISION = 38;
+
+    /** Spark's {@code DecimalType.MINIMUM_ADJUSTED_SCALE}. */
+    private static final int SPARK_MINIMUM_ADJUSTED_SCALE = 6;
+
+    /**
+     * The precision and scale of the exact result of a DECIMAL {@code + - * /}, before the bound of 38 digits
+     * (Add/Subtract/Multiply/Divide.resultDecimalType in arithmetic.scala, the same formulas in Spark 3.5.2 and
+     * 4.2.0): ADD/SUBTRACT take the wider scale and the wider integer width plus one digit, MULTIPLY adds the
+     * scales and the precisions plus one, DIVIDE is the SQL rule with at least 6 fractional digits.
+     *
+     * @return {precision, scale}, or null for another operator
+     */
+    private static int[] decimalArithmeticExact(ArithmeticExpr.Operator op, ScalarType left, ScalarType right) {
+        int integer1 = left.getScalarPrecision() - left.getScalarScale();
+        int integer2 = right.getScalarPrecision() - right.getScalarScale();
+        int scale1 = left.getScalarScale();
+        int scale2 = right.getScalarScale();
+        int precision;
+        int scale;
+        switch (op) {
+            case ADD:
+            case SUBTRACT:
+                scale = Math.max(scale1, scale2);
+                precision = Math.max(integer1, integer2) + scale + 1;
+                break;
+            case MULTIPLY:
+                scale = scale1 + scale2;
+                precision = left.getScalarPrecision() + right.getScalarPrecision() + 1;
+                break;
+            case DIVIDE:
+                scale = Math.max(SPARK_MINIMUM_ADJUSTED_SCALE, scale1 + right.getScalarPrecision() + 1);
+                precision = integer1 + scale2 + scale;
+                break;
+            default:
+                return null;
+        }
+        return new int[] {precision, scale};
+    }
+
+    /** Whether the exact result needs more than 38 digits, so that Spark gives up fractional digits. */
+    private static boolean decimalArithmeticNeedsAdjustment(ArithmeticExpr.Operator op, ScalarType left,
+                                                            ScalarType right) {
+        int[] exact = decimalArithmeticExact(op, left, right);
+        return exact != null && exact[0] > SPARK_MAX_DECIMAL_PRECISION;
+    }
+
+    /**
+     * The Spark result type of a DECIMAL {@code + - * /}: the exact type of {@link #decimalArithmeticExact},
+     * bounded by {@code DecimalType.adjustPrecisionScale}. The Spark default
+     * ({@code spark.sql.decimalOperations.allowPrecisionLoss=true} in 3.5.2 and 4.2.0) keeps the integer digits
+     * when the exact precision is above 38 and gives up fractional digits, down to 6 of them (or the exact scale
+     * when that is smaller):
+     * <pre>
+     *   intDigits = precision - scale
+     *   scale     = max(38 - intDigits, min(scale, 6))
+     *   precision = 38
+     * </pre>
+     * {@code decimal(38,10) / decimal(38,10)}, {@code decimal(38,10) * decimal(38,10)} and
+     * {@code decimal(38,2) + decimal(38,20)} are all decimal(38,6) (measured with typeof on Spark 3.5.2 and
+     * 4.2.0). Cutting only the precision, as this method did before, left a scale of 38, 20 and 20: a type with
+     * no room for the integer digits, so nearly every value overflowed it.
+     */
+    private static ScalarType decimalArithmeticResult(ArithmeticExpr.Operator op, ScalarType left,
+                                                      ScalarType right) {
+        int[] exact = decimalArithmeticExact(op, left, right);
+        if (exact == null) {
+            return null;
+        }
+        int precision = exact[0];
+        int scale = exact[1];
+        if (precision > SPARK_MAX_DECIMAL_PRECISION) {
+            int integerDigits = precision - scale;
+            int minimumScale = Math.min(scale, SPARK_MINIMUM_ADJUSTED_SCALE);
+            scale = Math.max(SPARK_MAX_DECIMAL_PRECISION - integerDigits, minimumScale);
+            precision = SPARK_MAX_DECIMAL_PRECISION;
+        }
+        return TypeFactory.createDecimalV3NarrowestType(precision, scale);
+    }
+
+    /**
+     * Spark's unary minus on an integral operand keeps its type; the parser writes it as {@code (-1) * x}. A DATE
+     * or a TIMESTAMP operand is rejected like Spark's {@code UnaryMinus} input types do (arithmetic.scala:46-53).
+     * A constant operand folds with the same rule as the backend ({@code unary_integral_arithmetic}):
+     * {@code -(-2147483648)} is the INT -2147483648 in LEGACY mode (out-t3-35-false.txt line 5) and keeps the
+     * spark_negate call that raises ARITHMETIC_OVERFLOW in ANSI mode (out-t3-35-true.txt line 6).
+     */
+    private static Expr rewriteUnaryMinus(ArithmeticExpr node, Context ctx) {
+        if (node.getChildren().size() != 2) {
+            return null;
+        }
+        Expr operand = node.getChild(1);
+        if (isDateOrTimestamp(operand.getType())) {
+            // Spark's UnaryMinus takes a numeric or an interval operand (arithmetic.scala:46-53), so negating a
+            // DATE or a TIMESTAMP fails the analysis; the StarRocks (-1) * date would silently compute a number.
+            // Measured on Spark 3.5.2 and 4.2.0: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve
+            // "(- DATE '2026-01-01')" due to data type mismatch: Parameter 1 / The first parameter requires the
+            // ("NUMERIC" or "INTERVAL DAY TO SECOND" or "INTERVAL YEAR TO MONTH" or "INTERVAL") type.
+            throw parameterMismatch(node, 1,
+                    "(\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\" or \"INTERVAL\")",
+                    operand, operand.getType(), ctx.semantics().isV42());
+        }
+        if (!isIntegral(operand.getType())) {
+            return null;
+        }
+        Long value = constInt(operand);
+        Type result = value == null ? sparkIntegralType(operand) : negateType(operand, value);
+        if (value != null) {
+            Expr folded = foldUnaryIntegral(value, result, false, ctx.semantics().ansi());
+            if (folded != null) {
+                return folded;
+            }
+        }
+        Expr arg = castTo(result, operand, ctx);
+        return analyzedCall(FunctionSet.SPARK_NEGATE,
+                Lists.newArrayList(arg, evalMode(ctx.semantics(), false)), ctx);
+    }
+
+    /**
+     * The type of {@code -x} for a constant operand. Spark's parser folds the minus sign into an integer literal
+     * token and types the signed token by its value, so {@code -2147483648} is an INT although the token alone
+     * (2147483648) is a BIGINT: measured on 3.5.2 and 4.2.0, {@code typeof(-2147483648)} is int and
+     * out-t3-35-false.txt rows 2, 5 and 6 are INT rows. Only that narrowing happens here: a constant whose negation
+     * stays outside the INT range keeps its BIGINT type, and a nested negation keeps the type of the already typed
+     * child. A suffixed literal whose value fits the INT range ({@code -5L}) is typed by its value as well, so it
+     * is an INT, not Spark's BIGINT (the literal does not keep the suffix, recorded as a separate gap). A folded
+     * constant expression is not a literal token: {@code -cast(5 as bigint)} keeps the BIGINT of its operand.
+     */
+    private static Type negateType(Expr operand, long value) {
+        Type type = sparkIntegralType(operand);
+        if (type.isBigint() && operand instanceof IntLiteral && !isFoldedConstant(operand)
+                && operand.getType() != null && operand.getType().isBigint()
+                && fitsIntegral(-value, IntegerType.INT)) {
+            return IntegerType.INT;
+        }
+        return type;
+    }
+
+    /**
+     * The analysis time fold of a Spark {@code -x} or {@code abs(x)} of an integer constant, with the rule of the
+     * backend ({@code unary_integral_arithmetic}): LEGACY wraps the result into the result type, ANSI raises
+     * ARITHMETIC_OVERFLOW when it does not fit (the minimum value of the type is the only overflow of both), in
+     * which case the call is kept so the backend raises. Measured on Spark 3.5.2 and 4.2.0:
+     * {@code -(-2147483648)} and {@code abs(-2147483648)} are the INT -2147483648 in LEGACY mode
+     * (out-t3-35-false.txt lines 5 and 6) and raise ARITHMETIC_OVERFLOW in ANSI mode (out-t3-35-true.txt lines
+     * 6 and 7).
+     *
+     * @return the folded literal, or null when the backend has to compute (or raise on) the value
+     */
+    private static Expr foldUnaryIntegral(long value, Type result, boolean abs, boolean ansi) {
+        if (ansi) {
+            return value == integralMin(result)
+                    ? null : new IntLiteral(abs ? Math.abs(value) : -value, result).asFoldedConstant();
+        }
+        long exact = abs ? Math.abs(value) : -value;
+        return new IntLiteral(wrapIntegral(exact, result), result).asFoldedConstant();
+    }
+
+    /**
+     * The fold of a {@code spark_abs}/{@code spark_negate} call whose argument is an integer constant, for the
+     * analysis-time hook in {@code ExpressionAnalyzer}: the call cannot be replaced by a literal by renaming it in
+     * place. The result type is the type of the analyzed argument, so the fold matches what the backend would
+     * return.
+     */
+    public static Expr foldConstantUnaryFunction(FunctionCallExpr node) {
+        String name = node.getFunctionName() == null ? "" : node.getFunctionName().toLowerCase(Locale.ROOT);
+        boolean abs;
+        if (FunctionSet.SPARK_ABS.equals(name)) {
+            abs = true;
+        } else if (FunctionSet.SPARK_NEGATE.equals(name)) {
+            abs = false;
+        } else {
+            return null;
+        }
+        if (node.getChildren().size() != 2) {
+            return null;
+        }
+        Long mode = constantIntegral(node.getChild(1));
+        if (mode == null || mode == SparkEvalMode.TRY.code()) {
+            return null;
+        }
+        Type result = node.getChild(0).getType();
+        Long value = constantIntegral(node.getChild(0));
+        if (value == null || result == null || !isIntegral(result)) {
+            return null;
+        }
+        return foldUnaryIntegral(value, result, abs, mode == SparkEvalMode.ANSI.code());
     }
 
     private static boolean isDateOrTimestamp(Type type) {
@@ -709,6 +1628,110 @@ public final class SparkFunctionRewriter {
         return rendered;
     }
 
+    /**
+     * The STRING form of a Spark LIKE/RLIKE operand. Spark's {@code StringRegexExpression} extends
+     * {@code ImplicitCastInputTypes} with {@code Seq(StringType, StringType)}, so a non string operand is
+     * implicitly cast to STRING: {@code 'abc' like 1} compares {@code 'abc'} with {@code '1'} and is false
+     * (measured ansi_an_74, tools/spark-compat/diff/results/spark_LEGACY_ansi.jsonl line 131) where StarRocks
+     * rejects the integer operand. A BOOLEAN/DOUBLE/FLOAT is rendered by the Spark backend functions (Spark's
+     * CAST to STRING), everything else by the Spark coercion.
+     */
+    public static Expr likeOperand(Expr operand, Context ctx) {
+        if (operand.getType() == null || operand.getType().isStringType() || operand.getType().isNull()) {
+            return operand;
+        }
+        if (sparkToStringFunction(operand.getType()) != null) {
+            return sparkString(operand, ctx);
+        }
+        Expr converted = SparkTypeCoercion.castTo(operand, VarcharType.VARCHAR, ctx.semantics().ansi());
+        if (converted != operand) {
+            ctx.analyze(converted);
+        }
+        return converted;
+    }
+
+    /**
+     * The lazy form of a Spark IN predicate whose list contains a conversion that can raise in ANSI mode.
+     * Spark's {@code In.eval} evaluates the value once, then walks the list and returns true at the first match
+     * (Spark 3.5.2 predicates.scala:488-508), so the items after the match are never evaluated: measured
+     * {@code 1 in ('1','a')} is true with ANSI on even though the STRING to BIGINT cast of {@code 'a'} raises
+     * (tools/spark-compat/diff/results/spark_LEGACY_ansi.jsonl line 76). A StarRocks InPredicate evaluates every
+     * child, so the predicate becomes
+     * <pre>CASE WHEN value IS NULL THEN NULL ELSE (value = item1 OR value = item2 ...) END</pre>
+     * (the OR chain negated for NOT IN): the backend AND/OR stops at the first TRUE operand (T4,
+     * compound_predicate.cpp) and keeps Spark's NULL result when no item matches but one of them is NULL.
+     *
+     * <p>Only an ANSI statement whose list holds a raising conversion needs the rewrite; the plain predicate
+     * already matches Spark otherwise. A nondeterministic value is left alone because the form repeats it, while
+     * Spark evaluates it once.
+     */
+    public static Expr rewriteInPredicate(InPredicate node, Context ctx) {
+        if (!ctx.semantics().ansi() || node.getChildren().size() < 2) {
+            return null;
+        }
+        Expr value = node.getChild(0);
+        List<Expr> subqueries = Lists.newArrayList();
+        node.collect(expr -> expr instanceof Subquery, subqueries);
+        if (!subqueries.isEmpty() || hasNondeterministicFunction(value)) {
+            return null;
+        }
+        boolean raises = false;
+        for (int i = 1; i < node.getChildren().size() && !raises; i++) {
+            raises = SparkRaisingFunctions.containsRaisingFunction(node.getChild(i));
+        }
+        if (!raises) {
+            return null;
+        }
+        SparkSemantics semantics = ctx.semantics();
+        List<Expr> disjuncts = new ArrayList<>(node.getChildren().size() - 1);
+        for (int i = 1; i < node.getChildren().size(); i++) {
+            BinaryPredicate equal = cmp(BinaryType.EQ, ctx.copyOf(value), ctx.copyOf(node.getChild(i)));
+            equal.setDialectContext(semantics);
+            ctx.analyze(equal);
+            disjuncts.add(equal);
+        }
+        // The comparisons are combined into a balanced OR tree, not a left deep chain: the operands keep their
+        // order, so the evaluation is still left to right and stops at the first match like Spark's In.eval,
+        // while the tree is only log2(n) deep. Every pass that walks the expression recursively (the lowering,
+        // the optimizer rules, hashing a subtree) then costs n log n at most over the whole tree instead of the
+        // n * n of a chain as deep as the list is long, and a long list cannot exhaust the stack.
+        while (disjuncts.size() > 1) {
+            List<Expr> pairs = new ArrayList<>((disjuncts.size() + 1) / 2);
+            for (int i = 0; i + 1 < disjuncts.size(); i += 2) {
+                CompoundPredicate disjunction = or(disjuncts.get(i), disjuncts.get(i + 1));
+                disjunction.setDialectContext(semantics);
+                ctx.analyze(disjunction);
+                pairs.add(disjunction);
+            }
+            if (disjuncts.size() % 2 == 1) {
+                pairs.add(disjuncts.get(disjuncts.size() - 1));
+            }
+            disjuncts = pairs;
+        }
+        Expr chain = disjuncts.get(0);
+        if (node.isNotIn()) {
+            CompoundPredicate negation = not(chain);
+            negation.setDialectContext(semantics);
+            ctx.analyze(negation);
+            chain = negation;
+        }
+        IsNullPredicate valueIsNull = isNull(ctx.copyOf(value));
+        ctx.analyze(valueIsNull);
+        CaseExpr rewritten = new CaseExpr(null, Lists.newArrayList(new CaseWhenClause(valueIsNull,
+                typedNull(BooleanType.BOOLEAN, ctx))), chain, node.getPos());
+        rewritten.setDialectContext(semantics);
+        ctx.analyze(rewritten);
+        return rewritten;
+    }
+
+    /** Whether the expression contains a function whose value differs between two evaluations. */
+    private static boolean hasNondeterministicFunction(Expr expression) {
+        List<Expr> calls = Lists.newArrayList();
+        expression.collect(expr -> expr instanceof FunctionCallExpr
+                && ((FunctionCallExpr) expr).isNondeterministicBuiltinFnName(), calls);
+        return !calls.isEmpty();
+    }
+
     /** Replaces the name and the arguments of the call; the call stays the same node. */
     private static boolean replace(FunctionCallExpr node, String name, List<Expr> args) {
         // a null db keeps the name one part, so the analyzed expression renders as if(...) and not as ``.if(...)`:
@@ -734,7 +1757,10 @@ public final class SparkFunctionRewriter {
             if (legacy) {
                 return replace(node, "ifnull", Lists.newArrayList(args.get(0), lit(-1)));
             }
-            throw new SemanticException("size() needs an array or a map, got NULL");
+            // ANSI mode turns legacy.sizeOfNull off, so size(NULL) is NULL (measured ansi_an_54 and ansi_err_35:
+            // struct<size(NULL):int> with a NULL row in tools/spark-compat/diff/results/spark_LEGACY_ansi.jsonl
+            // lines 111 and 166). The typed NULL keeps the statement type INT.
+            return replace(node, FunctionSet.COALESCE, Lists.newArrayList(typedNull(IntegerType.INT, ctx)));
         }
         if (!type.isArrayType() && !type.isMapType()) {
             throw new SemanticException("size() needs an array or a map, got %s", type.toSql());
@@ -894,10 +1920,12 @@ public final class SparkFunctionRewriter {
         if (plan == null) {
             return false;
         }
-        // each argument appears exactly once: a non-deterministic argument is drawn once per row
+        // each argument appears exactly once: a non-deterministic argument is drawn once per row. The eval mode is
+        // the trailing constant of the batch3 signature (contract section 2).
         Expr dividend = pmodOperand(args.get(0), plan.left, plan, ctx);
         Expr divisor = pmodOperand(args.get(1), plan.right, plan, ctx);
-        return replace(node, FunctionSet.SPARK_PMOD, Lists.newArrayList(dividend, divisor));
+        return replace(node, FunctionSet.SPARK_PMOD,
+                Lists.newArrayList(dividend, divisor, evalMode(ctx.semantics(), false)));
     }
 
     /**
@@ -915,19 +1943,26 @@ public final class SparkFunctionRewriter {
         if (args.size() != 3) {
             return false;
         }
-        List<Expr> rewritten = new ArrayList<>(args);
-        boolean changed = false;
-        for (int i = 1; i <= 2; i++) {
-            Expr radix = args.get(i);
-            Expr cast = SparkTypeCoercion.castTo(radix, IntegerType.TINYINT, ctx.semantics().ansi());
-            if (cast != radix) {
-                ctx.analyze(cast);
-                rewritten.set(i, cast);
-                changed = true;
-            }
+        // contract section 1: spark_conv(value, from_base, to_base, eval_mode). Spark's Conv input type is
+        // (STRING, INT, INT): the number is cast to a string, and each radix is cast to TINYINT (the StarRocks
+        // overload takes a TINYINT; a value outside it becomes NULL, which is Spark's 2..36 check as well).
+        Expr number = args.get(0);
+        if (!number.getType().isStringType()) {
+            number = cast(VarcharType.VARCHAR, number);
+            ctx.analyze(number);
         }
-        // without a conversion the call keeps its name, so the next visit does not rewrite it again
-        return changed && replace(node, "conv", rewritten);
+        Expr from = convRadix(args.get(1), ctx);
+        Expr to = convRadix(args.get(2), ctx);
+        return replace(node, FunctionSet.SPARK_CONV,
+                Lists.newArrayList(number, from, to, evalMode(ctx.semantics(), false)));
+    }
+
+    private static Expr convRadix(Expr radix, Context ctx) {
+        Expr casted = SparkTypeCoercion.castTo(radix, IntegerType.TINYINT, ctx.semantics().ansi());
+        if (casted != radix) {
+            ctx.analyze(casted);
+        }
+        return casted;
     }
 
     /** The Spark operand types of a pmod call: the common numeric type, or the two promoted DECIMAL types. */
@@ -1014,7 +2049,10 @@ public final class SparkFunctionRewriter {
     /**
      * The DECIMAL type Spark gives an argument next to a DECIMAL argument (DecimalPrecision): a DECIMAL keeps
      * its type, an integer literal becomes the decimal with the digits of its value (literalPickMinimumPrecision,
-     * the default) and an integral expression becomes the decimal of its type.
+     * the default) and an integral expression becomes the decimal of its type. A folded constant is an expression
+     * that only looks like a literal: Spark analyzed {@code cast(2 as tinyint)} as a TINYINT expression, so it is
+     * decimal(3, 0), not decimal(1, 0); {@code pmod(tj, cast(2 as tinyint))} is decimal(6, 3) where
+     * {@code pmod(tj, 2)} is decimal(4, 3) (Spark 3.5.2 measurements of the alignment test).
      */
     private static PmodDecimal sparkDecimalOperand(Expr arg) {
         Type type = arg.getType();
@@ -1022,7 +2060,7 @@ public final class SparkFunctionRewriter {
             ScalarType scalar = (ScalarType) type;
             return new PmodDecimal(scalar.getScalarPrecision(), scalar.getScalarScale());
         }
-        if (arg instanceof IntLiteral) {
+        if (arg instanceof IntLiteral && !((IntLiteral) arg).isFoldedConstant()) {
             BigInteger magnitude = BigInteger.valueOf(((IntLiteral) arg).getLongValue()).abs();
             return new PmodDecimal(magnitude.toString().length(), 0);
         }
@@ -1062,15 +2100,25 @@ public final class SparkFunctionRewriter {
     /**
      * The Spark type of a pmod argument: a bare integer constant is an INT in Spark (a BIGINT when it does not
      * fit), while the StarRocks literal carries the narrowest type that fits its value. An explicit CAST keeps
-     * its target type, so a non-constant expression keeps its analyzed type.
+     * its target type, so a non-constant expression keeps its analyzed type, and so does the folded constant a
+     * constant expression leaves behind ({@code pmod(cast(5 as bigint), 3)} is a BIGINT pmod).
      */
     private static Type sparkPmodArgType(Expr arg) {
+        if (isFoldedConstant(arg)) {
+            // a folded constant expression keeps the type Spark analyzed: cast(5 as bigint) is a BIGINT argument
+            return arg.getType();
+        }
         Long value = constInt(arg);
         if (value == null) {
             return arg.getType();
         }
         boolean fitsInt = value >= Integer.MIN_VALUE && value <= Integer.MAX_VALUE;
         return fitsInt ? IntegerType.INT : IntegerType.BIGINT;
+    }
+
+    /** The literal is the folded value of a constant expression, whose Spark type is its own type, not its digits. */
+    private static boolean isFoldedConstant(Expr expr) {
+        return expr instanceof IntLiteral && ((IntLiteral) expr).isFoldedConstant();
     }
 
     private static boolean isPmodNumeric(Type type) {
@@ -1180,32 +2228,118 @@ public final class SparkFunctionRewriter {
         return replace(node, target, Lists.newArrayList(array));
     }
 
-    // trap 16: round(DOUBLE) is a DOUBLE in Spark, a BIGINT in StarRocks; the two argument form is a DOUBLE
-    private static boolean rewriteRound(FunctionCallExpr node, List<Expr> args) {
-        if (args.size() != 1 || !args.get(0).getType().isFloatingPointType()) {
+    // trap 16: round(DOUBLE) is a DOUBLE in Spark, a BIGINT in StarRocks; the two argument form is a DOUBLE.
+    // An integral argument keeps its type in Spark (Round of a LONG is the argument), and an out of range
+    // overflow raises in ANSI mode, so it runs spark_round(value, scale, eval_mode) (contract section 1).
+    private static boolean rewriteRound(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() != 1 && args.size() != 2) {
             return false;
         }
-        return replace(node, "round", Lists.newArrayList(args.get(0), lit(0)));
+        Type type = args.get(0).getType();
+        if (isIntegral(type)) {
+            Type operandType = sparkIntegralType(args.get(0));
+            Expr value = castTo(operandType, args.get(0), ctx);
+            Expr scale = args.size() == 1 ? lit(0)
+                    : SparkTypeCoercion.castTo(args.get(1), IntegerType.INT, ctx.semantics().ansi());
+            if (args.size() == 2 && scale != args.get(1)) {
+                ctx.analyze(scale);
+            }
+            return replace(node, FunctionSet.SPARK_ROUND,
+                    Lists.newArrayList(value, scale, evalMode(ctx.semantics(), false)));
+        }
+        if (args.size() == 1 && type.isFloatingPointType()) {
+            return replace(node, "round", Lists.newArrayList(args.get(0), lit(0)));
+        }
+        return false;
     }
 
     // avg(DECIMAL) is a separate Spark aggregate: it divides once at the Spark scale (p + 4, s + 4). The
     // StarRocks avg divides at its own scale and rounds there, so wrapping it in round + cast rounds twice and
     // can differ in the last digit. Integer and float avg are DOUBLE in both engines and keep the StarRocks name.
-    private static boolean rewriteAvg(FunctionCallExpr node, List<Expr> args) {
+    // The trailing eval_mode constant is part of the batch3 signature (contract section 5).
+    private static boolean rewriteAvg(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        Expr stringArgument = ansiStringAggregateArgument(args, ctx);
+        if (stringArgument != null) {
+            return replace(node, FunctionSet.AVG, Lists.newArrayList(stringArgument));
+        }
         if (!isSparkDecimal(args)) {
             return false;
         }
-        return replace(node, FunctionSet.SPARK_AVG, args);
+        return replace(node, FunctionSet.SPARK_AVG,
+                Lists.newArrayList(args.get(0), evalMode(ctx.semantics(), node.isSparkTryForm())));
+    }
+
+    /**
+     * Spark's Sum and Average are {@code ImplicitCastInputTypes} with a {@code NumericType} input, so a STRING
+     * child is implicitly cast to DOUBLE with the ANSI cast: a malformed constant raises CAST_INVALID_INPUT
+     * (measured ansi_an_32, {@code sum('x')} on Spark 3.5.2 with ANSI on:
+     * tools/spark-compat/diff/results/spark_LEGACY_ansi.jsonl line 89). The StarRocks implicit cast returns NULL
+     * instead, so the Spark cast is written here and the native aggregate resolves on the DOUBLE argument.
+     * Non ANSI mode keeps the existing path: the lenient Spark cast and the StarRocks cast both give NULL.
+     *
+     * @return the converted argument, or null when the existing path applies
+     */
+    private static Expr ansiStringAggregateArgument(List<Expr> args, Context ctx) {
+        if (args.size() != 1 || !ctx.semantics().ansi()) {
+            return null;
+        }
+        Type type = args.get(0).getType();
+        if (type == null || !type.isStringType()) {
+            return null;
+        }
+        Expr converted = SparkTypeCoercion.castTo(args.get(0), FloatType.DOUBLE, true);
+        ctx.analyze(converted);
+        return converted;
     }
 
     // Spark's sum(DECIMAL(p, s)) is DECIMAL(min(p + 10, 38), s) and becomes NULL when the accumulated sum does
-    // not fit that type; StarRocks' decimal sum keeps adding in DECIMAL128 and returns the wrapped value. The
-    // integer and floating point sums agree with Spark, so only the decimal case is renamed.
-    private static boolean rewriteSum(FunctionCallExpr node, List<Expr> args) {
-        if (!isSparkDecimal(args)) {
+    // not fit that type; StarRocks' decimal sum keeps adding in DECIMAL128 and returns the wrapped value, so the
+    // DECIMAL sum runs spark_sum in every mode. An integral sum is BIGINT in both engines and the LEGACY
+    // accumulation wraps a Java long in both (Spark Sum.scala 3.5.2 lines 74-92; the native StarRocks sum
+    // accumulates in an int64, be/src/exprs/agg/sum.h lines 41-49), so LEGACY keeps the native sum and only ANSI
+    // (ARITHMETIC_OVERFLOW) and the TRY form (NULL on overflow) run spark_sum. A floating point sum is DOUBLE in
+    // both engines and keeps the native aggregate.
+    private static boolean rewriteSum(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() != 1) {
             return false;
         }
-        return replace(node, FunctionSet.SPARK_SUM, args);
+        Expr stringArgument = ansiStringAggregateArgument(args, ctx);
+        if (stringArgument != null) {
+            return replace(node, FunctionSet.SUM, Lists.newArrayList(stringArgument));
+        }
+        Type type = args.get(0).getType();
+        boolean decimal = isSparkDecimal(args);
+        if (!decimal && (!isIntegral(type) || !(ctx.semantics().ansi() || node.isSparkTryForm()))) {
+            return false;
+        }
+        return replace(node, FunctionSet.SPARK_SUM,
+                Lists.newArrayList(args.get(0), evalMode(ctx.semantics(), node.isSparkTryForm())));
+    }
+
+    // Spark's abs on an integral argument keeps its type and raises on the minimum value in ANSI mode; the
+    // StarRocks abs keeps the true value, so it becomes spark_abs (contract section 1).
+    private static boolean rewriteAbs(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() != 1 || !isIntegral(args.get(0).getType())) {
+            return false;
+        }
+        Type operandType = sparkIntegralType(args.get(0));
+        Expr value = castTo(operandType, args.get(0), ctx);
+        return replace(node, FunctionSet.SPARK_ABS,
+                Lists.newArrayList(value, evalMode(ctx.semantics(), false)));
+    }
+
+    // unix_timestamp/to_unix_timestamp(value) of a string runs the Spark default parser with the eval mode; a
+    // DATE or DATETIME uses the mode free overload (contract section 2).
+    private static boolean rewriteUnixTimestamp(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() != 1) {
+            return false;
+        }
+        Type type = args.get(0).getType();
+        if (!type.isStringType() && !type.isNull()) {
+            return false;
+        }
+        return replace(node, FunctionSet.SPARK_UNIX_TIMESTAMP,
+                Lists.newArrayList(args.get(0), evalMode(ctx.semantics(), false)));
     }
 
     // Spark's percentile_approx(child, percentage [, accuracy]) compresses the values in its own
@@ -1388,38 +2522,4 @@ public final class SparkFunctionRewriter {
         return replace(node, "array_generate", converted);
     }
 
-    /**
-     * The element access {@code element_at(array, index)} of Spark: the index is 1-based, a negative index counts from
-     * the end, and index 0 is an error. The base is known to be an array.
-     */
-    public static void rewriteElementAt(CollectionElementExpr node, Context ctx) {
-        Expr array = node.getChild(0);
-        Expr index = node.getChild(1);
-        Long constant = constInt(index);
-        if (constant != null) {
-            if (constant == 0) {
-                throw new SemanticException("element_at: the index 0 is invalid, SQL array indices start at 1");
-            }
-            if (constant < 0) {
-                // the k-th element from the end is the k-th element of the reversed array
-                FunctionCallExpr reversed = fn("reverse", array);
-                ctx.analyze(reversed);
-                node.setChild(0, reversed);
-                node.setChild(1, new IntLiteral(-constant));
-            }
-            return;
-        }
-        // index < 0 ? array_length(array) + index + 1 : index
-        Expr negative = cmp(BinaryType.LT, ctx.copyOf(index), lit(0));
-        ctx.analyze(negative);
-        FunctionCallExpr length = fn("array_length", ctx.copyOf(array));
-        ctx.analyze(length);
-        Expr sum = new ArithmeticExpr(ArithmeticExpr.Operator.ADD, length, ctx.copyOf(index));
-        ctx.analyze(sum);
-        Expr fromEnd = new ArithmeticExpr(ArithmeticExpr.Operator.ADD, sum, lit(1));
-        ctx.analyze(fromEnd);
-        Expr position = iff(negative, fromEnd, index);
-        ctx.analyze(position);
-        node.setChild(1, position);
-    }
 }

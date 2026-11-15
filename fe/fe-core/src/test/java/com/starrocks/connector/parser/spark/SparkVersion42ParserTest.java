@@ -185,6 +185,49 @@ public class SparkVersion42ParserTest {
     }
 
     @Test
+    public void testEmptyInPredicateUsesTheVersionErrorClass() {
+        // Spark 4.2.0 names the empty IN predicate, INVALID_SQL_SYNTAX.EMPTY_IN_PREDICATE, with ansi=false and
+        // ansi=true (tools/spark-compat/diff/results/spark_4.2_LEGACY.jsonl lines 175-176 and
+        // spark_4.2_CORRECTED.jsonl lines 175-176); 3.5.2 reports the generic PARSE_SYNTAX_ERROR
+        // (spark_LEGACY.jsonl lines 175-176). The detail after the class stays the parser's own text.
+        for (String sql : new String[] {"select null in ()", "select 1 in ()"}) {
+            assertSyntaxErrorClass(sql, V35, "[PARSE_SYNTAX_ERROR]");
+            assertSyntaxErrorClass(sql, V42, "[INVALID_SQL_SYNTAX]");
+        }
+    }
+
+    /**
+     * Review round 1 (R14): the 4.2 class of an empty IN predicate belongs to that error. A statement whose first
+     * syntax error is somewhere else keeps the generic class, as Spark 4.2.0 does (measured:
+     * {@code select ,1 from range(1) where 1 in ()} is [PARSE_SYNTAX_ERROR] Syntax error at or near ','). Before
+     * the fix any statement that contained {@code in ()} reported INVALID_SQL_SYNTAX on 4.2.
+     */
+    @Test
+    public void testEmptyInPredicateClassIsOnlyForTheEmptyListItself() {
+        for (String sql : new String[] {"select ,1 from t0 where 1 in ()", "select 1 +* 2, 1 in ()"}) {
+            assertSyntaxErrorClass(sql, V35, "[PARSE_SYNTAX_ERROR]");
+            assertSyntaxErrorClass(sql, V42, "[PARSE_SYNTAX_ERROR]");
+        }
+    }
+
+    /** The dialect's own error carries the class; the downgrade appends the StarRocks parser failure. */
+    private static void assertSyntaxErrorClass(String sql, String version, String errorClass) {
+        for (boolean downgrade : new boolean[] {false, true}) {
+            RuntimeException e = Assertions.assertThrows(RuntimeException.class,
+                    () -> parse(sql, version, downgrade), sql + " v" + version + " downgrade=" + downgrade);
+            Assertions.assertTrue(e.getMessage().contains(errorClass),
+                    sql + " v" + version + " downgrade=" + downgrade + ": " + e.getMessage());
+            if (!downgrade) {
+                // the raw dialect error is the only text here, so the other version's class must not appear
+                String otherClass = "[PARSE_SYNTAX_ERROR]".equals(errorClass)
+                        ? "[INVALID_SQL_SYNTAX]" : "[PARSE_SYNTAX_ERROR]";
+                Assertions.assertFalse(e.getMessage().contains(otherClass),
+                        sql + " v" + version + ": " + e.getMessage());
+            }
+        }
+    }
+
+    @Test
     public void testShiftOperatorsBuildTheFunctionForm() {
         // the operators are the function calls shiftleft / shiftright / shiftrightunsigned, whatever the
         // function translator makes of them

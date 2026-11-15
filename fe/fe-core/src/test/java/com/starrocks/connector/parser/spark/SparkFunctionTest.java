@@ -14,6 +14,7 @@
 
 package com.starrocks.connector.parser.spark;
 
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -83,8 +84,19 @@ public class SparkFunctionTest extends SparkTestBase {
         assertPlanContains("select size(c2) from test_array", "array_length");
         assertPlanContains("select size(c1) from test_map", "map_size");
         assertPlanContains("select size(null) from t0", "-1");
-        // trap 8: a negative index counts from the end
-        assertPlanContains("select element_at(c2, -1) from test_array", "reverse");
+        // ANSI mode turns legacy.sizeOfNull off, so size(NULL) is NULL with the INT type (measured ansi_an_54 and
+        // ansi_err_35, tools/spark-compat/diff/results/spark_LEGACY_ansi.jsonl lines 111 and 166) where StarRocks
+        // rejected the NULL argument
+        connectContext.getSessionVariable().setSparkAnsiEnabled(true);
+        try {
+            String plan = getFragmentPlan("select size(null) from t0");
+            Assertions.assertFalse(plan.contains("ifnull"), "size(NULL) is not -1 in ANSI mode:\n" + plan);
+        } finally {
+            connectContext.getSessionVariable().setSparkAnsiEnabled(false);
+        }
+        // trap 8: a negative index counts from the end; since batch 3 element_at is the native collection element
+        // access (the access kind carries Spark's negative index rule), so the plan keeps the index
+        assertPlanContains("select element_at(c2, -1) from test_array", "c2[-1]");
         // trap 15: array_sort puts NULL last
         assertPlanContains("select array_sort(c1) from test_array", "array_filter");
         // trap 18: the lambda of transform/filter/exists comes second in Spark, first in StarRocks

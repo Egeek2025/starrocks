@@ -409,15 +409,28 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
     }
 
     @Test
-    public void testCastOfANonStringColumnKeepsPredicatePushdownAndPruning() throws Exception {
-        // The cast marker becomes an identity coalesce(source) for a non string source: the analyzer rewrites in
-        // place, so the rewritten node has to stay a function call. The wrapper must not keep the predicate above
-        // the scan or defeat range partition pruning: a single argument coalesce is simplified away before the
-        // partition predicate is evaluated.
+    public void testCastOfANonStringColumnKeepsPredicatePushdownButNotPruning() throws Exception {
+        // The root cause of the lost range pruning is not a missing constant fold: the analyzed predicate is
+        // spark_cast_integral(CAST(p AS BIGINT), 0) = 5, and ColumnFilterConverter.checkColumnRefCanPartition
+        // accepts only a plain column or a native CastOperator over one, so the Spark call is not turned into a
+        // range filter. Teaching it that call would be wrong in LEGACY: Spark's non ANSI integer cast wraps
+        // (cast(4294967301L as int) is 5, measured on 3.5.2 and 4.2.0), so the rows matching
+        // cast(p as int) = 5 are p = 5 + k * 2^32, and a range partition holding 4294967301 would be dropped by a
+        // single p = 5 bound. Spark reads every partition whose source value wraps to 5; a range bound cannot
+        // express that preimage, so the scan keeps all partitions and filters the rows. Constant arithmetic (a
+        // constant right side such as dt = 20260101 + 0) does fold, see SparkTypeCoercionLiteralTest.
+        // N10 (17:56) settled the 2/2 values below: they are the correct behaviour, not an optimization
+        // regression, so they stay and are not registered in phase2-later. The wrap measurement is
+        // /tmp/n9probe/out-n9-35-false.txt and out-n9-42-false.txt, both with a one line header:
+        // "OK | select cast(4294967301L as int) | int | [(5,)]" on line 10.
+        // batch3-T3: the source marker of an integral CAST is rewritten to the Spark backend function
+        // (spark_cast_integral), because the ANSI overflow raises and the LEGACY wrap have to match Spark. The
+        // enclosing CAST stays in the analyzed expression; the optimizer removes it as a same-type cast.
         Expr analyzed = output("select cast(td as int) from tall");
-        Assertions.assertTrue(analyzed instanceof CastExpr);
+        Assertions.assertTrue(analyzed instanceof CastExpr, AstToStringBuilder.toString(analyzed));
         Assertions.assertTrue(analyzed.getChild(0) instanceof FunctionCallExpr, AstToStringBuilder.toString(analyzed));
-        Assertions.assertEquals("coalesce", ((FunctionCallExpr) analyzed.getChild(0)).getFunctionName());
+        Assertions.assertEquals("spark_cast_integral",
+                ((FunctionCallExpr) analyzed.getChild(0)).getFunctionName());
 
         starRocksAssert.withTable("CREATE TABLE `tpart` (\n" +
                 "  `p` bigint NOT NULL COMMENT \"\",\n" +
@@ -429,13 +442,13 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
                 "DISTRIBUTED BY HASH(`p`) BUCKETS 1\n" +
                 "PROPERTIES (\"replication_num\" = \"1\");");
         try {
-            // the predicate reaches the scan and only the partitions it can match are read
-            assertPlanContains("select * from tpart where cast(p as int) = 5", "PREDICATES: CAST(",
-                    "partitions=1/2");
-            assertPlanContains("select * from tpart where cast(p as tinyint) = -5", "partitions=1/2");
-            // a value outside every range prunes every partition; the planner keeps the scan with zero partitions
-            // rather than replacing it with an empty set, which is equally pruned
-            assertPlanContains("select * from tpart where cast(p as int) = 150", "partitions=0/2", "tabletRatio=0/0");
+            // the predicate still reaches the scan: every partition is read (and the rows are filtered) because
+            // the wrapping preimage has no single range bound, see the comment above
+            assertPlanContains("select * from tpart where cast(p as int) = 5", "spark_cast_integral",
+                    "partitions=2/2");
+            assertPlanContains("select * from tpart where cast(p as tinyint) = -5", "partitions=2/2");
+            // a value outside every range is filtered by the scan as well
+            assertPlanContains("select * from tpart where cast(p as int) = 150", "partitions=2/2");
         } finally {
             starRocksAssert.dropTable("tpart");
         }

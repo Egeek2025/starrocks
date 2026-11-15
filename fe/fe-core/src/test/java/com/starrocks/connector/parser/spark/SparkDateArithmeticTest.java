@@ -27,8 +27,10 @@ import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
+import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.parser.SqlParser;
 import com.starrocks.type.DateType;
+import com.starrocks.type.IntegerType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
@@ -277,9 +279,14 @@ public class SparkDateArithmeticTest extends SparkTestBase {
                     .contains("[DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE]"));
             Assertions.assertTrue(failure("select dt / ts from tdm")
                     .contains("[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES]"));
-            // the negation is 0 - x in Spark's AST for a date and an error as well
-            Assertions.assertTrue(failure("select -dt from tdm").contains("[DATATYPE_MISMATCH."));
-            Assertions.assertTrue(failure("select -ts from tdm").contains("[DATATYPE_MISMATCH."));
+            // the negation is 0 - x in Spark's AST for a date and an error as well; measured on Spark 3.5.2 and
+            // 4.2.0 (ansi=false): [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "(- DATE '2026-01-01')"
+            // ... Parameter 1 / The first parameter requires the ("NUMERIC" or "INTERVAL DAY TO SECOND" or
+            // "INTERVAL YEAR TO MONTH" or "INTERVAL") type
+            Assertions.assertTrue(failure("select -dt from tdm").contains(
+                    "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE]"));
+            Assertions.assertTrue(failure("select -ts from tdm").contains(
+                    "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE]"));
         }
     }
 
@@ -318,12 +325,29 @@ public class SparkDateArithmeticTest extends SparkTestBase {
     // ------------------------------------------------ nothing else changes ---------------------------------------
 
     @Test
-    public void testOtherArithmeticIsUntouched() {
+    public void testOtherArithmeticKeepsTheSparkRewrite() {
         for (String version : VERSIONS) {
             useVersion(version);
-            for (String sql : new String[] {"select v + 1 from tdm", "select v - w from tdm", "select d * f from tdm",
-                    "select v / 2 from tdm", "select v % 2 from tdm", "select -v from tdm", "select s + 1 from tdm",
-                    "select '1' + 1 from tdm", "select 1 + 2 from tdm", "select w - v * 2 from tdm"}) {
+            // batch 3 (T3): the integral arithmetic runs on the Spark backend functions (the native operator
+            // widens INT + INT to BIGINT and does not wrap), so it is a function call, not an ArithmeticExpr
+            for (String sql : new String[] {"select v + 1 from tdm", "select v - w from tdm", "select v / 2 from tdm",
+                    "select v % 2 from tdm", "select -v from tdm", "select w - v * 2 from tdm"}) {
+                Expr result = output(sql);
+                Assertions.assertTrue(result instanceof FunctionCallExpr,
+                        sql + " is " + result.getClass().getSimpleName());
+            }
+            // batch 3 (T3): two integer constants fold to the constant Spark itself computes: 1 + 2 is the INT 3
+            // (fresh Spark 3.5.2 and 4.2.0 probe: value 3, typeof int)
+            Expr folded = output("select 1 + 2 from tdm");
+            Assertions.assertTrue(folded instanceof IntLiteral, "is " + folded.getClass().getSimpleName());
+            Assertions.assertEquals(3L, ((IntLiteral) folded).getLongValue());
+            // the type itself is Spark's INT; StarRocks renders that type as "int(11)" in toSql(), so compare the
+            // type and not the rendering
+            Assertions.assertEquals(IntegerType.INT, folded.getType());
+            // a DECIMAL next to a floating point operand, and a string arithmetic, keep the native operator: the
+            // Spark promotion only writes the converted operands (a string operand becomes spark_string_to_double)
+            for (String sql : new String[] {"select d * f from tdm", "select s + 1 from tdm",
+                    "select '1' + 1 from tdm"}) {
                 Expr result = output(sql);
                 Assertions.assertTrue(result instanceof ArithmeticExpr,
                         sql + " is " + result.getClass().getSimpleName());

@@ -109,7 +109,10 @@ public class SparkFunctionSemanticsTest extends SparkTestBase {
 
     @Test
     public void testSplitPartBoundaries() throws Exception {
-        analyzeFail("select split_part(ta, ',', 0) from tall", "part number 0");
+        // a part number of 0 is Spark's [INVALID_INDEX_OF_ZERO] (measured ansi_an_71,
+        // tools/spark-compat/diff/results/spark_LEGACY_ansi.jsonl line 128); the function is still rejected, only
+        // the error class is Spark's
+        analyzeFail("select split_part(ta, ',', 0) from tall", "[INVALID_INDEX_OF_ZERO]");
         // a part number computed per row is not rejected: the backend returns NULL for a row whose part is 0
         // rather than failing the whole query, since an unselected CASE/IF branch would fail with it
         assertPlanContains("select split_part(ta, ',', tc) from tall", "spark_split_part");

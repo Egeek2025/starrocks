@@ -467,7 +467,28 @@ public class ExpressionAnalyzer {
                 return dateArithmetic;
             }
         }
+        if (expression instanceof CastExpr && expression.getDialectContext() instanceof SparkSemantics) {
+            // Spark CAST(string AS DECIMAL/DATE/TIMESTAMP/DOUBLE/FLOAT/BOOLEAN): the argument type is known
+            // here, so the conversion runs the Spark error-variant function (batch3-T3)
+            Expr sparkCast = SparkFunctionRewriter.rewriteSparkCast((CastExpr) expression,
+                    visitor.sparkRewriteContext((SparkSemantics) expression.getDialectContext(), scope));
+            if (sparkCast != null) {
+                return sparkCast;
+            }
+        }
         visitor.visit(expression, scope);
+        if (expression instanceof InPredicate) {
+            // Spark's IN stops at the first matching list item, so a later conversion that raises is never
+            // evaluated; the native predicate evaluates every child (see SparkFunctionRewriter#rewriteInPredicate)
+            SparkSemantics inSemantics = SparkSemantics.of(expression);
+            if (inSemantics != null) {
+                Expr rewritten = SparkFunctionRewriter.rewriteInPredicate((InPredicate) expression,
+                        visitor.sparkRewriteContext(inSemantics, scope));
+                if (rewritten != null) {
+                    return rewritten;
+                }
+            }
+        }
         return rewriteAfterAnalyze(expression);
     }
 
@@ -488,11 +509,19 @@ public class ExpressionAnalyzer {
 
     /**
      * Spark rewrites that need a different root node, so they cannot be done by the visitor in place. They land as
-     * explicit StarRocks AST (a subfield access), so a view definition keeps them.
+     * explicit StarRocks AST (a subfield access), so a view definition keeps them. The constant fold of
+     * {@code abs}/{@code negate} is here as well: the call is renamed in place to {@code spark_abs}, and only a
+     * replacement of the whole node can turn it into the literal the backend would compute.
      */
     private Expr rewriteAfterAnalyze(Expr expression) {
         if (expression instanceof CollectionElementExpr) {
             return rewriteSparkStructSubscript((CollectionElementExpr) expression);
+        }
+        if (expression instanceof FunctionCallExpr && ((FunctionCallExpr) expression).isSparkDialect()) {
+            Expr folded = SparkFunctionRewriter.foldConstantUnaryFunction((FunctionCallExpr) expression);
+            if (folded != null) {
+                return folded;
+            }
         }
         return expression;
     }
@@ -695,6 +724,9 @@ public class ExpressionAnalyzer {
             Expr subscript = node.getChild(1);
             boolean zeroBased = node.isZeroBasedSubscript();
             boolean sparkElementAt = node.isSparkElementAt();
+            boolean sparkElementAtTry = node.isSparkElementAtTry();
+            boolean sparkElt = node.isSparkElt();
+            int sparkArrayAccess = node.getSparkArrayAccess();
             node.setSparkElementAt(false);
             if (expr.getType().isArrayType()) {
                 // clear the flag so that analyzing the node again does not shift the subscript twice
@@ -702,14 +734,22 @@ public class ExpressionAnalyzer {
                 if (!subscript.getType().isNumericType()) {
                     throw new SemanticException("array subscript must have type integer", subscript.getPos());
                 }
+                boolean sparkSubscript = sparkArrayAccess
+                        == CollectionElementExpr.SPARK_ARRAY_ACCESS_SUBSCRIPT_ANSI
+                        || sparkArrayAccess == CollectionElementExpr.SPARK_ARRAY_ACCESS_SUBSCRIPT_LEGACY;
                 if (sparkElementAt) {
-                    // Spark element_at: a negative index counts from the end of the array
-                    // the element access carries no snapshot and its rewrite does not depend on the Spark version
-                    SparkFunctionRewriter.rewriteElementAt(node,
-                            sparkRewriteContext(SparkSemantics.defaults(), scope));
-                    subscript = node.getChild(1);
+                    // Spark element_at: the index is 1-based, a negative index counts from the end and index 0 is
+                    // an error. The back end implements that per row; the kind selects the error class (contract
+                    // section 6) and try_element_at returns NULL in both modes.
+                    boolean ansi = SparkSemantics.of(node) != null && SparkSemantics.of(node).ansi();
+                    node.setSparkArrayAccess(sparkElementAtTry || !ansi
+                            ? CollectionElementExpr.SPARK_ARRAY_ACCESS_ELEMENT_AT_LEGACY
+                            : CollectionElementExpr.SPARK_ARRAY_ACCESS_ELEMENT_AT_ANSI);
+                } else if (!sparkElt && !sparkSubscript) {
+                    // get(): 0-based like Spark, but with the StarRocks out of bounds semantics
+                    node.setSparkArrayAccess(CollectionElementExpr.SPARK_ARRAY_ACCESS_NONE);
                 }
-                if (zeroBased) {
+                if (zeroBased && !sparkSubscript) {
                     // Spark arrays are 0-based, StarRocks arrays are 1-based
                     if (subscript instanceof IntLiteral) {
                         subscript = new IntLiteral(((IntLiteral) subscript).getLongValue() + 1);
@@ -729,6 +769,8 @@ public class ExpressionAnalyzer {
                 }
             } else if (expr.getType().isMapType()) {
                 node.setZeroBasedSubscript(false);
+                // a map key has no Spark array access kind
+                node.setSparkArrayAccess(CollectionElementExpr.SPARK_ARRAY_ACCESS_NONE);
                 try {
                     if (subscript.getType().getPrimitiveType() !=
                             ((MapType) expr.getType()).getKeyType().getPrimitiveType()) {
@@ -739,6 +781,8 @@ public class ExpressionAnalyzer {
                     throw new SemanticException(e.getMessage());
                 }
             } else if (expr.getType().isStructType()) {
+                // the field access is a SubfieldExpr after analysis, never a Spark array access
+                node.setSparkArrayAccess(CollectionElementExpr.SPARK_ARRAY_ACCESS_NONE);
                 StructType structType = (StructType) expr.getType();
                 if (zeroBased && subscript instanceof StringLiteral) {
                     // Spark struct['field'] is a field access by name. The zeroBased flag stays set: the post
@@ -1486,6 +1530,16 @@ public class ExpressionAnalyzer {
         public Void visitLikePredicate(LikePredicate node, Scope scope) {
             predicateBaseAndCheck(node);
 
+            SparkSemantics likeSemantics = SparkSemantics.of(node);
+            if (likeSemantics != null) {
+                // Spark's StringRegexExpression implicitly casts both operands to STRING (ImplicitCastInputTypes),
+                // so 'abc' like 1 is 'abc' like '1' and false (measured ansi_an_74); StarRocks otherwise rejects
+                // the integer operand.
+                SparkFunctionRewriter.Context rewriteContext = sparkRewriteContext(likeSemantics, scope);
+                node.setChild(0, SparkFunctionRewriter.likeOperand(node.getChild(0), rewriteContext));
+                node.setChild(1, SparkFunctionRewriter.likeOperand(node.getChild(1), rewriteContext));
+            }
+
             Type type1 = node.getChild(0).getType();
             Type type2 = node.getChild(1).getType();
 
@@ -1686,13 +1740,35 @@ public class ExpressionAnalyzer {
             Type[] argumentTypes = node.getChildren().stream().map(Expr::getType).toArray(Type[]::new);
             // check fn & throw exception direct if analyze failed
             checkFunction(fnName, node, argumentTypes);
-            // get function by function expression and argument types
-            Function fn = FunctionAnalyzer.getAnalyzedFunction(session, node, argumentTypes);
+            Function fn;
+            if (node.getSparkPinnedReturnType() != null) {
+                // Spark dialect: the rewrite pinned the return type because the overloads differ only in it; the
+                // ordinary resolution cannot tell them apart and returns the first one identical on the arguments.
+                fn = FunctionAnalyzer.getPinnedSparkFunction(fnName, argumentTypes, node.getSparkPinnedReturnType());
+                if (fn != null) {
+                    fn = fn.copy();
+                    // the registered signature may carry a wildcard return type (e.g. DECIMAL128 for a DECIMAL
+                    // target or a variadic element type); the concrete Spark return type is the pinned one
+                    fn.setRetType(node.getSparkPinnedReturnType());
+                    // a wildcard DECIMAL argument (spark_cast_integral's DECIMAL128 source) would be rejected by
+                    // the plan time implicit cast rule; the rewrite already built the concrete DECIMAL argument
+                    FunctionAnalyzer.bindPinnedSparkDecimalArgs(fn, argumentTypes);
+                }
+            } else {
+                // get function by function expression and argument types
+                fn = FunctionAnalyzer.getAnalyzedFunction(session, node, argumentTypes);
+            }
             if (fn == null) {
                 String msg = String.format("No matching function with signature: %s(%s)",
                         fnName,
                         node.getParams().isStar() ? "*" : Joiner.on(", ")
                                 .join(Arrays.stream(argumentTypes).map(Type::toSql).collect(Collectors.toList())));
+                if (node.isSparkDialect()) {
+                    // Spark's class for a function the catalog does not resolve; a function only a later Spark
+                    // version has (try_mod, try_to_date) is exactly that on Spark 3.5.2
+                    // (tools/spark-compat/diff/results/spark_LEGACY.jsonl lines 178 and 182)
+                    msg = "[UNRESOLVED_ROUTINE] " + msg;
+                }
                 throw new SemanticException(msg, node.getPos());
             }
             node.setFn(fn);
@@ -2224,6 +2300,16 @@ public class ExpressionAnalyzer {
 
         @Override
         public Void visitAnalyticExpr(AnalyticExpr node, Scope context) {
+            if (node.getFnCall().getFn() == null
+                    && (SparkSemantics.of(node) != null || node.getFnCall().isSparkDialect())) {
+                // Spark dialect only: the bottom up analysis may have replaced a function argument, a partition
+                // or an order by expression with a rewritten node (a Spark CAST becomes a function call), while
+                // the function call still holds the node that was never analyzed; refresh it so the analysis
+                // below sees the analyzed arguments. An already analyzed call keeps its own children (the rewrite
+                // added the eval_mode argument), so it is not refreshed again. The default dialect never replaces
+                // a child during the analysis, so it keeps the previous code path untouched.
+                node.syncWithChildren();
+            }
             visit(node.getFnCall(), context);
             node.setType(node.getFnCall().getType());
             if (node.getWindow() != null) {

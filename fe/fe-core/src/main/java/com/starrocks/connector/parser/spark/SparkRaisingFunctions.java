@@ -1,0 +1,252 @@
+// Copyright 2021-present StarRocks, Inc. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package com.starrocks.connector.parser.spark;
+
+import com.starrocks.qe.SessionVariable;
+import com.starrocks.sql.ast.expression.CastExpr;
+import com.starrocks.sql.ast.expression.CollectionElementExpr;
+import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.FunctionCallExpr;
+import com.starrocks.sql.ast.expression.IntLiteral;
+import com.starrocks.sql.optimizer.operator.scalar.CallOperator;
+import com.starrocks.sql.optimizer.operator.scalar.CollectionElementOperator;
+import com.starrocks.sql.optimizer.operator.scalar.ConstantOperator;
+import com.starrocks.sql.optimizer.operator.scalar.ScalarOperator;
+
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * The front-end copy of the Spark dialect functions that can raise an error (phase 2 batch 4, T4).
+ *
+ * <p>The lists mirror {@code kSparkEvalModeRaisingFunctions} / {@code kSparkAlwaysRaisingFunctions} in
+ * {@code be/src/exprs/spark_errors.h}. The copies are pinned by the unit test
+ * {@code SparkAnsiLazyEvaluationTest#testFeRaisingFunctionListMatchesBackend}; adding a function on one side
+ * without the other fails that test.
+ *
+ * <p>{@link #skipConditionalReuse(SessionVariable)} makes {@code ScalarOperatorsReuse} keep a conditionally
+ * evaluated expression in place, so a raising expression stays inside its CASE/IF/COALESCE/AND/OR branch (T4
+ * {@code batch4-T4.md} section 3.4). {@link #containsRaisingFunction(ScalarOperator)} is the same list at the
+ * lowered operator level, used by the OLAP scan predicate split ({@code PlanFragmentBuilder}).
+ */
+public final class SparkRaisingFunctions {
+
+    /**
+     * Functions whose last argument is the constant {@code eval_mode}; they raise only when the mode is ANSI. The
+     * names are lowercase, the form the lowered {@code ScalarOperator} carries.
+     */
+    public static final Set<String> EVAL_MODE_FUNCTIONS = Set.of(
+            "spark_add",
+            "spark_subtract",
+            "spark_multiply",
+            "spark_negate",
+            "spark_abs",
+            "spark_divide",
+            "spark_int_divide",
+            "spark_remainder",
+            "spark_pmod",
+            "spark_decimal_check",
+            "spark_decimal_div_check",
+            "spark_decimal_add",
+            "spark_decimal_subtract",
+            "spark_decimal_multiply",
+            "spark_decimal_divide",
+            "spark_string_to_double",
+            "spark_string_to_float",
+            "spark_string_to_decimal",
+            "spark_string_to_date",
+            "spark_string_to_timestamp",
+            "spark_string_to_boolean",
+            "spark_cast_integral",
+            "spark_cast_decimal",
+            "spark_sum",
+            "spark_avg",
+            "spark_to_date",
+            "spark_to_timestamp",
+            "spark_unix_timestamp",
+            "spark_make_date",
+            "spark_parse_url",
+            "spark_conv",
+            "spark_round");
+
+    /**
+     * Functions without an {@code eval_mode} argument that fail the statement on the values Spark considers
+     * invalid. {@code spark_string_to_int_ansi} and its wider siblings are the ANSI casts; the legacy
+     * {@code spark_string_to_int} / {@code spark_string_to_bigint} forms return NULL and are not listed.
+     *
+     * <p>{@code assert_true} and {@code raise_error} are deliberately not listed (phase2-later gap): the native
+     * {@code assert_true} fails by throwing an exception the backend's eager-first conditional evaluation does not
+     * treat as a row error, so listing it would change the default dialect without giving Spark's lazy semantics,
+     * and {@code raise_error} is not a backend function.
+     *
+     * <p>The backend keeps the same two groups: {@code kSparkAlwaysRaisingFunctions} and
+     * {@code kSparkEvalModeRaisingFunctions}. The parity test compares both groups separately.
+     */
+    public static final Set<String> ALWAYS_RAISING_FUNCTIONS = Set.of(
+            "spark_string_to_int_ansi",
+            "spark_string_to_bigint_ansi",
+            "spark_string_to_tinyint_ansi",
+            "spark_string_to_smallint_ansi");
+
+    /** The union: every function that can fail a Spark statement. */
+    public static final Set<String> SPARK_RAISING_FUNCTIONS;
+
+    static {
+        Set<String> functions = new LinkedHashSet<>(EVAL_MODE_FUNCTIONS);
+        functions.addAll(ALWAYS_RAISING_FUNCTIONS);
+        SPARK_RAISING_FUNCTIONS = Set.copyOf(functions);
+    }
+
+    private SparkRaisingFunctions() {
+    }
+
+    /**
+     * Whether a Spark array access of the given kind ({@code spark_array_access} of {@code TExprNode}) can raise.
+     * The ANSI forms of {@code arr[i]}, {@code element_at} and {@code elt} raise an out of bounds error, and
+     * {@code element_at} raises INVALID_INDEX_OF_ZERO in every mode ({@code try_element_at} included). It is the
+     * front-end copy of {@code ArrayElementExpr::may_raise_error()} in
+     * {@code be/src/exprs/array_element_expr.cpp}; an array access is not a function call, so it is not part of
+     * the two name lists above.
+     */
+    public static boolean isRaisingArrayAccess(int sparkArrayAccess) {
+        return sparkArrayAccess == CollectionElementExpr.SPARK_ARRAY_ACCESS_SUBSCRIPT_ANSI
+                || sparkArrayAccess == CollectionElementExpr.SPARK_ARRAY_ACCESS_ELEMENT_AT_ANSI
+                || sparkArrayAccess == CollectionElementExpr.SPARK_ARRAY_ACCESS_ELEMENT_AT_LEGACY
+                || sparkArrayAccess == CollectionElementExpr.SPARK_ARRAY_ACCESS_ELT_ANSI;
+    }
+
+    /** Whether {@code functionName} may raise an error (case insensitive). */
+    public static boolean isRaising(String functionName) {
+        return functionName != null && SPARK_RAISING_FUNCTIONS.contains(functionName.toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * Whether the optimizer must only hoist an expression with an unconditionally evaluated occurrence, so that a
+     * raising expression stays in its conditional branch.
+     *
+     * <p>Only the Spark dialect with ANSI enabled has this rule: Spark evaluates CASE/IF/COALESCE/AND/OR lazily, so
+     * a conditionally reachable {@code 1 / 0} must not be hoisted. Every other dialect keeps the previous reuse
+     * behavior.
+     */
+    public static boolean skipConditionalReuse(SessionVariable sessionVariable) {
+        return sessionVariable != null
+                && "spark".equalsIgnoreCase(sessionVariable.getSqlDialect())
+                && SparkSemantics.of(sessionVariable).ansi();
+    }
+
+    /**
+     * Whether the analyzed expression tree contains a call that can fail a Spark ANSI statement. The analyzer
+     * side of {@link #containsRaisingFunction(ScalarOperator)}, with the same two groups: an
+     * {@link #EVAL_MODE_FUNCTIONS} call raises only when its last argument, the constant {@code eval_mode}, is
+     * ANSI ({@code 1}), and an {@link #ALWAYS_RAISING_FUNCTIONS} call always raises. A string conversion of a
+     * string literal that is a value of the target type ({@code spark_string_to_bigint_ansi('1')}) is not counted:
+     * it cannot fail, and counting it made every {@code IN ('1', '2', ...)} list take the lazy rewrite.
+     */
+    public static boolean containsRaisingFunction(Expr expression) {
+        if (expression == null) {
+            return false;
+        }
+        if (expression instanceof FunctionCallExpr) {
+            FunctionCallExpr call = (FunctionCallExpr) expression;
+            String functionName = call.getFunctionName();
+            String name = functionName == null ? null : functionName.toLowerCase(Locale.ROOT);
+            // a string conversion of a valid constant cannot raise: the optimizer folds it into a literal
+            // (SparkConstantFolding), or the backend computes a value for it
+            boolean harmless = name != null && SparkConstantFolding.neverRaises(call);
+            if (name != null && !harmless && ALWAYS_RAISING_FUNCTIONS.contains(name)) {
+                return true;
+            }
+            if (name != null && !harmless && EVAL_MODE_FUNCTIONS.contains(name) && isAnsiEvalMode(call)) {
+                return true;
+            }
+        }
+        if (expression instanceof CollectionElementExpr
+                && isRaisingArrayAccess(((CollectionElementExpr) expression).getSparkArrayAccess())) {
+            return true;
+        }
+        for (Expr child : expression.getChildren()) {
+            if (containsRaisingFunction(child)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether the last argument of an analyzer-level call is the constant ANSI {@code eval_mode}. The argument may
+     * still be wrapped in a cast (the call is analyzed before the cast around it), so the wrappers are unwrapped.
+     */
+    private static boolean isAnsiEvalMode(FunctionCallExpr call) {
+        List<Expr> arguments = call.getChildren();
+        if (arguments.isEmpty()) {
+            return false;
+        }
+        Expr last = arguments.get(arguments.size() - 1);
+        while (last instanceof CastExpr && last.getChildren().size() == 1) {
+            last = last.getChild(0);
+        }
+        if (!(last instanceof IntLiteral)) {
+            return false;
+        }
+        return ((IntLiteral) last).getLongValue() == SparkEvalMode.ANSI.code();
+    }
+
+    /**
+     * Whether the lowered operator tree contains a call that can fail a Spark ANSI statement.
+     *
+     * <p>An {@link #EVAL_MODE_FUNCTIONS} call only raises when its last argument, the constant {@code eval_mode},
+     * is ANSI ({@code 1}); an {@link #ALWAYS_RAISING_FUNCTIONS} call always raises. The check walks the whole
+     * subtree, so a raising call nested under a comparison or a cast is still found.
+     */
+    public static boolean containsRaisingFunction(ScalarOperator operator) {
+        if (operator == null) {
+            return false;
+        }
+        if (operator instanceof CallOperator) {
+            CallOperator call = (CallOperator) operator;
+            String name = call.getFnName() == null ? null : call.getFnName().toLowerCase(Locale.ROOT);
+            if (name != null && (ALWAYS_RAISING_FUNCTIONS.contains(name)
+                    || (EVAL_MODE_FUNCTIONS.contains(name) && isAnsiEvalMode(call)))) {
+                return true;
+            }
+        }
+        if (operator instanceof CollectionElementOperator
+                && isRaisingArrayAccess(((CollectionElementOperator) operator).getSparkArrayAccess())) {
+            return true;
+        }
+        for (ScalarOperator child : operator.getChildren()) {
+            if (containsRaisingFunction(child)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isAnsiEvalMode(CallOperator call) {
+        List<ScalarOperator> arguments = call.getArguments();
+        if (arguments.isEmpty()) {
+            return false;
+        }
+        ScalarOperator last = arguments.get(arguments.size() - 1);
+        if (!(last instanceof ConstantOperator)) {
+            return false;
+        }
+        ConstantOperator mode = (ConstantOperator) last;
+        return !mode.isNull() && mode.getType().isTinyint() && mode.getValue() instanceof Number
+                && ((Number) mode.getValue()).intValue() == SparkEvalMode.ANSI.code();
+    }
+}

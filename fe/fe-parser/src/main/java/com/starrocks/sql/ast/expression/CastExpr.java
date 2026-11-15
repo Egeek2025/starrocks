@@ -32,6 +32,9 @@ public class CastExpr extends Expr {
     // True if this cast does not change the type.
     private boolean noOp = false;
 
+    // True when the Spark dialect statement wrote TRY_CAST: a failed conversion returns NULL instead of raising.
+    private boolean tryCast = false;
+
     public CastExpr(Type targetType, Expr e) {
         this(targetType, e, NodePosition.ZERO);
     }
@@ -74,6 +77,7 @@ public class CastExpr extends Expr {
         targetTypeDef = other.targetTypeDef;
         isImplicit = other.isImplicit;
         noOp = other.noOp;
+        tryCast = other.tryCast;
     }
 
     public TypeDef getTargetTypeDef() {
@@ -99,6 +103,14 @@ public class CastExpr extends Expr {
 
     public void setNoOpForReset(boolean value) {
         noOp = value;
+    }
+
+    public boolean isTryCast() {
+        return tryCast;
+    }
+
+    public void setTryCast(boolean tryCast) {
+        this.tryCast = tryCast;
     }
 
     @Override

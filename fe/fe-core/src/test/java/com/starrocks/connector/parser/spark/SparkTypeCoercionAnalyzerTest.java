@@ -18,10 +18,13 @@ import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.QueryStatement;
 import com.starrocks.sql.ast.SelectRelation;
 import com.starrocks.sql.ast.StatementBase;
+import com.starrocks.sql.ast.expression.CaseExpr;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.ExprToSql;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
+import com.starrocks.sql.ast.expression.InPredicate;
+import com.starrocks.sql.ast.expression.LikePredicate;
 import com.starrocks.type.BooleanType;
 import com.starrocks.type.DecimalType;
 import com.starrocks.type.FloatType;
@@ -81,9 +84,15 @@ public class SparkTypeCoercionAnalyzerTest extends SparkTestBase {
         }
     }
 
+    /**
+     * The Spark conversion is written into the expression: an explicit CAST for a non string source, or one of
+     * the batch 3 {@code spark_string_to_*} functions for a string source (which replaced the explicit cast).
+     */
     private static boolean hasExplicitCast(Expr expr) {
-        return tree(expr).stream()
-                .anyMatch(node -> node instanceof CastExpr && !((CastExpr) node).isImplicit());
+        return tree(expr).stream().anyMatch(node ->
+                (node instanceof CastExpr && !((CastExpr) node).isImplicit())
+                        || (node instanceof FunctionCallExpr
+                        && ((FunctionCallExpr) node).getFunctionName().startsWith("spark_string_to_")));
     }
 
     private static boolean hasFunction(Expr expr, String name) {
@@ -190,19 +199,30 @@ public class SparkTypeCoercionAnalyzerTest extends SparkTestBase {
     }
 
     @Test
-    public void testNonStringArithmeticKeepsTheStarRocksDecimalResult() {
-        // No string operand: Spark's integer width rule is phase2-T3 and its decimal precision is phase2-later.
-        // The StarRocks result must not move in this package; it is unchanged from the out-t2-sr42 measurement.
-        // phase2-later: decimal precision, Spark 3.5/4.2 = decimal(3,1)
-        assertType(new DecimalType(PrimitiveType.DECIMAL64, 11, 1), "select 1 + 1.5", false);
-        assertType(new DecimalType(PrimitiveType.DECIMAL64, 11, 1), "select 1 + 1.5", true);
-        // decimal(2,1) + decimal(3,2) = decimal(4,2) in both engines
+    public void testNonStringArithmeticUsesTheSparkDecimalResult() {
+        // No string operand: Spark's integer width rule is phase2-T3. The DECIMAL + - * keep the native DECIMAL
+        // operator wrapped in spark_decimal_check with the statement's mode, in LEGACY as well: Spark's non ANSI
+        // arithmetic returns NULL on an overflow too (measured: decimal(38,0) + 1 is NULL with ansi=false,
+        // tools/spark-compat/diff/results/spark_LEGACY.jsonl line 146). The statement type is therefore Spark's
+        // in both ANSI settings.
+        // typeof(1 + 1.5) is decimal(3,1) on Spark 3.5.2/4.2.0 in both ANSI settings
+        // (research/evidence-p2/out-t2-35-false.txt, out-t2-35-true.txt, out-t2-42-false.txt and
+        // out-t2-42-true.txt line 15, which is the 14th SQL row because each file starts with a one line header)
+        assertType(new DecimalType(PrimitiveType.DECIMAL32, 3, 1), "select 1 + 1.5", false);
+        assertType(new DecimalType(PrimitiveType.DECIMAL32, 3, 1), "select 1 + 1.5", true);
+        // decimal(2,1) + decimal(3,2) = decimal(4,2) in both engines and both modes
         assertType(new DecimalType(PrimitiveType.DECIMAL32, 4, 2), "select 1.5 + 2.25", false);
-        // phase2-later: decimal precision, Spark 3.5/4.2 = decimal(6,3)
-        assertType(new DecimalType(PrimitiveType.DECIMAL32, 5, 3), "select 1.5 * 2.25", false);
-        Expr expr = analyzed("select 1.5 + 2.25", false);
-        Assertions.assertFalse(hasExplicitCast(expr),
-                "a non string arithmetic must keep the StarRocks analysis: " + ExprToSql.toSql(expr));
+        assertType(new DecimalType(PrimitiveType.DECIMAL32, 4, 2), "select 1.5 + 2.25", true);
+        // typeof(1.5 * 2.25) is decimal(6,3) on Spark 3.5.2/4.2.0 in both ANSI settings (same out-t2 row)
+        assertType(new DecimalType(PrimitiveType.DECIMAL32, 6, 3), "select 1.5 * 2.25", false);
+        assertType(new DecimalType(PrimitiveType.DECIMAL32, 6, 3), "select 1.5 * 2.25", true);
+        // both modes carry the check, so the backend applies Spark's overflow rule for the mode
+        for (boolean ansi : new boolean[] {false, true}) {
+            Expr expr = analyzed("select 1.5 + 2.25", ansi);
+            Assertions.assertTrue(hasFunction(expr, "spark_decimal_check"),
+                    "the DECIMAL arithmetic is checked in both modes (ansi=" + ansi + "): "
+                            + ExprToSql.toSql(expr));
+        }
     }
 
     // ---------------------------------------------------------------- comparison
@@ -251,6 +271,37 @@ public class SparkTypeCoercionAnalyzerTest extends SparkTestBase {
         // CAST_INVALID_INPUT, the analyzed type is BOOLEAN)
         assertType(BooleanType.BOOLEAN, "select 1 in ('1', 'a')", true);
         assertHasFunction("select 1 in ('1', 'a')", true, "spark_string_to_bigint_ansi");
+    }
+
+    @Test
+    public void testAnsiInEvaluatesTheListLazily() {
+        // Spark's In.eval walks the list and returns true at the first match, so the later items are never
+        // evaluated: 1 in ('1','a') is true in ANSI mode although the cast of 'a' would raise (measured ansi_an_19,
+        // tools/spark-compat/diff/results/spark_LEGACY_ansi.jsonl line 76). The analyzer writes the lazy form
+        // CASE WHEN value IS NULL THEN NULL ELSE (value = item1 OR value = item2) END, which the backend evaluates
+        // lazily (SparkFunctionRewriter#rewriteInPredicate).
+        Expr expr = analyzed("select 1 in ('1', 'a')", true);
+        Assertions.assertTrue(expr instanceof CaseExpr, ExprToSql.toSql(expr));
+        Assertions.assertTrue(hasFunction(expr, "spark_string_to_bigint_ansi"), ExprToSql.toSql(expr));
+        // the non ANSI predicate keeps the plain IN: the string wins the common type there, so no cast can raise
+        Expr legacy = analyzed("select 1 in ('1', 'a')", false);
+        Assertions.assertTrue(legacy instanceof InPredicate, ExprToSql.toSql(legacy));
+    }
+
+    // ---------------------------------------------------------------- LIKE / RLIKE
+
+    @Test
+    public void testLikeOperandsAreImplicitlyCastToString() {
+        // Spark's StringRegexExpression extends ImplicitCastInputTypes with Seq(StringType, StringType), so a non
+        // string operand is implicitly cast to STRING: 'abc' like 1 compares 'abc' with '1' and is false (measured
+        // ansi_an_74, tools/spark-compat/diff/results/spark_LEGACY_ansi.jsonl line 131) where StarRocks rejects the
+        // integer operand. RLIKE goes through the same expression.
+        assertType(BooleanType.BOOLEAN, "select 'abc' like 1", true);
+        assertType(BooleanType.BOOLEAN, "select 'abc' like 1", false);
+        assertType(BooleanType.BOOLEAN, "select 'abc' rlike 1", true);
+        Expr expr = analyzed("select 'abc' like 1", true);
+        Assertions.assertTrue(expr instanceof LikePredicate, ExprToSql.toSql(expr));
+        Assertions.assertTrue(hasExplicitCast(expr), "the integer operand is cast: " + ExprToSql.toSql(expr));
     }
 
     // ---------------------------------------------------------------- AND / OR

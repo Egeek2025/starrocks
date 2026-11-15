@@ -46,6 +46,7 @@ import com.starrocks.common.profile.Timer;
 import com.starrocks.common.profile.Tracers;
 import com.starrocks.connector.parser.spark.SparkCaseInsensitiveNames;
 import com.starrocks.connector.parser.spark.SparkGenerators;
+import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.server.CatalogMgr;
 import com.starrocks.server.GlobalStateMgr;
@@ -1694,15 +1695,20 @@ public class QueryAnalyzer {
                 Preconditions.checkState(!rows.isEmpty());
                 AnalyzeState analyzeState = new AnalyzeState();
 
-                List<Expr> firstRow = node.getRow(0);
-                firstRow.forEach(e -> analyzeExpression(e, analyzeState, scope));
+                // Analysis may replace an expression with a new node (a Spark CAST becomes a function call), so the
+                // row keeps the analyzed node: the parsed node is never visited and keeps INVALID_TYPE, and the
+                // column type below (and the plan) has to see the replacement. The row list itself is replaced,
+                // because a values relation without a FROM (SELECT sum(1)) holds immutable rows.
+                List<Expr> firstRow = analyzeRow(node.getRow(0), analyzeState, scope);
+                rows.set(0, firstRow);
                 outputTypes = firstRow.stream().map(Expr::getType).toArray(Type[]::new);
-                for (List<Expr> row : rows) {
-                    if (row.size() != firstRow.size()) {
+                for (int rowIdx = 0; rowIdx < rows.size(); ++rowIdx) {
+                    if (rows.get(rowIdx).size() != firstRow.size()) {
                         throw new SemanticException("Values have unequal number of columns");
                     }
+                    List<Expr> row = analyzeRow(rows.get(rowIdx), analyzeState, scope);
+                    rows.set(rowIdx, row);
                     for (int fieldIdx = 0; fieldIdx < row.size(); ++fieldIdx) {
-                        analyzeExpression(row.get(fieldIdx), analyzeState, scope);
                         Type commonType =
                                 TypeManager.getCommonSuperType(outputTypes[fieldIdx], row.get(fieldIdx).getType());
                         if (!commonType.isValid()) {
@@ -1803,8 +1809,19 @@ public class QueryAnalyzer {
                     List<CaseWhenClause> clauses = Lists.newArrayList(caseWhenClause);
 
                     CaseExpr caseWhen = new CaseExpr(null, clauses, null);
+                    // Spark dialect only: the rewritten aggregate keeps every argument after the measure. The
+                    // Spark dialect made the eval_mode of spark_sum/spark_avg (and the flags of
+                    // collect_list/collect_set) a second argument at parse/analysis time, and dropping it leaves a
+                    // call the resolver cannot match. Every other dialect keeps the measure alone, as before.
+                    FunctionCallExpr originalCall = pivotAggregation.getFunctionCallExpr();
+                    List<Expr> rewrittenArgs = Lists.newArrayList(caseWhen);
+                    if (originalCall.isSparkDialect() || SparkSemantics.of(originalCall) != null) {
+                        for (int j = 1; j < originalCall.getChildren().size(); j++) {
+                            rewrittenArgs.add(originalCall.getChild(j));
+                        }
+                    }
                     FunctionCallExpr functionCallExpr = new FunctionCallExpr(
-                            pivotAggregation.getFunctionCallExpr().getFnName().toString(), Lists.newArrayList(caseWhen));
+                            originalCall.getFnName().toString(), rewrittenArgs);
                     analyzeExpression(functionCallExpr, analyzeState, queryScope);
                     node.addRewrittenAggFunction(functionCallExpr);
                 }
@@ -2631,8 +2648,21 @@ public class QueryAnalyzer {
         }
     }
 
-    private void analyzeExpression(Expr expr, AnalyzeState analyzeState, Scope scope) {
-        ExpressionAnalyzer.analyzeExpression(expr, analyzeState, scope, session);
+    /**
+     * Analyzes {@code expr} in place and returns the analyzed node: an analysis time rewrite replaces the root
+     * (a Spark CAST becomes a function call), and a caller that stores the expression has to keep the replacement.
+     */
+    private Expr analyzeExpression(Expr expr, AnalyzeState analyzeState, Scope scope) {
+        return ExpressionAnalyzer.analyzeExpression(expr, analyzeState, scope, session);
+    }
+
+    /** Analyzes every column of a values row and returns them in a new, mutable list. */
+    private List<Expr> analyzeRow(List<Expr> row, AnalyzeState analyzeState, Scope scope) {
+        List<Expr> analyzed = new ArrayList<>(row.size());
+        for (Expr field : row) {
+            analyzed.add(analyzeExpression(field, analyzeState, scope));
+        }
+        return analyzed;
     }
 
     public static void checkJoinEqual(Expr expr) {

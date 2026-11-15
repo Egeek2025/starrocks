@@ -57,6 +57,7 @@ import com.starrocks.common.PatternMatcher;
 import com.starrocks.common.StarRocksException;
 import com.starrocks.connector.BucketProperty;
 import com.starrocks.connector.metadata.MetadataTable;
+import com.starrocks.connector.parser.spark.SparkRaisingFunctions;
 import com.starrocks.load.BrokerFileGroup;
 import com.starrocks.planner.AggregateInfo;
 import com.starrocks.planner.AggregationNode;
@@ -1104,7 +1105,7 @@ public class PlanFragmentBuilder {
             scanNode.setColumnAccessPaths(computeAllColumnAccessPath(node, context));
 
             // set predicate
-            List<ScalarOperator> predicates = Utils.extractConjuncts(node.getPredicate());
+            List<ScalarOperator> predicates = extractConjunctsForOlapScan(node.getPredicate(), context);
             ScalarOperatorToExpr.FormatterContext formatterContext =
                     new ScalarOperatorToExpr.FormatterContext(context.getColRefToExpr());
 
@@ -1141,6 +1142,46 @@ public class PlanFragmentBuilder {
                 scanNode.computePointScanRangeLocations();
             }
             return fragment;
+        }
+
+        /**
+         * Splits the OLAP scan predicate into the conjuncts the scan node evaluates.
+         *
+         * <p>In the Spark dialect with ANSI enabled, a conjunct containing a raising function and the conjunct
+         * right before it (the guard the user wrote, e.g. {@code x <> 0 and 10 div x > 1}) are kept in one AND
+         * expression: the backend evaluates the right side of AND lazily, so the guard still short-circuits the
+         * raising side exactly as Spark does. The conjuncts before the guard (partition predicates such as
+         * {@code dt = '...'}) and after the raising conjunct stay independent, so partition pruning and the zone
+         * map keep working.
+         *
+         * <p>This deliberately leaves non-OLAP scans (hive, iceberg, paimon, delta, kudu, odps, es, jdbc, file) on
+         * the previous behavior: they still receive the flattened conjuncts.
+         */
+        private static List<ScalarOperator> extractConjunctsForOlapScan(ScalarOperator predicate, ExecPlan context) {
+            List<ScalarOperator> predicates = Utils.extractConjuncts(predicate);
+            SessionVariable sessionVariable = context.getConnectContext() == null
+                    ? null : context.getConnectContext().getSessionVariable();
+            if (!SparkRaisingFunctions.skipConditionalReuse(sessionVariable)) {
+                return predicates;
+            }
+            int first = -1;
+            int last = -1;
+            for (int i = 0; i < predicates.size(); i++) {
+                if (SparkRaisingFunctions.containsRaisingFunction(predicates.get(i))) {
+                    if (first < 0) {
+                        first = i;
+                    }
+                    last = i;
+                }
+            }
+            if (first < 0) {
+                return predicates;
+            }
+            int start = Math.max(0, first - 1);
+            List<ScalarOperator> result = new ArrayList<>(predicates.subList(0, start));
+            result.add(Utils.compoundAnd(predicates.subList(start, last + 1)));
+            result.addAll(predicates.subList(last + 1, predicates.size()));
+            return result;
         }
 
         @NotNull

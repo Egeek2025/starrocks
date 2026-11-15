@@ -240,6 +240,7 @@ public class ScalarOperatorToExpr {
             CollectionElementExpr expr =
                     new CollectionElementExpr(node.getType(), buildExpr.build(node.getChild(0), context),
                             buildExpr.build(node.getChild(1), context), node.isCheckOutOfBounds());
+            expr.setSparkArrayAccess(node.getSparkArrayAccess());
             hackTypeNull(expr);
             return expr;
         }

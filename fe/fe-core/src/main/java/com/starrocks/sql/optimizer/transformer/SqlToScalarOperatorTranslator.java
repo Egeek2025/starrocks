@@ -405,7 +405,7 @@ public final class SqlToScalarOperatorTranslator {
             ScalarOperator collectionOperator = visit(node.getChild(0), context.clone(node));
             ScalarOperator subscriptOperator = visit(node.getChild(1), context.clone(node));
             return new CollectionElementOperator(node.getType(), collectionOperator, subscriptOperator,
-                    node.isCheckIsOutOfBounds());
+                    node.isCheckIsOutOfBounds(), node.getSparkArrayAccess());
         }
 
         @Override

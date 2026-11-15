@@ -98,11 +98,16 @@ public class SparkTypeCoercionBooleanTest extends SparkTestBase {
                 sql + " (ansi=" + ansi + ")");
     }
 
-    /** The Spark conversion is written into the analyzed expression as a non implicit CAST of the BOOLEAN side. */
+    /**
+     * The Spark conversion is written into the analyzed expression as a non implicit CAST, or as one of the
+     * batch 3 {@code spark_string_to_*} functions, of the expected side type.
+     */
     private static void assertExplicitCastOfTheBooleanSide(String sql, boolean ansi, Type expectedTarget) {
         Expr expr = analyzed(sql, ansi);
         boolean found = tree(expr).stream()
-                .filter(node -> node instanceof CastExpr && !((CastExpr) node).isImplicit())
+                .filter(node -> (node instanceof CastExpr && !((CastExpr) node).isImplicit())
+                        || (node instanceof FunctionCallExpr
+                        && ((FunctionCallExpr) node).getFunctionName().startsWith("spark_string_to_")))
                 .map(Expr::getType)
                 .anyMatch(expectedTarget::equals);
         Assertions.assertTrue(found, "expected an explicit CAST to " + expectedTarget + " in: "

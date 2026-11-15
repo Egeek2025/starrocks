@@ -20,10 +20,16 @@ import com.starrocks.qe.SetExecutor;
 import com.starrocks.qe.SparkConfMapper;
 import com.starrocks.qe.SqlModeHelper;
 import com.starrocks.sql.ast.ParsedDialect;
+import com.starrocks.sql.ast.QueryStatement;
+import com.starrocks.sql.ast.SelectRelation;
 import com.starrocks.sql.ast.SetStmt;
 import com.starrocks.sql.ast.ShowVariablesStmt;
 import com.starrocks.sql.ast.StatementBase;
 import com.starrocks.sql.ast.SystemVariable;
+import com.starrocks.sql.ast.expression.CastExpr;
+import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.FunctionCallExpr;
+import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.StringLiteral;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -182,17 +188,75 @@ public class SparkCommandSetTest extends SparkTestBase {
         Assertions.assertTrue(connectContext.getSessionVariable().getSparkLegacySizeOfNullRaw());
     }
 
+    /**
+     * T1 of phase 2 batch 3: {@code spark.sql.ansi.enabled} and the Spark session variable
+     * {@code spark_ansi_enabled} are the same switch. Neither of them changes the sql_mode bits any more; the
+     * ANSI behaviour comes from the {@code spark_*} functions the analyzer generates, so both spellings have to
+     * rewrite {@code 1/0} the same way. The backend raises {@code [DIVIDE_BY_ZERO]} for that call; the
+     * {@code ansi_errors} diff probe asserts the text end to end, while this test asserts the FE rewrite and
+     * that the session state the backend used to read (the sql_mode bits) is left untouched.
+     */
     @Test
     public void testAnsiModeSetsSqlModeBits() throws Exception {
         long bits = SqlModeHelper.MODE_ERROR_IF_OVERFLOW | SqlModeHelper.MODE_ERROR_FOR_DIVISION_BY_ZERO;
-        executeSet("set spark.sql.ansi.enabled=true");
-        Assertions.assertTrue(SparkSemantics.of(connectContext.getSessionVariable()).ansi());
-        Assertions.assertEquals("true", connectContext.getSessionVariable().getSparkAnsiEnabledRaw());
-        Assertions.assertEquals(bits, connectContext.getSessionVariable().getSqlMode() & bits);
-        executeSet("set spark.sql.ansi.enabled=false");
-        Assertions.assertFalse(SparkSemantics.of(connectContext.getSessionVariable()).ansi());
-        Assertions.assertEquals("false", connectContext.getSessionVariable().getSparkAnsiEnabledRaw());
-        Assertions.assertEquals(0, connectContext.getSessionVariable().getSqlMode() & bits);
+        long maskBefore = connectContext.getSessionVariable().getSqlMode() & bits;
+        for (String setTrue : new String[] {"set spark.sql.ansi.enabled=true", "set spark_ansi_enabled=true"}) {
+            executeSet(setTrue);
+            SessionVariable sv = connectContext.getSessionVariable();
+            Assertions.assertTrue(SparkSemantics.of(sv).ansi(), setTrue);
+            Assertions.assertEquals("true", sv.getSparkAnsiEnabledRaw(), setTrue);
+            Assertions.assertEquals(maskBefore, sv.getSqlMode() & bits,
+                    setTrue + " must not change the sql_mode bits");
+            FunctionCallExpr divide = findFunction(firstOutput("select 1/0"), "spark_divide");
+            Assertions.assertNotNull(divide, setTrue + " did not rewrite 1/0 to spark_divide");
+            Assertions.assertEquals(SparkEvalMode.ANSI.code(), evalMode(divide),
+                    setTrue + " did not use the ANSI eval_mode");
+        }
+        for (String setFalse : new String[] {"set spark.sql.ansi.enabled=false", "set spark_ansi_enabled=false"}) {
+            executeSet(setFalse);
+            SessionVariable sv = connectContext.getSessionVariable();
+            Assertions.assertFalse(SparkSemantics.of(sv).ansi(), setFalse);
+            Assertions.assertEquals("false", sv.getSparkAnsiEnabledRaw(), setFalse);
+            Assertions.assertEquals(maskBefore, sv.getSqlMode() & bits,
+                    setFalse + " must not change the sql_mode bits");
+            FunctionCallExpr divide = findFunction(firstOutput("select 1/0"), "spark_divide");
+            Assertions.assertNotNull(divide, setFalse + " did not rewrite 1/0 to spark_divide");
+            Assertions.assertEquals(SparkEvalMode.LEGACY.code(), evalMode(divide),
+                    setFalse + " did not use the LEGACY eval_mode");
+        }
+    }
+
+    /** The expression of the first output column, after the analysis. */
+    private static Expr firstOutput(String sql) {
+        StatementBase statement = analyzeSuccess(sql);
+        SelectRelation relation = (SelectRelation) ((QueryStatement) statement).getQueryRelation();
+        return relation.getOutputExpression().get(0);
+    }
+
+    private static FunctionCallExpr findFunction(Expr root, String name) {
+        if (root instanceof FunctionCallExpr && name.equalsIgnoreCase(((FunctionCallExpr) root).getFunctionName())) {
+            return (FunctionCallExpr) root;
+        }
+        for (Expr child : root.getChildren()) {
+            FunctionCallExpr found = findFunction(child, name);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /** The constant eval_mode argument of a Spark function: the last argument. */
+    private static long evalMode(FunctionCallExpr call) {
+        Expr mode = call.getChild(call.getChildren().size() - 1);
+        // the argument is TINYINT or INT in the function signature, so the analyzer may wrap it in a cast
+        while (mode instanceof CastExpr) {
+            mode = mode.getChild(0);
+        }
+        Assertions.assertTrue(mode instanceof IntLiteral,
+                "the last argument of " + call.getFunctionName() + " is not a constant: "
+                        + mode.getClass().getName());
+        return ((IntLiteral) mode).getLongValue();
     }
 
     @Test

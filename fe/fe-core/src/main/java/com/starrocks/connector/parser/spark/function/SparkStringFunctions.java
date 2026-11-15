@@ -39,6 +39,7 @@ import static com.starrocks.connector.parser.spark.function.SparkExprs.arith;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.cmp;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.constInt;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.constStr;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.evalMode;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.fn;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.iff;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.isNull;
@@ -52,6 +53,10 @@ import static com.starrocks.connector.parser.spark.function.SparkExprs.str;
  * {@link Spark2SRFunctionCallTransformer}.
  */
 final class SparkStringFunctions {
+    /** Spark 3.5.2's error for a part number of 0, measured on ansi_an_71 (spark_LEGACY_ansi.jsonl line 128). */
+    private static final String INVALID_INDEX_OF_ZERO = "[INVALID_INDEX_OF_ZERO] The index 0 is invalid. An index "
+            + "shall be either < 0 or > 0 (the first element has index 1).";
+
     private SparkStringFunctions() {
     }
 
@@ -152,7 +157,10 @@ final class SparkStringFunctions {
             }
             Long part = constInt(c.arg(2));
             if (part != null && part == 0) {
-                return c.unsupported("split_part with the part number 0 is an error in Spark");
+                // Spark's error here is INVALID_INDEX_OF_ZERO, not an unresolved function (measured ansi_an_71:
+                // tools/spark-compat/diff/results/spark_LEGACY_ansi.jsonl line 128). The empty function name makes
+                // the reason the whole analyzer message.
+                return SparkExprs.unsupported("", INVALID_INDEX_OF_ZERO, c.pos());
             }
             return fn("spark_split_part", c.arg(0), c.arg(1), c.arg(2));
         });
@@ -179,13 +187,20 @@ final class SparkStringFunctions {
         register("position", c -> c.size() == 3 ? locateWithStart(c) : (c.size() == 2 ? fn("locate", c.args()) : null));
         register("contains", c -> c.size() == 2
                 ? cmp(BinaryType.GT, fn("instr", c.arg(0), c.arg(1)), lit(0)) : null);
-        // elt(n, a, b, ...) is the n-th of the remaining arguments, NULL when out of range
+        // elt(n, a, b, ...) is the n-th of the remaining arguments, NULL when out of range; an out of range index
+        // raises in ANSI mode and returns NULL in LEGACY mode (contract section 6)
         register("elt", c -> {
             if (c.size() < 2) {
                 return null;
             }
             List<Expr> items = c.args().subList(1, c.size());
-            return new CollectionElementExpr(new ArrayExpr(null, items), c.arg(0), false);
+            CollectionElementExpr element =
+                    new CollectionElementExpr(new ArrayExpr(null, items), c.arg(0), false);
+            element.setSparkElt(true);
+            element.setSparkArrayAccess(SparkSemantics.current().ansi()
+                    ? CollectionElementExpr.SPARK_ARRAY_ACCESS_ELT_ANSI
+                    : CollectionElementExpr.SPARK_ARRAY_ACCESS_ELT_LEGACY);
+            return element;
         });
         // chr/char of an ASCII code; other codes are a different byte sequence in StarRocks
         for (String name : new String[] {"chr", "char"}) {
@@ -249,17 +264,29 @@ final class SparkStringFunctions {
             Expr keyValue = c.size() > 2 ? c.arg(2) : str(":");
             return fn("str_to_map", c.arg(0), pair, keyValue);
         });
-        // parse_url(url, part[, key]): the QUERY part with a key
-        register("parse_url", c -> {
-            if (c.size() != 3) {
-                return null;
-            }
-            String part = constStr(c.arg(1));
-            if (part == null || !part.equalsIgnoreCase("QUERY")) {
-                return c.unsupported("parse_url with three arguments is supported for the QUERY part only");
-            }
-            return fn("url_extract_parameter", c.arg(0), c.arg(2));
-        });
+        // parse_url(url, part[, key]): the two argument form runs the Spark backend parser with the eval mode
+        // (contract section 1/3); the QUERY part with a key keeps the native extraction. try_parse_url is the TRY
+        // form of Spark 4.2 only.
+        for (String name : new String[] {"parse_url", "try_parse_url"}) {
+            register(name, c -> {
+                boolean tryForm = name.startsWith("try_");
+                if (tryForm && !SparkSemantics.current().isV42()) {
+                    return null;
+                }
+                if (c.size() == 2) {
+                    return fn(FunctionSet.SPARK_PARSE_URL, c.arg(0), c.arg(1),
+                            evalMode(SparkSemantics.current(), tryForm));
+                }
+                if (c.size() != 3) {
+                    return null;
+                }
+                String part = constStr(c.arg(1));
+                if (part == null || !part.equalsIgnoreCase("QUERY")) {
+                    return c.unsupported(name + " with three arguments is supported for the QUERY part only");
+                }
+                return fn("url_extract_parameter", c.arg(0), c.arg(2));
+            });
+        }
     }
 
     private static void registerRegexp() {

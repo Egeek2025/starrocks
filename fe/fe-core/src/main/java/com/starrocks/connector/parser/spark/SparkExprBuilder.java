@@ -136,8 +136,9 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
 
     private final SparkAstBuilder root;
     private final SparkFunctionCallTranslator functionTranslator;
-    // Spark folds a constant string cast to an integer at parse time, and in ANSI mode an invalid or
-    // out-of-range literal is an error instead of NULL. The snapshot is the one of the statement being parsed.
+    // Spark folds a valid constant string cast to an integer at parse time; an invalid or out-of-range ANSI
+    // literal keeps the backend parser, which raises when it is evaluated. The snapshot is the one of the
+    // statement being parsed.
     private final SparkSemantics semantics;
 
     public SparkExprBuilder(SparkAstBuilder root) {
@@ -202,15 +203,29 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         switch (predicate.kind.getType()) {
             case SparkSqlBaseLexer.BETWEEN:
                 return new BetweenPredicate(value, expr(predicate.lower), expr(predicate.upper), not, pos);
-            case SparkSqlBaseLexer.IN:
+            case SparkSqlBaseLexer.IN: {
+                // Spark evaluates the list lazily and stops at the first match; the mark lets the analyzer rewrite
+                // an ANSI list that holds a raising conversion (SparkFunctionRewriter#rewriteInPredicate). A
+                // nested predicate is not stamped by SparkAstBuilder, so the snapshot is set here.
+                InPredicate inPredicate;
                 if (predicate.query() != null) {
                     QueryRelation query = root.visit(predicate.query(), QueryRelation.class);
-                    return new InPredicate(value, new Subquery(new QueryStatement(query)), not, pos);
+                    inPredicate = new InPredicate(value, new Subquery(new QueryStatement(query)), not, pos);
+                } else {
+                    inPredicate = new InPredicate(value, exprs(predicate.expression()), not, pos);
                 }
-                return new InPredicate(value, exprs(predicate.expression()), not, pos);
-            case SparkSqlBaseLexer.RLIKE:
-                return negateIf(not, new LikePredicate(LikePredicate.Operator.REGEXP, value,
-                        expr(predicate.pattern), pos), pos);
+                inPredicate.setDialectContext(semantics);
+                return inPredicate;
+            }
+            case SparkSqlBaseLexer.RLIKE: {
+                // Spark's LIKE/RLIKE implicitly casts both operands to STRING (StringRegexExpression extends
+                // ImplicitCastInputTypes); the mark lets the analyzer insert that conversion, see
+                // ExpressionAnalyzer#visitLikePredicate.
+                LikePredicate rlike = new LikePredicate(LikePredicate.Operator.REGEXP, value,
+                        expr(predicate.pattern), pos);
+                rlike.setDialectContext(semantics);
+                return negateIf(not, rlike, pos);
+            }
             case SparkSqlBaseLexer.LIKE:
             case SparkSqlBaseLexer.ILIKE:
                 return buildLike(predicate, value, not, pos);
@@ -275,14 +290,17 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         return negateIf(not, like(value, pattern, ilike, pos), pos);
     }
 
-    private static Expr like(Expr value, Expr pattern, boolean ilike, NodePosition pos) {
+    private Expr like(Expr value, Expr pattern, boolean ilike, NodePosition pos) {
         if (ilike) {
             // ilike(a, b) is like(lower(a), lower(b))
             return new FunctionCallExpr(FunctionSet.LIKE, Lists.newArrayList(
                     new FunctionCallExpr(FunctionSet.LOWER, Lists.newArrayList(value)),
                     new FunctionCallExpr(FunctionSet.LOWER, Lists.newArrayList(pattern))), pos);
         }
-        return new LikePredicate(LikePredicate.Operator.LIKE, value, pattern, pos);
+        // Spark implicitly casts both operands to STRING (see the RLIKE branch of visitPredicated)
+        LikePredicate like = new LikePredicate(LikePredicate.Operator.LIKE, value, pattern, pos);
+        like.setDialectContext(semantics);
+        return like;
     }
 
     /**
@@ -737,10 +755,14 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
 
     @Override
     public ParseNode visitSubscript(SparkSqlBaseParser.SubscriptContext ctx) {
-        // Spark arrays are 0-based. The base type is unknown here, so the analyzer shifts the index when the
-        // base turns out to be an array and leaves maps alone.
+        // Spark arrays are 0-based. The base type is unknown here, so the analyzer keeps the index when the base
+        // turns out to be an array (the back end then selects the ANSI or LEGACY error class of contract section 6)
+        // and leaves maps alone. The kind is the statement snapshot, so a view keeps it.
         CollectionElementExpr element = new CollectionElementExpr(expr(ctx.value), expr(ctx.index), false);
         element.setZeroBasedSubscript(true);
+        element.setSparkArrayAccess(semantics.ansi()
+                ? CollectionElementExpr.SPARK_ARRAY_ACCESS_SUBSCRIPT_ANSI
+                : CollectionElementExpr.SPARK_ARRAY_ACCESS_SUBSCRIPT_LEGACY);
         return element;
     }
 
@@ -858,16 +880,33 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
     private ParseNode castOf(ParserRuleContext ctx, Type targetType, Expr value, boolean tryCast) {
         if (value instanceof StringLiteral && isSparkStringParsedIntegral(targetType.getPrimitiveType())) {
             // TRY_CAST always parses the strict integer form, while CAST parses the lenient form in non ANSI mode
-            // and the strict form in ANSI mode; a parse failure is an error only for CAST in ANSI mode.
+            // and the strict form in ANSI mode. A malformed or out of range value is NULL in non ANSI mode and in
+            // TRY_CAST, so it is folded here; an ANSI CAST has to raise like Spark does (CAST_INVALID_INPUT,
+            // measured on ansi_an_35/36 and ansi_err_17/18 in tools/spark-compat/diff/results/spark_LEGACY_ansi.jsonl
+            // lines 92, 93, 148 and 149), and a parse time raise would report it even for a conditional branch Spark
+            // never evaluates (ansi_an_07). So only a valid ANSI constant is folded, and anything else keeps the
+            // backend parser, which raises at evaluation time with the Spark error class.
             boolean ansiEnabled = semantics.ansi();
-            return foldStringCast(((StringLiteral) value).getValue(), targetType, ansiEnabled || tryCast,
-                    ansiEnabled && !tryCast, pos(ctx));
+            ParseNode folded = foldStringCast(((StringLiteral) value).getValue(), targetType, ansiEnabled || tryCast,
+                    pos(ctx));
+            if (!(folded instanceof NullLiteral) || !ansiEnabled || tryCast) {
+                return folded;
+            }
+            String marker = castSourceMarker(targetType.getPrimitiveType());
+            FunctionCallExpr source = new FunctionCallExpr(marker, Lists.newArrayList(value), pos(ctx));
+            source.setSparkSemantics(SparkSemantics.current());
+            return new CastExpr(new TypeDef(targetType), source, pos(ctx));
         }
         // A DECIMAL literal is marked as well: CAST(12345678901.9 AS INT) wraps in Spark like a DECIMAL column (N-S4).
         // So is a DATE or TIMESTAMP literal: the integer of a timestamp is its epoch seconds and the one of a date
-        // is NULL, like for a column, which is decided by SparkFunctionRewriter once the type is known.
+        // is NULL, like for a column, which is decided by SparkFunctionRewriter once the type is known. An integer
+        // or floating point literal is marked too (N10 17:56): Spark evaluates the cast itself, so
+        // CAST(300 AS TINYINT) is 44 and CAST(3e10 AS INT) is 2147483647 in non ANSI mode
+        // (out-t3-35-false.txt lines 24-25) and raises CAST_OVERFLOW in ANSI mode (out-t3-35-true.txt lines 25-26,
+        // that file has a one line header); the analysis time fold computes the non ANSI value in the frontend and
+        // keeps the call for the ANSI raise. A NULL or BOOLEAN literal keeps the native cast.
         boolean markedSource = !(value instanceof LiteralExpr) || value instanceof DecimalLiteral
-                || value instanceof DateLiteral;
+                || value instanceof DateLiteral || value instanceof IntLiteral || value instanceof FloatLiteral;
         if (!tryCast && markedSource && isSparkStringParsedIntegral(targetType.getPrimitiveType())) {
             // A non-constant source needs the Spark parser at runtime: the source type is not known until analysis,
             // so the call is only marked here and rewritten by SparkFunctionRewriter once the types are known.
@@ -877,6 +916,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             return new CastExpr(new TypeDef(targetType), source, pos(ctx));
         }
         CastExpr cast = new CastExpr(new TypeDef(targetType), value, pos(ctx));
+        cast.setTryCast(tryCast);
         if (targetType.isStringType() && !(value instanceof StringLiteral) && !(value instanceof NullLiteral)) {
             // Spark renders a BOOLEAN as true/false and a DOUBLE/FLOAT with Java's toString (N-I7, N-I8), for
             // CAST and TRY_CAST alike. The source type is known at analysis time only, so the cast is wrapped in a
@@ -893,12 +933,11 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
      * Spark casts a constant string to an integer by trimming the string and truncating a fractional part towards
      * zero; scientific notation is rejected. The result is the value itself (a constant, so it can be folded here).
      * In ANSI mode, and for TRY_CAST in either mode, only the strict integer form is accepted; the lenient form
-     * ({@code '1.5'}) is malformed there. An invalid or out-of-range string gives NULL, or an error when
-     * {@code raiseOnFailure} is set. Only the constant form is folded; a non-constant source is rewritten at
-     * analysis time to one of the {@code spark_string_to_*} functions, see {@link #visitCast}.
+     * ({@code '1.5'}) is malformed there. An invalid or out-of-range string gives NULL: an ANSI CAST keeps the
+     * backend parser for that value, see {@link #castOf}. Only the constant form is folded; a non-constant source
+     * is rewritten at analysis time to one of the {@code spark_string_to_*} functions, see {@link #visitCast}.
      */
-    private ParseNode foldStringCast(String value, Type targetType, boolean strictFormat, boolean raiseOnFailure,
-                                     NodePosition pos) {
+    private ParseNode foldStringCast(String value, Type targetType, boolean strictFormat, NodePosition pos) {
         String text = value.trim();
         int length = text.length();
         int index = 0;
@@ -928,7 +967,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         }
         if (!valid) {
             // scientific notation or any other character is not an integer
-            return invalidStringCast(value, targetType, raiseOnFailure, pos);
+            return new NullLiteral(pos);
         }
         BigInteger number = new BigInteger(integerPart);
         if (negative) {
@@ -955,10 +994,6 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
                 break;
         }
         if (number.compareTo(min) < 0 || number.compareTo(max) > 0) {
-            if (raiseOnFailure) {
-                throw new SemanticException("Spark ANSI mode: value '" + value + "' is out of range for CAST AS "
-                        + targetType.toSql(), pos);
-            }
             return new NullLiteral(pos);
         }
         return new IntLiteral(number.longValue(), targetType);
@@ -982,14 +1017,6 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             default:
                 return "spark_cast_bigint_source";
         }
-    }
-
-    private ParseNode invalidStringCast(String value, Type targetType, boolean raiseOnFailure, NodePosition pos) {
-        if (raiseOnFailure) {
-            throw new SemanticException("Spark ANSI mode: invalid value '" + value + "' for CAST AS "
-                    + targetType.toSql(), pos);
-        }
-        return new NullLiteral(pos);
     }
 
     private static boolean isAsciiDigit(char c) {

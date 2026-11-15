@@ -24,6 +24,7 @@ import com.google.common.collect.Sets;
 import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionName;
 import com.starrocks.catalog.FunctionSet;
+import com.starrocks.connector.parser.spark.SparkConstantFolding;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.common.ErrorType;
@@ -175,6 +176,13 @@ public enum ScalarOperatorEvaluator {
                     }
                 }
             }
+        }
+
+        // Spark dialect hook: the string conversions of a constant (spark_string_to_*) fold by the Spark rules of
+        // the backend, see SparkConstantFolding. Any other function is not touched (the call returns null).
+        ScalarOperator sparkConstant = SparkConstantFolding.fold(root);
+        if (sparkConstant != null) {
+            return sparkConstant;
         }
 
         List<Type> argTypes = new ArrayList<>(Arrays.asList(fn.getArgs()));

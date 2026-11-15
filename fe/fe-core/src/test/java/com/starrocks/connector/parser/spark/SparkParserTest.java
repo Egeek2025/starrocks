@@ -21,9 +21,10 @@ import com.starrocks.sql.ast.SelectRelation;
 import com.starrocks.sql.ast.StatementBase;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.NullLiteral;
-import com.starrocks.sql.common.StarRocksPlannerException;
+import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.parser.ParsingException;
 import com.starrocks.sql.parser.SqlParser;
 import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser;
@@ -147,10 +148,37 @@ public class SparkParserTest {
         Assertions.assertTrue(expr instanceof NullLiteral, literal + " -> " + expr.getClass().getSimpleName());
     }
 
-    private static void assertCastError(String literal, String type, boolean ansi) {
-        StarRocksPlannerException e = Assertions.assertThrows(StarRocksPlannerException.class,
-                () -> parseSparkCast(literal, type, ansi));
-        Assertions.assertTrue(e.getMessage().contains("Spark ANSI mode"), e.getMessage());
+    /**
+     * An invalid or out-of-range ANSI string cast is not raised at parse time. Spark raises CAST_INVALID_INPUT
+     * when the cast is evaluated (measured ansi_an_35/36 and ansi_err_17/18,
+     * tools/spark-compat/diff/results/spark_LEGACY_ansi.jsonl lines 92, 93, 148 and 149), and a parse time raise
+     * would also fire for a branch Spark never evaluates (ansi_an_07, line 64). The parser keeps the cast with the
+     * backend parser marker, which the analyzer turns into spark_string_to_&lt;type&gt;_ansi.
+     */
+    private static void assertCastRouted(String literal, String type, boolean ansi) {
+        Expr expr = parseSparkCast(literal, type, ansi);
+        Assertions.assertTrue(expr instanceof CastExpr, literal + " -> " + expr.getClass().getSimpleName());
+        Expr source = expr.getChild(0);
+        Assertions.assertTrue(source instanceof FunctionCallExpr,
+                literal + " -> " + source.getClass().getSimpleName());
+        String marker;
+        switch (type) {
+            case "tinyint":
+                marker = "spark_cast_tinyint_source";
+                break;
+            case "smallint":
+                marker = "spark_cast_smallint_source";
+                break;
+            case "bigint":
+                marker = "spark_cast_bigint_source";
+                break;
+            default:
+                marker = "spark_cast_int_source";
+                break;
+        }
+        Assertions.assertEquals(marker, ((FunctionCallExpr) source).getFunctionName(), literal);
+        Assertions.assertTrue(source.getChild(0) instanceof StringLiteral, literal);
+        Assertions.assertEquals(literal, ((StringLiteral) source.getChild(0)).getValue(), literal);
     }
 
     @Test
@@ -197,23 +225,24 @@ public class SparkParserTest {
         assertCastValue("+1", "int", true, 1, PrimitiveType.INT);
         assertCastValue("-2147483648", "int", true, Integer.MIN_VALUE, PrimitiveType.INT);
         assertCastValue("2147483648", "bigint", true, 2147483648L, PrimitiveType.BIGINT);
-        // a fractional or malformed string and an out of range value are errors, not NULL
-        assertCastError("1.5", "int", true);
-        assertCastError("1.0", "int", true);
-        assertCastError("1e3", "int", true);
-        assertCastError("abc", "int", true);
-        assertCastError("", "int", true);
-        assertCastError("2147483648", "int", true);
-        assertCastError("9223372036854775808", "bigint", true);
+        // a fractional or malformed string and an out of range value raise CAST_INVALID_INPUT, not NULL; the
+        // parse time raise would also fire for a branch Spark never evaluates, so the cast keeps the backend parser
+        assertCastRouted("1.5", "int", true);
+        assertCastRouted("1.0", "int", true);
+        assertCastRouted("1e3", "int", true);
+        assertCastRouted("abc", "int", true);
+        assertCastRouted("", "int", true);
+        assertCastRouted("2147483648", "int", true);
+        assertCastRouted("9223372036854775808", "bigint", true);
         // measured on Spark 3.5.2: ANSI mode narrows to the target range and raises out of range
         assertCastValue("127", "tinyint", true, 127, PrimitiveType.TINYINT);
         assertCastValue("-128", "tinyint", true, -128, PrimitiveType.TINYINT);
         assertCastValue("32767", "smallint", true, 32767, PrimitiveType.SMALLINT);
-        assertCastError("128", "tinyint", true);
-        assertCastError("-129", "tinyint", true);
-        assertCastError("32768", "smallint", true);
-        assertCastError("-32769", "smallint", true);
-        assertCastError("1.5", "tinyint", true);
+        assertCastRouted("128", "tinyint", true);
+        assertCastRouted("-129", "tinyint", true);
+        assertCastRouted("32768", "smallint", true);
+        assertCastRouted("-32769", "smallint", true);
+        assertCastRouted("1.5", "tinyint", true);
     }
 
     @Test

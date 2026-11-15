@@ -27,18 +27,30 @@ import static com.starrocks.sql.optimizer.operator.OperatorType.COLLECTION_ELEME
 
 public class CollectionElementOperator extends ArgsScalarOperator {
     private boolean isCheckOutOfBounds = false;
+    // Spark dialect: the kind of array access that selects the backend error class (0 for StarRocks semantics).
+    private int sparkArrayAccess = 0;
 
     public CollectionElementOperator(Type type, ScalarOperator arrayOperator, ScalarOperator subscriptOperator,
                                      boolean isCheckOutOfBounds) {
+        this(type, arrayOperator, subscriptOperator, isCheckOutOfBounds, 0);
+    }
+
+    public CollectionElementOperator(Type type, ScalarOperator arrayOperator, ScalarOperator subscriptOperator,
+                                     boolean isCheckOutOfBounds, int sparkArrayAccess) {
         super(COLLECTION_ELEMENT, type);
         this.arguments.add(arrayOperator);
         this.arguments.add(subscriptOperator);
         this.isCheckOutOfBounds = isCheckOutOfBounds;
+        this.sparkArrayAccess = sparkArrayAccess;
         incrDepth(arguments);
     }
 
     public boolean isCheckOutOfBounds() {
         return isCheckOutOfBounds;
+    }
+
+    public int getSparkArrayAccess() {
+        return sparkArrayAccess;
     }
 
     @Override
@@ -68,6 +80,7 @@ public class CollectionElementOperator extends ArgsScalarOperator {
         this.arguments.forEach(p -> newArguments.add(p.clone()));
         operator.arguments = newArguments;
         operator.isCheckOutOfBounds = isCheckOutOfBounds;
+        operator.sparkArrayAccess = sparkArrayAccess;
         return operator;
     }
 
@@ -82,11 +95,13 @@ public class CollectionElementOperator extends ArgsScalarOperator {
             return false;
         }
         CollectionElementOperator that = (CollectionElementOperator) o;
-        return isCheckOutOfBounds == that.isCheckOutOfBounds;
+        return isCheckOutOfBounds == that.isCheckOutOfBounds && sparkArrayAccess == that.sparkArrayAccess;
     }
 
     @Override
     public int hashCodeSelf() {
-        return Objects.hashCode(opType);
+        // A StarRocks access (sparkArrayAccess 0) keeps the hash it had before the Spark kinds existed, so the
+        // iteration order of every hash container that holds such operators is unchanged for the other dialects.
+        return sparkArrayAccess == 0 ? Objects.hashCode(opType) : Objects.hashCode(opType, sparkArrayAccess);
     }
 }

@@ -50,7 +50,11 @@ public class SparkVersion42PlanTest extends SparkTestBase {
 
         connectContext.getSessionVariable().setSparkVersion("4.2");
         assertPlanNotContains(sql, "REPEAT");
-        assertPlanContains(sql, "AGGREGATE", "output: count(*), sum(");
+        // N26: spark_version = 4.2 with the default spark_ansi_enabled resolves to ANSI on (SparkSemantics.ansi,
+        // the Spark 4.0 default), so the integral sum is the ANSI one and runs spark_sum. On 3.5 the default is
+        // LEGACY, whose sum wraps a Java long like the native int64 accumulation (Sum.scala 3.5.2 lines 74-92)
+        // and keeps the native sum.
+        assertPlanContains(sql, "AGGREGATE", "output: count(*), spark_sum(");
         // HAVING and ORDER BY on the constant grouping_id
         assertPlanNotContains("select count(*) from t0 group by grouping sets (()) having grouping_id() = 0 "
                 + "order by grouping_id()", "REPEAT");

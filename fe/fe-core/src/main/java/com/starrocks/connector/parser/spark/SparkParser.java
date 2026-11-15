@@ -48,6 +48,25 @@ import java.util.List;
  * when SLL fails.
  */
 public class SparkParser {
+    /**
+     * The error class Spark 3.5.2 reports for input the grammar cannot read. It is part of the error text rather
+     * than a separate field: measured with ansi=false and ansi=true, {@code select 1 in ()} is
+     * {@code [PARSE_SYNTAX_ERROR] Syntax error at or near '('}
+     * (tools/spark-compat/diff/results/spark_LEGACY.jsonl lines 175-176). Spark 4.2.0 keeps this class for the
+     * other syntax errors, but not for the empty IN predicate (see {@link #INVALID_SQL_SYNTAX}).
+     */
+    private static final String PARSE_SYNTAX_ERROR = "[PARSE_SYNTAX_ERROR] ";
+
+    /**
+     * The error class Spark 4.2.0 reports for an empty IN predicate, {@code INVALID_SQL_SYNTAX.EMPTY_IN_PREDICATE}:
+     * {@code select 1 in ()} and {@code select null in ()} raise it with ansi=false and ansi=true
+     * (tools/spark-compat/diff/results/spark_4.2_LEGACY.jsonl lines 175-176 and
+     * tools/spark-compat/diff/results/spark_4.2_CORRECTED.jsonl lines 175-176), where 3.5.2 reports
+     * {@link #PARSE_SYNTAX_ERROR} (spark_LEGACY.jsonl lines 175-176). The detail after the class is the parser's
+     * own text.
+     */
+    private static final String INVALID_SQL_SYNTAX = "[INVALID_SQL_SYNTAX] ";
+
     private final SparkParseOptions options;
 
     public SparkParser(SparkParseOptions options) {
@@ -89,7 +108,7 @@ public class SparkParser {
             tokens.add(token);
         }
         if (lexer.has_unclosed_bracketed_comment) {
-            throw new ParsingException("Unclosed bracketed comment", NodePosition.ZERO);
+            throw new ParsingException(PARSE_SYNTAX_ERROR + "Unclosed bracketed comment", NodePosition.ZERO);
         }
         return tokens;
     }
@@ -138,7 +157,7 @@ public class SparkParser {
         parser.SQL_standard_keyword_behavior = options.isSqlStandardKeywordBehavior();
         parser.double_quoted_identifiers = options.isDoubleQuotedIdentifiers();
         parser.removeErrorListeners();
-        parser.addErrorListener(new ThrowingErrorListener());
+        parser.addErrorListener(new ThrowingErrorListener(segment));
         if (!Config.enable_parser_context_cache || Config.enable_concurrent_parse_optimization) {
             DFA[] decisionDFA = new DFA[parser.getATN().getNumberOfDecisions()];
             for (int i = 0; i < decisionDFA.length; i++) {
@@ -164,6 +183,17 @@ public class SparkParser {
     }
 
     private static class ThrowingErrorListener extends BaseErrorListener {
+        /** The tokens of the statement being parsed, null in the lexer pass. */
+        private final List<Token> statement;
+
+        ThrowingErrorListener() {
+            this(null);
+        }
+
+        ThrowingErrorListener(List<Token> statement) {
+            this.statement = statement;
+        }
+
         @Override
         public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line,
                                 int charPositionInLine, String msg, RecognitionException e) {
@@ -175,7 +205,46 @@ public class SparkParser {
             } else {
                 detail = "Syntax error: " + msg;
             }
-            throw new ParsingException(detail + " (" + msg + ")", new NodePosition(line, charPositionInLine));
+            // the detail is kept as it is; Spark's error class goes in front of it. An empty IN predicate is the one
+            // syntax error whose class differs between the versions: 4.2 names it, 3.5 reports the generic one.
+            // The class is that of this error: when the parser stops somewhere else, the statement has another
+            // syntax error in front of the empty list and Spark 4.2 reports that one as PARSE_SYNTAX_ERROR
+            // (measured on 4.2.0: "select ,1 from range(1) where 1 in ()" fails at the comma).
+            String errorClass = SparkSemantics.current().isV42() && offendingSymbol instanceof Token
+                    && isEmptyInPredicateAt(statement, (Token) offendingSymbol)
+                    ? INVALID_SQL_SYNTAX : PARSE_SYNTAX_ERROR;
+            throw new ParsingException(errorClass + detail + " (" + msg + ")",
+                    new NodePosition(line, charPositionInLine));
         }
+    }
+
+    /**
+     * True when the syntax error is an IN predicate with an empty value list, {@code ... IN ()}: the offending
+     * token is the {@code IN}, the parenthesis that opens the list or the one that closes it right away. Spark's
+     * grammar of 3.5 requires at least one value, so the statement is a syntax error there and the only question
+     * is its class in 4.2.
+     */
+    private static boolean isEmptyInPredicateAt(List<Token> statement, Token offending) {
+        if (statement == null) {
+            return false;
+        }
+        Token previous = null;
+        Token current = null;
+        for (Token token : statement) {
+            if (token.getChannel() != Token.DEFAULT_CHANNEL) {
+                continue;
+            }
+            if (token.getType() == SparkSqlBaseLexer.RIGHT_PAREN && current != null && previous != null
+                    && current.getType() == SparkSqlBaseLexer.LEFT_PAREN
+                    && previous.getType() == SparkSqlBaseLexer.IN) {
+                // the parser reads these very token objects (parseSegment), so identity tells the position
+                if (offending == token || offending == current || offending == previous) {
+                    return true;
+                }
+            }
+            previous = current;
+            current = token;
+        }
+        return false;
     }
 }

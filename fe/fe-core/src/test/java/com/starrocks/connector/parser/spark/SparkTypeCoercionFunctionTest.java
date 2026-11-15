@@ -93,9 +93,15 @@ public class SparkTypeCoercionFunctionTest extends SparkTestBase {
         }
     }
 
+    /**
+     * The Spark conversion is written into the expression: an explicit CAST for a non string source, or one of
+     * the batch 3 {@code spark_string_to_*} functions for a string source (which replaced the explicit cast).
+     */
     private static boolean hasExplicitCast(Expr expr) {
-        return tree(expr).stream()
-                .anyMatch(node -> node instanceof CastExpr && !((CastExpr) node).isImplicit());
+        return tree(expr).stream().anyMatch(node ->
+                (node instanceof CastExpr && !((CastExpr) node).isImplicit())
+                        || (node instanceof FunctionCallExpr
+                        && ((FunctionCallExpr) node).getFunctionName().startsWith("spark_string_to_")));
     }
 
     private static boolean hasFunction(Expr expr, String name) {

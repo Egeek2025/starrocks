@@ -15,6 +15,7 @@
 package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.collect.Lists;
+import com.starrocks.connector.parser.spark.SparkEvalMode;
 import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.sql.ast.QualifiedName;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
@@ -36,6 +37,7 @@ import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.sql.ast.expression.SlotRef;
 import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.parser.NodePosition;
+import com.starrocks.type.IntegerType;
 import com.starrocks.type.Type;
 
 import java.util.ArrayList;
@@ -102,6 +104,16 @@ public final class SparkExprs {
 
     public static IntLiteral lit(long value) {
         return new IntLiteral(value);
+    }
+
+    /**
+     * The eval_mode constant of the batch3 error-variant functions: TRY when the statement wrote a try_xxx form,
+     * otherwise the ANSI mode of the statement. The value is the TINYINT last argument the functions register.
+     */
+    public static IntLiteral evalMode(SparkSemantics semantics, boolean tryForm) {
+        SparkEvalMode mode = tryForm ? SparkEvalMode.TRY
+                : (semantics != null && semantics.ansi() ? SparkEvalMode.ANSI : SparkEvalMode.LEGACY);
+        return new IntLiteral(mode.code(), IntegerType.TINYINT);
     }
 
     public static StringLiteral str(String value) {

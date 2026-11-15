@@ -39,6 +39,7 @@ import com.starrocks.common.Pair;
 import com.starrocks.connector.parser.spark.SparkTypeNames;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.qe.SessionVariableConstants;
+import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.ast.OrderByElement;
 import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.CastExpr;
@@ -1464,6 +1465,70 @@ public class FunctionAnalyzer {
             return fn;
         }
         return getAnalyzedBuiltInFunction(session, fnName, params, argumentTypes, pos);
+    }
+
+    /**
+     * Resolve a Spark dialect rewrite that pinned the return type. The ordinary resolution returns the first
+     * overload that is identical on the arguments, so overloads that only differ in the return type (for example
+     * the integer {@code spark_sum} returning BIGINT next to the DECIMAL one) cannot be told apart. The rewrite
+     * knows the return type Spark chose, so this selects the overload with that return primitive.
+     *
+     * @return the matching function, or null when no registered overload has the pinned return type
+     */
+    public static Function getPinnedSparkFunction(String fnName, Type[] argumentTypes, Type returnType) {
+        if (returnType == null) {
+            return null;
+        }
+        List<Function> functions = GlobalStateMgr.getCurrentState().getBuiltinFunctions();
+        for (Function function : functions) {
+            if (!function.getFunctionName().getFunction().equalsIgnoreCase(fnName)) {
+                continue;
+            }
+            Type[] registeredArgs = function.getArgs();
+            if (registeredArgs.length != argumentTypes.length) {
+                continue;
+            }
+            boolean argumentsMatch = true;
+            for (int i = 0; i < argumentTypes.length; i++) {
+                if (!argumentTypes[i].matchesType(registeredArgs[i])) {
+                    argumentsMatch = false;
+                    break;
+                }
+            }
+            // a pinned DECIMAL target accepts any registered DECIMAL32/64/128 return: the concrete precision and
+            // scale are the pinned type, set on the function by the caller (spark_string_to_decimal and
+            // spark_cast_integral register a bare DECIMAL128)
+            boolean returnMatches = function.getReturnType().getPrimitiveType() == returnType.getPrimitiveType()
+                    || (function.getReturnType().isDecimalV3() && returnType.isDecimalV3());
+            if (argumentsMatch && returnMatches) {
+                return function;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Bind the DECIMAL arguments of a pinned Spark overload to the actual types. A pinned overload is taken from
+     * the builtin registry, which registers the DECIMAL source of {@code spark_cast_integral} as a wildcard
+     * DECIMAL128; the plan time implicit cast rule rejects a wildcard decimal argument outside an aggregate
+     * ("Resolved function spark_cast_integral has wildcard decimal as argument type"). The Spark rewrite has
+     * already widened the argument to DECIMAL128 with its own precision and scale, which is exactly what the
+     * backend function reads, so the wildcard is replaced by the actual DECIMAL argument type.
+     */
+    public static void bindPinnedSparkDecimalArgs(Function function, Type[] argumentTypes) {
+        Type[] registered = function.getArgs();
+        Type[] bound = null;
+        for (int i = 0; i < registered.length && i < argumentTypes.length; i++) {
+            if (registered[i].isWildcardDecimal() && argumentTypes[i].isDecimalV3()) {
+                if (bound == null) {
+                    bound = Arrays.copyOf(registered, registered.length);
+                }
+                bound[i] = argumentTypes[i];
+            }
+        }
+        if (bound != null) {
+            function.setArgsType(bound);
+        }
     }
 
     /**

@@ -627,7 +627,26 @@ public class DecimalV3FunctionAnalyzer {
             newFn = fn.copy();
             newFn.setRetType(returnType);
             newFn.setArgsType(argTypes.toArray(new Type[0]));
-        } else if (FunctionSet.SPARK_PMOD.equals(fnName) && argumentTypes.length == 2
+        } else if ((FunctionSet.SPARK_DECIMAL_CHECK.equals(fnName)
+                || FunctionSet.SPARK_DECIMAL_DIV_CHECK.equals(fnName))
+                && argumentTypes.length == 4
+                && argumentTypes[0].isDecimalV3() && argumentTypes[1].isDecimalV3()
+                && argumentTypes[2].isDecimalV3()) {
+            // Spark's DECIMAL + - * / ANSI/TRY check (contract section 4): the FE widens the native arithmetic
+            // result and both sources to DECIMAL128 before building the call, and the backend reads the result
+            // precision and scale from the return type. The registered signature returns a bare DECIMAL128, so
+            // the concrete (p_res, s_res) is taken from the first argument, the wrapped result; the rewriter
+            // casts the call back to the narrower Spark node type outside. The DECIMAL arguments are registered as
+            // wildcards, so the actual (p, s) of each widened argument has to replace them: the plan time implicit
+            // cast rule rejects a wildcard decimal argument outside an aggregate ("Resolved function
+            // spark_decimal_check has wildcard decimal as argument type"), which planning a statement with the
+            // check (EXPLAIN, or any plan) would otherwise hit.
+            ScalarType checkType = (ScalarType) argumentTypes[0];
+            newFn = fn.copy();
+            newFn.setArgsType(argumentTypes);
+            newFn.setRetType(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                    checkType.getScalarPrecision(), checkType.getScalarScale()));
+        } else if (FunctionSet.SPARK_PMOD.equals(fnName) && argumentTypes.length == 3
                 && argumentTypes[0].isDecimalV3() && argumentTypes[1].isDecimalV3()) {
             // Spark pmod of two DECIMALs: the Spark dialect casts each operand once to its Spark operand type
             // (SparkFunctionRewriter.rewritePmod), and the result is Pmod.resultDecimalType, the Remainder rule:
@@ -646,12 +665,47 @@ public class DecimalV3FunctionAnalyzer {
                     TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
                             left.getScalarPrecision(), left.getScalarScale()),
                     TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
-                            right.getScalarPrecision(), right.getScalarScale())};
+                            right.getScalarPrecision(), right.getScalarScale()),
+                    argumentTypes[2]};
             Function wide = ExprUtils.getBuiltinFunction(fnName, wideArgs,
                     Function.CompareMode.IS_NONSTRICT_SUPERTYPE_OF);
             newFn = wide.copy();
             newFn.setArgsType(wideArgs);
             newFn.setRetType(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, precision, scale));
+        } else if (FunctionSet.SPARK_REMAINDER.equals(fnName) && argumentTypes.length == 3
+                && argumentTypes[0].isDecimalV3() && argumentTypes[1].isDecimalV3()) {
+            // Spark's DECIMAL % (contract section 4): each operand keeps its own precision and scale in
+            // DECIMAL128, and the result is DecimalPrecision.decimalAndDecimal (the Remainder rule): the wider
+            // scale and the narrower integer width plus that scale.
+            ScalarType left = (ScalarType) argumentTypes[0];
+            ScalarType right = (ScalarType) argumentTypes[1];
+            int scale = Math.max(left.getScalarScale(), right.getScalarScale());
+            int precision = Math.min(left.getScalarPrecision() - left.getScalarScale(),
+                    right.getScalarPrecision() - right.getScalarScale()) + scale;
+            Type[] wideArgs = new Type[] {
+                    TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                            left.getScalarPrecision(), left.getScalarScale()),
+                    TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                            right.getScalarPrecision(), right.getScalarScale()),
+                    argumentTypes[2]};
+            Function wide = ExprUtils.getBuiltinFunction(fnName, wideArgs,
+                    Function.CompareMode.IS_NONSTRICT_SUPERTYPE_OF);
+            newFn = wide.copy();
+            newFn.setArgsType(wideArgs);
+            newFn.setRetType(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, precision, scale));
+        } else if (FunctionSet.SPARK_CAST_INTEGRAL.equals(fnName) && argumentTypes.length == 2
+                && argumentTypes[0].isDecimalV3() && !argumentTypes[0].isDecimal256()) {
+            // CAST(DECIMAL AS integer): the source keeps its precision and scale, widened to DECIMAL128 like
+            // spark_decimal_to_*, so the signature has no wildcard decimal. The four return types share the
+            // signature, so the FE pins the concrete target return type.
+            ScalarType argType = (ScalarType) argumentTypes[0];
+            Type[] args = new Type[] {TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                    argType.getScalarPrecision(), argType.getScalarScale()), argumentTypes[1]};
+            Function wide = ExprUtils.getBuiltinFunction(fnName, args,
+                    Function.CompareMode.IS_NONSTRICT_SUPERTYPE_OF);
+            newFn = wide.copy();
+            newFn.setArgsType(args);
+            newFn.setRetType(fn.getReturnType());
         } else if (SPARK_DECIMAL_TO_INTEGRAL_FUNCTIONS.contains(fnName) && argumentTypes.length == 1
                 && argumentTypes[0].isDecimalV3() && !argumentTypes[0].isDecimal256()) {
             // Spark's non ANSI DECIMAL to integer cast (N-S4 of the second 2026-11-11 review): the backend

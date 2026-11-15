@@ -444,6 +444,46 @@ public class FunctionSet {
     public static final String SPARK_SHIFT_LEFT = "spark_shift_left";
     public static final String SPARK_SHIFT_RIGHT = "spark_shift_right";
     public static final String SPARK_SHIFT_RIGHT_UNSIGNED = "spark_shift_right_unsigned";
+    // Phase 2 batch 3 (T3), registered in gensrc/script/functions.py: the arithmetic operators whose overflow or
+    // division by zero raises in ANSI mode and returns NULL in the LEGACY/TRY modes. The last argument is the
+    // constant eval_mode of SparkEvalMode.
+    public static final String SPARK_ADD = "spark_add";
+    public static final String SPARK_SUBTRACT = "spark_subtract";
+    public static final String SPARK_MULTIPLY = "spark_multiply";
+    public static final String SPARK_NEGATE = "spark_negate";
+    public static final String SPARK_ABS = "spark_abs";
+    public static final String SPARK_DIVIDE = "spark_divide";
+    public static final String SPARK_INT_DIVIDE = "spark_int_divide";
+    public static final String SPARK_REMAINDER = "spark_remainder";
+    // DECIMAL + - * / keep the native operator; ANSI/TRY wrap it in the check that tells an overflow (or a
+    // division by zero) from a NULL input.
+    public static final String SPARK_DECIMAL_CHECK = "spark_decimal_check";
+    public static final String SPARK_DECIMAL_DIV_CHECK = "spark_decimal_div_check";
+    // DECIMAL / and the DECIMAL + - * whose exact result needs more than 38 digits: (left, right, eval_mode). The
+    // backend computes the exact value in 256 bits and rounds it to the Spark result type, which the rewrite pins
+    // on the call.
+    public static final String SPARK_DECIMAL_ADD = "spark_decimal_add";
+    public static final String SPARK_DECIMAL_SUBTRACT = "spark_decimal_subtract";
+    public static final String SPARK_DECIMAL_MULTIPLY = "spark_decimal_multiply";
+    public static final String SPARK_DECIMAL_DIVIDE = "spark_decimal_divide";
+    // CAST(integral, floating or DECIMAL source AS TINYINT/SMALLINT/INT/BIGINT)
+    public static final String SPARK_CAST_INTEGRAL = "spark_cast_integral";
+    // CAST(integral, floating or DECIMAL source AS DECIMAL(p, s)): spark_cast_decimal(value, p, s, eval_mode)
+    // returns the target type, which the rewrite pins on the call; an over precision value is NULL in LEGACY and
+    // TRY and raises NUMERIC_VALUE_OUT_OF_RANGE in ANSI.
+    public static final String SPARK_CAST_DECIMAL = "spark_cast_decimal";
+    // The string conversions of batch 3: (value, eval_mode). spark_string_to_decimal returns the cast target type,
+    // which the rewrite pins on the call.
+    public static final String SPARK_STRING_TO_DOUBLE = "spark_string_to_double";
+    public static final String SPARK_STRING_TO_FLOAT = "spark_string_to_float";
+    public static final String SPARK_STRING_TO_DECIMAL = "spark_string_to_decimal";
+    public static final String SPARK_STRING_TO_DATE = "spark_string_to_date";
+    public static final String SPARK_STRING_TO_TIMESTAMP = "spark_string_to_timestamp";
+    public static final String SPARK_STRING_TO_BOOLEAN = "spark_string_to_boolean";
+    public static final String SPARK_MAKE_DATE = "spark_make_date";
+    public static final String SPARK_PARSE_URL = "spark_parse_url";
+    public static final String SPARK_CONV = "spark_conv";
+    public static final String SPARK_ROUND = "spark_round";
     public static final String ARRAY_CONCAT = "array_concat";
     public static final String ARRAY_DIFFERENCE = "array_difference";
     public static final String ARRAY_INTERSECT = "array_intersect";
@@ -786,7 +826,12 @@ public class FunctionSet {
                     "gl_date_delta", "gl_date_diff", "gl_date_format", "gl_how_many_day", "gl_date_first",
                     "gl_date_last", "date_delta",
                     // decode compares values, so a NULL expression matches a NULL search and must reach the backend
-                    "gl_decode", "decode");
+                    "gl_decode", "decode",
+                    // Spark's DECIMAL + - * / checks: a NULL operand may still be a division by zero
+                    // (spark_decimal_div_check raises DIVIDE_BY_ZERO in ANSI mode even when the native division
+                    // folded the result to NULL), so the optimizer must not fold the call to NULL with the
+                    // NULL argument shortcut (measured ansi_an_48/ansi_err_09, 1.0 / 0 and 1.5 / 0)
+                    SPARK_DECIMAL_CHECK, SPARK_DECIMAL_DIV_CHECK);
 
     // If low cardinality string column with global dict, for some string functions,
     // we could evaluate the function only with the dict content, not all string column data.
@@ -1368,10 +1413,11 @@ public class FunctionSet {
 
         // Spark avg(DECIMAL) returns DECIMAL(min(p + 4, 38), min(s + 4, 38)). The DECIMAL32/64/128
         // argument types are wildcard signatures; DecimalV3FunctionAnalyzer's spark_avg branch fixes
-        // up the concrete precision/scale once the actual argument type is known.
+        // up the concrete precision/scale once the actual argument type is known. The last argument is the
+        // constant eval_mode of SparkEvalMode (batch 3); the aggregate reads it from its second input column.
         for (ScalarType type : Arrays.asList(DecimalType.DECIMAL32, DecimalType.DECIMAL64, DecimalType.DECIMAL128)) {
             addBuiltin(AggregateFunction.createBuiltin(SPARK_AVG,
-                    Lists.newArrayList(type), DecimalType.DECIMAL128, VarbinaryType.VARBINARY,
+                    Lists.newArrayList(type, IntegerType.TINYINT), DecimalType.DECIMAL128, VarbinaryType.VARBINARY,
                     false, true, false));
         }
 
@@ -1379,7 +1425,14 @@ public class FunctionSet {
         // not fit. As for spark_avg, the concrete precision/scale is filled in by DecimalV3FunctionAnalyzer.
         for (ScalarType type : Arrays.asList(DecimalType.DECIMAL32, DecimalType.DECIMAL64, DecimalType.DECIMAL128)) {
             addBuiltin(AggregateFunction.createBuiltin(SPARK_SUM,
-                    Lists.newArrayList(type), DecimalType.DECIMAL128, VarbinaryType.VARBINARY,
+                    Lists.newArrayList(type, IntegerType.TINYINT), DecimalType.DECIMAL128, VarbinaryType.VARBINARY,
+                    false, true, false));
+        }
+        // Spark sum of an integral column is a BIGINT that wraps in LEGACY mode and raises in ANSI mode.
+        for (ScalarType type : Arrays.asList(IntegerType.TINYINT, IntegerType.SMALLINT, IntegerType.INT,
+                IntegerType.BIGINT)) {
+            addBuiltin(AggregateFunction.createBuiltin(SPARK_SUM,
+                    Lists.newArrayList(type, IntegerType.TINYINT), IntegerType.BIGINT, VarbinaryType.VARBINARY,
                     false, true, false));
         }
 

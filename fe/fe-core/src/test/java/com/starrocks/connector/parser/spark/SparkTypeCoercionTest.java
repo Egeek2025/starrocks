@@ -20,6 +20,7 @@ import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.ExprToSql;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
+import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.type.ArrayType;
 import com.starrocks.type.BooleanType;
@@ -494,13 +495,30 @@ public class SparkTypeCoercionTest {
 
     @Test
     public void testCastToStringToOtherTypes() {
-        // batch2-T2.md 3.3: DOUBLE/FLOAT/DECIMAL/DATE/DATETIME/BOOLEAN are an explicit CAST for now
-        assertExplicitCast(SparkTypeCoercion.castTo(str("1"), FloatType.DOUBLE, false), FloatType.DOUBLE);
-        assertExplicitCast(SparkTypeCoercion.castTo(str("1"), FloatType.FLOAT, true), FloatType.FLOAT);
-        assertExplicitCast(SparkTypeCoercion.castTo(str("1"), decimal(11, 1), false), decimal(11, 1));
-        assertExplicitCast(SparkTypeCoercion.castTo(str("1"), DateType.DATE, true), DateType.DATE);
-        assertExplicitCast(SparkTypeCoercion.castTo(str("1"), DateType.DATETIME, false), DateType.DATETIME);
-        assertExplicitCast(SparkTypeCoercion.castTo(str("1"), BooleanType.BOOLEAN, false), BooleanType.BOOLEAN);
+        // batch3-T3: DOUBLE/FLOAT/DECIMAL/DATE/DATETIME/BOOLEAN run on the Spark string conversion functions,
+        // which take the eval_mode constant (the batch 2 explicit CAST is kept for a non string source only)
+        assertFunction(SparkTypeCoercion.castTo(str("1"), FloatType.DOUBLE, false),
+                "spark_string_to_double", FloatType.DOUBLE);
+        assertFunction(SparkTypeCoercion.castTo(str("1"), FloatType.FLOAT, true),
+                "spark_string_to_float", FloatType.FLOAT);
+        assertFunction(SparkTypeCoercion.castTo(str("1"), decimal(11, 1), false),
+                "spark_string_to_decimal", decimal(11, 1));
+        assertFunction(SparkTypeCoercion.castTo(str("1"), DateType.DATE, true),
+                "spark_string_to_date", DateType.DATE);
+        assertFunction(SparkTypeCoercion.castTo(str("1"), DateType.DATETIME, false),
+                "spark_string_to_timestamp", DateType.DATETIME);
+        assertFunction(SparkTypeCoercion.castTo(str("1"), BooleanType.BOOLEAN, false),
+                "spark_string_to_boolean", BooleanType.BOOLEAN);
+        // the eval_mode constant is the last argument: LEGACY 0, ANSI 1
+        FunctionCallExpr legacy = assertFunction(
+                SparkTypeCoercion.castTo(str("1"), FloatType.DOUBLE, false), "spark_string_to_double",
+                FloatType.DOUBLE);
+        Assertions.assertEquals(SparkEvalMode.LEGACY.code(),
+                ((IntLiteral) legacy.getChild(legacy.getChildren().size() - 1)).getLongValue());
+        FunctionCallExpr ansi = assertFunction(
+                SparkTypeCoercion.castTo(str("1"), DateType.DATE, true), "spark_string_to_date", DateType.DATE);
+        Assertions.assertEquals(SparkEvalMode.ANSI.code(),
+                ((IntLiteral) ansi.getChild(ansi.getChildren().size() - 1)).getLongValue());
         // a non string source is a plain explicit cast
         StringLiteral number = str("1");
         number.setType(IntegerType.INT);
@@ -509,7 +527,8 @@ public class SparkTypeCoercionTest {
 
     @Test
     public void testCastToPrintsInViewSql() {
-        // AST2StringVisitor.visitCastExpr omits an implicit cast; the inserted ones must be visible
+        // AST2StringVisitor.visitCastExpr omits an implicit cast and the conversion functions print as calls;
+        // the inserted conversions must be visible
         Assertions.assertTrue(
                 ExprToSql.toSql(SparkTypeCoercion.castTo(str("1"), IntegerType.INT, false))
                         .contains("spark_string_to_int"));
@@ -518,7 +537,7 @@ public class SparkTypeCoercionTest {
                         .contains("CAST("));
         Assertions.assertTrue(
                 ExprToSql.toSql(SparkTypeCoercion.castTo(str("1"), FloatType.DOUBLE, false))
-                        .contains("CAST("));
+                        .contains("spark_string_to_double"));
         StringLiteral number = str("1");
         number.setType(IntegerType.INT);
         Assertions.assertTrue(
@@ -544,9 +563,11 @@ public class SparkTypeCoercionTest {
         Assertions.assertSame(semantics, SparkSemantics.of(tinyint));
         Assertions.assertSame(semantics, SparkSemantics.of(tinyint.getChild(0)));
 
-        CastExpr doubleCast = assertExplicitCast(
-                SparkTypeCoercion.castTo(value, FloatType.DOUBLE, true), FloatType.DOUBLE);
-        Assertions.assertSame(semantics, SparkSemantics.of(doubleCast));
+        // batch3-T3: a string to DOUBLE is the spark_string_to_double function, not a CAST
+        Expr doubleCall = assertFunction(
+                SparkTypeCoercion.castTo(value, FloatType.DOUBLE, true), "spark_string_to_double",
+                FloatType.DOUBLE);
+        Assertions.assertSame(semantics, SparkSemantics.of(doubleCall));
 
         // no snapshot on the source: the result has none either (the class never reads the thread snapshot)
         StringLiteral plain = str("1");

@@ -39,6 +39,15 @@ public class IntLiteral extends LiteralExpr {
     private String stringValue = null;
 
     /**
+     * The Spark dialect: the literal is the folded value of a constant expression ({@code CAST(x AS integer)},
+     * {@code a + b}, {@code abs(x)}, {@code -x}). Spark types such an expression by its analyzed type, while a
+     * literal of the plan is typed by its value (decimal precision, {@code literalPickMinimumPrecision}), so the
+     * rewriter must be able to tell the two apart after the fold. The flag is analysis-time only and does not take
+     * part in equality.
+     */
+    private boolean foldedConstant;
+
+    /**
      * C'tor forcing type, e.g., due to implicit cast
      */
     // for restore
@@ -138,6 +147,17 @@ public class IntLiteral extends LiteralExpr {
     protected IntLiteral(IntLiteral other) {
         super(other);
         value = other.value;
+        foldedConstant = other.foldedConstant;
+    }
+
+    /** Marks the literal as the folded value of a constant expression, see {@link #foldedConstant}. */
+    public IntLiteral asFoldedConstant() {
+        foldedConstant = true;
+        return this;
+    }
+
+    public boolean isFoldedConstant() {
+        return foldedConstant;
     }
 
     @Override

@@ -108,22 +108,26 @@ public class SparkDateTimeFormatAlignmentTest extends SparkTestBase {
         // 0, so no pattern is safe for the % translation. The results are pinned by
         // be/test/exprs/spark_date_functions_test.cpp.
         Assertions.assertEquals(
-                "spark_to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss')",
+                "spark_to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss', 0)",
                 rewritten("select to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss') from tall"));
         Assertions.assertEquals(
-                "spark_unix_timestamp(ta, 'yyyy-MM-dd HH:mm:ss')",
+                "spark_unix_timestamp(ta, 'yyyy-MM-dd HH:mm:ss', 0)",
                 rewritten("select unix_timestamp(ta, 'yyyy-MM-dd HH:mm:ss') from tall"));
         Assertions.assertEquals(
-                "spark_to_date(ta, 'yyyy-MM-dd HH')",
+                "spark_to_date(ta, 'yyyy-MM-dd HH', 0)",
                 rewritten("select to_date(ta, 'yyyy-MM-dd HH') from tall"));
         Assertions.assertEquals(
-                "spark_to_date(ta, 'yyyy-MM-dd')",
+                "spark_to_date(ta, 'yyyy-MM-dd', 0)",
                 rewritten("select to_date(ta, 'yyyy-MM-dd') from tall"));
+        // try_to_timestamp returns NULL for unparseable input under every ANSI setting, so it carries the TRY
+        // eval_mode (2): measured on Spark 3.5.2 and 4.2.0 with ANSI on, try_to_timestamp('x') is NULL
+        // (research/evidence-p2/out-t3b-35-true.txt and out-t3b-42-true.txt line 9, both files have a one line
+        // header), while the non try form raises CANNOT_PARSE_TIMESTAMP
         Assertions.assertEquals(
-                "spark_to_timestamp(ta, 'yyyy-MM-dd')",
+                "spark_to_timestamp(ta, 'yyyy-MM-dd', 2)",
                 rewritten("select try_to_timestamp(ta, 'yyyy-MM-dd') from tall"));
         Assertions.assertEquals(
-                "spark_unix_timestamp(ta, 'yyyy-MM-dd')",
+                "spark_unix_timestamp(ta, 'yyyy-MM-dd', 0)",
                 rewritten("select to_unix_timestamp(ta, 'yyyy-MM-dd') from tall"));
     }
 
@@ -131,16 +135,16 @@ public class SparkDateTimeFormatAlignmentTest extends SparkTestBase {
     public void testToTimestampNonStandardYearRunUsesSparkFunction() {
         // the same holds for parsing, whatever the year run length is
         Assertions.assertEquals(
-                "spark_to_timestamp(ta, 'yyyyy-MM-dd')",
+                "spark_to_timestamp(ta, 'yyyyy-MM-dd', 0)",
                 rewritten("select to_timestamp(ta, 'yyyyy-MM-dd') from tall"));
         Assertions.assertEquals(
-                "spark_to_timestamp(ta, 'yyyyyy-MM-dd')",
+                "spark_to_timestamp(ta, 'yyyyyy-MM-dd', 0)",
                 rewritten("select to_timestamp(ta, 'yyyyyy-MM-dd') from tall"));
         Assertions.assertEquals(
-                "spark_to_timestamp(ta, 'yyy-MM-dd')",
+                "spark_to_timestamp(ta, 'yyy-MM-dd', 0)",
                 rewritten("select to_timestamp(ta, 'yyy-MM-dd') from tall"));
         Assertions.assertEquals(
-                "spark_to_timestamp(ta, 'yyyy-MM-dd')",
+                "spark_to_timestamp(ta, 'yyyy-MM-dd', 0)",
                 rewritten("select to_timestamp(ta, 'yyyy-MM-dd') from tall"));
     }
 
@@ -149,16 +153,16 @@ public class SparkDateTimeFormatAlignmentTest extends SparkTestBase {
         // mm is the minute in Spark, and the missing month defaults to January; MySQL str_to_date returns NULL,
         // so this pattern needs the backend parser
         Assertions.assertEquals(
-                "spark_to_date(ta, 'yyyy-mm-dd')",
+                "spark_to_date(ta, 'yyyy-mm-dd', 0)",
                 rewritten("select to_date(ta, 'yyyy-mm-dd') from tall"));
         // even a complete date pattern needs the Spark parser, because str_to_date tolerates a value that does
         // not supply every field and accepts year 0, where Spark returns NULL
         Assertions.assertEquals(
-                "spark_to_date(ta, 'yyyy-MM-dd')",
+                "spark_to_date(ta, 'yyyy-MM-dd', 0)",
                 rewritten("select to_date(ta, 'yyyy-MM-dd') from tall"));
         // a non-constant pattern is accepted
         Assertions.assertEquals(
-                "spark_to_date(ta, ta)",
+                "spark_to_date(ta, ta, 0)",
                 rewritten("select to_date(ta, ta) from tall"));
     }
 
@@ -166,41 +170,43 @@ public class SparkDateTimeFormatAlignmentTest extends SparkTestBase {
     public void testToDateParsingLettersThatAcceptDifferentInputGoToTheBackend() {
         // a two-digit year has different pivots: SimpleDateFormat maps 46-99 to 19xx, MySQL %y maps 00-69 to 20xx
         Assertions.assertEquals(
-                "spark_to_date(ta, 'yy-MM-dd')",
+                "spark_to_date(ta, 'yy-MM-dd', 0)",
                 rewritten("select to_date(ta, 'yy-MM-dd') from tall"));
         // SimpleDateFormat accepts a short or a long month and day name with either letter count, MySQL only
         // one form per letter
         Assertions.assertEquals(
-                "spark_to_timestamp(ta, 'MMMM d, yyyy')",
+                "spark_to_timestamp(ta, 'MMMM d, yyyy', 0)",
                 rewritten("select to_timestamp(ta, 'MMMM d, yyyy') from tall"));
         Assertions.assertEquals(
-                "spark_to_timestamp(ta, 'MMM d, yyyy')",
+                "spark_to_timestamp(ta, 'MMM d, yyyy', 0)",
                 rewritten("select to_timestamp(ta, 'MMM d, yyyy') from tall"));
         Assertions.assertEquals(
-                "spark_to_timestamp(ta, 'E, yyyy-MM-dd')",
+                "spark_to_timestamp(ta, 'E, yyyy-MM-dd', 0)",
                 rewritten("select to_timestamp(ta, 'E, yyyy-MM-dd') from tall"));
     }
 
     @Test
     public void testToTimestampTwoArgumentUsesSparkFunction() {
         Assertions.assertEquals(
-                "spark_to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss.SSSSSS')",
+                "spark_to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss.SSSSSS', 0)",
                 rewritten("select to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss.SSSSSS') from tall"));
         Assertions.assertEquals(
-                "spark_to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss')",
+                "spark_to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss', 0)",
                 rewritten("select to_timestamp(ta, 'yyyy-MM-dd HH:mm:ss') from tall"));
+        // the try form keeps the TRY eval_mode with a non constant pattern as well (same measurement:
+        // out-t3b-35-true.txt and out-t3b-42-true.txt line 9)
         Assertions.assertEquals(
-                "spark_to_timestamp(ta, ta)",
+                "spark_to_timestamp(ta, ta, 2)",
                 rewritten("select try_to_timestamp(ta, ta) from tall"));
     }
 
     @Test
     public void testUnixTimestampPatternUsesSparkFunction() {
         Assertions.assertEquals(
-                "spark_unix_timestamp(ta, ta)",
+                "spark_unix_timestamp(ta, ta, 0)",
                 rewritten("select unix_timestamp(ta, ta) from tall"));
         Assertions.assertEquals(
-                "spark_unix_timestamp(ta, 'yyyy-MM-dd')",
+                "spark_unix_timestamp(ta, 'yyyy-MM-dd', 0)",
                 rewritten("select to_unix_timestamp(ta, 'yyyy-MM-dd') from tall"));
     }
 

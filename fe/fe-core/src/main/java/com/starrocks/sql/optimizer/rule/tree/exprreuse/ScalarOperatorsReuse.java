@@ -22,6 +22,7 @@ import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.Config;
+import com.starrocks.connector.parser.spark.SparkRaisingFunctions;
 import com.starrocks.qe.SessionVariable;
 import com.starrocks.qe.SqlModeHelper;
 import com.starrocks.sql.optimizer.Utils;
@@ -114,8 +115,15 @@ public class ScalarOperatorsReuse {
      * right side of AND/OR, or in a lambda body (skipped for empty or NULL arrays).
      */
     public static boolean allowThrowException(SessionVariable sessionVariable) {
-        return sessionVariable != null
-                && (sessionVariable.getSqlMode() & SqlModeHelper.MODE_ALLOW_THROW_EXCEPTION) != 0;
+        if (sessionVariable == null) {
+            return false;
+        }
+        if ((sessionVariable.getSqlMode() & SqlModeHelper.MODE_ALLOW_THROW_EXCEPTION) != 0) {
+            return true;
+        }
+        // Phase 2 batch 4 (T4): a Spark ANSI statement evaluates a raising expression lazily, so the optimizer
+        // must not hoist it out of its conditional branch.
+        return SparkRaisingFunctions.skipConditionalReuse(sessionVariable);
     }
 
     /**
@@ -204,7 +212,7 @@ public class ScalarOperatorsReuse {
             ScalarOperator operator = new CollectionElementOperator(elemOp.getType(),
                     elemOp.getChild(0).accept(this, null),
                     elemOp.getChild(1).accept(this, null),
-                    elemOp.isCheckOutOfBounds());
+                    elemOp.isCheckOutOfBounds(), elemOp.getSparkArrayAccess());
             return tryRewrite(operator);
         }
 

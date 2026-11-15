@@ -16,6 +16,7 @@ package com.starrocks.connector.parser.spark;
 
 import com.starrocks.sql.analyzer.Analyzer;
 import com.starrocks.sql.analyzer.AstToStringBuilder;
+import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.JoinOperator;
 import com.starrocks.sql.ast.JoinRelation;
 import com.starrocks.sql.ast.ParsedDialect;
@@ -585,6 +586,34 @@ public class SparkQueryExtTest extends SparkTestBase {
         Assertions.assertEquals(List.of("yr", "x", "y"),
                 columnNames("select * from sales pivot (sum(amount) for product in ('x', 'y'))"));
         analyzeSuccess("select * from (select product, yr, amount from sales) pivot (sum(amount) for yr in (2020))");
+    }
+
+    /**
+     * Review round 1 (R7), corrected in review round 4: keeping the arguments after the measure in the aggregate a
+     * PIVOT is rewritten to is a Spark dialect rule (the eval_mode of spark_sum/spark_avg). The default dialect
+     * keeps the measure alone, exactly as the baseline 216ff3f5205 does ({@code new FunctionCallExpr(name,
+     * Lists.newArrayList(caseWhen))} in visitPivotRelation). The StarRocks parser always gives group_concat a
+     * separator argument, so the one argument group_concat of that rewrite fails the group_concat check of
+     * ExpressionAnalyzer, on the baseline as here: the default dialect statement is rejected with the baseline
+     * message. Carrying the arguments in the default dialect (the bug R7 fixed) makes the statement plan with
+     * {@code '|'}, and the assertThrows fails.
+     */
+    @Test
+    public void testDefaultDialectPivotKeepsOnlyTheMeasure() {
+        withDefaultDialect(() -> {
+            SemanticException e = Assertions.assertThrows(SemanticException.class, () -> getFragmentPlan(
+                    "select * from sales pivot (group_concat(product, '|') for yr in (2020, 2021))"));
+            Assertions.assertTrue(e.getMessage().contains("group_concat should have output expressions before [ORDER BY]"),
+                    e.getMessage());
+        });
+    }
+
+    @Test
+    public void testSparkPivotKeepsTheArgumentsAfterTheMeasure() throws Exception {
+        // the Spark dialect sum over a DECIMAL measure is spark_sum(measure, eval_mode): the mode must survive
+        String plan = getFragmentPlan("select * from (select product, yr, cast(amount as decimal(10, 2)) a "
+                + "from sales) pivot (sum(a) for yr in (2020, 2021))");
+        Assertions.assertTrue(plan.contains("spark_sum"), plan);
     }
 
     @Test

@@ -141,9 +141,24 @@ public class SparkTypeCoercionLiteralTest extends SparkTestBase {
         // an INT key with an INT literal: the range pruning still selects one partition
         String literal = getFragmentPlan("select * from tlit_i where dt = 20260101");
         Assertions.assertTrue(literal.contains("partitions=1/3"), literal);
-        // the literal inside a constant expression is folded before the pruning: one partition
-        String folded = getFragmentPlan("select * from tlit_i where dt = 20260101 + 0");
-        Assertions.assertTrue(folded.contains("partitions=1/3"), folded);
+        // batch3-T3: a Spark + of two integer constants folds to the constant Spark itself computes
+        // (20260101 + 0 is the INT 20260101 in both modes, fresh Spark 3.5.2/4.2.0 probe), so the predicate is
+        // constant before the range pruning and the partition list is the same as for the literal
+        String arithmetic = getFragmentPlan("select * from tlit_i where dt = 20260101 + 0");
+        Assertions.assertFalse(arithmetic.contains("spark_add"), arithmetic);
+        Assertions.assertTrue(arithmetic.contains("partitions=1/3"), arithmetic);
+        // batch3-T3 ANSI counter-example: an overflowing sum must NOT fold, the plan keeps spark_add(..., 1) and
+        // the backend raises ARITHMETIC_OVERFLOW when it evaluates the predicate (measured on Spark 3.5.2 and
+        // 4.2.0, research/evidence-p2/out-t3-35-true.txt line 2, that file starts with a one line header); the FE
+        // neither raises the overflow itself nor folds it to NULL, and the unpruned scan reads every partition
+        connectContext.getSessionVariable().setSparkAnsiEnabled(true);
+        try {
+            String ansiOverflow = getFragmentPlan("select * from tlit_i where dt = 2147483647 + 1");
+            Assertions.assertTrue(ansiOverflow.contains("spark_add"), ansiOverflow);
+            Assertions.assertTrue(ansiOverflow.contains("partitions="), ansiOverflow);
+        } finally {
+            connectContext.getSessionVariable().setSparkAnsiEnabled(false);
+        }
         // 20260101 is in p2, 20260102 in p3
         String inList = getFragmentPlan("select * from tlit_i where dt in (20260101, 20260102)");
         Assertions.assertTrue(inList.contains("partitions=2/3"), inList);

@@ -32,6 +32,26 @@ public class CollectionElementExpr extends Expr {
     // clears the flag, so analyzing the same node twice does not rewrite twice.
     private boolean sparkElementAt = false;
 
+    // For Spark try_element_at(array, index): like element_at but a failed access returns NULL, so the analyzer
+    // selects the TRY marker in both eval modes.
+    private boolean sparkElementAtTry = false;
+
+    // For Spark elt(index, e1, e2, ...): an out-of-range index raises in ANSI mode and returns NULL in legacy mode.
+    private boolean sparkElt = false;
+
+    // The kind of Spark array access that decides the backend error class. It holds the value of the optional
+    // spark_array_access i8 field of TExprNode (batch3 contract, section 6); 0 means the StarRocks semantics. The
+    // analyzer sets it when the base is an array and must not set checkIsOutOfBounds together with it.
+    public static final int SPARK_ARRAY_ACCESS_NONE = 0;
+    public static final int SPARK_ARRAY_ACCESS_SUBSCRIPT_ANSI = 1;
+    public static final int SPARK_ARRAY_ACCESS_SUBSCRIPT_LEGACY = 2;
+    public static final int SPARK_ARRAY_ACCESS_ELEMENT_AT_ANSI = 3;
+    public static final int SPARK_ARRAY_ACCESS_ELEMENT_AT_LEGACY = 4;
+    public static final int SPARK_ARRAY_ACCESS_ELT_ANSI = 5;
+    public static final int SPARK_ARRAY_ACCESS_ELT_LEGACY = 6;
+
+    private int sparkArrayAccess = SPARK_ARRAY_ACCESS_NONE;
+
     public CollectionElementExpr(Expr expr, Expr subscript, boolean checkIsOutOfBounds) {
         super(NodePosition.ZERO);
         this.children.add(expr);
@@ -56,6 +76,9 @@ public class CollectionElementExpr extends Expr {
         this.checkIsOutOfBounds = other.checkIsOutOfBounds;
         this.zeroBasedSubscript = other.zeroBasedSubscript;
         this.sparkElementAt = other.sparkElementAt;
+        this.sparkElementAtTry = other.sparkElementAtTry;
+        this.sparkElt = other.sparkElt;
+        this.sparkArrayAccess = other.sparkArrayAccess;
     }
 
 
@@ -96,5 +119,29 @@ public class CollectionElementExpr extends Expr {
 
     public void setSparkElementAt(boolean sparkElementAt) {
         this.sparkElementAt = sparkElementAt;
+    }
+
+    public boolean isSparkElementAtTry() {
+        return sparkElementAtTry;
+    }
+
+    public void setSparkElementAtTry(boolean sparkElementAtTry) {
+        this.sparkElementAtTry = sparkElementAtTry;
+    }
+
+    public boolean isSparkElt() {
+        return sparkElt;
+    }
+
+    public void setSparkElt(boolean sparkElt) {
+        this.sparkElt = sparkElt;
+    }
+
+    public int getSparkArrayAccess() {
+        return sparkArrayAccess;
+    }
+
+    public void setSparkArrayAccess(int sparkArrayAccess) {
+        this.sparkArrayAccess = sparkArrayAccess;
     }
 }

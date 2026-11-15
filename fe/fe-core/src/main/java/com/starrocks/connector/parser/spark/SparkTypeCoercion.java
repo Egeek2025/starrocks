@@ -18,7 +18,9 @@ import com.google.common.collect.Lists;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
+import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.type.ArrayType;
+import com.starrocks.type.BooleanType;
 import com.starrocks.type.DateType;
 import com.starrocks.type.DecimalType;
 import com.starrocks.type.FloatType;
@@ -199,8 +201,30 @@ public final class SparkTypeCoercion {
                 return ansi ? stringCast(e, "spark_string_to_smallint_ansi", IntegerType.SMALLINT)
                         : explicitCast(stringCast(e, "spark_string_to_int", IntegerType.INT), IntegerType.SMALLINT);
             }
-            // DOUBLE/FLOAT/DECIMAL/DATE/DATETIME/BOOLEAN are an explicit cast until the batch 3 functions
-            // (spark_string_to_<t>(s, eval_mode)) exist.
+            // batch3-T3: the remaining targets use the Spark error-variant functions, which take the eval_mode
+            // constant so the backend never reads a spark_* variable.
+            int mode = ansi ? SparkEvalMode.ANSI.code() : SparkEvalMode.LEGACY.code();
+            if (target.isDouble()) {
+                return stringCastWithMode(e, "spark_string_to_double", FloatType.DOUBLE, mode);
+            }
+            if (target.isFloat()) {
+                return stringCastWithMode(e, "spark_string_to_float", FloatType.FLOAT, mode);
+            }
+            if (target.isDecimalV3()) {
+                // the registered return type is a bare DECIMAL128; the concrete target precision is pinned
+                FunctionCallExpr call = stringCastWithMode(e, "spark_string_to_decimal", target, mode);
+                call.setSparkPinnedReturnType(target);
+                return call;
+            }
+            if (target.isDate()) {
+                return stringCastWithMode(e, "spark_string_to_date", DateType.DATE, mode);
+            }
+            if (target.isDatetime()) {
+                return stringCastWithMode(e, "spark_string_to_timestamp", DateType.DATETIME, mode);
+            }
+            if (target.isBoolean()) {
+                return stringCastWithMode(e, "spark_string_to_boolean", BooleanType.BOOLEAN, mode);
+            }
         }
         return explicitCast(e, target);
     }
@@ -588,6 +612,15 @@ public final class SparkTypeCoercion {
     // The generated call is analyzed later; its known return type lets an enclosing CAST be built now.
     private static FunctionCallExpr stringCast(Expr e, String function, Type returnType) {
         FunctionCallExpr call = new FunctionCallExpr(function, Lists.newArrayList(e));
+        call.setType(returnType);
+        call.setDialectContext(SparkSemantics.of(e));
+        return call;
+    }
+
+    // batch3-T3: spark_string_to_<t>(value, eval_mode); the mode literal is TINYINT like the registered argument.
+    private static FunctionCallExpr stringCastWithMode(Expr e, String function, Type returnType, int mode) {
+        FunctionCallExpr call = new FunctionCallExpr(function,
+                Lists.newArrayList(e, new IntLiteral(mode)));
         call.setType(returnType);
         call.setDialectContext(SparkSemantics.of(e));
         return call;

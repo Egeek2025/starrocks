@@ -45,7 +45,8 @@ public class SparkParserBasicTest extends SparkTestBase {
     public void testSelectProjection() throws Exception {
         assertPlanContains("select * from t0", "OUTPUT EXPRS:1: v1 | 2: v2 | 3: v3");
         assertPlanContains("select t0.* from t0", "OUTPUT EXPRS:1: v1 | 2: v2 | 3: v3");
-        assertPlanContains("select v1 as a, v2 + 1 as b from t0", "OUTPUT EXPRS:1: v1 | 4: expr");
+        // batch3-T3: the integral arithmetic runs on the Spark backend functions
+        assertPlanContains("select v1 as a, v2 + 1 as b from t0", "OUTPUT EXPRS:1: v1 | 4: spark_add");
         assertPlanContains("select test.t0.v1 from test.t0", "OUTPUT EXPRS:1: v1");
         assertPlanContains("select `v1` from `t0`", "OUTPUT EXPRS:1: v1");
         assertPlanContains("select 1 + 2", "OUTPUT EXPRS");
@@ -97,7 +98,8 @@ public class SparkParserBasicTest extends SparkTestBase {
         assertPlanContains("select case v1 when 1 then 'a' else 'b' end from t0", "CASE");
         assertPlanContains("select cast(v1 as string) from t0", "VARCHAR(65533)");
         assertPlanContains("select cast(v1 as int), cast(v1 as long), cast(v1 as double) from t0", "CAST");
-        assertPlanContains("select cast(ta as timestamp) from tall", "DATETIME");
+        // batch3-T3: a string to DATETIME is the Spark conversion function with its eval_mode constant
+        assertPlanContains("select cast(ta as timestamp) from tall", "spark_string_to_timestamp(1: ta, 0)");
         assertPlanContains("select cast(ta as binary) from tall", "VARBINARY");
         assertPlanContains("select cast(v1 as decimal(10, 2)) from t0", "DECIMAL");
         assertPlanContains("select cast(v1 as decimal) from t0", "DECIMAL");
@@ -111,8 +113,11 @@ public class SparkParserBasicTest extends SparkTestBase {
         // count(*) on an empty table is answered from table statistics, the same as with the StarRocks parser
         assertPlanContains("select count(*) from t0", "AGGREGATE", "MetaScan", "sum(rows_v1)");
         assertPlanContains("select count(distinct v1), sum(v2), min(v3), max(v3), avg(v3) from t0", "AGGREGATE");
-        // HAVING is pushed into the aggregation, so it shows up as the aggregate node's having clause
-        assertPlanContains("select v1, sum(v2) from t0 group by v1 having sum(v2) > 10", "having: 4: sum > 10");
+        // HAVING is pushed into the aggregation, so it shows up as the aggregate node's having clause. The session
+        // is LEGACY, so the integral sum keeps the native name: Spark's LEGACY sum is a wrapping Java long like
+        // the native int64 accumulation (N26; Sum.scala 3.5.2 lines 74-92 and be/src/exprs/agg/sum.h lines 41-49)
+        assertPlanContains("select v1, sum(v2) from t0 group by v1 having sum(v2) > 10",
+                "having: 4: sum > 10");
         assertPlanContains("select v1 % 5 as k, count(v2) from t0 group by 1", "AGGREGATE");
         assertPlanContains("select v1, count(*) filter (where v2 > 1) from t0 group by v1", "AGGREGATE");
         assertPlanContains("select v1, sum(v2) filter (where v2 > 1) from t0 group by v1", "AGGREGATE");
@@ -254,20 +259,23 @@ public class SparkParserBasicTest extends SparkTestBase {
     }
 
     @Test
-    public void testSubscriptIsZeroBased() throws Exception {
-        // Spark arrays are 0-based: c2[0] is the first element, which StarRocks addresses as c2[1]
-        assertPlanContains("select c2[0] from test_array", "c2[1]");
-        assertPlanContains("select c2[1] from test_array", "c2[2]");
-        assertPlanContains("select c0 from test_array where c2[0] > 10", "c2[1] > 10");
-        // non-literal subscripts are shifted too: the index expression is wrapped as CAST(... + 1 AS INT)
-        assertPlanContains("select c2[c0] from test_array", "+ 1 AS INT)]");
-        // a map is not shifted
+    public void testSubscriptKeepsTheSparkIndex() throws Exception {
+        // Spark arrays are 0-based. Since batch 3 the Spark subscript is a native collection element access whose
+        // access kind carries the 0-based flag, so the analyzed expression and the plan keep Spark's own index
+        // (the StarRocks dialect adds the 1 for a plain c2[0] instead).
+        assertPlanContains("select c2[0] from test_array", "c2[0]");
+        assertPlanContains("select c2[1] from test_array", "c2[1]");
+        assertPlanContains("select c0 from test_array where c2[0] > 10", "c2[0] > 10");
+        // a non-literal index keeps its expression, with no CAST(... + 1 AS INT) wrapper; the plan prints a column
+        // index with its slot id prefix ("1: c0"), so the plan text is c2[1: c0] rather than c2[c0]
+        assertPlanContains("select c2[c0] from test_array", "c2[1: c0]");
+        // a map subscript is unchanged
         assertPlanContains("select c1[1] from test_map", "c1[1]");
-        // analyzing again must not shift again
+        // analyzing again must not shift anything
         StatementBase stmt = analyzeSuccess("select c2[0] from test_array");
         analyzeAgain(stmt);
         String sql = AstToSQLBuilder.toSQL(stmt);
-        Assertions.assertTrue(sql.contains("[1]"), sql);
+        Assertions.assertTrue(sql.contains("[0]"), sql);
     }
 
     private static void analyzeAgain(StatementBase stmt) {

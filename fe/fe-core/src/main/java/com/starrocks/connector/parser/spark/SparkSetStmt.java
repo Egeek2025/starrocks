@@ -16,7 +16,6 @@ package com.starrocks.connector.parser.spark;
 
 import com.starrocks.common.DdlException;
 import com.starrocks.qe.ConnectContext;
-import com.starrocks.qe.SparkConfMapper;
 import com.starrocks.sql.ast.SetListItem;
 import com.starrocks.sql.ast.SetStmt;
 import com.starrocks.sql.parser.NodePosition;
@@ -40,8 +39,9 @@ import java.util.List;
  *   the FE log at execution time. A notice for an unknown configuration is an error when
  *   {@code spark_strict_conf} is on. They cannot be applied while parsing because the strict check needs the
  *   session variable.</li>
- *   <li>ansi mode: the sql_mode bits that follow {@code spark.sql.ansi.enabled}.</li>
  * </ul>
+ * {@code ansiMode} records the value parsed for {@code spark.sql.ansi.enabled}. It no longer changes the
+ * {@code sql_mode} bits: the ANSI behavior of the dialect is driven by {@code spark_ansi_enabled} itself.
  */
 public class SparkSetStmt extends SetStmt {
     private static final Logger LOG = LogManager.getLogger(SparkSetStmt.class);
@@ -112,12 +112,4 @@ public class SparkSetStmt extends SetStmt {
         }
     }
 
-    /**
-     * Called by SetExecutor after the variables were changed.
-     */
-    public void afterExecute(ConnectContext ctx) throws DdlException {
-        if (ansiMode != null) {
-            SparkConfMapper.applyAnsiSqlMode(ctx, ansiMode);
-        }
-    }
 }

@@ -72,15 +72,26 @@ final class SparkMathAggFunctions {
         alias("variance", "var_samp");
         alias("nvl", "ifnull");
         alias("mean", "avg");
-        alias("try_avg", "avg");
+        // try_sum/try_avg are the TRY forms of the aggregates: the analysis rewrite appends eval_mode TRY, so the
+        // name only has to reach it (the sparkTryForm flag tells it apart from the raising call).
+        register("try_sum", c -> tryAggregate(c, "sum"));
+        register("try_avg", c -> tryAggregate(c, "avg"));
         alias("any", "bool_or");
         alias("some", "bool_or");
         alias("approx_percentile", "percentile_approx");
         // typeof is the StarRocks function of the same name; the analyzer folds it to a constant, and its name
         // comes from SparkTypeNames for a Spark dialect node
         alias("typeof", "typeof");
-        alias("try_mod", "mod");
         alias("array_size", "array_length");
+    }
+
+    /** try_sum/try_avg: the aggregate of the name, flagged so the analyzer appends eval_mode TRY. */
+    private static Expr tryAggregate(Call c, String starRocksName) {
+        FunctionCallExpr renamed = new FunctionCallExpr(starRocksName, c.raw().getParams(), c.pos());
+        renamed.setIgnoreNulls(c.raw().getIgnoreNulls());
+        renamed.setSparkSemantics(SparkSemantics.current());
+        renamed.setSparkTryForm(true);
+        return renamed;
     }
 
     private static void registerConditional() {
@@ -113,6 +124,12 @@ final class SparkMathAggFunctions {
         });
     }
 
+    private static Expr tryArith(ArithmeticExpr.Operator op, Call c) {
+        ArithmeticExpr expr = arith(op, c.arg(0), c.arg(1));
+        expr.setDialectTryArithmetic(true);
+        return expr;
+    }
+
     private static void registerMath() {
         // shiftleft/shiftright/shiftrightunsigned (and the <<, >>, >>> operators of Spark 4.2, which the parser
         // builds as these calls): Java shifts on an INT or a BIGINT value and an INT amount, the result has the type
@@ -125,7 +142,15 @@ final class SparkMathAggFunctions {
         // sign(NaN) is NaN in Spark and 0 in StarRocks; the result is DOUBLE in both (StarRocks returns FLOAT)
         register("signum", c -> c.size() == 1 ? fn("spark_sign", c.arg(0)) : null);
         register("sign", c -> c.size() == 1 ? fn("spark_sign", c.arg(0)) : null);
-        register("try_divide", c -> c.size() == 2 ? arith(ArithmeticExpr.Operator.DIVIDE, c.arg(0), c.arg(1)) : null);
+        register("try_divide", c -> c.size() == 2
+                ? tryArith(ArithmeticExpr.Operator.DIVIDE, c) : null);
+        // the TRY forms of the arithmetic operators: the analyzer picks the TRY eval mode of the spark_* function
+        register("try_add", c -> c.size() == 2 ? tryArith(ArithmeticExpr.Operator.ADD, c) : null);
+        register("try_subtract", c -> c.size() == 2 ? tryArith(ArithmeticExpr.Operator.SUBTRACT, c) : null);
+        register("try_multiply", c -> c.size() == 2 ? tryArith(ArithmeticExpr.Operator.MULTIPLY, c) : null);
+        // try_mod is a Spark 4.2 function; in 3.5 the name must not resolve through an alias of mod
+        register("try_mod", c -> c.size() == 2 && SparkSemantics.current().isV42()
+                ? tryArith(ArithmeticExpr.Operator.MOD, c) : null);
         // trap 16 is the return type of round(double), handled by the analyzer; the two argument ceil/floor
         // (scale) has no equivalent
         register("ceil", c -> c.size() == 2 ? c.unsupported("ceil(expr, scale) is not supported") : null);

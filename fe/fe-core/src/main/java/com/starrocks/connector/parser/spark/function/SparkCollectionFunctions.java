@@ -196,6 +196,8 @@ final class SparkCollectionFunctions {
                 }
                 CollectionElementExpr element = new CollectionElementExpr(c.arg(0), c.arg(1), false);
                 element.setSparkElementAt(true);
+                // try_element_at returns NULL on a failed access in both eval modes
+                element.setSparkElementAtTry("try_element_at".equals(c.name()));
                 return element;
             });
         }

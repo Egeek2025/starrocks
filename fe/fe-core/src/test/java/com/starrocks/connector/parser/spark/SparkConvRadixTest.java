@@ -56,12 +56,16 @@ public class SparkConvRadixTest extends SparkTestBase {
     }
 
     private static FunctionCallExpr conv(String sql) {
+        return conv(sql, "spark_conv");
+    }
+
+    private static FunctionCallExpr conv(String sql, String expectedName) {
         StatementBase statement = analyzeSuccess(sql);
         SelectRelation relation = (SelectRelation) ((QueryStatement) statement).getQueryRelation();
         Expr expr = relation.getOutputExpression().get(0);
         Assertions.assertTrue(expr instanceof FunctionCallExpr, "not a function call: " + expr.getClass());
         FunctionCallExpr call = (FunctionCallExpr) expr;
-        Assertions.assertEquals("conv", call.getFunctionName().toLowerCase());
+        Assertions.assertEquals(expectedName, call.getFunctionName().toLowerCase());
         return call;
     }
 
@@ -88,12 +92,21 @@ public class SparkConvRadixTest extends SparkTestBase {
         Assertions.assertEquals(value, ((IntLiteral) cast.getChild(0)).getLongValue());
     }
 
-    private static void assertConv(String number, long fromBase, long toBase) {
+    private static void assertConv(String number, long fromBase, long toBase, boolean ansi) {
         FunctionCallExpr call = conv("select conv(" + number + ", " + fromBase + ", " + toBase + ")");
-        Assertions.assertEquals(3, call.getChildren().size());
+        // batch3-T3: spark_conv(value, from_base, to_base, eval_mode)
+        Assertions.assertEquals(4, call.getChildren().size());
         assertStringOverload(call);
         assertRadixCast(call, 1, fromBase);
         assertRadixCast(call, 2, toBase);
+        Expr mode = call.getChild(3);
+        Assertions.assertTrue(mode instanceof IntLiteral, "the eval_mode is not a constant: " + mode);
+        // the rewrite keeps the statement's mode, LEGACY 0 and ANSI 1 (contract section 1): Spark's non ANSI
+        // conv returns '0' for a number it cannot parse (measured on 3.5.2 and 4.2.0 with ansi=false,
+        // tools/spark-compat/diff/results/spark_LEGACY.jsonl line 119, probe ansi_an_62), so the backend has to
+        // read mode 0 for that row
+        Assertions.assertEquals(ansi ? SparkEvalMode.ANSI.code() : SparkEvalMode.LEGACY.code(),
+                ((IntLiteral) mode).getLongValue(), "eval_mode (ansi=" + ansi + ")");
     }
 
     @Test
@@ -101,7 +114,7 @@ public class SparkConvRadixTest extends SparkTestBase {
         // Spark: '0' in all four combinations of 3.5.2/4.2.0 and ansi=false/true
         for (boolean ansi : new boolean[] {false, true}) {
             connectContext.getSessionVariable().setSparkAnsiEnabled(ansi);
-            assertConv("'zz'", 10, 2);
+            assertConv("'zz'", 10, 2, ansi);
         }
     }
 
@@ -110,7 +123,7 @@ public class SparkConvRadixTest extends SparkTestBase {
         // Spark: '255'
         for (boolean ansi : new boolean[] {false, true}) {
             connectContext.getSessionVariable().setSparkAnsiEnabled(ansi);
-            assertConv("'ff'", 16, 10);
+            assertConv("'ff'", 16, 10, ansi);
         }
     }
 
@@ -119,7 +132,7 @@ public class SparkConvRadixTest extends SparkTestBase {
         // Spark: 'FFFFFFFFFFFFFFFF'
         for (boolean ansi : new boolean[] {false, true}) {
             connectContext.getSessionVariable().setSparkAnsiEnabled(ansi);
-            assertConv("'-1'", 10, 16);
+            assertConv("'-1'", 10, 16, ansi);
         }
     }
 
@@ -128,14 +141,14 @@ public class SparkConvRadixTest extends SparkTestBase {
         // Spark: '1111011'
         for (boolean ansi : new boolean[] {false, true}) {
             connectContext.getSessionVariable().setSparkAnsiEnabled(ansi);
-            assertConv("'123'", 10, 2);
+            assertConv("'123'", 10, 2, ansi);
         }
     }
 
     @Test
     public void testDefaultDialectIsNotRewritten() {
         connectContext.getSessionVariable().setSqlDialect("StarRocks");
-        FunctionCallExpr call = conv("select conv('zz', 10, 2)");
+        FunctionCallExpr call = conv("select conv('zz', 10, 2)", "conv");
         // a StarRocks integer literal is already TINYINT when it fits, so the resolver matches conv_string directly
         Assertions.assertFalse(call.getChild(1) instanceof CastExpr, "the default dialect must not gain a cast");
         Assertions.assertFalse(call.getChild(2) instanceof CastExpr, "the default dialect must not gain a cast");

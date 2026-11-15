@@ -67,7 +67,8 @@ public class BaseScalarOperatorShuttle extends ScalarOperatorVisitor<ScalarOpera
                 .put(CollectionElementOperator.class, (op, childOps) -> {
                     CollectionElementOperator collectionElementOperator = (CollectionElementOperator) op;
                     return new CollectionElementOperator(op.getType(),
-                            childOps.get(0), childOps.get(1), collectionElementOperator.isCheckOutOfBounds());
+                            childOps.get(0), childOps.get(1), collectionElementOperator.isCheckOutOfBounds(),
+                            collectionElementOperator.getSparkArrayAccess());
                 })
                 .put(ArraySliceOperator.class, (op, childOps) -> new ArraySliceOperator(op.getType(), childOps))
                 .put(CallOperator.class, (op, childOps) -> {

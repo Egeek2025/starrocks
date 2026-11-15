@@ -111,9 +111,6 @@ public class SetExecutor {
                     setVariablesOfAllType(var);
                 }
             }
-            if (stmt instanceof SparkSetStmt) {
-                ((SparkSetStmt) stmt).afterExecute(ctx);
-            }
         } catch (Throwable e) {
             if (hasUserVar) {
                 executeSuccess = false;

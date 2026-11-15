@@ -14,7 +14,6 @@
 
 package com.starrocks.qe;
 
-import com.starrocks.common.DdlException;
 import com.starrocks.connector.parser.spark.SparkSetStmt;
 import com.starrocks.connector.parser.spark.SparkUnsupportedException;
 import com.starrocks.sql.ast.SetType;
@@ -40,9 +39,11 @@ import java.util.regex.Pattern;
  *   or fails with a clear message.</li>
  * </ul>
  * A key without a dot is a StarRocks variable and passes through. The mapping runs while parsing, it does not read
- * the session. What needs the session (warnings, strict mode, the sql_mode bits of ANSI mode) is carried in the
- * {@link Result} and applied by {@link SparkSetStmt} when the statement executes. The resulting variables are real
- * StarRocks variables only, so the statement is forwarded to the leader FE like any other SET.
+ * the session. What needs the session (warnings, strict mode) is carried in the {@link Result} and applied by
+ * {@link SparkSetStmt} when the statement executes. The resulting variables are real StarRocks variables only, so
+ * the statement is forwarded to the leader FE like any other SET. {@code spark.sql.ansi.enabled} only sets
+ * {@code spark_ansi_enabled}; it does not change the {@code sql_mode} bits, the Spark semantics are driven by the
+ * dialect itself.
  */
 public final class SparkConfMapper {
     /** Keys that are known to have no effect on StarRocks. They never fail in strict mode. */
@@ -221,21 +222,6 @@ public final class SparkConfMapper {
         }
         return result.notice("Spark configuration '" + key + "' is ignored, it has no effect on StarRocks",
                 !ABSORBED.matcher(key.toLowerCase(Locale.ROOT)).matches());
-    }
-
-    /**
-     * Changes the sql_mode bits that make arithmetic follow ANSI semantics. They are set when ANSI mode is turned on
-     * and cleared when it is turned off. The change goes through
-     * {@link ConnectContext#modifySystemVariable} so that it is forwarded to the leader like any variable.
-     */
-    public static void applyAnsiSqlMode(ConnectContext ctx, boolean ansi) throws DdlException {
-        long bits = SqlModeHelper.MODE_ERROR_IF_OVERFLOW | SqlModeHelper.MODE_ERROR_FOR_DIVISION_BY_ZERO;
-        long current = ctx.getSessionVariable().getSqlMode();
-        long updated = ansi ? (current | bits) : (current & ~bits);
-        if (updated != current) {
-            ctx.modifySystemVariable(new SystemVariable(SetType.SESSION, SessionVariable.SQL_MODE,
-                    new StringLiteral(Long.toString(updated))), false);
-        }
     }
 
     private static boolean parseBool(String key, String value) {

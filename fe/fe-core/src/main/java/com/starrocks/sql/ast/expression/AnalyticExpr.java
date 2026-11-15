@@ -248,8 +248,14 @@ public class AnalyticExpr extends Expr {
 
     /**
      * Keep fnCall_, partitionExprs_ and orderByElements_ in sync with children_.
+     *
+     * <p>The bottom up analysis replaces a child that a rewrite returns a new node for (a Spark CAST becomes a
+     * function call) in {@code children_}, while the function call, the partition and the order by expressions keep
+     * the old nodes. {@code ExpressionAnalyzer} calls this before it analyzes a function call that is not analyzed
+     * yet, so the rewrite sees the analyzed nodes. It is also called after the analysis state is reset, where the
+     * children are authoritative.
      */
-    private void syncWithChildren() {
+    public void syncWithChildren() {
         int numArgs = fnCall.getChildren().size();
 
         for (int i = 0; i < numArgs; ++i) {

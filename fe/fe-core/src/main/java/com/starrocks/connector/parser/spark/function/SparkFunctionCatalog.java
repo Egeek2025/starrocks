@@ -257,24 +257,16 @@ public final class SparkFunctionCatalog {
                 "no StarRocks equivalent yet (skip)");
         put(map, "to_xml",
                 "no StarRocks equivalent yet (skip)");
-        put(map, "try_add",
-                "try_add (NULL on overflow) is not supported");
         put(map, "try_aes_decrypt",
                 "no StarRocks equivalent yet (BE)");
         put(map, "try_make_interval",
                 "no StarRocks equivalent yet (skip)");
         put(map, "try_make_timestamp",
                 "no StarRocks equivalent yet (rewrite)");
-        put(map, "try_multiply",
-                "try_multiply (NULL on overflow) is not supported");
         put(map, "try_parse_json",
                 "no StarRocks equivalent yet (map to json type, wrap)");
         put(map, "try_reflect",
                 "no StarRocks equivalent yet (skip)");
-        put(map, "try_subtract",
-                "try_subtract (NULL on overflow) is not supported");
-        put(map, "try_sum",
-                "try_sum (NULL on overflow) is not supported");
         put(map, "try_to_binary",
                 "no StarRocks equivalent yet (BE)");
         put(map, "try_to_number",
