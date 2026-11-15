@@ -113,6 +113,21 @@ public class SparkStatementInsertTest extends SparkTestBase {
         assertPlanContains("explain insert into t0 select * from t1", "OLAP TABLE SINK");
     }
 
+    // the explain level of an INSERT lives in its query, as the StarRocks parser puts it, so the executor runs the
+    // INSERT, aborts its transaction and returns the profile
+    @Test
+    public void testExplainAnalyzeInsert() throws Exception {
+        String sql = "explain analyze insert into t0 select * from t1";
+        InsertStmt insert = parseInsert(sql);
+        Assertions.assertTrue(insert.isExplain());
+        Assertions.assertEquals(StatementBase.ExplainLevel.ANALYZE, insert.getExplainLevel());
+        Assertions.assertTrue(insert.isExplainAnalyze());
+        Assertions.assertEquals(StatementBase.ExplainLevel.ANALYZE, insert.getQueryStatement().getExplainLevel());
+        assertPlanContains(sql, "OLAP TABLE SINK");
+        Assertions.assertEquals(StatementBase.ExplainLevel.VERBOSE,
+                parseInsert("explain verbose insert into t0 select * from t1").getExplainLevel());
+    }
+
     @Test
     public void testInsertAnalyzeAndPlan() throws Exception {
         analyzeSuccess("insert into t0 select * from t1");

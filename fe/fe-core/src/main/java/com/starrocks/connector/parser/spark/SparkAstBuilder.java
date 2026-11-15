@@ -210,8 +210,12 @@ public class SparkAstBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         StatementBase.ExplainLevel level = StatementBase.ExplainLevel.NORMAL;
         if (ctx.LOGICAL() != null) {
             level = StatementBase.ExplainLevel.LOGICAL;
-        } else if (ctx.EXTENDED() != null) {
+        } else if (ctx.EXTENDED() != null || ctx.VERBOSE() != null) {
             level = StatementBase.ExplainLevel.VERBOSE;
+        } else if (ctx.ANALYZE() != null) {
+            // set on the query below like every other level, as the StarRocks parser does: the executor reads
+            // it through the statement (an INSERT forwards it from its query) and runs the statement
+            level = StatementBase.ExplainLevel.ANALYZE;
         } else if (ctx.COST() != null) {
             level = StatementBase.ExplainLevel.COSTS;
         } else if (ctx.CODEGEN() != null) {

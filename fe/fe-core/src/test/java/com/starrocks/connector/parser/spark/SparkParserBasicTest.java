@@ -19,7 +19,9 @@ import com.starrocks.sql.analyzer.AstToSQLBuilder;
 import com.starrocks.sql.ast.ParsedDialect;
 import com.starrocks.sql.ast.QueryStatement;
 import com.starrocks.sql.ast.StatementBase;
+import com.starrocks.sql.parser.ParsingException;
 import com.starrocks.sql.parser.SqlParser;
+import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -294,6 +296,69 @@ public class SparkParserBasicTest extends SparkTestBase {
         Assertions.assertEquals(StatementBase.ExplainLevel.VERBOSE,
                 parseOne("explain extended select v1 from t0").getExplainLevel());
         Assertions.assertEquals(ParsedDialect.SPARK, stmt.getParsedDialect());
+    }
+
+    // EXPLAIN ANALYZE and EXPLAIN VERBOSE are parsed by the Spark grammar. Before they were, the statement failed
+    // there and was silently handed to the StarRocks parser, which ran the native functions
+    @Test
+    public void testExplainAnalyzeIsParsedBySpark() throws Exception {
+        String sql = "explain analyze select split(ta, ',', 2) from tall";
+        StatementBase stmt = parseOne(sql);
+        Assertions.assertEquals(ParsedDialect.SPARK, stmt.getParsedDialect(), sql);
+        Assertions.assertTrue(stmt.isExplain());
+        Assertions.assertEquals(StatementBase.ExplainLevel.ANALYZE, stmt.getExplainLevel());
+        Assertions.assertTrue(stmt.isExplainAnalyze());
+        assertPlanContains(sql, "spark_split");
+    }
+
+    @Test
+    public void testExplainVerboseIsParsedBySpark() throws Exception {
+        String sql = "explain verbose select split(ta, ',', 2) from tall";
+        StatementBase stmt = parseOne(sql);
+        Assertions.assertEquals(ParsedDialect.SPARK, stmt.getParsedDialect(), sql);
+        Assertions.assertEquals(StatementBase.ExplainLevel.VERBOSE, stmt.getExplainLevel());
+        assertPlanContains(sql, "spark_split");
+        // the keywords are case insensitive like every other
+        Assertions.assertEquals(StatementBase.ExplainLevel.ANALYZE,
+                parseOne("EXPLAIN Analyze select v1 from t0").getExplainLevel());
+        Assertions.assertEquals(StatementBase.ExplainLevel.VERBOSE,
+                parseOne("EXPLAIN Verbose select v1 from t0").getExplainLevel());
+    }
+
+    // ANALYZE followed by TABLE or TABLES starts an ANALYZE statement: the EXPLAIN keeps the Spark meaning
+    @Test
+    public void testExplainOfAnalyzeTableKeepsSparkMeaning() {
+        SparkParser parser = new SparkParser(SparkParseOptions.defaults());
+        for (String sql : List.of("explain analyze table t0 compute statistics",
+                "explain analyze table t0 compute statistics for columns v1",
+                "explain analyze tables compute statistics",
+                "explain analyze tables in test compute statistics")) {
+            SparkSqlBaseParser.StatementContext tree = parser.parseStatements(sql).get(0).statement();
+            Assertions.assertInstanceOf(SparkSqlBaseParser.ExplainContext.class, tree, sql);
+            // EXPLAIN and the ANALYZE statement, no explain level in between
+            Assertions.assertEquals(2, tree.getChildCount(), sql);
+            SparkSqlBaseParser.StatementContext inner = ((SparkSqlBaseParser.ExplainContext) tree).statement();
+            Assertions.assertTrue(inner instanceof SparkSqlBaseParser.AnalyzeContext
+                    || inner instanceof SparkSqlBaseParser.AnalyzeTablesContext, sql);
+        }
+        // nor is ANALYZE an explain level of the query TABLE t0: the statement is incomplete
+        Assertions.assertThrows(ParsingException.class, () -> parser.parseStatements("explain analyze table t0"));
+        // an explain level followed by an ANALYZE statement
+        SparkSqlBaseParser.StatementContext tree =
+                parser.parseStatements("explain analyze analyze table t0 compute statistics").get(0).statement();
+        Assertions.assertEquals(3, tree.getChildCount());
+        Assertions.assertInstanceOf(SparkSqlBaseParser.AnalyzeContext.class,
+                ((SparkSqlBaseParser.ExplainContext) tree).statement());
+    }
+
+    // VERBOSE is a new keyword, and like ANALYZE it stays a valid identifier in both keyword modes
+    @Test
+    public void testVerboseIsNotReserved() {
+        String sql = "select verbose from (select v1 as verbose from t0) s";
+        Assertions.assertEquals(ParsedDialect.SPARK, parseOne(sql).getParsedDialect(), sql);
+        SparkParser ansi = new SparkParser(new SparkParseOptions(false, false, true, false));
+        Assertions.assertDoesNotThrow(() -> ansi.parseStatements(sql));
+        Assertions.assertDoesNotThrow(() -> ansi.parseStatements("select analyze from (select 1 as analyze) s"));
     }
 
     @Test

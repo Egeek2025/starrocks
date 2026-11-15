@@ -176,7 +176,10 @@ statement
         identifierReference AS className=stringLit
         (USING resource (COMMA resource)*)?                            #createFunction
     | DROP TEMPORARY? FUNCTION (IF EXISTS)? identifierReference      #dropFunction
-    | EXPLAIN (LOGICAL | FORMATTED | EXTENDED | CODEGEN | COST)?
+    // ANALYZE and VERBOSE are StarRocks extensions. ANALYZE followed by TABLE or TABLES starts an ANALYZE
+    // statement, so EXPLAIN ANALYZE TABLE t COMPUTE STATISTICS keeps the Spark meaning: an EXPLAIN of it
+    | EXPLAIN (LOGICAL | FORMATTED | EXTENDED | CODEGEN | COST | VERBOSE
+        | {_input.LA(2) != TABLE && _input.LA(2) != TABLES}? ANALYZE)?
         statement                                                      #explain
     | SHOW TABLES ((FROM | IN) identifierReference)?
         (LIKE? pattern=stringLit)?                                        #showTables
@@ -1532,6 +1535,7 @@ ansiNonReserved
     | USE
     | VALUES
     | VARCHAR
+    | VERBOSE
     | VERSION
     | VIEW
     | VIEWS
@@ -1875,6 +1879,7 @@ nonReserved
     | USER
     | VALUES
     | VARCHAR
+    | VERBOSE
     | VERSION
     | VIEW
     | VIEWS
