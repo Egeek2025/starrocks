@@ -20,6 +20,7 @@
 #include "column/map_column.h"
 #include "column/struct_column.h"
 #include "column/type_traits.h"
+#include "exprs/spark_error_suppression.h"
 #include "runtime/runtime_state.h"
 #include "types/logical_type_infra.h"
 #include "util/bloom_filter.h"
@@ -147,6 +148,12 @@ void FunctionContext::release_mems() {
 }
 
 void FunctionContext::set_error(const char* error_msg, const bool is_udf) {
+    // The only Spark hook in this native path: a conditional expression is evaluating the subtree eagerly and
+    // may discard the error, so it is recorded for that attempt instead of being latched (see
+    // exprs/spark_error_suppression.h). Returns false when no such attempt is active.
+    if (spark_suppress_function_context_error(this, error_msg, is_udf)) {
+        return;
+    }
     std::lock_guard<std::mutex> lock(_error_msg_mutex);
     if (_error_msg.empty()) {
         _error_msg = error_msg;

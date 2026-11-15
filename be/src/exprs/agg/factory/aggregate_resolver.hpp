@@ -191,6 +191,27 @@ public:
         }
     }
 
+    // Spark-only variant of add_aggregate_mapping_variadic: the nullable wrapper adds a no-NULL batch fast
+    // path for the nested Spark aggregate, so the native wrappers (and every native variadic aggregate that
+    // shares them) keep their current execution path.
+    template <LogicalType ArgType, LogicalType RetType, class StateType,
+              typename SpecificAggFunctionPtr = AggregateFunctionPtr,
+              IsAggNullPred<StateType> AggNullPred = AggNonNullPred<StateType>>
+    void add_aggregate_mapping_spark_variadic(const std::string& name, bool is_window, SpecificAggFunctionPtr fun,
+                                              AggNullPred null_pred = AggNullPred()) {
+        track_function(fun);
+        _infos_mapping.emplace(std::make_tuple(name, ArgType, RetType, false, false), fun);
+        auto variadic_agg = AggregateFactory::MakeSparkNullableAggregateFunctionVariadic<StateType>(fun, null_pred);
+        _infos_mapping.emplace(std::make_tuple(name, ArgType, RetType, false, true), track_function(variadic_agg));
+
+        if (is_window) {
+            _infos_mapping.emplace(std::make_tuple(name, ArgType, RetType, true, false), fun);
+            auto variadic_agg =
+                    AggregateFactory::MakeSparkNullableAggregateFunctionVariadic<StateType>(fun, std::move(null_pred));
+            _infos_mapping.emplace(std::make_tuple(name, ArgType, RetType, true, true), track_function(variadic_agg));
+        }
+    }
+
     template <LogicalType ArgLT, LogicalType ResultLT>
     void add_array_mapping(std::string name) {
         _infos_mapping.emplace(std::make_tuple(name, ArgLT, ResultLT, false, false),

@@ -71,6 +71,10 @@ public:
     // spark_from_unixtime(BIGINT[, VARCHAR]) -> VARCHAR: negative seconds allowed, default 'yyyy-MM-dd HH:mm:ss'.
     DEFINE_VECTORIZED_FN(from_unixtime);
     DEFINE_VECTORIZED_FN(months_between);
+    // spark_make_date(INT year, INT month, INT day, TINYINT eval_mode) -> DATE
+    // (phase 2, batch 3). ANSI raises [DATETIME_FIELD_OUT_OF_BOUNDS] for an out-of-range field, LEGACY/TRY
+    // return NULL. The mode is the fourth, constant argument.
+    DEFINE_VECTORIZED_FN(make_date);
     // spark_timestamp_to_tinyint/smallint/int/bigint(DATETIME, BOOLEAN null_on_overflow) -> `Type`: CAST(TIMESTAMP AS
     // integral). Seconds of the session wall clock as an instant, floored; the low bits of the target width when
     // null_on_overflow is false (Spark 3.5), NULL when the value does not fit when it is true (Spark 4.2).

@@ -40,6 +40,7 @@
 #include <utility>
 #include <vector>
 
+#include "column/column_helper.h"
 #include "column/fixed_length_column.h"
 #include "common/object_pool.h"
 #include "common/status.h"
@@ -72,6 +73,7 @@
 #include "exprs/map_expr.h"
 #include "exprs/match_expr.h"
 #include "exprs/placeholder_ref.h"
+#include "exprs/spark_errors.h"
 #include "exprs/subfield_expr.h"
 #include "gutil/casts.h"
 #include "gutil/strings/substitute.h"
@@ -532,6 +534,8 @@ Status Expr::prepare(RuntimeState* state, ExprContext* context) {
     for (auto& i : _children) {
         RETURN_IF_ERROR(i->prepare(state, context));
     }
+    // The children are prepared now; warm the cache the conditional expressions read at execution time.
+    (void)may_raise_error();
     return Status::OK();
 }
 
@@ -656,6 +660,61 @@ bool Expr::is_constant() const {
     }
 
     return true;
+}
+
+bool Expr::may_raise_error() const {
+    std::call_once(_may_raise_error_once, [this]() { _may_raise_error = compute_may_raise_error(); });
+    return _may_raise_error;
+}
+
+bool Expr::subtree_is_nondeterministic() const {
+    if (_is_nondeterministic) {
+        return true;
+    }
+    if (!_fn.name.function_name.empty() && spark_function_is_nondeterministic(_fn.name.function_name)) {
+        return true;
+    }
+    for (const Expr* child : _children) {
+        if (child->subtree_is_nondeterministic()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Expr::compute_may_raise_error() const {
+    for (const Expr* child : _children) {
+        if (child->may_raise_error()) {
+            return true;
+        }
+    }
+    const std::string& name = _fn.name.function_name;
+    if (name.empty()) {
+        return false;
+    }
+    if (spark_function_always_raises(name)) {
+        return true;
+    }
+    if (!spark_function_raises_in_eval_mode(name) || _children.empty()) {
+        return false;
+    }
+    // The eval_mode argument is the last one, except for the aggregates (spark_sum/spark_avg), which take it
+    // as their second argument.
+    size_t mode_index = _children.size() - 1;
+    if (_children.size() > 1 && (name == "spark_sum" || name == "spark_avg")) {
+        mode_index = 1;
+    }
+    const Expr* mode = _children[mode_index];
+    // An overload without the mode argument (spark_unix_timestamp) must not read its value argument as one.
+    if (mode->type().type != TYPE_TINYINT || !mode->is_literal()) {
+        return false;
+    }
+    const ColumnPtr& value = down_cast<const VectorizedLiteral*>(mode)->value();
+    if (value == nullptr || value->size() == 0 || value->only_null()) {
+        return false;
+    }
+    const Column* data = ColumnHelper::get_data_column(value.get());
+    return data->size() > 0 && data->get(0).get<int8_t>() == static_cast<int8_t>(SparkEvalMode::ANSI);
 }
 
 TExprNodeType::type Expr::type_without_cast(const Expr* expr) {
@@ -869,7 +928,9 @@ JitScore Expr::compute_jit_score(RuntimeState* state) const {
 }
 
 bool Expr::should_compile(RuntimeState* state) const {
-    if (!is_compilable(state) || _children.empty() || is_constant()) {
+    // A subtree that can raise must keep the conditional expressions' lazy evaluation: compiling it would
+    // evaluate the whole chunk and raise for rows the operator never selects.
+    if (!is_compilable(state) || _children.empty() || is_constant() || may_raise_error()) {
         return false;
     }
 

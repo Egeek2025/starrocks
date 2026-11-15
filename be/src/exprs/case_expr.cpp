@@ -26,6 +26,7 @@
 #include "column/vectorized_fwd.h"
 #include "common/config.h"
 #include "common/object_pool.h"
+#include "exprs/selective_eval.h"
 #include "gutil/casts.h"
 #include "runtime/runtime_state.h"
 #include "simd/mulselector.h"
@@ -37,6 +38,29 @@
 #endif
 
 namespace starrocks {
+
+namespace {
+
+// Evaluate one WHEN/THEN/ELSE of a CASE on |rows| when it can raise, so a row the CASE does not select
+// never reaches the raising function. An empty |rows| yields an empty column and never evaluates the
+// branch, even when the branch reads no slot (a slot-free branch such as `1 / 0` can still raise).
+// Otherwise, a branch that reads no slot is evaluated on the whole chunk as before: a row did select it.
+// Returns the column and sets |compacted| when it holds one row per entry of |rows|, in the same ascending
+// order.
+StatusOr<ColumnPtr> evaluate_case_branch(ExprContext* context, Chunk* chunk, Expr* expr,
+                                         const std::vector<uint32_t>& rows, bool* compacted) {
+    *compacted = false;
+    if (expr->may_raise_error()) {
+        ASSIGN_OR_RETURN(auto compact, evaluate_on_rows(context, expr, chunk, rows));
+        if (compact != nullptr) {
+            *compacted = true;
+            return compact;
+        }
+    }
+    return expr->evaluate_checked(context, chunk);
+}
+
+} // namespace
 
 /**
  * Support Case expression, like:
@@ -281,14 +305,207 @@ public:
     }
 
     StatusOr<ColumnPtr> evaluate_checked(ExprContext* context, Chunk* chunk) override {
-        if (_has_case_expr) {
-            return evaluate_case(context, chunk);
-        } else {
-            return evaluate_no_case(context, chunk);
+        // Eager first, lazy only when the eager attempt reports a row error (N26 item 5): a WHEN/THEN/ELSE that
+        // can raise then runs only on the rows it is selected for, so an error on a row an earlier branch
+        // already claimed never surfaces.
+        bool might_raise = false;
+        if (chunk != nullptr) {
+            for (Expr* child : _children) {
+                might_raise = might_raise || child->may_raise_error();
+            }
         }
+        if (_has_case_expr) {
+            return evaluate_eager_or_lazy(this, might_raise, [&] { return evaluate_case(context, chunk); },
+                                          [&] { return evaluate_case_lazy(context, chunk); });
+        }
+        return evaluate_eager_or_lazy(this, might_raise, [&] { return evaluate_no_case(context, chunk); },
+                                      [&] { return evaluate_no_case_lazy(context, chunk); });
     }
 
 private:
+    // One selected arm of a lazily evaluated CASE. |column| either holds the whole chunk (|compacted| is
+    // false) or only the rows the arm owns, in ascending order (|compacted| is true). |length| is the number
+    // of value rows the column holds once a const column is unpacked.
+    struct LazyBranch {
+        ColumnPtr column;
+        bool compacted = false;
+        size_t length = 0;
+    };
+
+    // Assemble a full-length result from the arms recorded in |branches|. |owner| maps a row to its arm, or
+    // -1 when no arm (and no ELSE) matched, and |position| is the row's index inside that arm's column.
+    // |unmatched_is_null| says whether the -1 rows have to become NULL.
+    ColumnPtr _assemble_lazy(std::vector<LazyBranch>& branches, const std::vector<int32_t>& owner,
+                             const std::vector<uint32_t>& position, size_t num_rows,
+                             bool unmatched_is_null) const {
+        bool result_nullable = unmatched_is_null;
+        for (LazyBranch& branch : branches) {
+            if (branch.column->is_nullable() || branch.column->only_null()) {
+                result_nullable = true;
+            }
+            branch.column = ColumnHelper::unpack_and_duplicate_const_column(branch.length, branch.column);
+        }
+
+        MutableColumnPtr result = ColumnHelper::create_column(this->type(), result_nullable);
+        result->reserve(num_rows);
+        for (size_t row = 0; row < num_rows; ++row) {
+            if (owner[row] < 0) {
+                result->append_nulls(1);
+            } else {
+                result->append(*branches[owner[row]].column, position[row], 1);
+            }
+        }
+        return result;
+    }
+
+    // CASE operand WHEN ... THEN ... [ELSE ...] END, evaluated lazily.
+    //
+    // The operand is compared on every row and is never short-circuited, so it is evaluated for the whole
+    // chunk. A WHEN value only has to be compared for the rows no earlier WHEN claimed, and a THEN only
+    // runs on the rows its WHEN claimed. A null operand matches no WHEN and falls through to the ELSE.
+    StatusOr<ColumnPtr> evaluate_case_lazy(ExprContext* context, Chunk* chunk) {
+        const size_t num_rows = chunk->num_rows();
+        const int loop_end = _children.size() - 1;
+
+        ColumnPtr operand_column;
+        ASSIGN_OR_RETURN(operand_column, _children[0]->evaluate_checked(context, chunk));
+        ColumnPtr operand = ColumnHelper::unpack_and_duplicate_const_column(num_rows, operand_column);
+        const Column* operand_data = ColumnHelper::get_data_column(operand.get());
+
+        std::vector<int32_t> owner(num_rows, -1);
+        std::vector<uint32_t> position(num_rows, 0);
+        std::vector<LazyBranch> branches;
+        std::vector<uint32_t> remaining(num_rows);
+        for (size_t row = 0; row < num_rows; ++row) {
+            remaining[row] = static_cast<uint32_t>(row);
+        }
+
+        for (int i = 1; i < loop_end && !remaining.empty(); i += 2) {
+            bool when_compacted = false;
+            ColumnPtr when_column;
+            ASSIGN_OR_RETURN(when_column,
+                             evaluate_case_branch(context, chunk, _children[i], remaining, &when_compacted));
+            // Materialize both comparison sides: Column::equals() down-casts its right side and assumes a
+            // const left side, neither of which holds when a side is a ConstColumn over the whole chunk.
+            ColumnPtr when_values = ColumnHelper::unpack_and_duplicate_const_column(
+                    when_compacted ? remaining.size() : num_rows, when_column);
+
+            std::vector<uint32_t> owned;
+            std::vector<uint32_t> next;
+            owned.reserve(remaining.size());
+            next.reserve(remaining.size());
+            for (size_t k = 0; k < remaining.size(); ++k) {
+                const uint32_t row = remaining[k];
+                const size_t when_position = when_compacted ? k : row;
+                if (!operand->is_null(row) &&
+                    when_values->equals(when_position, *operand_data, row, false) == Column::EQUALS_TRUE) {
+                    owned.push_back(row);
+                } else {
+                    next.push_back(row);
+                }
+            }
+            if (!owned.empty()) {
+                bool then_compacted = false;
+                ColumnPtr then_column;
+                ASSIGN_OR_RETURN(then_column,
+                                 evaluate_case_branch(context, chunk, _children[i + 1], owned, &then_compacted));
+                const auto branch = static_cast<int32_t>(branches.size());
+                for (size_t j = 0; j < owned.size(); ++j) {
+                    owner[owned[j]] = branch;
+                    position[owned[j]] = static_cast<uint32_t>(then_compacted ? j : owned[j]);
+                }
+                branches.push_back(LazyBranch{std::move(then_column), then_compacted,
+                                              then_compacted ? owned.size() : num_rows});
+            }
+            remaining.swap(next);
+        }
+
+        if (!remaining.empty() && _has_else_expr) {
+            bool else_compacted = false;
+            ColumnPtr else_column;
+            ASSIGN_OR_RETURN(else_column,
+                             evaluate_case_branch(context, chunk, _children.back(), remaining, &else_compacted));
+            const auto branch = static_cast<int32_t>(branches.size());
+            for (size_t k = 0; k < remaining.size(); ++k) {
+                owner[remaining[k]] = branch;
+                position[remaining[k]] = static_cast<uint32_t>(else_compacted ? k : remaining[k]);
+            }
+            branches.push_back(
+                    LazyBranch{std::move(else_column), else_compacted, else_compacted ? remaining.size() : num_rows});
+        }
+
+        return _assemble_lazy(branches, owner, position, num_rows, !_has_else_expr && !remaining.empty());
+    }
+
+    // CASE WHEN cond THEN ... [ELSE ...] END, evaluated lazily.
+    //
+    // A WHEN only has to be tested on the rows no earlier WHEN claimed, and a THEN only runs on the rows its
+    // WHEN claimed. The ELSE runs on whatever is left, if anything is left.
+    StatusOr<ColumnPtr> evaluate_no_case_lazy(ExprContext* context, Chunk* chunk) {
+        const size_t num_rows = chunk->num_rows();
+        const int loop_end = _children.size() - 1;
+
+        std::vector<int32_t> owner(num_rows, -1);
+        std::vector<uint32_t> position(num_rows, 0);
+        std::vector<LazyBranch> branches;
+        std::vector<uint32_t> remaining(num_rows);
+        for (size_t row = 0; row < num_rows; ++row) {
+            remaining[row] = static_cast<uint32_t>(row);
+        }
+
+        for (int i = 0; i < loop_end && !remaining.empty(); i += 2) {
+            bool when_compacted = false;
+            ColumnPtr when_column;
+            ASSIGN_OR_RETURN(when_column,
+                             evaluate_case_branch(context, chunk, _children[i], remaining, &when_compacted));
+            ColumnViewer<TYPE_BOOLEAN> when_viewer(when_column);
+
+            std::vector<uint32_t> owned;
+            std::vector<uint32_t> next;
+            owned.reserve(remaining.size());
+            next.reserve(remaining.size());
+            for (size_t k = 0; k < remaining.size(); ++k) {
+                const uint32_t row = remaining[k];
+                const size_t when_position = when_compacted ? k : row;
+                if (!when_viewer.is_null(when_position) && when_viewer.value(when_position)) {
+                    owned.push_back(row);
+                } else {
+                    next.push_back(row);
+                }
+            }
+            if (!owned.empty()) {
+                bool then_compacted = false;
+                ColumnPtr then_column;
+                ASSIGN_OR_RETURN(then_column,
+                                 evaluate_case_branch(context, chunk, _children[i + 1], owned, &then_compacted));
+                const auto branch = static_cast<int32_t>(branches.size());
+                for (size_t j = 0; j < owned.size(); ++j) {
+                    owner[owned[j]] = branch;
+                    position[owned[j]] = static_cast<uint32_t>(then_compacted ? j : owned[j]);
+                }
+                branches.push_back(LazyBranch{std::move(then_column), then_compacted,
+                                              then_compacted ? owned.size() : num_rows});
+            }
+            remaining.swap(next);
+        }
+
+        if (!remaining.empty() && _has_else_expr) {
+            bool else_compacted = false;
+            ColumnPtr else_column;
+            ASSIGN_OR_RETURN(else_column,
+                             evaluate_case_branch(context, chunk, _children.back(), remaining, &else_compacted));
+            const auto branch = static_cast<int32_t>(branches.size());
+            for (size_t k = 0; k < remaining.size(); ++k) {
+                owner[remaining[k]] = branch;
+                position[remaining[k]] = static_cast<uint32_t>(else_compacted ? k : remaining[k]);
+            }
+            branches.push_back(
+                    LazyBranch{std::move(else_column), else_compacted, else_compacted ? remaining.size() : num_rows});
+        }
+
+        return _assemble_lazy(branches, owner, position, num_rows, !_has_else_expr && !remaining.empty());
+    }
+
     // CASE 1:
     //   CASE sex
     //       WHEN '1' THEN 'man'

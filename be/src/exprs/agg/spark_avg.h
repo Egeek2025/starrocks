@@ -23,6 +23,7 @@
 #include "exprs/agg/aggregate.h"
 #include "exprs/arithmetic_operation.h"
 #include "exprs/function_context.h"
+#include "exprs/spark_errors.h"
 #include "gutil/casts.h"
 #include "runtime/decimalv3.h"
 #include "types/logical_type.h"
@@ -63,6 +64,8 @@ struct SparkAvgAggregateState {
     bool overflowed = false;
     int8_t arg_precision = 0;
     int8_t arg_scale = 0;
+    // -1 until the first update/merge, then SparkEvalMode. Carried through the two-phase boundary.
+    int8_t mode = -1;
 };
 
 inline void spark_avg_init_metadata(const FunctionContext* ctx, SparkAvgAggregateState& state) {
@@ -150,20 +153,19 @@ inline bool spark_avg_divide_checked(const SparkAvgAggregateState& state, int64_
 // fit the result decimal type. An empty group is NULL as well (Spark's avg returns NULL when count == 0).
 struct SparkAvgNullPred {
     bool operator()(const SparkAvgAggregateState& state) const {
-        if (state.overflowed) {
-            return true;
-        }
         if (state.count <= 0) {
             return true;
         }
-        if (state.sum_limit == 0) {
-            return false;
+        bool failed = state.overflowed;
+        if (!failed && state.sum_limit != 0 && spark_decimal_abs_ge(state.sum, state.sum_limit)) {
+            failed = true;
         }
-        if (spark_decimal_abs_ge(state.sum, state.sum_limit)) {
-            return true;
+        if (!failed) {
+            int128_t result = 0;
+            failed = !spark_avg_divide_checked(state, state.count, state.arg_scale, state.arg_precision, &result);
         }
-        int128_t result = 0;
-        return !spark_avg_divide_checked(state, state.count, state.arg_scale, state.arg_precision, &result);
+        // ANSI raises the error in the nested finalize, so the wrapper must not turn the row into NULL here.
+        return failed && state.mode != static_cast<int8_t>(SparkEvalMode::ANSI);
     }
 };
 
@@ -192,6 +194,11 @@ public:
         DCHECK(!columns[0]->is_nullable());
         auto& agg_state = this->data(state);
         spark_avg_init_metadata(ctx, agg_state);
+        if (agg_state.mode < 0) {
+            const bool has_mode_column = ctx->get_num_args() > 1 && columns[1] != nullptr;
+            agg_state.mode = has_mode_column ? spark_agg_eval_mode(columns[1], row_num)
+                                             : static_cast<int8_t>(SparkEvalMode::LEGACY);
+        }
         if constexpr (is_inc) {
             agg_state.count++;
         } else {
@@ -249,9 +256,16 @@ public:
         int128_t other_sum = 0;
         int64_t other_count = 0;
         uint8_t other_overflowed = 0;
+        int8_t other_mode = -1;
         memcpy(&other_sum, slice.data, sizeof(int128_t));
         memcpy(&other_count, slice.data + sizeof(int128_t), sizeof(int64_t));
         memcpy(&other_overflowed, slice.data + sizeof(int128_t) + sizeof(int64_t), sizeof(uint8_t));
+        memcpy(&other_mode, slice.data + sizeof(int128_t) + sizeof(int64_t) + sizeof(uint8_t), sizeof(int8_t));
+        // A partial state that never saw a row carries no mode (-1): it must not pin this state to LEGACY,
+        // or an ANSI overflow of the other partial states would silently become NULL.
+        if (agg_state.mode < 0 && other_mode >= 0) {
+            agg_state.mode = other_mode;
+        }
 
         if (other_overflowed != 0) {
             agg_state.overflowed = true;
@@ -279,9 +293,13 @@ public:
         bytes.resize(new_size);
 
         uint8_t overflowed = this->data(state).overflowed ? 1 : 0;
+        // Serialized as is: -1 marks a state that never saw a row, so the merge side can tell "unknown" from
+        // LEGACY.
+        const int8_t mode = this->data(state).mode;
         memcpy(bytes.data() + old_size, &this->data(state).sum, sizeof(int128_t));
         memcpy(bytes.data() + old_size + sizeof(int128_t), &this->data(state).count, sizeof(int64_t));
         memcpy(bytes.data() + old_size + sizeof(int128_t) + sizeof(int64_t), &overflowed, sizeof(uint8_t));
+        memcpy(bytes.data() + old_size + sizeof(int128_t) + sizeof(int64_t) + sizeof(uint8_t), &mode, sizeof(int8_t));
 
         column->get_offset().emplace_back(new_size);
     }
@@ -300,10 +318,14 @@ public:
         const int64_t count = 1;
         const uint8_t overflowed = 0;
         for (size_t i = 0; i < chunk_size; ++i) {
+            const int8_t mode = src.size() > 1 ? spark_agg_eval_mode(src[1].get(), i)
+                                               : static_cast<int8_t>(SparkEvalMode::LEGACY);
             const int128_t value = static_cast<int128_t>(src_column->immutable_data()[i]);
             memcpy(bytes.data() + old_size, &value, sizeof(int128_t));
             memcpy(bytes.data() + old_size + sizeof(int128_t), &count, sizeof(int64_t));
             memcpy(bytes.data() + old_size + sizeof(int128_t) + sizeof(int64_t), &overflowed, sizeof(uint8_t));
+            memcpy(bytes.data() + old_size + sizeof(int128_t) + sizeof(int64_t) + sizeof(uint8_t), &mode,
+                   sizeof(int8_t));
             old_size += kStateSize;
             dst_column->get_offset()[i + 1] = old_size;
         }
@@ -327,6 +349,13 @@ public:
         auto* column = down_cast<ResultColumnType*>(to);
         ResultType result = 0;
         if (!divide(ctx, state, &result)) {
+            if (this->data(state).count > 0 && this->data(state).mode == static_cast<int8_t>(SparkEvalMode::ANSI)) {
+                const auto& return_type = ctx->get_return_type();
+                const std::string message = "[NUMERIC_VALUE_OUT_OF_RANGE] avg cannot be represented as Decimal(" +
+                                            std::to_string(return_type.precision) + ", " +
+                                            std::to_string(return_type.scale) + ")";
+                ctx->set_error(message.c_str(), /*is_udf=*/false);
+            }
             column->append_default();
             return;
         }
@@ -338,7 +367,18 @@ public:
         DCHECK_GT(end, start);
         auto* column = down_cast<ResultColumnType*>(dst);
         ResultType result = 0;
-        divide(ctx, state, &result);
+        if (!divide(ctx, state, &result)) {
+            result = 0;
+            // The window path has no finalize: an ANSI overflow of the frame has to be raised here, exactly
+            // as finalize_to_column does (SparkAvgNullPred keeps the row non-NULL in ANSI for that purpose).
+            if (this->data(state).count > 0 && this->data(state).mode == static_cast<int8_t>(SparkEvalMode::ANSI)) {
+                const auto& return_type = ctx->get_return_type();
+                const std::string message = "[NUMERIC_VALUE_OUT_OF_RANGE] avg cannot be represented as Decimal(" +
+                                            std::to_string(return_type.precision) + ", " +
+                                            std::to_string(return_type.scale) + ")";
+                ctx->set_error(message.c_str(), /*is_udf=*/false);
+            }
+        }
         for (size_t i = start; i < end; ++i) {
             column->get_data()[i] = result;
         }
@@ -349,7 +389,7 @@ public:
 private:
     // int128 sum + int64 count + uint8 overflow flag. The flag has to be carried through the two-phase
     // boundary: a partial stage that overflowed one of its sums would otherwise contribute a meaningless sum.
-    static constexpr size_t kStateSize = sizeof(int128_t) + sizeof(int64_t) + sizeof(uint8_t);
+    static constexpr size_t kStateSize = sizeof(int128_t) + sizeof(int64_t) + sizeof(uint8_t) + sizeof(int8_t);
 };
 
 } // namespace starrocks

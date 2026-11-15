@@ -263,6 +263,16 @@ struct TExprNode {
 
   // Only explicit CAST(x AS CHAR(N)) truncates. Absent/false preserves assignment cast semantics.
   60: optional bool cast_char_truncate
+
+  // Spark dialect array access semantics, set by the FE for the Spark dialect only. Absent/0 keeps the
+  // StarRocks behavior (1-based, NULL out of bounds).
+  //   1 = arr[i] in ANSI mode: 0-based, out of bounds raises INVALID_ARRAY_INDEX
+  //   2 = arr[i] in LEGACY mode: 0-based, out of bounds returns NULL
+  //   3 = element_at in ANSI mode: 1-based, negative indices, 0 raises INVALID_INDEX_OF_ZERO
+  //   4 = element_at in LEGACY mode (also try_element_at): out of bounds returns NULL
+  //   5 = elt in ANSI mode: 1-based, out of bounds raises INVALID_ARRAY_INDEX
+  //   6 = elt in LEGACY mode: out of bounds returns NULL
+  61: optional i8 spark_array_access
 }
 
 struct TPartitionLiteral {

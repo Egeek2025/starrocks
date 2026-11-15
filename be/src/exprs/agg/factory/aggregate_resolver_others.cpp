@@ -60,9 +60,10 @@ struct SparkAvgDispatcher {
     void operator()(AggregateFuncResolver* resolver) {
         if constexpr (lt == TYPE_DECIMAL32 || lt == TYPE_DECIMAL64 || lt == TYPE_DECIMAL128) {
             // SparkAvgNullPred is not the default AggNonNullPred, so the nullable wrapper (and its
-            // is_result_always_nullable behavior) is mandatory even when the input is non-nullable.
-            resolver->add_aggregate_mapping<lt, TYPE_DECIMAL128, SparkAvgAggregateState, AggregateFunctionPtr,
-                                            true, SparkAvgNullPred>(
+            // is_result_always_nullable behavior) is mandatory even when the input is non-nullable. The
+            // variadic wrapper keeps the eval_mode argument, which the per-row update reads.
+            resolver->add_aggregate_mapping_spark_variadic<lt, TYPE_DECIMAL128, SparkAvgAggregateState,
+                                                           AggregateFunctionPtr, SparkAvgNullPred>(
                     "spark_avg", true, AggregateFactory::MakeSparkAvgAggregateFunction<lt>());
         }
     }
@@ -72,9 +73,21 @@ struct SparkSumDispatcher {
     template <LogicalType lt>
     void operator()(AggregateFuncResolver* resolver) {
         if constexpr (lt == TYPE_DECIMAL32 || lt == TYPE_DECIMAL64 || lt == TYPE_DECIMAL128) {
-            resolver->add_aggregate_mapping<lt, TYPE_DECIMAL128, SparkSumAggregateState, AggregateFunctionPtr,
-                                            true, SparkSumNullPred>(
+            resolver->add_aggregate_mapping_spark_variadic<lt, TYPE_DECIMAL128, SparkSumAggregateState,
+                                                           AggregateFunctionPtr, SparkSumNullPred>(
                     "spark_sum", true, AggregateFactory::MakeSparkSumAggregateFunction<lt>());
+        }
+    }
+};
+
+// Spark sum(TINYINT/SMALLINT/INT/BIGINT) returns BIGINT and wraps in ansi=false.
+struct SparkIntegerSumDispatcher {
+    template <LogicalType lt>
+    void operator()(AggregateFuncResolver* resolver) {
+        if constexpr (lt == TYPE_TINYINT || lt == TYPE_SMALLINT || lt == TYPE_INT || lt == TYPE_BIGINT) {
+            resolver->add_aggregate_mapping_spark_variadic<lt, TYPE_BIGINT, SparkIntegerSumAggregateState,
+                                                           AggregateFunctionPtr, SparkIntegerSumNullPred>(
+                    "spark_sum", true, AggregateFactory::MakeSparkIntegerSumAggregateFunction<lt>());
         }
     }
 };
@@ -194,6 +207,10 @@ void AggregateFuncResolver::register_others() {
     for (auto type : {TYPE_DECIMAL32, TYPE_DECIMAL64, TYPE_DECIMAL128}) {
         type_dispatch_all(type, SparkAvgDispatcher(), this);
         type_dispatch_all(type, SparkSumDispatcher(), this);
+    }
+    // Spark sum(TINYINT/SMALLINT/INT/BIGINT) -> BIGINT (ansi=false wraps, ansi=true raises).
+    for (auto type : {TYPE_TINYINT, TYPE_SMALLINT, TYPE_INT, TYPE_BIGINT}) {
+        type_dispatch_all(type, SparkIntegerSumDispatcher(), this);
     }
     add_general_mapping_notnull("group_concat2", false, AggregateFactory::MakeGroupConcatAggregateFunctionV2());
 

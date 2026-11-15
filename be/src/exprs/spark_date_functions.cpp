@@ -34,14 +34,25 @@
 #include "column/column_viewer.h"
 #include "common/status.h"
 #include "exprs/spark_dialect_kernels.h"
+#include "exprs/spark_errors.h"
 #include "runtime/datetime_value.h"
 #include "runtime/runtime_state.h"
+#include "runtime/time_types.h"
 #include "types/date_value.h"
 #include "types/timestamp_value.h"
 
 namespace starrocks {
 
 namespace {
+
+// ANSI error for a VARCHAR source whose text the format pattern cannot parse. Spark reports the
+// format-string variants of to_date/to_timestamp as CANNOT_PARSE_TIMESTAMP (the single-argument
+// forms are CAST_INVALID_INPUT cast errors and have their own helper in spark_string_functions.cpp).
+Status spark_unparseable_timestamp_error(FunctionContext* context, const Slice& value) {
+    const std::string message = "[CANNOT_PARSE_TIMESTAMP] Unparseable date: \"" + value.to_string() + "\"";
+    context->set_error(message.c_str());
+    return Status::InvalidArgument(message);
+}
 
 // ------------------------------------------------------------------------------------------------
 // Pattern compilation
@@ -1516,9 +1527,10 @@ StatusOr<ColumnPtr> SparkDateFunctions::date_format(FunctionContext* context, co
 }
 
 StatusOr<ColumnPtr> SparkDateFunctions::to_date(FunctionContext* context, const Columns& columns) {
-    if (columns.size() != 2) {
-        return Status::InvalidArgument("spark_to_date requires 2 arguments");
+    if (columns.size() != 2 && columns.size() != 3) {
+        return Status::InvalidArgument("spark_to_date requires 2 or 3 arguments");
     }
+    ASSIGN_OR_RETURN(const SparkEvalMode mode, spark_eval_mode_or_legacy(context, columns, 2));
     const cctz::time_zone timezone = session_timezone(context);
     const CenturyDefaults century = current_century_defaults();
     ColumnViewer<TYPE_VARCHAR> values(columns[0]);
@@ -1546,6 +1558,9 @@ StatusOr<ColumnPtr> SparkDateFunctions::to_date(FunctionContext* context, const 
         }
         ParseResult parsed;
         if (!parse_datetime(to_view(values.value(row)), *pattern, timezone, century, &parsed)) {
+            if (mode == SparkEvalMode::ANSI) {
+                return spark_unparseable_timestamp_error(context, values.value(row));
+            }
             builder.append_null();
             continue;
         }
@@ -1555,9 +1570,10 @@ StatusOr<ColumnPtr> SparkDateFunctions::to_date(FunctionContext* context, const 
 }
 
 StatusOr<ColumnPtr> SparkDateFunctions::to_timestamp(FunctionContext* context, const Columns& columns) {
-    if (columns.size() != 2) {
-        return Status::InvalidArgument("spark_to_timestamp requires 2 arguments");
+    if (columns.size() != 2 && columns.size() != 3) {
+        return Status::InvalidArgument("spark_to_timestamp requires 2 or 3 arguments");
     }
+    ASSIGN_OR_RETURN(const SparkEvalMode mode, spark_eval_mode_or_legacy(context, columns, 2));
     const cctz::time_zone timezone = session_timezone(context);
     const CenturyDefaults century = current_century_defaults();
     ColumnViewer<TYPE_VARCHAR> values(columns[0]);
@@ -1585,6 +1601,9 @@ StatusOr<ColumnPtr> SparkDateFunctions::to_timestamp(FunctionContext* context, c
         }
         ParseResult parsed;
         if (!parse_datetime(to_view(values.value(row)), *pattern, timezone, century, &parsed)) {
+            if (mode == SparkEvalMode::ANSI) {
+                return spark_unparseable_timestamp_error(context, values.value(row));
+            }
             builder.append_null();
             continue;
         }
@@ -1595,9 +1614,10 @@ StatusOr<ColumnPtr> SparkDateFunctions::to_timestamp(FunctionContext* context, c
 }
 
 StatusOr<ColumnPtr> SparkDateFunctions::unix_timestamp(FunctionContext* context, const Columns& columns) {
-    if (columns.size() != 2) {
-        return Status::InvalidArgument("spark_unix_timestamp requires 2 arguments");
+    if (columns.size() != 2 && columns.size() != 3) {
+        return Status::InvalidArgument("spark_unix_timestamp requires 2 or 3 arguments");
     }
+    ASSIGN_OR_RETURN(const SparkEvalMode mode, spark_eval_mode_or_legacy(context, columns, 2));
     const cctz::time_zone timezone = session_timezone(context);
     const CenturyDefaults century = current_century_defaults();
     ColumnViewer<TYPE_VARCHAR> values(columns[0]);
@@ -1625,6 +1645,9 @@ StatusOr<ColumnPtr> SparkDateFunctions::unix_timestamp(FunctionContext* context,
         }
         ParseResult parsed;
         if (!parse_datetime(to_view(values.value(row)), *pattern, timezone, century, &parsed)) {
+            if (mode == SparkEvalMode::ANSI) {
+                return spark_unparseable_timestamp_error(context, values.value(row));
+            }
             builder.append_null();
             continue;
         }
@@ -1739,14 +1762,17 @@ template StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_integral<TYPE_BIGI
 
 StatusOr<ColumnPtr> SparkDateFunctions::unix_timestamp_default_format(FunctionContext* context,
                                                                      const Columns& columns) {
-    if (columns.size() != 1) {
-        return Status::InvalidArgument("spark_unix_timestamp(VARCHAR) requires 1 argument");
+    if (columns.size() != 1 && columns.size() != 2) {
+        return Status::InvalidArgument("spark_unix_timestamp(VARCHAR) requires 1 or 2 arguments");
     }
     // UnixTimestamp(child) in Spark is UnixTimestamp(child, Literal(defaultPattern)).
     Columns arguments{columns[0], ColumnHelper::create_const_column<TYPE_VARCHAR>(
                                           Slice(kSparkDefaultTimestampPattern.data(),
                                                 kSparkDefaultTimestampPattern.size()),
                                           columns[0]->size())};
+    if (columns.size() == 2) {
+        arguments.push_back(columns[1]);
+    }
     return unix_timestamp(context, arguments);
 }
 
@@ -1899,6 +1925,63 @@ StatusOr<ColumnPtr> SparkDateFunctions::months_between(FunctionContext* context,
         builder.append(diff);
     }
     return builder.build(all_const);
+}
+
+StatusOr<ColumnPtr> SparkDateFunctions::make_date(FunctionContext* context, const Columns& columns) {
+    if (columns.size() != 4) {
+        return Status::InvalidArgument("spark_make_date requires 4 arguments");
+    }
+    ASSIGN_OR_RETURN(const SparkEvalMode mode, spark_eval_mode_or_legacy(context, columns, 3));
+    ColumnViewer<TYPE_INT> years(columns[0]);
+    ColumnViewer<TYPE_INT> months(columns[1]);
+    ColumnViewer<TYPE_INT> days(columns[2]);
+    const size_t num_rows = columns[0]->size();
+    ColumnBuilder<TYPE_DATE> builder(static_cast<int32_t>(num_rows));
+    auto field_error = [&](const std::string& field, int value) -> Status {
+        const std::string message =
+                "[DATETIME_FIELD_OUT_OF_BOUNDS] Invalid value for " + field + ": " + std::to_string(value);
+        context->set_error(message.c_str());
+        return Status::InvalidArgument(message);
+    };
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (years.is_null(row) || months.is_null(row) || days.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        const int year = years.value(row);
+        const int month = months.value(row);
+        const int day = days.value(row);
+        // The field Spark's LocalDate.of rejects, if any. The error is only built in ANSI mode: in LEGACY and
+        // TRY the row is NULL, and a set_error there would leave a stale message on the context (and make an
+        // enclosing conditional of an ANSI statement repeat its evaluation for nothing).
+        const char* invalid_field = nullptr;
+        int invalid_value = 0;
+        if (month < 1 || month > 12) {
+            invalid_field = "MonthOfYear";
+            invalid_value = month;
+        } else if (day < 1 || day > days_in_month(year, month)) {
+            invalid_field = "DayOfMonth";
+            invalid_value = day;
+        } else if (year < 0 || year > 9999) {
+            // Spark accepts the year 0 (make_date(0, 1, 1) is a date on Spark 3.5.2 and 4.2.0, measured) and a
+            // DATE can hold 0000-01-01; the years outside 0..9999 cannot be stored.
+            invalid_field = "Year";
+            invalid_value = year;
+        } else if (!date::check(year, month, day)) {
+            // 0000-02-29: the StarRocks calendar has no leap day in the year 0
+            invalid_field = "DayOfMonth";
+            invalid_value = day;
+        }
+        if (invalid_field != nullptr) {
+            if (mode == SparkEvalMode::ANSI) {
+                return field_error(invalid_field, invalid_value);
+            }
+            builder.append_null();
+            continue;
+        }
+        builder.append(DateValue::create(year, month, day));
+    }
+    return builder.build(false);
 }
 
 } // namespace starrocks

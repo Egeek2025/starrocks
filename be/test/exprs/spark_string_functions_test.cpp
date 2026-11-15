@@ -97,7 +97,7 @@ void expect_smallint(const StatusOr<ColumnPtr>& result, const std::vector<std::o
 void expect_ansi_error(const StatusOr<ColumnPtr>& result) {
     ASSERT_FALSE(result.ok());
     EXPECT_TRUE(result.status().is_invalid_argument()) << result.status();
-    EXPECT_NE(std::string::npos, result.status().message().find("Spark ANSI mode")) << result.status();
+    EXPECT_NE(std::string::npos, result.status().message().find("[CAST_INVALID_INPUT]")) << result.status();
 }
 
 std::vector<std::optional<std::string>> string_rows(const ColumnPtr& column) {

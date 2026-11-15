@@ -170,33 +170,45 @@ TEST_F(SparkSplitPartTest, negativePartUsesForwardSplit) {
     assert_row(result, 3, "");
 }
 
+// N37/D1: review round 1 made a runtime part number of 0 fail the call, but the LEGACY protections that keep
+// `n <> 0 and split_part(s, ',', n) = 'a'` from raising (R6: no predicate split) are phase 5. Until then the row
+// is NULL, which keeps the query running.
 TEST_F(SparkSplitPartTest, partZeroFromColumnReturnsNull) {
-    // Spark raises INVALID_INDEX_OF_ZERO per row. Vectorized evaluation has no way to skip an unselected
-    // CASE/IF branch, so the backend returns NULL for a 0 part number instead of failing the whole query;
-    // the frontend rejects a constant 0 at analysis time. See the Spark dialect documentation.
     Columns columns;
     columns.emplace_back(make_varchar_column({"a,b", "a,b", "a,b"}));
     columns.emplace_back(make_varchar_column({",", ",", ","}));
     columns.emplace_back(make_int_column({1, 0, -1}));
 
-    auto result = StringFunctions::spark_split_part(_ctx.get(), columns).value();
+    auto result = StringFunctions::spark_split_part(_ctx.get(), columns);
 
-    assert_row(result, 0, "a");
-    assert_null_row(result, 1);
-    assert_row(result, 2, "b");
+    ASSERT_TRUE(result.ok()) << result.status().to_string();
+    assert_row(result.value(), 0, "a");
+    assert_null_row(result.value(), 1);
+    assert_row(result.value(), 2, "b");
+    ASSERT_FALSE(_ctx->has_error());
+
+    // A NULL part number next to it is not an index: the row is NULL and nothing is raised.
+    Columns null_part;
+    null_part.emplace_back(make_varchar_column({"a,b", "a,b"}));
+    null_part.emplace_back(make_varchar_column({",", ","}));
+    null_part.emplace_back(make_int_column({0, 2}, {true, false}));
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context());
+    auto null_result = StringFunctions::spark_split_part(ctx.get(), null_part);
+    ASSERT_TRUE(null_result.ok()) << null_result.status().to_string();
+    assert_null_row(null_result.value(), 0);
+    assert_row(null_result.value(), 1, "b");
 }
 
 TEST_F(SparkSplitPartTest, constantPartZeroReturnsNull) {
-    // The FE rejects a constant 0 before execution; the BE function stays defensive and returns NULL.
     Columns columns;
     columns.emplace_back(ColumnHelper::create_const_column<TYPE_VARCHAR>(Slice("a,b"), 1));
     columns.emplace_back(ColumnHelper::create_const_column<TYPE_VARCHAR>(Slice(","), 1));
     columns.emplace_back(ColumnHelper::create_const_column<TYPE_INT>(0, 1));
 
-    auto result = StringFunctions::spark_split_part(_ctx.get(), columns).value();
+    auto result = StringFunctions::spark_split_part(_ctx.get(), columns);
 
-    ASSERT_TRUE(result->is_constant());
-    ASSERT_TRUE(result->only_null());
+    ASSERT_TRUE(result.ok()) << result.status().to_string();
+    assert_null_row(result.value(), 0);
 }
 
 TEST_F(SparkSplitPartTest, constantArgumentsStayConstant) {

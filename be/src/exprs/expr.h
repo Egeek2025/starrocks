@@ -35,6 +35,7 @@
 #pragma once
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -134,6 +135,19 @@ public:
     // with get_value(NULL). The default implementation returns true if all of
     // the children are constant.
     virtual bool is_constant() const;
+
+    // Returns true when evaluating this expression can fail on some rows with a user-visible error, e.g. an
+    // ANSI arithmetic overflow or an invalid cast in the Spark dialect. The conditional expressions
+    // (AND/OR/IF/IFNULL/COALESCE/CASE) use it to decide whether a branch has to be evaluated only on the
+    // rows they select instead of the whole chunk (see exprs/selective_eval.h). The value is computed once,
+    // lazily (and again at the end of Prepare()); the default is false.
+    virtual bool may_raise_error() const;
+
+    // Returns true when this expr tree contains a function whose value may change between two evaluations of
+    // the same input (rand/uuid/..., see kNonDeterministicFunctions), or a lambda marked nondeterministic by
+    // the frontend. The conditional expressions use it to keep the eager-first evaluation away from such a
+    // subtree: re-evaluating it lazily after an error would draw different values.
+    bool subtree_is_nondeterministic() const;
 
     // Returns true if expr bound
     virtual bool is_bound(const std::vector<TupleId>& tuple_ids) const;
@@ -372,6 +386,11 @@ protected:
     // set if this expr is constant, used to avoid redundant computation
     StatusOr<ColumnPtr> _constant_column = Status::OK();
 
+    // Cached result of compute_may_raise_error(). It is computed lazily because the JIT pass queries it
+    // while the expression tree is built, before Prepare() runs.
+    mutable std::once_flag _may_raise_error_once{};
+    mutable bool _may_raise_error = false;
+
     /// Simple debug string that provides no expr subclass-specific information
     std::string debug_string(const std::string& expr_name) const {
         std::stringstream out;
@@ -383,6 +402,10 @@ protected:
 #endif
 
 private:
+    // The uncached check behind may_raise_error(): this expr is a raising function in ANSI mode, or any
+    // child may raise. Recurses through the children, so it works before Prepare() has run.
+    bool compute_may_raise_error() const;
+
     // Create a new vectorized expr
     static Status create_vectorized_expr(ObjectPool* pool, const TExprNode& texpr_node, Expr** expr,
                                          RuntimeState* state);

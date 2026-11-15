@@ -233,6 +233,9 @@ def generate_cpp(path):
     value["functions"] = ", \n        ".join([gen_be_fn(i) for i in function_list])
 
     modules = [
+        # Must precede "MathFunctions": module dispatch uses substring matching, and
+        # "MathFunctions" is a substring of "SparkMathFunctions".
+        "SparkMathFunctions",
         "MathFunctions",
         # Must precede "StringFunctions": module dispatch uses substring matching, and
         # "StringFunctions" is a substring of "SparkStringFunctions".

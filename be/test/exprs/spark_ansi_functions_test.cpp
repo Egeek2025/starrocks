@@ -1,0 +1,2173 @@
+// Copyright 2021-present StarRocks, Inc. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "column/column_builder.h"
+#include "column/column_helper.h"
+#include "column/const_column.h"
+#include "column/nullable_column.h"
+#include "exprs/agg/aggregate_factory.h"
+#include "exprs/agg/base_aggregate_test.h"
+#include "exprs/agg/spark_avg.h"
+#include "exprs/function_context.h"
+#include "exprs/math_functions.h"
+#include "exprs/spark_date_functions.h"
+#include "exprs/spark_errors.h"
+#include "exprs/spark_math_functions.h"
+#include "exprs/spark_string_functions.h"
+#include "runtime/decimalv3.h"
+#include "runtime/types.h"
+#include "types/date_value.h"
+#include "types/timestamp_value.h"
+
+namespace starrocks {
+
+namespace {
+
+using SparkFn = StatusOr<ColumnPtr> (*)(FunctionContext*, const Columns&);
+
+FunctionContext::TypeDesc type_of(LogicalType type, int precision = 0, int scale = 0) {
+    FunctionContext::TypeDesc desc = TypeDescriptor::from_logical_type(type);
+    if (precision > 0) {
+        desc.precision = precision;
+        desc.scale = scale;
+    }
+    return desc;
+}
+
+ColumnPtr mode_column(SparkEvalMode mode, size_t size = 1) {
+    return ColumnHelper::create_const_column<TYPE_TINYINT>(static_cast<int8_t>(mode), size);
+}
+
+template <LogicalType Type>
+ColumnPtr column_of(const std::vector<std::optional<RunTimeCppType<Type>>>& values) {
+    ColumnBuilder<Type> builder(static_cast<int32_t>(values.size()));
+    for (const auto& value : values) {
+        if (value.has_value()) {
+            builder.append(*value);
+        } else {
+            builder.append_null();
+        }
+    }
+    return builder.build(false);
+}
+
+ColumnPtr binary_column(const std::vector<std::optional<std::string>>& values) {
+    ColumnBuilder<TYPE_VARCHAR> builder(static_cast<int32_t>(values.size()));
+    for (const auto& value : values) {
+        if (value.has_value()) {
+            builder.append(Slice(*value));
+        } else {
+            builder.append_null();
+        }
+    }
+    return builder.build(false);
+}
+
+ColumnPtr decimal_column(int precision, int scale, const std::vector<std::optional<int128_t>>& values) {
+    ColumnBuilder<TYPE_DECIMAL128> builder(static_cast<int32_t>(values.size()), precision, scale);
+    for (const auto& value : values) {
+        if (value.has_value()) {
+            builder.append(*value);
+        } else {
+            builder.append_null();
+        }
+    }
+    return builder.build(false);
+}
+
+// A non-constant decimal column of any family with its own precision and scale (a plain decimal_column is
+// DECIMAL128 only).
+template <LogicalType Type>
+ColumnPtr decimal_column_of(int precision, int scale,
+                            const std::vector<std::optional<RunTimeCppType<Type>>>& values) {
+    ColumnBuilder<Type> builder(static_cast<int32_t>(values.size()), precision, scale);
+    for (const auto& value : values) {
+        if (value.has_value()) {
+            builder.append(*value);
+        } else {
+            builder.append_null();
+        }
+    }
+    return builder.build(false);
+}
+
+struct CallResult {
+    Status status;
+    ColumnPtr column;
+};
+
+CallResult call(SparkFn fn, std::vector<FunctionContext::TypeDesc> arg_types,
+                const FunctionContext::TypeDesc& return_type, Columns columns) {
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(std::move(arg_types), return_type));
+    Columns constants(columns.size());
+    for (size_t i = 0; i < columns.size(); ++i) {
+        if (columns[i] != nullptr && columns[i]->is_constant()) {
+            constants[i] = columns[i];
+        }
+    }
+    ctx->set_constant_columns(std::move(constants));
+    auto result = fn(ctx.get(), columns);
+    if (!result.ok()) {
+        return CallResult{result.status(), nullptr};
+    }
+    return CallResult{Status::OK(), result.value()};
+}
+
+void expect_error(const CallResult& result, const std::string& error_class) {
+    ASSERT_FALSE(result.status.ok()) << "expected [" << error_class << "] but the call succeeded";
+    const std::string message(result.status.message());
+    EXPECT_EQ(0u, message.find("[" + error_class + "]")) << message;
+}
+
+template <typename T>
+void expect_row(const CallResult& result, size_t row, const std::optional<T>& expected) {
+    ASSERT_TRUE(result.status.ok()) << result.status.message();
+    ASSERT_NE(nullptr, result.column);
+    ASSERT_LT(row, result.column->size());
+    if (!expected.has_value()) {
+        EXPECT_TRUE(result.column->is_null(row)) << "row " << row;
+        return;
+    }
+    ASSERT_FALSE(result.column->is_null(row)) << "row " << row;
+    EXPECT_EQ(*expected, result.column->get(row).get<T>()) << "row " << row;
+}
+
+void expect_double_row(const CallResult& result, size_t row, std::optional<double> expected) {
+    ASSERT_TRUE(result.status.ok()) << result.status.message();
+    if (!expected.has_value()) {
+        EXPECT_TRUE(result.column->is_null(row)) << "row " << row;
+        return;
+    }
+    ASSERT_FALSE(result.column->is_null(row)) << "row " << row;
+    if (std::isnan(*expected)) {
+        EXPECT_TRUE(std::isnan(result.column->get(row).get<double>())) << "row " << row;
+    } else {
+        EXPECT_DOUBLE_EQ(*expected, result.column->get(row).get<double>()) << "row " << row;
+    }
+}
+
+void expect_string_row(const CallResult& result, size_t row, const std::optional<std::string>& expected) {
+    ASSERT_TRUE(result.status.ok()) << result.status.message();
+    if (!expected.has_value()) {
+        EXPECT_TRUE(result.column->is_null(row)) << "row " << row;
+        return;
+    }
+    ASSERT_FALSE(result.column->is_null(row)) << "row " << row;
+    EXPECT_EQ(*expected, result.column->get(row).get_slice().to_string()) << "row " << row;
+}
+
+void expect_date_row(const CallResult& result, size_t row, std::optional<DateValue> expected) {
+    ASSERT_TRUE(result.status.ok()) << result.status.message();
+    if (!expected.has_value()) {
+        EXPECT_TRUE(result.column->is_null(row)) << "row " << row;
+        return;
+    }
+    ASSERT_FALSE(result.column->is_null(row)) << "row " << row;
+    EXPECT_EQ(*expected, result.column->get(row).get<DateValue>()) << "row " << row;
+}
+
+void expect_timestamp_row(const CallResult& result, size_t row, std::optional<TimestampValue> expected) {
+    ASSERT_TRUE(result.status.ok()) << result.status.message();
+    if (!expected.has_value()) {
+        EXPECT_TRUE(result.column->is_null(row)) << "row " << row;
+        return;
+    }
+    ASSERT_FALSE(result.column->is_null(row)) << "row " << row;
+    EXPECT_EQ(*expected, result.column->get(row).get<TimestampValue>()) << "row " << row;
+}
+
+template <LogicalType Type>
+CallResult call_binary_arithmetic(SparkFn fn, const std::vector<std::optional<RunTimeCppType<Type>>>& left,
+                                  const std::vector<std::optional<RunTimeCppType<Type>>>& right,
+                                  SparkEvalMode mode) {
+    const size_t rows = left.size();
+    return call(fn, {type_of(Type), type_of(Type), type_of(TYPE_TINYINT)}, type_of(Type),
+                {column_of<Type>(left), column_of<Type>(right), mode_column(mode, rows)});
+}
+
+constexpr int64_t kInt64Max = std::numeric_limits<int64_t>::max();
+constexpr int64_t kInt64Min = std::numeric_limits<int64_t>::min();
+constexpr int32_t kInt32Max = std::numeric_limits<int32_t>::max();
+constexpr int32_t kInt32Min = std::numeric_limits<int32_t>::min();
+
+} // namespace
+
+// ---- integer + - * ----
+
+TEST(SparkAnsiArithmeticTest, addLegacyWraps) {
+    auto result = call_binary_arithmetic<TYPE_INT>(SparkMathFunctions::spark_add<TYPE_INT>,
+                                                   {kInt32Max, kInt32Min, 1, std::nullopt}, {1, -1, 2, 5},
+                                                   SparkEvalMode::LEGACY);
+    expect_row<int32_t>(result, 0, kInt32Min);
+    expect_row<int32_t>(result, 1, kInt32Max);
+    expect_row<int32_t>(result, 2, 3);
+    expect_row<int32_t>(result, 3, std::nullopt);
+}
+
+TEST(SparkAnsiArithmeticTest, addAnsiRaises) {
+    auto result = call_binary_arithmetic<TYPE_INT>(SparkMathFunctions::spark_add<TYPE_INT>, {kInt32Max}, {1},
+                                                   SparkEvalMode::ANSI);
+    expect_error(result, "ARITHMETIC_OVERFLOW");
+    // A non-overflowing row keeps the value in ANSI mode too.
+    auto ok = call_binary_arithmetic<TYPE_INT>(SparkMathFunctions::spark_add<TYPE_INT>, {1, 2}, {2, 3},
+                                               SparkEvalMode::ANSI);
+    expect_row<int32_t>(ok, 0, 3);
+    expect_row<int32_t>(ok, 1, 5);
+}
+
+TEST(SparkAnsiArithmeticTest, addTryReturnsNull) {
+    auto result = call_binary_arithmetic<TYPE_INT>(SparkMathFunctions::spark_add<TYPE_INT>, {kInt32Max, 1}, {1, 1},
+                                                   SparkEvalMode::TRY);
+    expect_row<int32_t>(result, 0, std::nullopt);
+    expect_row<int32_t>(result, 1, 2);
+}
+
+TEST(SparkAnsiArithmeticTest, addNarrowTypesUseBinaryArithmeticOverflow) {
+    auto tiny = call_binary_arithmetic<TYPE_TINYINT>(SparkMathFunctions::spark_add<TYPE_TINYINT>, {127}, {1},
+                                                     SparkEvalMode::ANSI);
+    expect_error(tiny, "BINARY_ARITHMETIC_OVERFLOW");
+    auto small_legacy = call_binary_arithmetic<TYPE_SMALLINT>(SparkMathFunctions::spark_add<TYPE_SMALLINT>, {32767},
+                                                              {1}, SparkEvalMode::LEGACY);
+    expect_row<int16_t>(small_legacy, 0, static_cast<int16_t>(-32768));
+}
+
+TEST(SparkAnsiArithmeticTest, subtractLegacyAndAnsi) {
+    auto legacy = call_binary_arithmetic<TYPE_INT>(SparkMathFunctions::spark_subtract<TYPE_INT>, {kInt32Min}, {1},
+                                                   SparkEvalMode::LEGACY);
+    expect_row<int32_t>(legacy, 0, kInt32Max);
+    auto ansi = call_binary_arithmetic<TYPE_INT>(SparkMathFunctions::spark_subtract<TYPE_INT>, {kInt32Min}, {1},
+                                                 SparkEvalMode::ANSI);
+    expect_error(ansi, "ARITHMETIC_OVERFLOW");
+    auto try_result = call_binary_arithmetic<TYPE_INT>(SparkMathFunctions::spark_subtract<TYPE_INT>, {kInt32Min}, {1},
+                                                       SparkEvalMode::TRY);
+    expect_row<int32_t>(try_result, 0, std::nullopt);
+}
+
+TEST(SparkAnsiArithmeticTest, multiplyLegacyAndAnsi) {
+    auto legacy = call_binary_arithmetic<TYPE_INT>(SparkMathFunctions::spark_multiply<TYPE_INT>, {kInt32Max}, {2},
+                                                   SparkEvalMode::LEGACY);
+    expect_row<int32_t>(legacy, 0, -2);
+    auto ansi = call_binary_arithmetic<TYPE_INT>(SparkMathFunctions::spark_multiply<TYPE_INT>, {kInt32Max}, {2},
+                                                 SparkEvalMode::ANSI);
+    expect_error(ansi, "ARITHMETIC_OVERFLOW");
+    auto big = call_binary_arithmetic<TYPE_BIGINT>(SparkMathFunctions::spark_multiply<TYPE_BIGINT>, {kInt64Max}, {2},
+                                                   SparkEvalMode::LEGACY);
+    expect_row<int64_t>(big, 0, -2);
+}
+
+TEST(SparkAnsiArithmeticTest, negateAndAbs) {
+    auto negate_legacy = call(SparkMathFunctions::spark_negate<TYPE_INT>,
+                              {type_of(TYPE_INT), type_of(TYPE_TINYINT)}, type_of(TYPE_INT),
+                              {column_of<TYPE_INT>({kInt32Min, 5}), mode_column(SparkEvalMode::LEGACY)});
+    expect_row<int32_t>(negate_legacy, 0, kInt32Min);
+    expect_row<int32_t>(negate_legacy, 1, -5);
+    auto negate_ansi = call(SparkMathFunctions::spark_negate<TYPE_INT>,
+                            {type_of(TYPE_INT), type_of(TYPE_TINYINT)}, type_of(TYPE_INT),
+                            {column_of<TYPE_INT>({kInt32Min}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(negate_ansi, "ARITHMETIC_OVERFLOW");
+    auto negate_try = call(SparkMathFunctions::spark_negate<TYPE_INT>,
+                           {type_of(TYPE_INT), type_of(TYPE_TINYINT)}, type_of(TYPE_INT),
+                           {column_of<TYPE_INT>({kInt32Min}), mode_column(SparkEvalMode::TRY)});
+    expect_row<int32_t>(negate_try, 0, std::nullopt);
+
+    auto abs_legacy = call(SparkMathFunctions::spark_abs<TYPE_INT>, {type_of(TYPE_INT), type_of(TYPE_TINYINT)},
+                           type_of(TYPE_INT),
+                           {column_of<TYPE_INT>({kInt32Min, -7}), mode_column(SparkEvalMode::LEGACY)});
+    expect_row<int32_t>(abs_legacy, 0, kInt32Min);
+    expect_row<int32_t>(abs_legacy, 1, 7);
+    auto abs_ansi = call(SparkMathFunctions::spark_abs<TYPE_INT>, {type_of(TYPE_INT), type_of(TYPE_TINYINT)},
+                         type_of(TYPE_INT), {column_of<TYPE_INT>({kInt32Min}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(abs_ansi, "ARITHMETIC_OVERFLOW");
+    auto abs_try = call(SparkMathFunctions::spark_abs<TYPE_INT>, {type_of(TYPE_INT), type_of(TYPE_TINYINT)},
+                        type_of(TYPE_INT), {column_of<TYPE_INT>({kInt32Min}), mode_column(SparkEvalMode::TRY)});
+    expect_row<int32_t>(abs_try, 0, std::nullopt);
+}
+
+// ---- divide / int divide / remainder ----
+
+TEST(SparkAnsiArithmeticTest, doubleDivideByZero) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_DOUBLE), type_of(TYPE_DOUBLE),
+                                                                  type_of(TYPE_TINYINT)};
+    auto legacy = call(SparkMathFunctions::spark_divide, arg_types, type_of(TYPE_DOUBLE),
+                       {column_of<TYPE_DOUBLE>({1.0, 1.0, 1.0, std::nullopt, 1.0}),
+                        column_of<TYPE_DOUBLE>({0.0, -0.0, 2.0, 2.0, 2.0}), mode_column(SparkEvalMode::LEGACY, 5)});
+    expect_double_row(legacy, 0, std::nullopt);
+    expect_double_row(legacy, 1, std::nullopt);
+    expect_double_row(legacy, 2, 0.5);
+    expect_double_row(legacy, 3, std::nullopt);
+    expect_double_row(legacy, 4, 0.5);
+    auto ansi = call(SparkMathFunctions::spark_divide, arg_types, type_of(TYPE_DOUBLE),
+                     {column_of<TYPE_DOUBLE>({1.0}), column_of<TYPE_DOUBLE>({0.0}),
+                      mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi, "DIVIDE_BY_ZERO");
+    auto try_result = call(SparkMathFunctions::spark_divide, arg_types, type_of(TYPE_DOUBLE),
+                           {column_of<TYPE_DOUBLE>({1.0}), column_of<TYPE_DOUBLE>({0.0}),
+                            mode_column(SparkEvalMode::TRY)});
+    expect_double_row(try_result, 0, std::nullopt);
+}
+
+TEST(SparkAnsiArithmeticTest, intDivide) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_BIGINT), type_of(TYPE_BIGINT),
+                                                                  type_of(TYPE_TINYINT)};
+    auto legacy = call(SparkMathFunctions::spark_int_divide, arg_types, type_of(TYPE_BIGINT),
+                       {column_of<TYPE_BIGINT>({7, -7, 1, kInt64Min, std::nullopt}),
+                        column_of<TYPE_BIGINT>({2, 2, 0, -1, 2}), mode_column(SparkEvalMode::LEGACY, 5)});
+    expect_row<int64_t>(legacy, 0, 3);
+    expect_row<int64_t>(legacy, 1, -3);
+    expect_row<int64_t>(legacy, 2, std::nullopt);
+    expect_row<int64_t>(legacy, 3, kInt64Min);
+    expect_row<int64_t>(legacy, 4, std::nullopt);
+    auto ansi_zero = call(SparkMathFunctions::spark_int_divide, arg_types, type_of(TYPE_BIGINT),
+                          {column_of<TYPE_BIGINT>({1}), column_of<TYPE_BIGINT>({0}),
+                           mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi_zero, "DIVIDE_BY_ZERO");
+    auto ansi_min = call(SparkMathFunctions::spark_int_divide, arg_types, type_of(TYPE_BIGINT),
+                         {column_of<TYPE_BIGINT>({kInt64Min}), column_of<TYPE_BIGINT>({-1}),
+                          mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi_min, "ARITHMETIC_OVERFLOW");
+    auto try_result = call(SparkMathFunctions::spark_int_divide, arg_types, type_of(TYPE_BIGINT),
+                           {column_of<TYPE_BIGINT>({kInt64Min}), column_of<TYPE_BIGINT>({-1}),
+                            mode_column(SparkEvalMode::TRY)});
+    expect_row<int64_t>(try_result, 0, std::nullopt);
+}
+
+// The batch path (int_divide_batch): a literal divisor is loop-invariant, a nullable dividend keeps its NULL
+// bitmap, and MIN / -1 as well as / 0 are decided per row.
+TEST(SparkAnsiArithmeticTest, intDivideBatchWithConstantDivisor) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_BIGINT), type_of(TYPE_BIGINT),
+                                                                  type_of(TYPE_TINYINT)};
+    // MIN / -1: LEGACY wraps to MIN, TRY is NULL, ANSI raises.
+    auto legacy_min = call(SparkMathFunctions::spark_int_divide, arg_types, type_of(TYPE_BIGINT),
+                           {column_of<TYPE_BIGINT>({kInt64Min, 7, std::nullopt}),
+                            ColumnHelper::create_const_column<TYPE_BIGINT>(-1, 3),
+                            mode_column(SparkEvalMode::LEGACY, 3)});
+    expect_row<int64_t>(legacy_min, 0, kInt64Min);
+    expect_row<int64_t>(legacy_min, 1, -7);
+    expect_row<int64_t>(legacy_min, 2, std::nullopt);
+    auto try_min = call(SparkMathFunctions::spark_int_divide, arg_types, type_of(TYPE_BIGINT),
+                        {column_of<TYPE_BIGINT>({kInt64Min, 7}),
+                         ColumnHelper::create_const_column<TYPE_BIGINT>(-1, 2),
+                         mode_column(SparkEvalMode::TRY, 2)});
+    expect_row<int64_t>(try_min, 0, std::nullopt);
+    expect_row<int64_t>(try_min, 1, -7);
+    auto ansi_min = call(SparkMathFunctions::spark_int_divide, arg_types, type_of(TYPE_BIGINT),
+                         {column_of<TYPE_BIGINT>({kInt64Min}), ColumnHelper::create_const_column<TYPE_BIGINT>(-1, 1),
+                          mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi_min, "ARITHMETIC_OVERFLOW");
+
+    // A literal zero divisor: LEGACY and TRY are NULL, ANSI raises.
+    auto legacy_zero = call(SparkMathFunctions::spark_int_divide, arg_types, type_of(TYPE_BIGINT),
+                            {column_of<TYPE_BIGINT>({5, 6, std::nullopt}),
+                             ColumnHelper::create_const_column<TYPE_BIGINT>(0, 3),
+                             mode_column(SparkEvalMode::LEGACY, 3)});
+    expect_row<int64_t>(legacy_zero, 0, std::nullopt);
+    expect_row<int64_t>(legacy_zero, 1, std::nullopt);
+    expect_row<int64_t>(legacy_zero, 2, std::nullopt);
+    auto try_zero = call(SparkMathFunctions::spark_int_divide, arg_types, type_of(TYPE_BIGINT),
+                         {column_of<TYPE_BIGINT>({5}), ColumnHelper::create_const_column<TYPE_BIGINT>(0, 1),
+                          mode_column(SparkEvalMode::TRY)});
+    expect_row<int64_t>(try_zero, 0, std::nullopt);
+    auto ansi_zero = call(SparkMathFunctions::spark_int_divide, arg_types, type_of(TYPE_BIGINT),
+                          {column_of<TYPE_BIGINT>({5}), ColumnHelper::create_const_column<TYPE_BIGINT>(0, 1),
+                           mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi_zero, "DIVIDE_BY_ZERO");
+}
+
+TEST(SparkAnsiArithmeticTest, integralRemainder) {
+    auto legacy = call_binary_arithmetic<TYPE_INT>(SparkMathFunctions::spark_remainder<TYPE_INT>,
+                                                   {5, -7, 7, kInt32Min, std::nullopt}, {0, 2, -2, -1, 2},
+                                                   SparkEvalMode::LEGACY);
+    expect_row<int32_t>(legacy, 0, std::nullopt);
+    expect_row<int32_t>(legacy, 1, -1);
+    expect_row<int32_t>(legacy, 2, 1);
+    expect_row<int32_t>(legacy, 3, 0);
+    expect_row<int32_t>(legacy, 4, std::nullopt);
+    auto ansi = call_binary_arithmetic<TYPE_INT>(SparkMathFunctions::spark_remainder<TYPE_INT>, {5}, {0},
+                                                 SparkEvalMode::ANSI);
+    expect_error(ansi, "REMAINDER_BY_ZERO");
+    auto try_result = call_binary_arithmetic<TYPE_INT>(SparkMathFunctions::spark_remainder<TYPE_INT>, {5}, {0},
+                                                       SparkEvalMode::TRY);
+    expect_row<int32_t>(try_result, 0, std::nullopt);
+}
+
+// The batch path (integral_remainder_batch): a nullable dividend keeps its NULL bitmap, a literal non-zero
+// divisor needs no per-row zero check, MIN % -1 is 0, and a literal divisor wrapped in a nullable column is
+// still decoded as a constant.
+TEST(SparkAnsiArithmeticTest, integralRemainderBatchPaths) {
+    std::vector<std::optional<int32_t>> dividends;
+    dividends.reserve(1024);
+    for (int32_t i = 0; i < 1024; ++i) {
+        if (i % 11 == 0) {
+            dividends.emplace_back(std::nullopt);
+        } else {
+            // Larger than the divisor in both signs, so the test does not degenerate to "dividend % 1000 ==
+            // dividend".
+            dividends.emplace_back(i * 37 - 512);
+        }
+    }
+    auto batch = call(SparkMathFunctions::spark_remainder<TYPE_INT>,
+                      {type_of(TYPE_INT), type_of(TYPE_INT), type_of(TYPE_TINYINT)}, type_of(TYPE_INT),
+                      {column_of<TYPE_INT>(dividends), ColumnHelper::create_const_column<TYPE_INT>(1000, 1024),
+                       mode_column(SparkEvalMode::LEGACY, 1024)});
+    ASSERT_TRUE(batch.status.ok()) << batch.status.message();
+    ASSERT_NE(nullptr, batch.column);
+    ASSERT_EQ(1024, batch.column->size());
+    for (int32_t i = 0; i < 1024; ++i) {
+        if (i % 11 == 0) {
+            EXPECT_TRUE(batch.column->is_null(i)) << "row " << i;
+        } else {
+            expect_row<int32_t>(batch, i, (i * 37 - 512) % 1000);
+        }
+    }
+
+    // literal -1: MIN % -1 = 0, a NULL dividend stays NULL
+    auto minus_one = call(SparkMathFunctions::spark_remainder<TYPE_INT>,
+                          {type_of(TYPE_INT), type_of(TYPE_INT), type_of(TYPE_TINYINT)}, type_of(TYPE_INT),
+                          {column_of<TYPE_INT>({kInt32Min, 7, std::nullopt}),
+                           ColumnHelper::create_const_column<TYPE_INT>(-1, 3),
+                           mode_column(SparkEvalMode::LEGACY, 3)});
+    expect_row<int32_t>(minus_one, 0, 0);
+    expect_row<int32_t>(minus_one, 1, 0);
+    expect_row<int32_t>(minus_one, 2, std::nullopt);
+
+    // A constant divisor wrapped in a nullable column (NullableColumn<ConstColumn>).
+    auto nulls = NullColumn::create();
+    nulls->resize(3);
+    auto wrapped = NullableColumn::create(ColumnHelper::create_const_column<TYPE_INT>(7, 3), std::move(nulls));
+    auto nullable_const = call(SparkMathFunctions::spark_remainder<TYPE_INT>,
+                               {type_of(TYPE_INT), type_of(TYPE_INT), type_of(TYPE_TINYINT)}, type_of(TYPE_INT),
+                               {column_of<TYPE_INT>({1, 15, std::nullopt}), std::move(wrapped),
+                                mode_column(SparkEvalMode::LEGACY, 3)});
+    expect_row<int32_t>(nullable_const, 0, 1);
+    expect_row<int32_t>(nullable_const, 1, 1);
+    expect_row<int32_t>(nullable_const, 2, std::nullopt);
+}
+
+TEST(SparkAnsiArithmeticTest, floatingRemainder) {
+    auto legacy = call_binary_arithmetic<TYPE_DOUBLE>(SparkMathFunctions::spark_remainder<TYPE_DOUBLE>,
+                                                      {5.5, 5.5, std::nullopt}, {2.0, 0.0, 2.0},
+                                                      SparkEvalMode::LEGACY);
+    expect_double_row(legacy, 0, 1.5);
+    expect_double_row(legacy, 1, std::nullopt);
+    expect_double_row(legacy, 2, std::nullopt);
+    auto ansi = call_binary_arithmetic<TYPE_DOUBLE>(SparkMathFunctions::spark_remainder<TYPE_DOUBLE>, {5.5}, {0.0},
+                                                    SparkEvalMode::ANSI);
+    expect_error(ansi, "REMAINDER_BY_ZERO");
+}
+
+TEST(SparkAnsiArithmeticTest, decimalRemainder) {
+    const auto result = call(
+            SparkMathFunctions::spark_remainder<TYPE_DECIMAL128>,
+            {type_of(TYPE_DECIMAL128, 10, 2), type_of(TYPE_DECIMAL128, 10, 1), type_of(TYPE_TINYINT)},
+            type_of(TYPE_DECIMAL128, 10, 2),
+            {decimal_column(10, 2, {1234}), decimal_column(10, 1, {50}), mode_column(SparkEvalMode::LEGACY)});
+    expect_row<int128_t>(result, 0, 234);
+    auto zero = call(SparkMathFunctions::spark_remainder<TYPE_DECIMAL128>,
+                     {type_of(TYPE_DECIMAL128, 10, 2), type_of(TYPE_DECIMAL128, 10, 1), type_of(TYPE_TINYINT)},
+                     type_of(TYPE_DECIMAL128, 10, 2),
+                     {decimal_column(10, 2, {1234}), decimal_column(10, 1, {0}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(zero, "REMAINDER_BY_ZERO");
+}
+
+// ---- DECIMAL overflow checks ----
+
+TEST(SparkAnsiArithmeticTest, decimalCheck) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{
+            type_of(TYPE_DECIMAL128, 10, 2), type_of(TYPE_DECIMAL128, 10, 2), type_of(TYPE_DECIMAL128, 10, 2),
+            type_of(TYPE_TINYINT)};
+    auto passthrough = call(SparkMathFunctions::decimal_check, arg_types, type_of(TYPE_DECIMAL128, 10, 2),
+                            {decimal_column(10, 2, {550}), decimal_column(10, 2, {500}),
+                             decimal_column(10, 2, {50}), mode_column(SparkEvalMode::ANSI)});
+    expect_row<int128_t>(passthrough, 0, 550);
+
+    // result NULL, both sources non-NULL: the native DECIMAL add overflowed.
+    auto overflow_ansi = call(SparkMathFunctions::decimal_check, arg_types, type_of(TYPE_DECIMAL128, 10, 2),
+                              {decimal_column(10, 2, {std::nullopt}), decimal_column(10, 2, {500}),
+                               decimal_column(10, 2, {50}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(overflow_ansi, "NUMERIC_VALUE_OUT_OF_RANGE");
+    auto overflow_legacy = call(SparkMathFunctions::decimal_check, arg_types, type_of(TYPE_DECIMAL128, 10, 2),
+                                {decimal_column(10, 2, {std::nullopt}), decimal_column(10, 2, {500}),
+                                 decimal_column(10, 2, {50}), mode_column(SparkEvalMode::LEGACY)});
+    expect_row<int128_t>(overflow_legacy, 0, std::nullopt);
+    // A NULL source is not an overflow: ANSI keeps the NULL.
+    auto null_input = call(SparkMathFunctions::decimal_check, arg_types, type_of(TYPE_DECIMAL128, 10, 2),
+                           {decimal_column(10, 2, {std::nullopt}), decimal_column(10, 2, {std::nullopt}),
+                            decimal_column(10, 2, {50}), mode_column(SparkEvalMode::ANSI)});
+    expect_row<int128_t>(null_input, 0, std::nullopt);
+
+    // Precision overflow: DECIMAL128(38, 0) + 1 = 10^38 still fits in int128, so the native operator does
+    // not return NULL, but it cannot be represented as Decimal(38, 0). Spark 3.5.2: ansi=false -> NULL,
+    // ansi=true -> [NUMERIC_VALUE_OUT_OF_RANGE] <result> cannot be represented as Decimal(38, 0)
+    // (harness probe ansi_err_15).
+    const auto wide_arg_types = std::vector<FunctionContext::TypeDesc>{
+            type_of(TYPE_DECIMAL128, 38, 0), type_of(TYPE_DECIMAL128, 38, 0), type_of(TYPE_DECIMAL128, 38, 0),
+            type_of(TYPE_TINYINT)};
+    const int128_t ten_pow_38 =
+            static_cast<int128_t>(1000000000000000000LL) * static_cast<int128_t>(1000000000000000000LL) * 100;
+    const auto wide_result = decimal_column(38, 0, {ten_pow_38, 5});
+    const auto wide_left = decimal_column(38, 0, {ten_pow_38 - 1, 4});
+    const auto wide_right = decimal_column(38, 0, {1, 1});
+    auto precision_ansi = call(SparkMathFunctions::decimal_check, wide_arg_types, type_of(TYPE_DECIMAL128, 38, 0),
+                               {wide_result, wide_left, wide_right, mode_column(SparkEvalMode::ANSI, 2)});
+    expect_error(precision_ansi, "NUMERIC_VALUE_OUT_OF_RANGE");
+    // The message must carry the full int128 value, not a `long long` truncation.
+    EXPECT_NE(std::string::npos, std::string(precision_ansi.status.message())
+                                          .find("100000000000000000000000000000000000000 cannot be represented "
+                                                "as Decimal(38, 0)"));
+    auto precision_legacy =
+            call(SparkMathFunctions::decimal_check, wide_arg_types, type_of(TYPE_DECIMAL128, 38, 0),
+                 {wide_result, wide_left, wide_right, mode_column(SparkEvalMode::LEGACY, 2)});
+    expect_row<int128_t>(precision_legacy, 0, std::nullopt);
+    expect_row<int128_t>(precision_legacy, 1, 5);
+    auto precision_try = call(SparkMathFunctions::decimal_check, wide_arg_types, type_of(TYPE_DECIMAL128, 38, 0),
+                              {wide_result, wide_left, wide_right, mode_column(SparkEvalMode::TRY, 2)});
+    expect_row<int128_t>(precision_try, 0, std::nullopt);
+    expect_row<int128_t>(precision_try, 1, 5);
+}
+
+TEST(SparkAnsiArithmeticTest, decimalDivideCheck) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{
+            type_of(TYPE_DECIMAL128, 10, 2), type_of(TYPE_DECIMAL128, 10, 2), type_of(TYPE_DECIMAL128, 10, 2),
+            type_of(TYPE_TINYINT)};
+    auto zero_ansi = call(SparkMathFunctions::decimal_div_check, arg_types, type_of(TYPE_DECIMAL128, 10, 2),
+                          {decimal_column(10, 2, {std::nullopt}), decimal_column(10, 2, {500}),
+                           decimal_column(10, 2, {0}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(zero_ansi, "DIVIDE_BY_ZERO");
+    auto overflow_ansi = call(SparkMathFunctions::decimal_div_check, arg_types, type_of(TYPE_DECIMAL128, 10, 2),
+                              {decimal_column(10, 2, {std::nullopt}), decimal_column(10, 2, {500}),
+                               decimal_column(10, 2, {50}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(overflow_ansi, "NUMERIC_VALUE_OUT_OF_RANGE");
+    auto null_input = call(SparkMathFunctions::decimal_div_check, arg_types, type_of(TYPE_DECIMAL128, 10, 2),
+                           {decimal_column(10, 2, {std::nullopt}), decimal_column(10, 2, {std::nullopt}),
+                            decimal_column(10, 2, {0}), mode_column(SparkEvalMode::ANSI)});
+    expect_row<int128_t>(null_input, 0, std::nullopt);
+    // A NULL divisor is not a divide-by-zero: the row is NULL, no error.
+    auto null_divisor = call(SparkMathFunctions::decimal_div_check, arg_types, type_of(TYPE_DECIMAL128, 10, 2),
+                             {decimal_column(10, 2, {std::nullopt}), decimal_column(10, 2, {500}),
+                              decimal_column(10, 2, {std::nullopt}), mode_column(SparkEvalMode::ANSI)});
+    expect_row<int128_t>(null_divisor, 0, std::nullopt);
+
+    // Same precision overflow as decimal_check: 10^38 / 1 fits in int128 but not in Decimal(38, 0).
+    const auto wide_arg_types = std::vector<FunctionContext::TypeDesc>{
+            type_of(TYPE_DECIMAL128, 38, 0), type_of(TYPE_DECIMAL128, 38, 0), type_of(TYPE_DECIMAL128, 38, 0),
+            type_of(TYPE_TINYINT)};
+    const int128_t ten_pow_38 =
+            static_cast<int128_t>(1000000000000000000LL) * static_cast<int128_t>(1000000000000000000LL) * 100;
+    const auto wide_result = decimal_column(38, 0, {ten_pow_38, 6});
+    const auto wide_left = decimal_column(38, 0, {ten_pow_38, 12});
+    const auto wide_right = decimal_column(38, 0, {1, 2});
+    auto precision_ansi =
+            call(SparkMathFunctions::decimal_div_check, wide_arg_types, type_of(TYPE_DECIMAL128, 38, 0),
+                 {wide_result, wide_left, wide_right, mode_column(SparkEvalMode::ANSI, 2)});
+    expect_error(precision_ansi, "NUMERIC_VALUE_OUT_OF_RANGE");
+    auto precision_legacy =
+            call(SparkMathFunctions::decimal_div_check, wide_arg_types, type_of(TYPE_DECIMAL128, 38, 0),
+                 {wide_result, wide_left, wide_right, mode_column(SparkEvalMode::LEGACY, 2)});
+    expect_row<int128_t>(precision_legacy, 0, std::nullopt);
+    expect_row<int128_t>(precision_legacy, 1, 6);
+    auto precision_try = call(SparkMathFunctions::decimal_div_check, wide_arg_types,
+                              type_of(TYPE_DECIMAL128, 38, 0),
+                              {wide_result, wide_left, wide_right, mode_column(SparkEvalMode::TRY, 2)});
+    expect_row<int128_t>(precision_try, 0, std::nullopt);
+    expect_row<int128_t>(precision_try, 1, 6);
+}
+
+// ---- string conversions ----
+
+TEST(SparkAnsiStringCastTest, stringToDouble) {
+    const std::vector<std::optional<std::string>> values = {"1.5", " 2 ", "1e3", "NaN", "Infinity", "-Infinity",
+                                                            "inf", "0x1.8p1", "abc", "1e400"};
+    auto legacy = call(SparkStringFunctions::string_to_double,
+                       {type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT)}, type_of(TYPE_DOUBLE),
+                       {binary_column(values), mode_column(SparkEvalMode::LEGACY, values.size())});
+    expect_double_row(legacy, 0, 1.5);
+    expect_double_row(legacy, 1, 2.0);
+    expect_double_row(legacy, 2, 1000.0);
+    expect_double_row(legacy, 3, std::numeric_limits<double>::quiet_NaN());
+    expect_double_row(legacy, 4, std::numeric_limits<double>::infinity());
+    expect_double_row(legacy, 5, -std::numeric_limits<double>::infinity());
+    expect_double_row(legacy, 6, std::numeric_limits<double>::infinity());
+    expect_double_row(legacy, 7, 3.0);
+    expect_double_row(legacy, 8, std::nullopt);
+    expect_double_row(legacy, 9, std::numeric_limits<double>::infinity());
+
+    auto ansi = call(SparkStringFunctions::string_to_double,
+                     {type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT)}, type_of(TYPE_DOUBLE),
+                     {binary_column({"abc"}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi, "CAST_INVALID_INPUT");
+    auto try_result = call(SparkStringFunctions::string_to_double,
+                           {type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT)}, type_of(TYPE_DOUBLE),
+                           {binary_column({"abc"}), mode_column(SparkEvalMode::TRY)});
+    expect_double_row(try_result, 0, std::nullopt);
+}
+
+TEST(SparkAnsiStringCastTest, stringToFloat) {
+    auto legacy = call(SparkStringFunctions::string_to_float,
+                       {type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT)}, type_of(TYPE_FLOAT),
+                       {binary_column({"1.5", "1e40", "x"}),
+                        mode_column(SparkEvalMode::LEGACY, 3)});
+    ASSERT_TRUE(legacy.status.ok()) << legacy.status.message();
+    EXPECT_FLOAT_EQ(1.5F, legacy.column->get(0).get<float>());
+    EXPECT_EQ(std::numeric_limits<float>::infinity(), legacy.column->get(1).get<float>());
+    EXPECT_TRUE(legacy.column->is_null(2));
+    auto ansi = call(SparkStringFunctions::string_to_float,
+                     {type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT)}, type_of(TYPE_FLOAT),
+                     {binary_column({"x"}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi, "CAST_INVALID_INPUT");
+}
+
+TEST(SparkAnsiStringCastTest, stringToDecimal) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT)};
+    auto legacy = call(SparkStringFunctions::string_to_decimal, arg_types, type_of(TYPE_DECIMAL128, 10, 2),
+                       {binary_column({"123.4", "1.005", "abc"}),
+                        mode_column(SparkEvalMode::LEGACY, 3)});
+    expect_row<int128_t>(legacy, 0, 12340);
+    expect_row<int128_t>(legacy, 1, 101);
+    expect_row<int128_t>(legacy, 2, std::nullopt);
+    auto bad_syntax = call(SparkStringFunctions::string_to_decimal, arg_types, type_of(TYPE_DECIMAL128, 10, 2),
+                           {binary_column({"abc"}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(bad_syntax, "CAST_INVALID_INPUT");
+    auto out_of_range = call(SparkStringFunctions::string_to_decimal, arg_types, type_of(TYPE_DECIMAL128, 10, 2),
+                             {binary_column({"123456789"}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(out_of_range, "NUMERIC_VALUE_OUT_OF_RANGE");
+    auto try_result = call(SparkStringFunctions::string_to_decimal, arg_types, type_of(TYPE_DECIMAL128, 10, 2),
+                           {binary_column({"123456789"}), mode_column(SparkEvalMode::TRY)});
+    expect_row<int128_t>(try_result, 0, std::nullopt);
+
+    // Spark rounds HALF_UP to the target scale before checking the precision, so '12.345' becomes 12.35 but
+    // '99.999' becomes 100.00 and overflows DECIMAL(4, 2); '123.45' overflows as well. Measured on Spark 3.5.2
+    // (/tmp/b3strdec/out-{false,true}.txt).
+    auto rounding_legacy = call(SparkStringFunctions::string_to_decimal, arg_types, type_of(TYPE_DECIMAL128, 4, 2),
+                                {binary_column({"12.345", "99.999", "123.45"}),
+                                 mode_column(SparkEvalMode::LEGACY, 3)});
+    expect_row<int128_t>(rounding_legacy, 0, 1235);
+    expect_row<int128_t>(rounding_legacy, 1, std::nullopt);
+    expect_row<int128_t>(rounding_legacy, 2, std::nullopt);
+    auto rounding_ansi = call(SparkStringFunctions::string_to_decimal, arg_types, type_of(TYPE_DECIMAL128, 4, 2),
+                              {binary_column({"12.345"}), mode_column(SparkEvalMode::ANSI)});
+    expect_row<int128_t>(rounding_ansi, 0, 1235);
+    auto rounding_overflow_ansi = call(SparkStringFunctions::string_to_decimal, arg_types,
+                                       type_of(TYPE_DECIMAL128, 4, 2),
+                                       {binary_column({"99.999"}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(rounding_overflow_ansi, "NUMERIC_VALUE_OUT_OF_RANGE");
+    EXPECT_NE(std::string::npos, std::string(rounding_overflow_ansi.status.message())
+                                         .find("99.999 cannot be represented as Decimal(4, 2)"));
+    auto rounding_overflow_try = call(SparkStringFunctions::string_to_decimal, arg_types,
+                                      type_of(TYPE_DECIMAL128, 4, 2),
+                                      {binary_column({"99.999"}), mode_column(SparkEvalMode::TRY)});
+    expect_row<int128_t>(rounding_overflow_try, 0, std::nullopt);
+}
+
+TEST(SparkAnsiStringCastTest, stringToDecimalReturnFamily) {
+    // The FE overrides the registered DECIMAL128 return type with the cast target DECIMAL(p, s), so a constant
+    // string cast must build the target's concrete family; a DECIMAL128 column under a DECIMAL64 slot came back
+    // as alternating 12.340 / 0.000 rows through the exchange (see castDecimalReturnFamily).
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT)};
+    constexpr size_t kRows = 256;
+    const std::vector<std::optional<std::string>> values(kRows, std::string("12.34"));
+    auto decimal64 = call(SparkStringFunctions::string_to_decimal, arg_types, type_of(TYPE_DECIMAL64, 10, 3),
+                          {binary_column(values), mode_column(SparkEvalMode::LEGACY, kRows)});
+    ASSERT_TRUE(decimal64.status.ok()) << decimal64.status.message();
+    ASSERT_EQ(kRows, decimal64.column->size());
+    EXPECT_EQ(sizeof(int64_t), decimal64.column->type_size());
+    for (size_t row = 0; row < kRows; ++row) {
+        expect_row<int64_t>(decimal64, row, 12340);
+    }
+    auto decimal32 = call(SparkStringFunctions::string_to_decimal, arg_types, type_of(TYPE_DECIMAL32, 4, 2),
+                          {binary_column(values), mode_column(SparkEvalMode::LEGACY, kRows)});
+    ASSERT_TRUE(decimal32.status.ok()) << decimal32.status.message();
+    EXPECT_EQ(sizeof(int32_t), decimal32.column->type_size());
+    for (size_t row = 0; row < kRows; ++row) {
+        expect_row<int32_t>(decimal32, row, 1234);
+    }
+    auto decimal128 = call(SparkStringFunctions::string_to_decimal, arg_types, type_of(TYPE_DECIMAL128, 30, 2),
+                           {binary_column(values), mode_column(SparkEvalMode::LEGACY, kRows)});
+    ASSERT_TRUE(decimal128.status.ok()) << decimal128.status.message();
+    EXPECT_EQ(sizeof(int128_t), decimal128.column->type_size());
+    for (size_t row = 0; row < kRows; ++row) {
+        expect_row<int128_t>(decimal128, row, 1234);
+    }
+    // A target above Spark's 38 digit maximum is a StarRocks DECIMAL256; the column still has to use its slot
+    // width (32 bytes), and a value that does not fit int128 is parsed in int256.
+    auto decimal256 = call(SparkStringFunctions::string_to_decimal, arg_types, type_of(TYPE_DECIMAL256, 50, 2),
+                           {binary_column(values), mode_column(SparkEvalMode::LEGACY, kRows)});
+    ASSERT_TRUE(decimal256.status.ok()) << decimal256.status.message();
+    EXPECT_EQ(sizeof(int256_t), decimal256.column->type_size());
+    for (size_t row = 0; row < kRows; ++row) {
+        expect_row<int256_t>(decimal256, row, int256_t(1234));
+    }
+    const std::string wide_digits = "1234567890123456789012345678901234567890"; // 40 digits, beyond int128
+    int256_t wide_expected(0);
+    for (const char c : wide_digits) {
+        wide_expected = wide_expected * 10 + static_cast<int>(c - '0');
+    }
+    auto decimal256_wide =
+            call(SparkStringFunctions::string_to_decimal, arg_types, type_of(TYPE_DECIMAL256, 50, 0),
+                 {binary_column(std::vector<std::optional<std::string>>(kRows, wide_digits)),
+                  mode_column(SparkEvalMode::LEGACY, kRows)});
+    ASSERT_TRUE(decimal256_wide.status.ok()) << decimal256_wide.status.message();
+    EXPECT_EQ(sizeof(int256_t), decimal256_wide.column->type_size());
+    for (size_t row = 0; row < kRows; ++row) {
+        expect_row<int256_t>(decimal256_wide, row, wide_expected);
+    }
+}
+
+TEST(SparkAnsiStringCastTest, stringToDate) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT)};
+    auto legacy = call(SparkStringFunctions::string_to_date, arg_types, type_of(TYPE_DATE),
+                       {binary_column({"2026-01-02", "2026-1-2", "2026-01-02 03:04:05", "2026-13-01", "abc"}),
+                        mode_column(SparkEvalMode::LEGACY, 5)});
+    expect_date_row(legacy, 0, DateValue::create(2026, 1, 2));
+    expect_date_row(legacy, 1, DateValue::create(2026, 1, 2));
+    expect_date_row(legacy, 2, DateValue::create(2026, 1, 2));
+    expect_date_row(legacy, 3, std::nullopt);
+    expect_date_row(legacy, 4, std::nullopt);
+    auto ansi = call(SparkStringFunctions::string_to_date, arg_types, type_of(TYPE_DATE),
+                     {binary_column({"2026-13-01"}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi, "CAST_INVALID_INPUT");
+    auto try_result = call(SparkStringFunctions::string_to_date, arg_types, type_of(TYPE_DATE),
+                           {binary_column({"abc"}), mode_column(SparkEvalMode::TRY)});
+    expect_date_row(try_result, 0, std::nullopt);
+}
+
+TEST(SparkAnsiStringCastTest, stringToTimestamp) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT)};
+    auto legacy = call(SparkStringFunctions::string_to_timestamp, arg_types, type_of(TYPE_DATETIME),
+                       {binary_column({"2026-01-02 03:04:05", "2026-01-02T03:04:05", "x"}),
+                        mode_column(SparkEvalMode::LEGACY, 3)});
+    expect_timestamp_row(legacy, 0, TimestampValue::create(2026, 1, 2, 3, 4, 5));
+    expect_timestamp_row(legacy, 1, TimestampValue::create(2026, 1, 2, 3, 4, 5));
+    expect_timestamp_row(legacy, 2, std::nullopt);
+    auto ansi = call(SparkStringFunctions::string_to_timestamp, arg_types, type_of(TYPE_DATETIME),
+                     {binary_column({"x"}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi, "CAST_INVALID_INPUT");
+}
+
+TEST(SparkAnsiStringCastTest, stringToBoolean) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT)};
+    auto legacy = call(SparkStringFunctions::string_to_boolean, arg_types, type_of(TYPE_BOOLEAN),
+                       {binary_column({"true", " T ", "yes", "1", "FALSE", "n", "no", "0", "maybe"}),
+                        mode_column(SparkEvalMode::LEGACY, 9)});
+    for (size_t row : {0, 1, 2, 3}) {
+        expect_row<uint8_t>(legacy, row, 1);
+    }
+    for (size_t row : {4, 5, 6, 7}) {
+        expect_row<uint8_t>(legacy, row, 0);
+    }
+    expect_row<uint8_t>(legacy, 8, std::nullopt);
+    auto ansi = call(SparkStringFunctions::string_to_boolean, arg_types, type_of(TYPE_BOOLEAN),
+                     {binary_column({"maybe"}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi, "CAST_INVALID_INPUT");
+}
+
+// ---- narrowing casts ----
+
+TEST(SparkAnsiCastIntegralTest, fromBigint) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_BIGINT), type_of(TYPE_TINYINT)};
+    auto legacy = call(SparkMathFunctions::cast_integral<TYPE_TINYINT, TYPE_BIGINT>, arg_types, type_of(TYPE_TINYINT),
+                       {column_of<TYPE_BIGINT>({300, 127, -129, std::nullopt}), mode_column(SparkEvalMode::LEGACY, 4)});
+    expect_row<int8_t>(legacy, 0, 44);
+    expect_row<int8_t>(legacy, 1, 127);
+    expect_row<int8_t>(legacy, 2, 127);
+    expect_row<int8_t>(legacy, 3, std::nullopt);
+    auto ansi = call(SparkMathFunctions::cast_integral<TYPE_TINYINT, TYPE_BIGINT>, arg_types, type_of(TYPE_TINYINT),
+                     {column_of<TYPE_BIGINT>({300}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi, "CAST_OVERFLOW");
+    auto try_result = call(SparkMathFunctions::cast_integral<TYPE_TINYINT, TYPE_BIGINT>, arg_types,
+                           type_of(TYPE_TINYINT),
+                           {column_of<TYPE_BIGINT>({300}), mode_column(SparkEvalMode::TRY)});
+    expect_row<int8_t>(try_result, 0, std::nullopt);
+}
+
+TEST(SparkAnsiCastIntegralTest, fromDouble) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_DOUBLE), type_of(TYPE_TINYINT)};
+    auto legacy = call(SparkMathFunctions::cast_integral<TYPE_INT, TYPE_DOUBLE>, arg_types, type_of(TYPE_INT),
+                       {column_of<TYPE_DOUBLE>({3e10, 1.9, -1.9, std::numeric_limits<double>::quiet_NaN(),
+                                              2147483647.9}),
+                        mode_column(SparkEvalMode::LEGACY, 5)});
+    expect_row<int32_t>(legacy, 0, kInt32Max);
+    expect_row<int32_t>(legacy, 1, 1);
+    expect_row<int32_t>(legacy, 2, -1);
+    expect_row<int32_t>(legacy, 3, 0);
+    expect_row<int32_t>(legacy, 4, kInt32Max);
+    auto overflow = call(SparkMathFunctions::cast_integral<TYPE_INT, TYPE_DOUBLE>, arg_types, type_of(TYPE_INT),
+                         {column_of<TYPE_DOUBLE>({2147483648.0}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(overflow, "CAST_OVERFLOW");
+    auto nan = call(SparkMathFunctions::cast_integral<TYPE_INT, TYPE_DOUBLE>, arg_types, type_of(TYPE_INT),
+                    {column_of<TYPE_DOUBLE>({std::numeric_limits<double>::quiet_NaN()}),
+                     mode_column(SparkEvalMode::ANSI)});
+    expect_error(nan, "CAST_OVERFLOW");
+    // The first value whose integral part is below INT_MIN. (-2147483648.5 still truncates to INT_MIN and is
+    // not an overflow, see fromDoubleAnsiChecksTheTruncatedValue.)
+    auto neg_overflow = call(SparkMathFunctions::cast_integral<TYPE_INT, TYPE_DOUBLE>, arg_types, type_of(TYPE_INT),
+                             {column_of<TYPE_DOUBLE>({-2147483649.0}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(neg_overflow, "CAST_OVERFLOW");
+    auto try_result = call(SparkMathFunctions::cast_integral<TYPE_INT, TYPE_DOUBLE>, arg_types, type_of(TYPE_INT),
+                           {column_of<TYPE_DOUBLE>({2147483648.0}), mode_column(SparkEvalMode::TRY)});
+    expect_row<int32_t>(try_result, 0, std::nullopt);
+}
+
+TEST(SparkAnsiCastIntegralTest, fromFloat) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_FLOAT), type_of(TYPE_TINYINT)};
+    auto legacy = call(SparkMathFunctions::cast_integral<TYPE_TINYINT, TYPE_FLOAT>, arg_types, type_of(TYPE_TINYINT),
+                       {column_of<TYPE_FLOAT>({1e40F, 1.5F}), mode_column(SparkEvalMode::LEGACY, 2)});
+    // Float.toInt saturates to Integer.MAX_VALUE, then the tinyint narrowing keeps the low bits (-1).
+    expect_row<int8_t>(legacy, 0, -1);
+    expect_row<int8_t>(legacy, 1, 1);
+    auto ansi = call(SparkMathFunctions::cast_integral<TYPE_TINYINT, TYPE_FLOAT>, arg_types, type_of(TYPE_TINYINT),
+                     {column_of<TYPE_FLOAT>({1e40F}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi, "CAST_OVERFLOW");
+    auto try_result = call(SparkMathFunctions::cast_integral<TYPE_TINYINT, TYPE_FLOAT>, arg_types,
+                           type_of(TYPE_TINYINT),
+                           {column_of<TYPE_FLOAT>({1e40F}), mode_column(SparkEvalMode::TRY)});
+    expect_row<int8_t>(try_result, 0, std::nullopt);
+}
+
+TEST(SparkAnsiCastIntegralTest, fromDecimal) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_DECIMAL128, 10, 2),
+                                                                  type_of(TYPE_TINYINT)};
+    auto legacy = call(SparkMathFunctions::cast_integral<TYPE_TINYINT, TYPE_DECIMAL128>, arg_types,
+                       type_of(TYPE_TINYINT),
+                       {decimal_column(10, 2, {30000, 12345, std::nullopt}), mode_column(SparkEvalMode::LEGACY, 3)});
+    expect_row<int8_t>(legacy, 0, 44);
+    expect_row<int8_t>(legacy, 1, 123);
+    expect_row<int8_t>(legacy, 2, std::nullopt);
+    auto ansi = call(SparkMathFunctions::cast_integral<TYPE_TINYINT, TYPE_DECIMAL128>, arg_types,
+                     type_of(TYPE_TINYINT),
+                     {decimal_column(10, 2, {30000}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi, "CAST_OVERFLOW");
+    auto try_result = call(SparkMathFunctions::cast_integral<TYPE_TINYINT, TYPE_DECIMAL128>, arg_types,
+                           type_of(TYPE_TINYINT),
+                           {decimal_column(10, 2, {30000}), mode_column(SparkEvalMode::TRY)});
+    expect_row<int8_t>(try_result, 0, std::nullopt);
+}
+
+// ---- date ----
+
+TEST(SparkAnsiDateTest, makeDate) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_INT), type_of(TYPE_INT),
+                                                                  type_of(TYPE_INT), type_of(TYPE_TINYINT)};
+    auto legacy = call(SparkDateFunctions::make_date, arg_types, type_of(TYPE_DATE),
+                       {column_of<TYPE_INT>({2026, 2026, std::nullopt}), column_of<TYPE_INT>({1, 13, 1}),
+                        column_of<TYPE_INT>({2, 1, 1}), mode_column(SparkEvalMode::LEGACY, 3)});
+    expect_date_row(legacy, 0, DateValue::create(2026, 1, 2));
+    expect_date_row(legacy, 1, std::nullopt);
+    expect_date_row(legacy, 2, std::nullopt);
+    auto ansi = call(SparkDateFunctions::make_date, arg_types, type_of(TYPE_DATE),
+                     {column_of<TYPE_INT>({2026}), column_of<TYPE_INT>({13}), column_of<TYPE_INT>({1}),
+                      mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi, "DATETIME_FIELD_OUT_OF_BOUNDS");
+    auto day = call(SparkDateFunctions::make_date, arg_types, type_of(TYPE_DATE),
+                    {column_of<TYPE_INT>({2026}), column_of<TYPE_INT>({2}), column_of<TYPE_INT>({30}),
+                     mode_column(SparkEvalMode::ANSI)});
+    expect_error(day, "DATETIME_FIELD_OUT_OF_BOUNDS");
+    auto try_result = call(SparkDateFunctions::make_date, arg_types, type_of(TYPE_DATE),
+                           {column_of<TYPE_INT>({2026}), column_of<TYPE_INT>({13}), column_of<TYPE_INT>({1}),
+                            mode_column(SparkEvalMode::TRY)});
+    expect_date_row(try_result, 0, std::nullopt);
+}
+
+TEST(SparkAnsiDateTest, toDateAndToTimestamp) {
+    const auto date_arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_VARCHAR), type_of(TYPE_VARCHAR),
+                                                                      type_of(TYPE_TINYINT)};
+    auto to_date_legacy = call(SparkDateFunctions::to_date, date_arg_types, type_of(TYPE_DATE),
+                               {binary_column({"2026-13-01"}), binary_column({"yyyy-MM-dd"}),
+                                mode_column(SparkEvalMode::LEGACY)});
+    expect_date_row(to_date_legacy, 0, std::nullopt);
+    auto to_date_ansi = call(SparkDateFunctions::to_date, date_arg_types, type_of(TYPE_DATE),
+                             {binary_column({"2026-13-01"}), binary_column({"yyyy-MM-dd"}),
+                              mode_column(SparkEvalMode::ANSI)});
+    // Spark reports the format-string forms as CANNOT_PARSE_TIMESTAMP; only the single-argument
+    // to_date(s)/to_timestamp(s) (SparkStringFunctions::string_to_date/string_to_timestamp,
+    // covered above) are CAST_INVALID_INPUT.
+    expect_error(to_date_ansi, "CANNOT_PARSE_TIMESTAMP");
+    auto to_date_try = call(SparkDateFunctions::to_date, date_arg_types, type_of(TYPE_DATE),
+                            {binary_column({"2026-13-01"}), binary_column({"yyyy-MM-dd"}),
+                             mode_column(SparkEvalMode::TRY)});
+    expect_date_row(to_date_try, 0, std::nullopt);
+
+    auto to_timestamp_ansi = call(SparkDateFunctions::to_timestamp, date_arg_types, type_of(TYPE_DATETIME),
+                                  {binary_column({"x"}), binary_column({"yyyy-MM-dd"}),
+                                   mode_column(SparkEvalMode::ANSI)});
+    expect_error(to_timestamp_ansi, "CANNOT_PARSE_TIMESTAMP");
+    auto unix_ts_ansi =
+            call(SparkDateFunctions::unix_timestamp, date_arg_types, type_of(TYPE_BIGINT),
+                 {binary_column({"x"}), binary_column({"yyyy-MM-dd"}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(unix_ts_ansi, "CANNOT_PARSE_TIMESTAMP");
+    auto unix_ts_one_arg_ansi =
+            call(SparkDateFunctions::unix_timestamp_default_format,
+                 {type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT)}, type_of(TYPE_BIGINT),
+                 {binary_column({"x"}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(unix_ts_one_arg_ansi, "CANNOT_PARSE_TIMESTAMP");
+}
+
+// ---- pmod ----
+
+TEST(SparkAnsiArithmeticTest, pmod) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_INT), type_of(TYPE_INT),
+                                                                  type_of(TYPE_TINYINT)};
+    auto legacy = call(MathFunctions::spark_pmod<TYPE_INT>, arg_types, type_of(TYPE_INT),
+                       {column_of<TYPE_INT>({5}), column_of<TYPE_INT>({0}), mode_column(SparkEvalMode::LEGACY)});
+    expect_row<int32_t>(legacy, 0, std::nullopt);
+    auto ansi = call(MathFunctions::spark_pmod<TYPE_INT>, arg_types, type_of(TYPE_INT),
+                     {column_of<TYPE_INT>({5}), column_of<TYPE_INT>({0}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi, "REMAINDER_BY_ZERO");
+    auto try_result = call(MathFunctions::spark_pmod<TYPE_INT>, arg_types, type_of(TYPE_INT),
+                           {column_of<TYPE_INT>({5}), column_of<TYPE_INT>({0}), mode_column(SparkEvalMode::TRY)});
+    expect_row<int32_t>(try_result, 0, std::nullopt);
+}
+
+TEST(SparkAnsiArithmeticTest, pmodDecimalMultiRow) {
+    // harness regression: `pmod(cast(5.5 as decimal(3,1)), cast(-2.0 as decimal(3,1)))` over many rows came back
+    // as alternating 1.5 / 0.0. The defect was in the DECIMAL cast feeding pmod (a DECIMAL128 column under a
+    // DECIMAL64 slot), but the multi-row shape is what exposed it, so a whole chunk must repeat the value for
+    // every DECIMAL family. 5.5 pmod -2.0 = 1.5 (the sign follows the dividend), unscaled 15 at scale 1.
+    constexpr size_t kRows = 256;
+    const auto check = [](const CallResult& result, size_t rows, size_t element_size, auto expected) {
+        ASSERT_TRUE(result.status.ok()) << result.status.message();
+        ASSERT_EQ(rows, result.column->size());
+        EXPECT_EQ(element_size, result.column->type_size());
+        for (size_t row = 0; row < rows; ++row) {
+            expect_row(result, row, expected);
+        }
+    };
+    auto result32 = call(MathFunctions::spark_pmod<TYPE_DECIMAL32>,
+                         {type_of(TYPE_DECIMAL32, 3, 1), type_of(TYPE_DECIMAL32, 3, 1), type_of(TYPE_TINYINT)},
+                         type_of(TYPE_DECIMAL32, 3, 1),
+                         {decimal_column_of<TYPE_DECIMAL32>(3, 1, std::vector<std::optional<int32_t>>(kRows, 55)),
+                          decimal_column_of<TYPE_DECIMAL32>(3, 1, std::vector<std::optional<int32_t>>(kRows, -20)),
+                          mode_column(SparkEvalMode::LEGACY, kRows)});
+    check(result32, kRows, sizeof(int32_t), std::optional<int32_t>(15));
+    auto result64 = call(MathFunctions::spark_pmod<TYPE_DECIMAL64>,
+                         {type_of(TYPE_DECIMAL64, 15, 1), type_of(TYPE_DECIMAL64, 15, 1), type_of(TYPE_TINYINT)},
+                         type_of(TYPE_DECIMAL64, 15, 1),
+                         {decimal_column_of<TYPE_DECIMAL64>(15, 1, std::vector<std::optional<int64_t>>(kRows, 55)),
+                          decimal_column_of<TYPE_DECIMAL64>(15, 1, std::vector<std::optional<int64_t>>(kRows, -20)),
+                          mode_column(SparkEvalMode::LEGACY, kRows)});
+    check(result64, kRows, sizeof(int64_t), std::optional<int64_t>(15));
+    auto result128 = call(MathFunctions::spark_pmod<TYPE_DECIMAL128>,
+                          {type_of(TYPE_DECIMAL128, 30, 1), type_of(TYPE_DECIMAL128, 30, 1), type_of(TYPE_TINYINT)},
+                          type_of(TYPE_DECIMAL128, 30, 1),
+                          {decimal_column_of<TYPE_DECIMAL128>(30, 1, std::vector<std::optional<int128_t>>(kRows, 55)),
+                           decimal_column_of<TYPE_DECIMAL128>(30, 1, std::vector<std::optional<int128_t>>(kRows, -20)),
+                           mode_column(SparkEvalMode::LEGACY, kRows)});
+    check(result128, kRows, sizeof(int128_t), std::optional<int128_t>(15));
+}
+
+// ---- parse_url / conv / round ----
+
+TEST(SparkAnsiStringTest, parseUrl) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_VARCHAR), type_of(TYPE_VARCHAR),
+                                                                  type_of(TYPE_TINYINT)};
+    const std::string url = "http://spark.apache.org/path?query=1";
+    auto legacy = call(SparkStringFunctions::parse_url, arg_types, type_of(TYPE_VARCHAR),
+                       {binary_column({url, url, url, url, url, url, url, url, "http://a b", "http://a b"}),
+                        binary_column({"HOST", "PATH", "QUERY", "REF", "PROTOCOL", "FILE", "AUTHORITY", "USERINFO",
+                                       "HOST", "host"}),
+                        mode_column(SparkEvalMode::LEGACY, 10)});
+    expect_string_row(legacy, 0, "spark.apache.org");
+    expect_string_row(legacy, 1, "/path");
+    expect_string_row(legacy, 2, "query=1");
+    expect_string_row(legacy, 3, std::nullopt);
+    expect_string_row(legacy, 4, "http");
+    expect_string_row(legacy, 5, "/path?query=1");
+    expect_string_row(legacy, 6, "spark.apache.org");
+    expect_string_row(legacy, 7, std::nullopt);
+    expect_string_row(legacy, 8, std::nullopt);
+    // The part name is case sensitive: a lowercase "host" is not a part.
+    expect_string_row(legacy, 9, std::nullopt);
+    auto ansi = call(SparkStringFunctions::parse_url, arg_types, type_of(TYPE_VARCHAR),
+                     {binary_column({"http://a b"}), binary_column({"HOST"}),
+                      mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi, "INVALID_URL");
+    auto try_result = call(SparkStringFunctions::parse_url, arg_types, type_of(TYPE_VARCHAR),
+                           {binary_column({"http://a b"}), binary_column({"HOST"}),
+                            mode_column(SparkEvalMode::TRY)});
+    expect_string_row(try_result, 0, std::nullopt);
+    // A URL without a host is not invalid: the HOST part is NULL.
+    auto no_host = call(SparkStringFunctions::parse_url, arg_types, type_of(TYPE_VARCHAR),
+                        {binary_column({"abc"}), binary_column({"HOST"}), mode_column(SparkEvalMode::ANSI)});
+    expect_string_row(no_host, 0, std::nullopt);
+}
+
+TEST(SparkAnsiMathTest, conv) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT),
+                                                                  type_of(TYPE_TINYINT), type_of(TYPE_TINYINT)};
+    // Spark 3.5.2 NumberConverter: only '-' is a sign, the first invalid digit ends the conversion but keeps
+    // the parsed prefix, and an unsigned 64-bit overflow saturates to 18446744073709551615 in LEGACY mode.
+    // Every expectation below is the output of the same SQL on Spark 3.5.2 with spark.sql.ansi.enabled=false
+    // (/tmp/b3conv/out-false.txt).
+    auto legacy = call(SparkMathFunctions::conv, arg_types, type_of(TYPE_VARCHAR),
+                       {binary_column({"10", "ffffffffffffffffffff", "-10", "z", "12z", "+12", "-", "12.5",
+                                       "0x12", " 12 ", "   ", "-ffffffffffffffffffff"}),
+                        column_of<TYPE_TINYINT>({10, 16, 10, 10, 10, 10, 10, 10, 10, 10, 10, 16}),
+                        column_of<TYPE_TINYINT>({2, 10, 16, 10, 10, 10, 10, 10, 10, 10, 10, -10}),
+                        mode_column(SparkEvalMode::LEGACY, 12)});
+    expect_string_row(legacy, 0, "1010");
+    expect_string_row(legacy, 1, "18446744073709551615");
+    expect_string_row(legacy, 2, "FFFFFFFFFFFFFFF6");
+    expect_string_row(legacy, 3, "0");     // "zz" has no valid digit, which is the value 0
+    expect_string_row(legacy, 4, "12");    // the suffix after the first invalid digit is ignored
+    expect_string_row(legacy, 5, "0");     // '+' is an invalid digit, not a sign
+    expect_string_row(legacy, 6, "0");     // a sign without digits is 0
+    expect_string_row(legacy, 7, "12");
+    expect_string_row(legacy, 8, "0");     // "0x12" stops at 'x'
+    expect_string_row(legacy, 9, "12");    // the input is trimmed first
+    expect_string_row(legacy, 10, std::nullopt);  // an empty input is NULL
+    expect_string_row(legacy, 11, "-1");   // overflow with a negative toBase: -(-1) printed as "-1"
+    // toBase < 0 only prints the sign when the unsigned value is negative.
+    auto negative_base = call(SparkMathFunctions::conv, arg_types, type_of(TYPE_VARCHAR),
+                              {binary_column({"-", "-10", "10", "-ff", "ff"}),
+                               column_of<TYPE_TINYINT>({10, 10, 10, 16, 16}),
+                               column_of<TYPE_TINYINT>({-10, -10, -10, 10, 10}),
+                               mode_column(SparkEvalMode::LEGACY, 5)});
+    expect_string_row(negative_base, 0, "-0");
+    expect_string_row(negative_base, 1, "-10");
+    expect_string_row(negative_base, 2, "10");
+    expect_string_row(negative_base, 3, "18446744073709551361");
+    expect_string_row(negative_base, 4, "255");
+    // ANSI only raises on a real overflow; a prefix that stops at an invalid digit never overflows.
+    auto ansi_prefix = call(SparkMathFunctions::conv, arg_types, type_of(TYPE_VARCHAR),
+                            {binary_column({"zz", "12z"}), column_of<TYPE_TINYINT>({10, 10}),
+                             column_of<TYPE_TINYINT>({2, 10}), mode_column(SparkEvalMode::ANSI, 2)});
+    expect_string_row(ansi_prefix, 0, "0");
+    expect_string_row(ansi_prefix, 1, "12");
+    auto ansi = call(SparkMathFunctions::conv, arg_types, type_of(TYPE_VARCHAR),
+                     {binary_column({"ffffffffffffffffffff"}), column_of<TYPE_TINYINT>({16}),
+                      column_of<TYPE_TINYINT>({10}), mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi, "ARITHMETIC_OVERFLOW");
+    auto try_result = call(SparkMathFunctions::conv, arg_types, type_of(TYPE_VARCHAR),
+                           {binary_column({"ffffffffffffffffffff"}), column_of<TYPE_TINYINT>({16}),
+                            column_of<TYPE_TINYINT>({10}), mode_column(SparkEvalMode::TRY)});
+    expect_string_row(try_result, 0, std::nullopt);
+}
+
+TEST(SparkAnsiMathTest, round) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_INT), type_of(TYPE_INT),
+                                                                  type_of(TYPE_TINYINT)};
+    auto legacy = call(SparkMathFunctions::spark_round<TYPE_INT>, arg_types, type_of(TYPE_INT),
+                       {column_of<TYPE_INT>({kInt32Max, 25, 24, -25, 15, 15}),
+                        column_of<TYPE_INT>({-1, -1, -1, -1, 0, 1}), mode_column(SparkEvalMode::LEGACY, 6)});
+    expect_row<int32_t>(legacy, 0, -2147483646);
+    expect_row<int32_t>(legacy, 1, 30);
+    expect_row<int32_t>(legacy, 2, 20);
+    expect_row<int32_t>(legacy, 3, -30);
+    expect_row<int32_t>(legacy, 4, 15);
+    expect_row<int32_t>(legacy, 5, 15);
+    auto ansi = call(SparkMathFunctions::spark_round<TYPE_INT>, arg_types, type_of(TYPE_INT),
+                     {column_of<TYPE_INT>({kInt32Max}), column_of<TYPE_INT>({-1}),
+                      mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi, "ARITHMETIC_OVERFLOW");
+    auto try_result = call(SparkMathFunctions::spark_round<TYPE_INT>, arg_types, type_of(TYPE_INT),
+                           {column_of<TYPE_INT>({kInt32Max}), column_of<TYPE_INT>({-1}),
+                            mode_column(SparkEvalMode::TRY)});
+    expect_row<int32_t>(try_result, 0, std::nullopt);
+}
+
+TEST(SparkAnsiMathTest, castDecimal) {
+    // Spark 3.5.2 ground truth (/tmp/b3castdec/out-{false,true}.txt, /tmp/b3castdec2/out-{false,true}.txt):
+    // cast(123.45 as decimal(4,2)) is NULL with ansi=false and [NUMERIC_VALUE_OUT_OF_RANGE] 123.45 cannot be
+    // represented as Decimal(4, 2) with ansi=true; cast(12.34 as decimal(4,2)) is 12.34 in both modes; a DOUBLE
+    // NaN/Infinity stays NULL in both modes.
+    auto cast = [](SparkFn fn, const FunctionContext::TypeDesc& source_type, const ColumnPtr& value,
+                   int precision, int scale, SparkEvalMode mode, size_t rows) {
+        return call(fn, {source_type, type_of(TYPE_INT), type_of(TYPE_INT), type_of(TYPE_TINYINT)},
+                    type_of(TYPE_DECIMAL128, precision, scale),
+                    {value, column_of<TYPE_INT>({precision}), column_of<TYPE_INT>({scale}),
+                     mode_column(mode, rows)});
+    };
+    auto expect_message = [](const CallResult& result, const std::string& text) {
+        ASSERT_FALSE(result.status.ok());
+        EXPECT_NE(std::string::npos, std::string(result.status.message()).find(text))
+                << result.status.message();
+    };
+
+    // DECIMAL(5, 2) source: 123.45 does not fit DECIMAL(4, 2), 12.34 does.
+    const auto decimal_fn = SparkMathFunctions::cast_decimal<TYPE_DECIMAL128>;
+    auto decimal_legacy = cast(decimal_fn, type_of(TYPE_DECIMAL128, 5, 2),
+                               decimal_column(5, 2, {1234, 12345, std::nullopt, -1234, -12345}), 4, 2,
+                               SparkEvalMode::LEGACY, 5);
+    expect_row<int128_t>(decimal_legacy, 0, 1234);
+    expect_row<int128_t>(decimal_legacy, 1, std::nullopt);
+    expect_row<int128_t>(decimal_legacy, 2, std::nullopt);
+    expect_row<int128_t>(decimal_legacy, 3, -1234);
+    expect_row<int128_t>(decimal_legacy, 4, std::nullopt);
+    auto decimal_try_result = cast(decimal_fn, type_of(TYPE_DECIMAL128, 5, 2),
+                                   decimal_column(5, 2, {1234, 12345, std::nullopt, -1234, -12345}), 4, 2,
+                                   SparkEvalMode::TRY, 5);
+    expect_row<int128_t>(decimal_try_result, 0, 1234);
+    expect_row<int128_t>(decimal_try_result, 1, std::nullopt);
+    expect_row<int128_t>(decimal_try_result, 2, std::nullopt);
+    expect_row<int128_t>(decimal_try_result, 3, -1234);
+    expect_row<int128_t>(decimal_try_result, 4, std::nullopt);
+    auto decimal_ansi_ok = cast(decimal_fn, type_of(TYPE_DECIMAL128, 5, 2),
+                                decimal_column(5, 2, {1234, std::nullopt}), 4, 2, SparkEvalMode::ANSI, 2);
+    expect_row<int128_t>(decimal_ansi_ok, 0, 1234);
+    expect_row<int128_t>(decimal_ansi_ok, 1, std::nullopt);
+    auto decimal_ansi = cast(decimal_fn, type_of(TYPE_DECIMAL128, 5, 2), decimal_column(5, 2, {12345}), 4, 2,
+                             SparkEvalMode::ANSI, 1);
+    expect_error(decimal_ansi, "NUMERIC_VALUE_OUT_OF_RANGE");
+    expect_message(decimal_ansi, "123.45 cannot be represented as Decimal(4, 2)");
+    auto decimal_ansi_negative = cast(decimal_fn, type_of(TYPE_DECIMAL128, 5, 2),
+                                      decimal_column(5, 2, {-12345}), 4, 2, SparkEvalMode::ANSI, 1);
+    expect_error(decimal_ansi_negative, "NUMERIC_VALUE_OUT_OF_RANGE");
+    expect_message(decimal_ansi_negative, "-123.45 cannot be represented as Decimal(4, 2)");
+
+    // The HALF_UP rescale to the target scale can itself overflow: 2.675 -> 2.68 fits, 999.995 -> 1000.00
+    // does not (Spark prints the source Decimal in the message).
+    auto decimal_round = cast(decimal_fn, type_of(TYPE_DECIMAL128, 6, 3), decimal_column(6, 3, {2675}), 3, 2,
+                              SparkEvalMode::LEGACY, 1);
+    expect_row<int128_t>(decimal_round, 0, 268);
+    auto decimal_round_overflow = cast(decimal_fn, type_of(TYPE_DECIMAL128, 6, 3),
+                                       decimal_column(6, 3, {999995}), 4, 2, SparkEvalMode::LEGACY, 1);
+    expect_row<int128_t>(decimal_round_overflow, 0, std::nullopt);
+    auto decimal_round_overflow_ansi = cast(decimal_fn, type_of(TYPE_DECIMAL128, 6, 3),
+                                            decimal_column(6, 3, {999995}), 4, 2, SparkEvalMode::ANSI, 1);
+    expect_error(decimal_round_overflow_ansi, "NUMERIC_VALUE_OUT_OF_RANGE");
+    expect_message(decimal_round_overflow_ansi, "999.995 cannot be represented as Decimal(4, 2)");
+
+    // BIGINT source: 12 -> 12.00, 1234 -> 1234.00 does not fit.
+    const auto bigint_fn = SparkMathFunctions::cast_decimal<TYPE_BIGINT>;
+    auto bigint_legacy = cast(bigint_fn, type_of(TYPE_BIGINT), column_of<TYPE_BIGINT>({12, 1234, std::nullopt}), 4,
+                              2, SparkEvalMode::LEGACY, 3);
+    expect_row<int128_t>(bigint_legacy, 0, 1200);
+    expect_row<int128_t>(bigint_legacy, 1, std::nullopt);
+    expect_row<int128_t>(bigint_legacy, 2, std::nullopt);
+    auto bigint_ansi_ok = cast(bigint_fn, type_of(TYPE_BIGINT), column_of<TYPE_BIGINT>({12}), 4, 2,
+                               SparkEvalMode::ANSI, 1);
+    expect_row<int128_t>(bigint_ansi_ok, 0, 1200);
+    auto bigint_ansi = cast(bigint_fn, type_of(TYPE_BIGINT), column_of<TYPE_BIGINT>({1234}), 4, 2,
+                            SparkEvalMode::ANSI, 1);
+    expect_error(bigint_ansi, "NUMERIC_VALUE_OUT_OF_RANGE");
+    expect_message(bigint_ansi, "1234 cannot be represented as Decimal(4, 2)");
+    auto bigint_try_result = cast(bigint_fn, type_of(TYPE_BIGINT), column_of<TYPE_BIGINT>({1234}), 4, 2,
+                                  SparkEvalMode::TRY, 1);
+    expect_row<int128_t>(bigint_try_result, 0, std::nullopt);
+
+    // DOUBLE source: via the Java decimal form, so 2.675 rounds HALF_UP to 2.68; NaN/Infinity are malformed
+    // BigDecimal values and NULL in every mode.
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double infinity = std::numeric_limits<double>::infinity();
+    const auto double_fn = SparkMathFunctions::cast_decimal<TYPE_DOUBLE>;
+    auto double_legacy = cast(double_fn, type_of(TYPE_DOUBLE),
+                              column_of<TYPE_DOUBLE>({12.34, 123.456, nan, infinity, std::nullopt}), 4, 2,
+                              SparkEvalMode::LEGACY, 5);
+    expect_row<int128_t>(double_legacy, 0, 1234);
+    expect_row<int128_t>(double_legacy, 1, std::nullopt);
+    expect_row<int128_t>(double_legacy, 2, std::nullopt);
+    expect_row<int128_t>(double_legacy, 3, std::nullopt);
+    expect_row<int128_t>(double_legacy, 4, std::nullopt);
+    auto double_ansi_ok = cast(double_fn, type_of(TYPE_DOUBLE), column_of<TYPE_DOUBLE>({12.34}), 4, 2,
+                               SparkEvalMode::ANSI, 1);
+    expect_row<int128_t>(double_ansi_ok, 0, 1234);
+    auto double_ansi = cast(double_fn, type_of(TYPE_DOUBLE), column_of<TYPE_DOUBLE>({123.456}), 4, 2,
+                            SparkEvalMode::ANSI, 1);
+    expect_error(double_ansi, "NUMERIC_VALUE_OUT_OF_RANGE");
+    expect_message(double_ansi, "123.456 cannot be represented as Decimal(4, 2)");
+    auto double_ansi_nan = cast(double_fn, type_of(TYPE_DOUBLE), column_of<TYPE_DOUBLE>({nan, infinity}), 4, 2,
+                                SparkEvalMode::ANSI, 2);
+    expect_row<int128_t>(double_ansi_nan, 0, std::nullopt);
+    expect_row<int128_t>(double_ansi_nan, 1, std::nullopt);
+    auto double_round = cast(double_fn, type_of(TYPE_DOUBLE), column_of<TYPE_DOUBLE>({2.675, 0.005}), 3, 2,
+                             SparkEvalMode::LEGACY, 2);
+    expect_row<int128_t>(double_round, 0, 268);
+    expect_row<int128_t>(double_round, 1, 1); // 0.005 rounds HALF_UP to 0.01 at scale 2
+    auto double_round_zero = cast(double_fn, type_of(TYPE_DOUBLE), column_of<TYPE_DOUBLE>({0.005}), 1, 1,
+                                  SparkEvalMode::LEGACY, 1);
+    expect_row<int128_t>(double_round_zero, 0, 0);
+    auto double_round_overflow = cast(double_fn, type_of(TYPE_DOUBLE), column_of<TYPE_DOUBLE>({9.995}), 3, 2,
+                                      SparkEvalMode::LEGACY, 1);
+    expect_row<int128_t>(double_round_overflow, 0, std::nullopt);
+    auto double_round_overflow_ansi = cast(double_fn, type_of(TYPE_DOUBLE), column_of<TYPE_DOUBLE>({9.995}), 3, 2,
+                                           SparkEvalMode::ANSI, 1);
+    expect_error(double_round_overflow_ansi, "NUMERIC_VALUE_OUT_OF_RANGE");
+    expect_message(double_round_overflow_ansi, "9.995 cannot be represented as Decimal(3, 2)");
+}
+
+TEST(SparkAnsiMathTest, castDecimalReturnFamily) {
+    // The FE overrides the registered DECIMAL128 return type with the cast target DECIMAL(p, s), so the backend
+    // must build the column in the target's concrete family (DECIMAL32/64/128). Returning a DECIMAL128 column
+    // under a narrower slot made a constant expression come back as alternating rows through the exchange
+    // (12.340, 0.000, 12.340, ...): the slot width split every int128 into its low and high 64-bit halves.
+    // Reproduced on the port41 cluster with `SELECT cast(5.5 as decimal(10, 3)) FROM (SELECT 1 FROM diff_t
+    // LIMIT 8)`. A 256-row constant chunk keeps the multi-row shape of the regression.
+    constexpr size_t kRows = 256;
+    const auto double_fn = SparkMathFunctions::cast_decimal<TYPE_DOUBLE>;
+    auto run = [&](const FunctionContext::TypeDesc& return_type) {
+        std::vector<std::optional<double>> values(kRows, 12.34);
+        return call(double_fn,
+                    {type_of(TYPE_DOUBLE), type_of(TYPE_INT), type_of(TYPE_INT), type_of(TYPE_TINYINT)}, return_type,
+                    {column_of<TYPE_DOUBLE>(values), column_of<TYPE_INT>({return_type.precision}),
+                     column_of<TYPE_INT>({return_type.scale}), mode_column(SparkEvalMode::LEGACY, kRows)});
+    };
+    auto decimal32 = run(type_of(TYPE_DECIMAL32, 4, 2));
+    ASSERT_TRUE(decimal32.status.ok()) << decimal32.status.message();
+    ASSERT_EQ(kRows, decimal32.column->size());
+    EXPECT_EQ(sizeof(int32_t), decimal32.column->type_size());
+    for (size_t row = 0; row < kRows; ++row) {
+        expect_row<int32_t>(decimal32, row, 1234);
+    }
+    auto decimal64 = run(type_of(TYPE_DECIMAL64, 15, 2));
+    ASSERT_TRUE(decimal64.status.ok()) << decimal64.status.message();
+    EXPECT_EQ(sizeof(int64_t), decimal64.column->type_size());
+    for (size_t row = 0; row < kRows; ++row) {
+        expect_row<int64_t>(decimal64, row, 1234);
+    }
+    auto decimal128 = run(type_of(TYPE_DECIMAL128, 30, 2));
+    ASSERT_TRUE(decimal128.status.ok()) << decimal128.status.message();
+    EXPECT_EQ(sizeof(int128_t), decimal128.column->type_size());
+    for (size_t row = 0; row < kRows; ++row) {
+        expect_row<int128_t>(decimal128, row, 1234);
+    }
+    // Only an explicit `decimal256(p, s)` target pins the DECIMAL256 family with p <= 38 (`decimal(p, s)` above
+    // 38 digits stays on the native cast); the column still has to use its 32 byte slot.
+    auto decimal256 = run(type_of(TYPE_DECIMAL256, 10, 3));
+    ASSERT_TRUE(decimal256.status.ok()) << decimal256.status.message();
+    EXPECT_EQ(sizeof(int256_t), decimal256.column->type_size());
+    for (size_t row = 0; row < kRows; ++row) {
+        expect_row<int256_t>(decimal256, row, int256_t(12340));
+    }
+
+    // The BIGINT source follows the same family rule.
+    const auto bigint_fn = SparkMathFunctions::cast_decimal<TYPE_BIGINT>;
+    std::vector<std::optional<int64_t>> values(kRows, 12);
+    auto bigint32 = call(bigint_fn,
+                         {type_of(TYPE_BIGINT), type_of(TYPE_INT), type_of(TYPE_INT), type_of(TYPE_TINYINT)},
+                         type_of(TYPE_DECIMAL32, 4, 2),
+                         {column_of<TYPE_BIGINT>(values), column_of<TYPE_INT>({4}), column_of<TYPE_INT>({2}),
+                          mode_column(SparkEvalMode::LEGACY, kRows)});
+    ASSERT_TRUE(bigint32.status.ok()) << bigint32.status.message();
+    EXPECT_EQ(sizeof(int32_t), bigint32.column->type_size());
+    for (size_t row = 0; row < kRows; ++row) {
+        expect_row<int32_t>(bigint32, row, 1200);
+    }
+}
+
+// ---- aggregates ----
+
+namespace {
+
+// The aggregator unpacks a constant argument into a regular column before it reaches the aggregate
+// (Aggregator::evaluate_agg_input_column), so the eval_mode column an aggregate sees is NOT a ConstColumn.
+// The single-state path of the nullable wrapper used to forward only the first column, which is why the
+// aggregates are registered through the variadic wrapper and read the mode with `ctx->get_num_args() > 1`.
+ColumnPtr aggregate_mode_column(SparkEvalMode mode, size_t size) {
+    auto column = Int8Column::create();
+    for (size_t i = 0; i < size; ++i) {
+        column->append(static_cast<int8_t>(mode));
+    }
+    return column;
+}
+
+CallResult finalize_aggregate(FunctionContext* ctx, const AggregateFunction* func, ManagedAggrState* state,
+                              MutableColumnPtr result) {
+    func->finalize_to_column(ctx, state->state(), result.get());
+    if (ctx->has_error()) {
+        return CallResult{Status::InternalError(ctx->error_msg()), nullptr};
+    }
+    return CallResult{Status::OK(), std::move(result)};
+}
+
+CallResult run_integer_sum(const std::vector<int64_t>& values, SparkEvalMode mode) {
+    const auto* func = get_aggregate_function("spark_sum", TYPE_BIGINT, TYPE_BIGINT, true,
+                                              TFunctionBinaryType::BUILTIN, 3);
+    if (func == nullptr) {
+        return CallResult{Status::NotFound("spark_sum(BIGINT) is not registered"), nullptr};
+    }
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+            {type_of(TYPE_BIGINT), type_of(TYPE_TINYINT)}, type_of(TYPE_BIGINT)));
+    auto state = ManagedAggrState::create(ctx.get(), func);
+    auto input = column_of<TYPE_BIGINT>(std::vector<std::optional<int64_t>>(values.begin(), values.end()));
+    ColumnPtr mode_col = aggregate_mode_column(mode, values.size());
+    const Column* columns[2] = {input.get(), mode_col.get()};
+    func->update_batch_single_state(ctx.get(), values.size(), columns, state->state());
+    auto data = RunTimeColumnType<TYPE_BIGINT>::create();
+    auto nulls = NullColumn::create();
+    return finalize_aggregate(ctx.get(), func, state.get(), NullableColumn::create(std::move(data), std::move(nulls)));
+}
+
+CallResult run_decimal_sum(const std::vector<int128_t>& values, int precision, int scale, SparkEvalMode mode) {
+    const auto* func = get_aggregate_function("spark_sum", TYPE_DECIMAL128, TYPE_DECIMAL128, true,
+                                              TFunctionBinaryType::BUILTIN, 3);
+    if (func == nullptr) {
+        return CallResult{Status::NotFound("spark_sum(DECIMAL128) is not registered"), nullptr};
+    }
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+            {type_of(TYPE_DECIMAL128, precision, scale), type_of(TYPE_TINYINT)},
+            type_of(TYPE_DECIMAL128, std::min(precision + 10, 38), scale)));
+    auto state = ManagedAggrState::create(ctx.get(), func);
+    auto input = decimal_column(precision, scale, std::vector<std::optional<int128_t>>(values.begin(), values.end()));
+    ColumnPtr mode_col = aggregate_mode_column(mode, values.size());
+    const Column* columns[2] = {input.get(), mode_col.get()};
+    func->update_batch_single_state(ctx.get(), values.size(), columns, state->state());
+    auto data = RunTimeColumnType<TYPE_DECIMAL128>::create(ctx->get_return_type().precision,
+                                                           ctx->get_return_type().scale);
+    auto nulls = NullColumn::create();
+    return finalize_aggregate(ctx.get(), func, state.get(), NullableColumn::create(std::move(data), std::move(nulls)));
+}
+
+CallResult run_decimal_avg(const std::vector<int128_t>& values, int precision, int scale, SparkEvalMode mode) {
+    const auto* func = get_aggregate_function("spark_avg", TYPE_DECIMAL128, TYPE_DECIMAL128, true,
+                                              TFunctionBinaryType::BUILTIN, 3);
+    if (func == nullptr) {
+        return CallResult{Status::NotFound("spark_avg(DECIMAL128) is not registered"), nullptr};
+    }
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+            {type_of(TYPE_DECIMAL128, precision, scale), type_of(TYPE_TINYINT)},
+            type_of(TYPE_DECIMAL128, std::min(precision + 4, 38), std::min(scale + 4, 38))));
+    auto state = ManagedAggrState::create(ctx.get(), func);
+    auto input = decimal_column(precision, scale, std::vector<std::optional<int128_t>>(values.begin(), values.end()));
+    ColumnPtr mode_col = aggregate_mode_column(mode, values.size());
+    const Column* columns[2] = {input.get(), mode_col.get()};
+    func->update_batch_single_state(ctx.get(), values.size(), columns, state->state());
+    auto data = RunTimeColumnType<TYPE_DECIMAL128>::create(ctx->get_return_type().precision,
+                                                           ctx->get_return_type().scale);
+    auto nulls = NullColumn::create();
+    return finalize_aggregate(ctx.get(), func, state.get(), NullableColumn::create(std::move(data), std::move(nulls)));
+}
+
+} // namespace
+
+TEST(SparkAnsiAggregateTest, integerSum) {
+    auto legacy = run_integer_sum({kInt64Max, 1}, SparkEvalMode::LEGACY);
+    expect_row<int64_t>(legacy, 0, kInt64Min);
+    auto ansi = run_integer_sum({kInt64Max, 1}, SparkEvalMode::ANSI);
+    expect_error(ansi, "ARITHMETIC_OVERFLOW");
+    auto try_result = run_integer_sum({kInt64Max, 1}, SparkEvalMode::TRY);
+    expect_row<int64_t>(try_result, 0, std::nullopt);
+    auto normal = run_integer_sum({1, 2, 3}, SparkEvalMode::ANSI);
+    expect_row<int64_t>(normal, 0, 6);
+}
+
+TEST(SparkAnsiAggregateTest, decimalSumOverflow) {
+    const int128_t max38 = spark_decimal_pow10(38) - 1;
+    auto legacy = run_decimal_sum({max38, 1}, 38, 0, SparkEvalMode::LEGACY);
+    expect_row<int128_t>(legacy, 0, std::nullopt);
+    auto ansi = run_decimal_sum({max38, 1}, 38, 0, SparkEvalMode::ANSI);
+    expect_error(ansi, "NUMERIC_VALUE_OUT_OF_RANGE");
+    auto try_result = run_decimal_sum({max38, 1}, 38, 0, SparkEvalMode::TRY);
+    expect_row<int128_t>(try_result, 0, std::nullopt);
+}
+
+TEST(SparkAnsiAggregateTest, decimalAvgOverflow) {
+    const int128_t max38 = spark_decimal_pow10(38) - 1;
+    auto legacy = run_decimal_avg({max38, max38}, 38, 0, SparkEvalMode::LEGACY);
+    expect_row<int128_t>(legacy, 0, std::nullopt);
+    auto ansi = run_decimal_avg({max38, max38}, 38, 0, SparkEvalMode::ANSI);
+    expect_error(ansi, "NUMERIC_VALUE_OUT_OF_RANGE");
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Audit of batch 3+4 (drafts-p2/audit-b3-fable.md)
+// ---------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// The merge order "empty partial first, overflowing partial second", through the nullable wrapper and a
+// non-nullable intermediate column: that is what the final stage sees for a NOT NULL input when one fragment
+// instance read no row (the wrapper serializes such a state through the nested function, not as NULL).
+template <typename UpdatePartial>
+CallResult merge_after_empty_partial(const AggregateFunction* func, FunctionContext* ctx, UpdatePartial&& update,
+                                     MutableColumnPtr result) {
+    MutableColumnPtr serde = BinaryColumn::create();
+    auto empty = ManagedAggrState::create(ctx, func);
+    func->serialize_to_column(ctx, empty->state(), serde.get());
+    auto partial = ManagedAggrState::create(ctx, func);
+    update(partial->state());
+    func->serialize_to_column(ctx, partial->state(), serde.get());
+
+    auto merged = ManagedAggrState::create(ctx, func);
+    func->merge(ctx, serde.get(), merged->state(), 0);
+    func->merge(ctx, serde.get(), merged->state(), 1);
+    return finalize_aggregate(ctx, func, merged.get(), std::move(result));
+}
+
+// One window frame over every row of the input, read back through get_values() as the analytic operator does.
+// Returns the error the context latched, or the two-row result column.
+CallResult run_window_frame(const AggregateFunction* func, FunctionContext* ctx, const Column** columns,
+                            int64_t num_rows, MutableColumnPtr data) {
+    auto state = ManagedAggrState::create(ctx, func);
+    func->update_batch_single_state_with_frame(ctx, state->state(), columns, 0, num_rows, 0, num_rows);
+    data->resize(num_rows);
+    auto nulls = NullColumn::create();
+    nulls->resize(num_rows);
+    MutableColumnPtr result = NullableColumn::create(std::move(data), std::move(nulls));
+    func->get_values(ctx, state->state(), result.get(), 0, num_rows);
+    if (ctx->has_error()) {
+        return CallResult{Status::InternalError(ctx->error_msg()), nullptr};
+    }
+    return CallResult{Status::OK(), std::move(result)};
+}
+
+} // namespace
+
+// F-5. conv(): |toBase| == 1 is outside [2, 36] like 0 is, so the result is NULL (NumberConverter.convert).
+//
+// Red before the fix: only toBase == 0 was rejected, and the digit loop `digits /= base` never terminates with a
+// base of 1 while it writes below the 80 byte stack buffer: this test did not fail an assertion, it hung /
+// crashed the test binary. (A zero value did not reach the loop and returned "0" instead of NULL.)
+TEST(SparkAnsiMathTest, convRejectsARadixOfOne) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT),
+                                                                  type_of(TYPE_TINYINT), type_of(TYPE_TINYINT)};
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+        auto zero = call(SparkMathFunctions::conv, arg_types, type_of(TYPE_VARCHAR),
+                         {binary_column({"0", "0"}), column_of<TYPE_TINYINT>({10, 10}),
+                          column_of<TYPE_TINYINT>({1, -1}), mode_column(mode, 2)});
+        expect_string_row(zero, 0, std::nullopt);
+        expect_string_row(zero, 1, std::nullopt);
+        auto result = call(SparkMathFunctions::conv, arg_types, type_of(TYPE_VARCHAR),
+                           {binary_column({"5", "5", "5", "5", "5"}), column_of<TYPE_TINYINT>({10, 10, 1, 10, 10}),
+                            column_of<TYPE_TINYINT>({1, -1, 10, 2, -2}), mode_column(mode, 5)});
+        expect_string_row(result, 0, std::nullopt);
+        expect_string_row(result, 1, std::nullopt);
+        expect_string_row(result, 2, std::nullopt); // fromBase 1
+        expect_string_row(result, 3, "101");        // the smallest valid radix still converts
+        expect_string_row(result, 4, "101");
+    }
+}
+
+// F-6. ANSI / TRY CAST(DOUBLE AS TINYINT/SMALLINT/INT) tests the truncated value, as Spark does
+// (DoubleExactNumeric.toInt: floor(x) <= MAX && ceil(x) >= MIN): a fraction beyond the bound is not an overflow.
+//
+// Red before the fix: the raw value was compared, so 2147483647.5, -2147483648.5, 127.9 and -128.9 raised
+// CAST_OVERFLOW (NULL in TRY) although Spark returns the bound.
+TEST(SparkAnsiCastIntegralTest, fromDoubleAnsiChecksTheTruncatedValue) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_DOUBLE), type_of(TYPE_TINYINT)};
+    for (SparkEvalMode mode : {SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+        auto ints = call(SparkMathFunctions::cast_integral<TYPE_INT, TYPE_DOUBLE>, arg_types, type_of(TYPE_INT),
+                         {column_of<TYPE_DOUBLE>({2147483647.5, -2147483648.5, 2147483647.0, -2147483648.0}),
+                          mode_column(mode, 4)});
+        expect_row<int32_t>(ints, 0, kInt32Max);
+        expect_row<int32_t>(ints, 1, kInt32Min);
+        expect_row<int32_t>(ints, 2, kInt32Max);
+        expect_row<int32_t>(ints, 3, kInt32Min);
+        auto tiny = call(SparkMathFunctions::cast_integral<TYPE_TINYINT, TYPE_DOUBLE>, arg_types,
+                         type_of(TYPE_TINYINT),
+                         {column_of<TYPE_DOUBLE>({127.9, -128.9, -0.5}), mode_column(mode, 3)});
+        expect_row<int8_t>(tiny, 0, 127);
+        expect_row<int8_t>(tiny, 1, -128);
+        expect_row<int8_t>(tiny, 2, 0);
+    }
+    // The first values whose integral part leaves the range still overflow.
+    for (double value : {2147483648.0, -2147483649.0, std::numeric_limits<double>::infinity(),
+                         -std::numeric_limits<double>::infinity()}) {
+        auto ansi = call(SparkMathFunctions::cast_integral<TYPE_INT, TYPE_DOUBLE>, arg_types, type_of(TYPE_INT),
+                         {column_of<TYPE_DOUBLE>({value}), mode_column(SparkEvalMode::ANSI)});
+        expect_error(ansi, "CAST_OVERFLOW");
+        auto try_result = call(SparkMathFunctions::cast_integral<TYPE_INT, TYPE_DOUBLE>, arg_types,
+                               type_of(TYPE_INT), {column_of<TYPE_DOUBLE>({value}), mode_column(SparkEvalMode::TRY)});
+        expect_row<int32_t>(try_result, 0, std::nullopt);
+    }
+    for (double value : {128.0, -129.0}) {
+        auto ansi = call(SparkMathFunctions::cast_integral<TYPE_TINYINT, TYPE_DOUBLE>, arg_types,
+                         type_of(TYPE_TINYINT), {column_of<TYPE_DOUBLE>({value}), mode_column(SparkEvalMode::ANSI)});
+        expect_error(ansi, "CAST_OVERFLOW");
+    }
+}
+
+// F-8. The batch paths of `%` and `div` resize the result without initializing it, so every row has to be
+// written, including a row that is NULL because of an operand and whose (ignored) divisor value is 0.
+//
+// Red before the fix (best effort): such a row was skipped and kept whatever the allocator handed out. The test
+// first fills and frees a buffer of the result's size so that the reused block is not zero; a fresh zero page
+// can still hide the defect, so MSAN/valgrind (or reading integral_remainder_batch / int_divide_batch) is the
+// authoritative check.
+TEST(SparkAnsiArithmeticTest, batchRemainderAndDivideWriteTheRowsBehindANullOperand) {
+    constexpr size_t kRows = 1024;
+    // NULL divisor rows: the data column of a NULL row holds 0, exactly what ColumnBuilder::append_null stores.
+    std::vector<std::optional<int64_t>> dividends;
+    std::vector<std::optional<int64_t>> divisors;
+    for (size_t i = 0; i < kRows; ++i) {
+        dividends.emplace_back(static_cast<int64_t>(i) + 7);
+        if (i % 2 == 0) {
+            divisors.emplace_back(std::nullopt);
+        } else {
+            divisors.emplace_back(3);
+        }
+    }
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_BIGINT), type_of(TYPE_BIGINT),
+                                                                  type_of(TYPE_TINYINT)};
+    const SparkFn functions[] = {SparkMathFunctions::spark_remainder<TYPE_BIGINT>,
+                                 SparkMathFunctions::spark_int_divide};
+    for (SparkFn fn : functions) {
+        for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+            ColumnPtr left = column_of<TYPE_BIGINT>(dividends);
+            ColumnPtr right = column_of<TYPE_BIGINT>(divisors);
+            {
+                auto poison = Int64Column::create();
+                poison->resize(kRows);
+                for (size_t i = 0; i < kRows; ++i) {
+                    poison->get_data()[i] = 0x5A5A5A5A5A5A5A5ALL;
+                }
+            }
+            auto result = call(fn, arg_types, type_of(TYPE_BIGINT), {left, right, mode_column(mode, kRows)});
+            // A NULL operand never raises, in ANSI mode either.
+            ASSERT_TRUE(result.status.ok()) << result.status.message();
+            ASSERT_TRUE(result.column->is_nullable());
+            const auto* nullable = down_cast<const NullableColumn*>(result.column.get());
+            const auto* data = down_cast<const Int64Column*>(nullable->data_column().get());
+            for (size_t i = 0; i < kRows; ++i) {
+                if (i % 2 == 0) {
+                    ASSERT_TRUE(result.column->is_null(i)) << "row " << i;
+                    ASSERT_EQ(0, data->get_data()[i]) << "row " << i;
+                } else {
+                    ASSERT_FALSE(result.column->is_null(i)) << "row " << i;
+                }
+            }
+        }
+    }
+}
+
+// F-9. An empty partial state must not pin the eval_mode of the final state.
+//
+// Red before the fix: a state that never saw a row serialized LEGACY as its mode and merge() took the mode of
+// the first state it saw, so with the empty state first the ANSI overflow was returned wrapped
+// (-9223372036854775808) / as NULL instead of raising, and the TRY sum was not NULL.
+TEST(SparkAnsiAggregateTest, emptyPartialStateDoesNotPinTheEvalMode) {
+    const int128_t max38 = spark_decimal_pow10(38) - 1;
+    for (SparkEvalMode mode : {SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+        SCOPED_TRACE(::testing::Message() << "mode " << static_cast<int>(mode));
+        // integer sum
+        {
+            const auto* func = get_aggregate_function("spark_sum", TYPE_BIGINT, TYPE_BIGINT, true,
+                                                      TFunctionBinaryType::BUILTIN, 3);
+            ASSERT_NE(nullptr, func);
+            std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+                    {type_of(TYPE_BIGINT), type_of(TYPE_TINYINT)}, type_of(TYPE_BIGINT)));
+            auto input = column_of<TYPE_BIGINT>({kInt64Max, 1});
+            ColumnPtr mode_col = aggregate_mode_column(mode, 2);
+            const Column* columns[2] = {input.get(), mode_col.get()};
+            auto result = merge_after_empty_partial(
+                    func, ctx.get(),
+                    [&](AggDataPtr state) { func->update_batch_single_state(ctx.get(), 2, columns, state); },
+                    NullableColumn::create(Int64Column::create(), NullColumn::create()));
+            if (mode == SparkEvalMode::ANSI) {
+                expect_error(result, "ARITHMETIC_OVERFLOW");
+            } else {
+                expect_row<int64_t>(result, 0, std::nullopt);
+            }
+        }
+        // decimal sum: only ANSI differs from LEGACY (both LEGACY and TRY return NULL on overflow)
+        if (mode == SparkEvalMode::ANSI) {
+            const auto* func = get_aggregate_function("spark_sum", TYPE_DECIMAL128, TYPE_DECIMAL128, true,
+                                                      TFunctionBinaryType::BUILTIN, 3);
+            ASSERT_NE(nullptr, func);
+            std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+                    {type_of(TYPE_DECIMAL128, 38, 0), type_of(TYPE_TINYINT)}, type_of(TYPE_DECIMAL128, 38, 0)));
+            auto input = decimal_column(38, 0, {max38, 1});
+            ColumnPtr mode_col = aggregate_mode_column(mode, 2);
+            const Column* columns[2] = {input.get(), mode_col.get()};
+            auto result = merge_after_empty_partial(
+                    func, ctx.get(),
+                    [&](AggDataPtr state) { func->update_batch_single_state(ctx.get(), 2, columns, state); },
+                    NullableColumn::create(RunTimeColumnType<TYPE_DECIMAL128>::create(38, 0), NullColumn::create()));
+            expect_error(result, "NUMERIC_VALUE_OUT_OF_RANGE");
+        }
+        // decimal avg
+        if (mode == SparkEvalMode::ANSI) {
+            const auto* func = get_aggregate_function("spark_avg", TYPE_DECIMAL128, TYPE_DECIMAL128, true,
+                                                      TFunctionBinaryType::BUILTIN, 3);
+            ASSERT_NE(nullptr, func);
+            std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+                    {type_of(TYPE_DECIMAL128, 38, 0), type_of(TYPE_TINYINT)}, type_of(TYPE_DECIMAL128, 38, 4)));
+            auto input = decimal_column(38, 0, {max38, max38});
+            ColumnPtr mode_col = aggregate_mode_column(mode, 2);
+            const Column* columns[2] = {input.get(), mode_col.get()};
+            auto result = merge_after_empty_partial(
+                    func, ctx.get(),
+                    [&](AggDataPtr state) { func->update_batch_single_state(ctx.get(), 2, columns, state); },
+                    NullableColumn::create(RunTimeColumnType<TYPE_DECIMAL128>::create(38, 4), NullColumn::create()));
+            expect_error(result, "NUMERIC_VALUE_OUT_OF_RANGE");
+        }
+    }
+}
+
+// F-10. The window path reads the frame through get_values(), not finalize_to_column(): an ANSI overflow of the
+// frame has to raise there as well.
+//
+// Red before the fix: get_values() wrote the wrapped sum (integer) / 0 (DECIMAL sum and avg) and latched no
+// error, so `sum(x) over (...)` returned a wrong value in ANSI mode instead of failing like Spark.
+TEST(SparkAnsiAggregateTest, windowFrameOverflowRaisesInAnsi) {
+    const int128_t max38 = spark_decimal_pow10(38) - 1;
+    // integer sum: ANSI raises, LEGACY wraps, TRY is NULL
+    {
+        const auto* func = get_aggregate_function("spark_sum", TYPE_BIGINT, TYPE_BIGINT, true,
+                                                  TFunctionBinaryType::BUILTIN, 3);
+        ASSERT_NE(nullptr, func);
+        auto input = column_of<TYPE_BIGINT>({kInt64Max, 1});
+        for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+            std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+                    {type_of(TYPE_BIGINT), type_of(TYPE_TINYINT)}, type_of(TYPE_BIGINT)));
+            ColumnPtr mode_col = aggregate_mode_column(mode, 2);
+            const Column* columns[2] = {input.get(), mode_col.get()};
+            auto result = run_window_frame(func, ctx.get(), columns, 2, Int64Column::create());
+            if (mode == SparkEvalMode::ANSI) {
+                expect_error(result, "ARITHMETIC_OVERFLOW");
+            } else if (mode == SparkEvalMode::LEGACY) {
+                expect_row<int64_t>(result, 0, kInt64Min);
+                expect_row<int64_t>(result, 1, kInt64Min);
+            } else {
+                expect_row<int64_t>(result, 0, std::nullopt);
+                expect_row<int64_t>(result, 1, std::nullopt);
+            }
+        }
+        // a frame that fits does not raise in ANSI mode
+        std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+                {type_of(TYPE_BIGINT), type_of(TYPE_TINYINT)}, type_of(TYPE_BIGINT)));
+        auto small = column_of<TYPE_BIGINT>({1, 2});
+        ColumnPtr mode_col = aggregate_mode_column(SparkEvalMode::ANSI, 2);
+        const Column* columns[2] = {small.get(), mode_col.get()};
+        auto result = run_window_frame(func, ctx.get(), columns, 2, Int64Column::create());
+        expect_row<int64_t>(result, 0, 3);
+        expect_row<int64_t>(result, 1, 3);
+    }
+    // decimal sum
+    {
+        const auto* func = get_aggregate_function("spark_sum", TYPE_DECIMAL128, TYPE_DECIMAL128, true,
+                                                  TFunctionBinaryType::BUILTIN, 3);
+        ASSERT_NE(nullptr, func);
+        auto input = decimal_column(38, 0, {max38, 1});
+        for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI}) {
+            std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+                    {type_of(TYPE_DECIMAL128, 38, 0), type_of(TYPE_TINYINT)}, type_of(TYPE_DECIMAL128, 38, 0)));
+            ColumnPtr mode_col = aggregate_mode_column(mode, 2);
+            const Column* columns[2] = {input.get(), mode_col.get()};
+            auto result = run_window_frame(func, ctx.get(), columns, 2,
+                                           RunTimeColumnType<TYPE_DECIMAL128>::create(38, 0));
+            if (mode == SparkEvalMode::ANSI) {
+                expect_error(result, "NUMERIC_VALUE_OUT_OF_RANGE");
+            } else {
+                expect_row<int128_t>(result, 0, std::nullopt);
+            }
+        }
+    }
+    // decimal avg
+    {
+        const auto* func = get_aggregate_function("spark_avg", TYPE_DECIMAL128, TYPE_DECIMAL128, true,
+                                                  TFunctionBinaryType::BUILTIN, 3);
+        ASSERT_NE(nullptr, func);
+        auto input = decimal_column(38, 0, {max38, max38});
+        for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI}) {
+            std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+                    {type_of(TYPE_DECIMAL128, 38, 0), type_of(TYPE_TINYINT)}, type_of(TYPE_DECIMAL128, 38, 4)));
+            ColumnPtr mode_col = aggregate_mode_column(mode, 2);
+            const Column* columns[2] = {input.get(), mode_col.get()};
+            auto result = run_window_frame(func, ctx.get(), columns, 2,
+                                           RunTimeColumnType<TYPE_DECIMAL128>::create(38, 4));
+            if (mode == SparkEvalMode::ANSI) {
+                expect_error(result, "NUMERIC_VALUE_OUT_OF_RANGE");
+            } else {
+                expect_row<int128_t>(result, 0, std::nullopt);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Review round 1 of batch 3 (R1): DECIMAL + - * / at Spark's adjusted result type
+// ---------------------------------------------------------------------------------------------------------
+
+namespace {
+
+int128_t int128_of(const std::string& digits) {
+    int128_t value = 0;
+    size_t pos = 0;
+    const bool negative = !digits.empty() && digits[0] == '-';
+    if (negative) {
+        ++pos;
+    }
+    for (; pos < digits.size(); ++pos) {
+        value = value * 10 + (digits[pos] - '0');
+    }
+    return negative ? -value : value;
+}
+
+CallResult call_decimal_arithmetic(SparkFn fn, int left_precision, int left_scale,
+                                   const std::vector<std::optional<int128_t>>& left, int right_precision,
+                                   int right_scale, const std::vector<std::optional<int128_t>>& right,
+                                   const FunctionContext::TypeDesc& return_type, SparkEvalMode mode) {
+    return call(fn,
+                {type_of(TYPE_DECIMAL128, left_precision, left_scale),
+                 type_of(TYPE_DECIMAL128, right_precision, right_scale), type_of(TYPE_TINYINT)},
+                return_type,
+                {decimal_column(left_precision, left_scale, left), decimal_column(right_precision, right_scale, right),
+                 mode_column(mode, left.size())});
+}
+
+} // namespace
+
+// Every expected value was measured on Spark 3.5.2 and 4.2.0 (spark-sql, both ANSI settings give the same
+// value where no error is involved):
+//   cast(10 as decimal(38,10)) / cast(3 as decimal(38,10))      decimal(38,6)   3.333333
+//   cast(2 as decimal(38,10))  / cast(3 as decimal(38,10))                      0.666667
+//   cast(-2 as decimal(38,10)) / cast(3 as decimal(38,10))                     -0.666667
+//   cast(1 as decimal(38,18))  / cast(7 as decimal(38,18))      decimal(38,6)   0.142857
+//   cast(1 as decimal(10,2))   / cast(3 as decimal(10,2))       decimal(23,13)  0.3333333333333
+//   cast(1 as decimal(38,10))  / cast(0 as decimal(38,10))      NULL with ansi=false, [DIVIDE_BY_ZERO] with ansi=true
+//   cast('12345678901234567890123456789012' as decimal(38,6)) / cast('0.000001' as decimal(38,6))
+//                                           NULL with ansi=false, [NUMERIC_VALUE_OUT_OF_RANGE] with ansi=true
+// Before this fix the FE typed the first row decimal(38,38) and wrapped the native division (12 fractional
+// digits) in spark_decimal_div_check: 3.333333333333 does not fit decimal(38,38), so LEGACY returned NULL and
+// ANSI raised; decimal(10,2) / decimal(10,2) came back as 0.3333333300000. spark_decimal_divide did not exist.
+TEST(SparkAnsiArithmeticTest, decimalDivideUsesTheSparkResultScale) {
+    const int128_t scale10 = get_scale_factor<int128_t>(10);
+    const int128_t scale18 = get_scale_factor<int128_t>(18);
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+        auto wide = call_decimal_arithmetic(SparkMathFunctions::decimal_divide, 38, 10,
+                                            {10 * scale10, 2 * scale10, -2 * scale10, std::nullopt, 10 * scale10},
+                                            38, 10, {3 * scale10, 3 * scale10, 3 * scale10, 3 * scale10, std::nullopt},
+                                            type_of(TYPE_DECIMAL128, 38, 6), mode);
+        expect_row<int128_t>(wide, 0, 3333333);
+        expect_row<int128_t>(wide, 1, 666667);
+        expect_row<int128_t>(wide, 2, -666667);
+        expect_row<int128_t>(wide, 3, std::nullopt);
+        expect_row<int128_t>(wide, 4, std::nullopt);
+
+        auto seventh = call_decimal_arithmetic(SparkMathFunctions::decimal_divide, 38, 18, {scale18}, 38, 18,
+                                               {7 * scale18}, type_of(TYPE_DECIMAL128, 38, 6), mode);
+        expect_row<int128_t>(seventh, 0, 142857);
+
+        auto narrow = call_decimal_arithmetic(SparkMathFunctions::decimal_divide, 10, 2, {100}, 10, 2, {300},
+                                              type_of(TYPE_DECIMAL128, 23, 13), mode);
+        expect_row<int128_t>(narrow, 0, int128_of("3333333333333"));
+    }
+
+    // 1.00 / 3 with decimal(4,2) / decimal(2,0) is a decimal(8,6): the FE pins the DECIMAL32 family and the
+    // column has to be built in it (the type rule is Spark's source, the value 0.333333 follows from it).
+    auto decimal32 = call_decimal_arithmetic(SparkMathFunctions::decimal_divide, 4, 2, {100, -100}, 2, 0, {3, 3},
+                                             type_of(TYPE_DECIMAL32, 8, 6), SparkEvalMode::ANSI);
+    ASSERT_TRUE(decimal32.status.ok()) << decimal32.status.message();
+    EXPECT_EQ(sizeof(int32_t), decimal32.column->type_size());
+    expect_row<int32_t>(decimal32, 0, 333333);
+    expect_row<int32_t>(decimal32, 1, -333333);
+
+    // A zero divisor and an out of range quotient: NULL in LEGACY and TRY, the Spark error class in ANSI. The
+    // out of range dividend (1.2e43 at the result scale) does not fit 128 bits, so it takes the 256 bit path.
+    const int128_t huge = int128_of("12345678901234567890123456789012") * get_scale_factor<int128_t>(6);
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::TRY}) {
+        auto zero = call_decimal_arithmetic(SparkMathFunctions::decimal_divide, 38, 10, {scale10, 6 * scale10}, 38,
+                                            10, {0, 3 * scale10}, type_of(TYPE_DECIMAL128, 38, 6), mode);
+        expect_row<int128_t>(zero, 0, std::nullopt);
+        expect_row<int128_t>(zero, 1, 2000000);
+        auto overflow = call_decimal_arithmetic(SparkMathFunctions::decimal_divide, 38, 6, {huge}, 38, 6, {1},
+                                                type_of(TYPE_DECIMAL128, 38, 6), mode);
+        expect_row<int128_t>(overflow, 0, std::nullopt);
+    }
+    auto zero_ansi = call_decimal_arithmetic(SparkMathFunctions::decimal_divide, 38, 10, {scale10}, 38, 10, {0},
+                                             type_of(TYPE_DECIMAL128, 38, 6), SparkEvalMode::ANSI);
+    expect_error(zero_ansi, "DIVIDE_BY_ZERO");
+    auto overflow_ansi = call_decimal_arithmetic(SparkMathFunctions::decimal_divide, 38, 6, {huge}, 38, 6, {1},
+                                                 type_of(TYPE_DECIMAL128, 38, 6), SparkEvalMode::ANSI);
+    expect_error(overflow_ansi, "NUMERIC_VALUE_OUT_OF_RANGE");
+    // A NULL divisor next to a zero is not a division by zero.
+    auto null_divisor = call_decimal_arithmetic(SparkMathFunctions::decimal_divide, 38, 10, {scale10}, 38, 10,
+                                                {std::nullopt}, type_of(TYPE_DECIMAL128, 38, 6), SparkEvalMode::ANSI);
+    expect_row<int128_t>(null_divisor, 0, std::nullopt);
+}
+
+// Measured on Spark 3.5.2 and 4.2.0 (spark-sql):
+//   cast('100000000000000000000' as decimal(38,10)) * cast(1 as decimal(38,10))   decimal(38,6)
+//                                                                         100000000000000000000.000000
+//   cast('1.0000005' as decimal(38,10)) * cast(1 as decimal(38,10))               1.000001
+//   cast('-1.0000005' as decimal(38,10)) * cast(1 as decimal(38,10))             -1.000001
+//   cast('1.0000004' as decimal(38,10)) * cast(1 as decimal(38,10))               1.000000
+//   cast('123456789012345678.123456789012345678' as decimal(38,18)) * cast('1.5' as decimal(38,18))
+//                                                                         185185183518518517.185185
+//   cast('100000000000000000000' as decimal(38,2)) + cast(1 as decimal(38,20))    decimal(38,6)
+//                                                                         100000000000000000001.000000
+//   cast('100000000000000000000' as decimal(38,2)) - cast('0.0000005' as decimal(38,20))
+//                                                                         100000000000000000000.000000
+//   cast('99999999999999999999999999999999' as decimal(38,6)) * cast(10000000 as decimal(38,6))
+//                                           NULL with ansi=false, [NUMERIC_VALUE_OUT_OF_RANGE] with ansi=true
+// Before this fix these ran the native operator at the unadjusted scale (20) in 128 bits: 1e20 at scale 20 is
+// 1e40, the native result was NULL, and spark_decimal_check turned that into NULL (LEGACY) or an error (ANSI).
+// spark_decimal_add/subtract/multiply did not exist.
+TEST(SparkAnsiArithmeticTest, decimalAddSubtractMultiplyKeepTheIntegerDigitsAbove38) {
+    const int128_t scale2 = get_scale_factor<int128_t>(2);
+    const int128_t scale10 = get_scale_factor<int128_t>(10);
+    const int128_t scale18 = get_scale_factor<int128_t>(18);
+    const int128_t scale20 = get_scale_factor<int128_t>(20);
+    const int128_t ten_pow_20 = get_scale_factor<int128_t>(20);
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+        auto product = call_decimal_arithmetic(
+                SparkMathFunctions::decimal_multiply, 38, 10,
+                {ten_pow_20 * scale10, int128_of("10000005000"), int128_of("-10000005000"),
+                 int128_of("10000004000"), std::nullopt},
+                38, 10, {scale10, scale10, scale10, scale10, scale10}, type_of(TYPE_DECIMAL128, 38, 6), mode);
+        expect_row<int128_t>(product, 0, ten_pow_20 * 1000000);
+        expect_row<int128_t>(product, 1, 1000001);
+        expect_row<int128_t>(product, 2, -1000001);
+        expect_row<int128_t>(product, 3, 1000000);
+        expect_row<int128_t>(product, 4, std::nullopt);
+
+        auto wide_product = call_decimal_arithmetic(SparkMathFunctions::decimal_multiply, 38, 18,
+                                                    {int128_of("123456789012345678123456789012345678")}, 38, 18,
+                                                    {15 * (scale18 / 10)}, type_of(TYPE_DECIMAL128, 38, 6), mode);
+        expect_row<int128_t>(wide_product, 0, int128_of("185185183518518517185185"));
+
+        auto sum = call_decimal_arithmetic(SparkMathFunctions::decimal_add, 38, 2, {ten_pow_20 * scale2}, 38, 20,
+                                           {scale20}, type_of(TYPE_DECIMAL128, 38, 6), mode);
+        expect_row<int128_t>(sum, 0, (ten_pow_20 + 1) * 1000000);
+
+        // 99999999999999999999.9999995 rounds HALF_UP to 100000000000000000000.000000
+        auto difference = call_decimal_arithmetic(SparkMathFunctions::decimal_subtract, 38, 2, {ten_pow_20 * scale2},
+                                                  38, 20, {scale20 / 2000000}, type_of(TYPE_DECIMAL128, 38, 6), mode);
+        expect_row<int128_t>(difference, 0, ten_pow_20 * 1000000);
+    }
+
+    const int128_t left = (get_scale_factor<int128_t>(32) - 1) * 1000000;
+    const int128_t right = get_scale_factor<int128_t>(13);
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::TRY}) {
+        auto overflow = call_decimal_arithmetic(SparkMathFunctions::decimal_multiply, 38, 6, {left, 2000000}, 38, 6,
+                                                {right, 3000000}, type_of(TYPE_DECIMAL128, 38, 6), mode);
+        expect_row<int128_t>(overflow, 0, std::nullopt);
+        expect_row<int128_t>(overflow, 1, 6000000);
+    }
+    auto overflow_ansi = call_decimal_arithmetic(SparkMathFunctions::decimal_multiply, 38, 6, {left}, 38, 6, {right},
+                                                 type_of(TYPE_DECIMAL128, 38, 6), SparkEvalMode::ANSI);
+    expect_error(overflow_ansi, "NUMERIC_VALUE_OUT_OF_RANGE");
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Review round 1 of batch 3 (R4, R5, R10, R11, R12): the string conversions follow Spark's own grammars
+// ---------------------------------------------------------------------------------------------------------
+
+namespace {
+
+CallResult call_string_cast(SparkFn fn, LogicalType target, const std::vector<std::optional<std::string>>& values,
+                            SparkEvalMode mode) {
+    return call(fn, {type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT)}, type_of(target),
+                {binary_column(values), mode_column(mode, values.size())});
+}
+
+} // namespace
+
+// R5. Measured on Spark 3.5.2 and 4.2.0 (spark-sql, cast(... as date)): '2020', '2020-01', '2020-1',
+// '2020-1-2', ' 2020-01-02 ', '2020-01-02T', '2020-01-02 xyz', '+2020-01-02' and '0000-01-01' are dates;
+// '20200101', '2020-01-02x', '20-01-01', '2020-02-30' and '2020-01-' are NULL with ansi=false and
+// [CAST_INVALID_INPUT] with ansi=true.
+// Before the fix the function used the StarRocks date parser: '2020' and '2020-01' were NULL (an error in
+// ANSI mode, the false alarm of R5) and '20200101' was 2020-01-01, so rows 0, 1, 2 and 9 of the first block
+// fail, and the ANSI call on '20200101' succeeds.
+TEST(SparkAnsiStringCastTest, stringToDateFollowsSparkStringToDate) {
+    const std::vector<std::optional<std::string>> values = {
+            "2020",        "2020-01",        "2020-1",      "2020-1-2",   " 2020-01-02 ", "2020-01-02T",
+            "2020-01-02 xyz", "+2020-01-02", "0000-01-01", "20200101",   "2020-01-02x",  "20-01-01",
+            "2020-02-30",  "2020-01-",       "",            "12345678-01-01"};
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::TRY}) {
+        auto result = call_string_cast(SparkStringFunctions::string_to_date, TYPE_DATE, values, mode);
+        expect_date_row(result, 0, DateValue::create(2020, 1, 1));
+        expect_date_row(result, 1, DateValue::create(2020, 1, 1));
+        expect_date_row(result, 2, DateValue::create(2020, 1, 1));
+        expect_date_row(result, 3, DateValue::create(2020, 1, 2));
+        expect_date_row(result, 4, DateValue::create(2020, 1, 2));
+        expect_date_row(result, 5, DateValue::create(2020, 1, 2));
+        expect_date_row(result, 6, DateValue::create(2020, 1, 2));
+        expect_date_row(result, 7, DateValue::create(2020, 1, 2));
+        expect_date_row(result, 8, DateValue::create(0, 1, 1));
+        for (size_t row = 9; row < values.size(); ++row) {
+            expect_date_row(result, row, std::nullopt);
+        }
+    }
+    // ANSI: the valid forms do not raise, the invalid ones do.
+    auto valid = call_string_cast(SparkStringFunctions::string_to_date, TYPE_DATE,
+                                  {"2020", "2020-01", "2020-01-02 xyz"}, SparkEvalMode::ANSI);
+    expect_date_row(valid, 0, DateValue::create(2020, 1, 1));
+    expect_date_row(valid, 1, DateValue::create(2020, 1, 1));
+    expect_date_row(valid, 2, DateValue::create(2020, 1, 2));
+    for (const char* invalid : {"20200101", "2020-01-02x", "2020-02-30", "2020-01-"}) {
+        auto result = call_string_cast(SparkStringFunctions::string_to_date, TYPE_DATE, {std::string(invalid)},
+                                       SparkEvalMode::ANSI);
+        expect_error(result, "CAST_INVALID_INPUT");
+    }
+}
+
+// R5. Measured on Spark 3.5.2 and 4.2.0 with the session time zone UTC (the test context has no runtime state,
+// so the function uses UTC as well), cast(... as timestamp):
+//   '2020'                          2020-01-01 00:00:00      '2020-01'                 2020-01-01 00:00:00
+//   '2020-01-02'                    2020-01-02 00:00:00      '2020-01-02 03'           2020-01-02 03:00:00
+//   '2020-01-02 3:4'                2020-01-02 03:04:00      '2020-1-2 3:4:5'          2020-01-02 03:04:05
+//   '2020-01-02T03:04:05.1234567'   2020-01-02 03:04:05.123456 (the fraction is cut, not rounded)
+//   '2020-01-02 03:04:05.12'        2020-01-02 03:04:05.12   '2020-01-02 03:04:05.'    2020-01-02 03:04:05
+//   '+2020-01-02 03:04:05'          2020-01-02 03:04:05      '0000-01-01'              0000-01-01 00:00:00
+//   '2020-01-01T10:00:00+08:00', '... 10:00:00+8', '... 10:00:00 Asia/Shanghai', '... 10:00:00 GMT+8'
+//                                   2020-01-01 02:00:00
+//   '2020-01-01 10:00:00Z', '2020-01-01 10:00:00 UTC'        2020-01-01 10:00:00
+//   '2020-01-01 10:00:00.5-0130'    2020-01-01 11:30:00.5    '2020-01-01 10:00:00 +1:30' 2020-01-01 08:30:00
+//   '2020-01-01 10:00:00 CST'       2020-01-01 16:00:00 (java.time reads CST as America/Chicago)
+//   NULL with ansi=false, [CAST_INVALID_INPUT] with ansi=true: '2020-01-02T', '20200102',
+//   '2020-01-01 10:00:00 XYZ', '2020-01-01 10:00+01:00', '2020-01-02 24:00:00', '2020-01-02 03:60:00',
+//   '2020-01-02 03:04:', '2020-01-02  03:04:05' (two spaces)
+// Before the fix the function used the StarRocks datetime parser: '2020' and '2020-01' were NULL (an error in
+// ANSI mode), '20200102' was a timestamp and a zone offset was dropped ('...T10:00:00+08:00' stayed 10:00).
+TEST(SparkAnsiStringCastTest, stringToTimestampFollowsSparkStringToTimestamp) {
+    const std::vector<std::optional<std::string>> values = {
+            "2020",
+            "2020-01",
+            "2020-01-02",
+            "2020-01-02 03",
+            "2020-01-02 3:4",
+            "2020-1-2 3:4:5",
+            "2020-01-02T03:04:05.1234567",
+            "2020-01-02 03:04:05.12",
+            "2020-01-02 03:04:05.",
+            "+2020-01-02 03:04:05",
+            "0000-01-01",
+            "2020-01-01T10:00:00+08:00",
+            "2020-01-01 10:00:00+8",
+            "2020-01-01 10:00:00 Asia/Shanghai",
+            "2020-01-01 10:00:00 GMT+8",
+            "2020-01-01 10:00:00Z",
+            "2020-01-01 10:00:00 UTC",
+            "2020-01-01 10:00:00.5-0130",
+            "2020-01-01 10:00:00 +1:30",
+            "2020-01-01 10:00:00 CST",
+            "2020-01-02T",
+            "20200102",
+            "2020-01-01 10:00:00 XYZ",
+            "2020-01-01 10:00+01:00",
+            "2020-01-02 24:00:00",
+            "2020-01-02 03:60:00",
+            "2020-01-02 03:04:",
+            "2020-01-02  03:04:05",
+    };
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::TRY}) {
+        auto result = call_string_cast(SparkStringFunctions::string_to_timestamp, TYPE_DATETIME, values, mode);
+        expect_timestamp_row(result, 0, TimestampValue::create(2020, 1, 1, 0, 0, 0));
+        expect_timestamp_row(result, 1, TimestampValue::create(2020, 1, 1, 0, 0, 0));
+        expect_timestamp_row(result, 2, TimestampValue::create(2020, 1, 2, 0, 0, 0));
+        expect_timestamp_row(result, 3, TimestampValue::create(2020, 1, 2, 3, 0, 0));
+        expect_timestamp_row(result, 4, TimestampValue::create(2020, 1, 2, 3, 4, 0));
+        expect_timestamp_row(result, 5, TimestampValue::create(2020, 1, 2, 3, 4, 5));
+        expect_timestamp_row(result, 6, TimestampValue::create(2020, 1, 2, 3, 4, 5, 123456));
+        expect_timestamp_row(result, 7, TimestampValue::create(2020, 1, 2, 3, 4, 5, 120000));
+        expect_timestamp_row(result, 8, TimestampValue::create(2020, 1, 2, 3, 4, 5));
+        expect_timestamp_row(result, 9, TimestampValue::create(2020, 1, 2, 3, 4, 5));
+        expect_timestamp_row(result, 10, TimestampValue::create(0, 1, 1, 0, 0, 0));
+        for (size_t row = 11; row <= 14; ++row) {
+            expect_timestamp_row(result, row, TimestampValue::create(2020, 1, 1, 2, 0, 0));
+        }
+        expect_timestamp_row(result, 15, TimestampValue::create(2020, 1, 1, 10, 0, 0));
+        expect_timestamp_row(result, 16, TimestampValue::create(2020, 1, 1, 10, 0, 0));
+        expect_timestamp_row(result, 17, TimestampValue::create(2020, 1, 1, 11, 30, 0, 500000));
+        expect_timestamp_row(result, 18, TimestampValue::create(2020, 1, 1, 8, 30, 0));
+        expect_timestamp_row(result, 19, TimestampValue::create(2020, 1, 1, 16, 0, 0));
+        for (size_t row = 20; row < values.size(); ++row) {
+            expect_timestamp_row(result, row, std::nullopt);
+        }
+    }
+    auto valid = call_string_cast(SparkStringFunctions::string_to_timestamp, TYPE_DATETIME, {"2020", "2020-01"},
+                                  SparkEvalMode::ANSI);
+    expect_timestamp_row(valid, 0, TimestampValue::create(2020, 1, 1, 0, 0, 0));
+    expect_timestamp_row(valid, 1, TimestampValue::create(2020, 1, 1, 0, 0, 0));
+    for (const char* invalid : {"2020-01-02T", "20200102", "2020-01-01 10:00:00 XYZ", "2020-01-02 24:00:00"}) {
+        auto result = call_string_cast(SparkStringFunctions::string_to_timestamp, TYPE_DATETIME,
+                                       {std::string(invalid)}, SparkEvalMode::ANSI);
+        expect_error(result, "CAST_INVALID_INPUT");
+    }
+    // A time without a date is the current date in the zone (LocalDate.now): only the shape is checked.
+    auto just_time = call_string_cast(SparkStringFunctions::string_to_timestamp, TYPE_DATETIME,
+                                      {"12:34:56", "T12:34"}, SparkEvalMode::ANSI);
+    ASSERT_TRUE(just_time.status.ok()) << just_time.status.message();
+    EXPECT_FALSE(just_time.column->is_null(0));
+    EXPECT_FALSE(just_time.column->is_null(1));
+}
+
+// R10. Measured on Spark 3.5.2 and 4.2.0, cast(... as double): 'inff', 'nand', '-nan', '0x10', 'Infinityf',
+// '1e' and '1_0' are NULL with ansi=false ('inff' raises [CAST_INVALID_INPUT] with ansi=true); '0x1p4' is 16.0,
+// '0x1.8p1f' is 3.0, '1.5f' and '1.5D' are 1.5, '.5' is 0.5, '5.' is 5.0, 'NaN' and '-NaN' are NaN, '+Infinity',
+// 'infinity' and '+inf' are Infinity, '-INF' is -Infinity.
+// Before the fix strtod read the text first: 'inff' was Infinity, 'nand' and '-nan' were NaN and '0x10' was
+// 16.0, in ANSI mode as well, so rows 0 to 3 of the first block fail and the ANSI calls succeed.
+TEST(SparkAnsiStringCastTest, stringToDoubleFollowsTheJavaGrammar) {
+    const std::vector<std::optional<std::string>> values = {
+            "inff",  "nand", "-nan", "0x10",      "Infinityf", "1e",       "1_0",  "0x1p4", "0x1.8p1f",
+            "1.5f",  "1.5D", ".5",   "5.",        "NaN",       "-NaN",     "+Infinity", "infinity",
+            "+inf",  "-INF", " 1.5 ", "-0x1p-1", "1e400",     "-1e400"};
+    const double inf = std::numeric_limits<double>::infinity();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const std::vector<std::optional<double>> expected = {
+            std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, 16.0, 3.0,
+            1.5,          1.5,          0.5,          5.0,          nan,          nan,          inf,          inf,
+            inf,          -inf,         1.5,          -0.5,         inf,          -inf};
+    ASSERT_EQ(values.size(), expected.size());
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::TRY}) {
+        auto result = call_string_cast(SparkStringFunctions::string_to_double, TYPE_DOUBLE, values, mode);
+        for (size_t row = 0; row < values.size(); ++row) {
+            expect_double_row(result, row, expected[row]);
+        }
+    }
+    for (const char* invalid : {"inff", "nand", "-nan", "0x10", "Infinityf"}) {
+        auto result = call_string_cast(SparkStringFunctions::string_to_double, TYPE_DOUBLE, {std::string(invalid)},
+                                       SparkEvalMode::ANSI);
+        expect_error(result, "CAST_INVALID_INPUT");
+    }
+}
+
+// R11. Measured on Spark 3.5.2 and 4.2.0, cast(... as float): '1e40' is Infinity, '-1e40' is -Infinity,
+// '1e-50' is 0.0, '16777217' is 1.6777216E7, '1.00000017881393432617187499' is 1.0000001 and
+// '1.00000017881393432617187500' is 1.0000002 (Float.parseFloat rounds the text once, ties to even), and
+// '3.4028235677973366e38' is 3.4028235E38.
+// Before the fix the text was parsed as a double and narrowed with static_cast<float>: undefined behaviour for
+// '1e40' (UBSan float-cast-overflow), and a second rounding for the last value, whose nearest double is exactly
+// half way between FLT_MAX and 2^128 and narrows to Infinity, so the last row fails.
+TEST(SparkAnsiStringCastTest, stringToFloatRoundsTheTextOnce) {
+    const std::vector<std::optional<std::string>> values = {
+            "1e40",     "-1e40",                        "1e-50",                        "16777217",
+            "1.5f",     "1.00000017881393432617187499", "1.00000017881393432617187500", "3.4028235677973366e38",
+            "0x1p-149", "nan",                          "abc"};
+    auto result = call_string_cast(SparkStringFunctions::string_to_float, TYPE_FLOAT, values, SparkEvalMode::LEGACY);
+    ASSERT_TRUE(result.status.ok()) << result.status.message();
+    const auto value_at = [&](size_t row) { return result.column->get(row).get<float>(); };
+    EXPECT_EQ(std::numeric_limits<float>::infinity(), value_at(0));
+    EXPECT_EQ(-std::numeric_limits<float>::infinity(), value_at(1));
+    EXPECT_EQ(0.0F, value_at(2));
+    EXPECT_EQ(16777216.0F, value_at(3));
+    EXPECT_EQ(1.5F, value_at(4));
+    EXPECT_EQ(1.0F + std::numeric_limits<float>::epsilon(), value_at(5));
+    EXPECT_EQ(1.0F + 2 * std::numeric_limits<float>::epsilon(), value_at(6));
+    EXPECT_EQ(std::numeric_limits<float>::max(), value_at(7));
+    EXPECT_EQ(std::numeric_limits<float>::denorm_min(), value_at(8));
+    EXPECT_TRUE(std::isnan(value_at(9)));
+    EXPECT_TRUE(result.column->is_null(10));
+}
+
+// R4. Measured on Spark 3.5.2 and 4.2.0 (parse_url is java.net.URI):
+//   'http://a.com/路径?q=中'      QUERY q=中, PATH /路径           'http://a.com/é'        PATH /é
+//   'http://a.com/p?q=%41'        QUERY q=%41                      'http://a.com/p?q=[1]'  QUERY q=[1]
+//   'http://中文.com/p', 'http://a_b.com/p', 'http://a.com:80x/p'  HOST NULL (a valid URL without a host)
+//   'http://a_b.com/p'            AUTHORITY a_b.com                'http://a.com:/p'       HOST a.com
+//   'http://u:p@a.com:80/p'       USERINFO u:p                     'http://[::1]:80/p'     HOST [::1]
+//   'mailto:a@b.com'              PROTOCOL mailto; PATH, FILE, HOST and QUERY NULL
+//   'mailto:a@b.com#f'            REF f                            'a/b:c'                 PATH a/b:c
+//   invalid (NULL with ansi=false, [INVALID_URL] with ansi=true): 'http://a.com/?q=a|b', 'http://a.com/p?q=%zz',
+//   'http://a.com/p?q=%', 'http://a.com/a b', 'http://a.com/p#f#g', 'http://a.com/p"q', 'http://a.com/p{q}',
+//   'http://a.com/p\q', 'http://a.com/p^q', 'http://a.com/p`q', 'http://a.com/p<q>', 'http://a.com/p[q]',
+//   'http://a.com/' + U+00A0, U+2028, U+0080 or U+007F, 'http://[::1/p', 'http://', 'http:', ':abc',
+//   '1http://a.com', 'ht|tp://a.com', 'http://a|b.com/', 'http://us er@a.com/'
+// Before the fix every byte above 0x7E made the URL invalid, so the first two rows were NULL (a LEGACY
+// regression: the native parse_url returned them) and raised INVALID_URL in ANSI mode; '|' and the other
+// characters java.net.URI rejects were accepted, and 'mailto:a@b.com' had the PATH a@b.com.
+TEST(SparkAnsiStringTest, parseUrlFollowsJavaNetUri) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_VARCHAR), type_of(TYPE_VARCHAR),
+                                                                  type_of(TYPE_TINYINT)};
+    struct Case {
+        std::string url;
+        std::string part;
+        std::optional<std::string> expected;
+    };
+    const std::vector<Case> valid = {
+            {"http://a.com/路径?q=中", "QUERY", "q=中"},
+            {"http://a.com/路径?q=中", "PATH", "/路径"},
+            {"http://a.com/é", "PATH", "/é"},
+            {"http://a.com/p?q=%41", "QUERY", "q=%41"},
+            {"http://a.com/p?q=[1]", "QUERY", "q=[1]"},
+            {"http://中文.com/p", "HOST", std::nullopt},
+            {"http://中文.com/p", "PATH", "/p"},
+            {"http://a_b.com/p", "HOST", std::nullopt},
+            {"http://a_b.com/p", "AUTHORITY", "a_b.com"},
+            {"http://a.com:80x/p", "HOST", std::nullopt},
+            {"http://a.com:/p", "HOST", "a.com"},
+            {"http://a.com:/p", "AUTHORITY", "a.com:"},
+            {"http://u:p@a.com:80/p", "USERINFO", "u:p"},
+            {"http://u:p@a.com:80/p", "HOST", "a.com"},
+            {"http://[::1]:80/p", "HOST", "[::1]"},
+            {"//a.com/p", "HOST", "a.com"},
+            {"http:///p", "HOST", std::nullopt},
+            {"mailto:a@b.com", "PROTOCOL", "mailto"},
+            {"mailto:a@b.com", "PATH", std::nullopt},
+            {"mailto:a@b.com", "FILE", std::nullopt},
+            {"mailto:a@b.com", "HOST", std::nullopt},
+            {"mailto:a@b.com?x=1", "QUERY", std::nullopt},
+            {"mailto:a@b.com#f", "REF", "f"},
+            {"a/b:c", "PATH", "a/b:c"},
+            {"http://a.com/%E4%B8%AD", "PATH", "/%E4%B8%AD"},
+    };
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+        for (const Case& item : valid) {
+            auto result = call(SparkStringFunctions::parse_url, arg_types, type_of(TYPE_VARCHAR),
+                               {binary_column({item.url}), binary_column({item.part}), mode_column(mode)});
+            SCOPED_TRACE(item.url + " " + item.part);
+            expect_string_row(result, 0, item.expected);
+        }
+    }
+    const std::vector<std::string> invalid = {
+            "http://a.com/?q=a|b",   "http://a.com/p?q=%zz", "http://a.com/p?q=%",   "http://a.com/%4",
+            "http://a.com/a b",      "http://a.com/p#f#g",   "http://a.com/p\"q",    "http://a.com/p{q}",
+            "http://a.com/p\\q",     "http://a.com/p^q",     "http://a.com/p`q",     "http://a.com/p<q>",
+            "http://a.com/p[q]",     "http://a.com/\xC2\xA0", "http://a.com/\xE2\x80\xA8", "http://a.com/\xC2\x80",
+            "http://a.com/\x7F",     "http://[::1/p",        "http://",              "http:",
+            ":abc",                  "1http://a.com",        "ht|tp://a.com",        "http://a|b.com/",
+            "http://us er@a.com/",   "http://a.com/p?q=a#b|c"};
+    for (const std::string& url : invalid) {
+        SCOPED_TRACE(url);
+        for (const char* part : {"HOST", "PATH", "QUERY", "PROTOCOL"}) {
+            auto legacy = call(SparkStringFunctions::parse_url, arg_types, type_of(TYPE_VARCHAR),
+                               {binary_column({url}), binary_column({std::string(part)}),
+                                mode_column(SparkEvalMode::LEGACY)});
+            expect_string_row(legacy, 0, std::nullopt);
+        }
+        auto ansi = call(SparkStringFunctions::parse_url, arg_types, type_of(TYPE_VARCHAR),
+                         {binary_column({url}), binary_column({"PATH"}), mode_column(SparkEvalMode::ANSI)});
+        expect_error(ansi, "INVALID_URL");
+        auto try_result = call(SparkStringFunctions::parse_url, arg_types, type_of(TYPE_VARCHAR),
+                               {binary_column({url}), binary_column({"PATH"}), mode_column(SparkEvalMode::TRY)});
+        expect_string_row(try_result, 0, std::nullopt);
+    }
+}
+
+// R12. make_date(0, 1, 1) is a date on Spark 3.5.2 and 4.2.0 (measured; 4.2.0 prints 0000-01-01), and an
+// invalid field is NULL with ansi=false without leaving an error behind.
+// Before the fix the year 0 was rejected (row 0 was NULL), and the LEGACY and TRY calls built the
+// DATETIME_FIELD_OUT_OF_BOUNDS message and latched it on the context although the row is NULL, so
+// EXPECT_FALSE(ctx->has_error()) fails.
+TEST(SparkAnsiDateTest, makeDateAcceptsTheYearZeroAndKeepsTheContextCleanOutsideAnsi) {
+    for (SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::TRY}) {
+        std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+                {type_of(TYPE_INT), type_of(TYPE_INT), type_of(TYPE_INT), type_of(TYPE_TINYINT)}, type_of(TYPE_DATE)));
+        Columns columns = {column_of<TYPE_INT>({0, 2026, 2026, 10000, -1}), column_of<TYPE_INT>({1, 13, 2, 1, 1}),
+                           column_of<TYPE_INT>({1, 1, 30, 1, 1}), mode_column(mode, 5)};
+        Columns constants(columns.size());
+        constants[3] = columns[3];
+        ctx->set_constant_columns(std::move(constants));
+        auto result = SparkDateFunctions::make_date(ctx.get(), columns);
+        ASSERT_TRUE(result.ok()) << result.status().message();
+        const ColumnPtr column = result.value();
+        ASSERT_FALSE(column->is_null(0));
+        EXPECT_EQ(DateValue::create(0, 1, 1), column->get(0).get<DateValue>());
+        for (size_t row = 1; row < 5; ++row) {
+            EXPECT_TRUE(column->is_null(row)) << "row " << row;
+        }
+        EXPECT_FALSE(ctx->has_error()) << ctx->error_msg();
+    }
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_INT), type_of(TYPE_INT),
+                                                                  type_of(TYPE_INT), type_of(TYPE_TINYINT)};
+    auto ansi = call(SparkDateFunctions::make_date, arg_types, type_of(TYPE_DATE),
+                     {column_of<TYPE_INT>({10000}), column_of<TYPE_INT>({1}), column_of<TYPE_INT>({1}),
+                      mode_column(SparkEvalMode::ANSI)});
+    expect_error(ansi, "DATETIME_FIELD_OUT_OF_BOUNDS");
+}
+
+} // namespace starrocks

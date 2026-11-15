@@ -207,11 +207,14 @@ static int64_t split_part_count(const Slice& haystack, const Slice& delimiter) {
 
 /**
  * Spark dialect variant of split_part.
- * Any NULL argument returns NULL, a part number of 0 returns NULL, and an empty delimiter does not
- * split the string (part 1 and -1 return the whole string, everything else returns an empty string).
- * Spark 3.5.2 raises INVALID_INDEX_OF_ZERO per row for a part number of 0, but expressions here are evaluated
- * over the whole chunk, so an error would also fail the rows whose CASE/IF branch is not selected. The frontend
- * rejects a constant 0 when the statement is analyzed, so only a 0 computed at run time reaches this NULL.
+ * Any NULL argument returns NULL, and an empty delimiter does not split the string (part 1 and -1 return the
+ * whole string, everything else returns an empty string).
+ * A part number of 0 raises INVALID_INDEX_OF_ZERO in every mode, as Spark 3.5.2 and 4.2.0 do for the row
+ * (measured with ansi=false and ansi=true: `split_part('a,b', ',', x)` over x = 1, 0 fails, while
+ * `if(x = 0, 'z', split_part('a,b', ',', x))` returns 'a' and 'z'). The function is listed in
+ * kSparkAlwaysRaisingFunctions, so a CASE/IF/AND/OR branch that does not select the row is re-evaluated on the
+ * selected rows only and the guarded form keeps working. The frontend still rejects a constant 0 when the
+ * statement is analyzed.
  * The non-empty delimiter path uses the same split_index helper as StarRocks' split_part, with a negative part
  * resolved against Spark's left-to-right split.
  * @param: [haystack, delimiter, part_number]
@@ -236,6 +239,8 @@ StatusOr<ColumnPtr> StringFunctions::spark_split_part(FunctionContext* context, 
 
         int32_t part_number = part_number_viewer.value(i);
         if (part_number == 0) {
+            // N37/D1: a runtime part number of 0 is still a NULL. The all-mode rejection needs the LEGACY
+            // protections of R6 (no predicate split, no common-expression extraction), which are phase 5.
             res.append_null();
             continue;
         }

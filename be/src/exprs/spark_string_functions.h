@@ -50,6 +50,19 @@ public:
     // analysis time: 0 = Java 8-17 FloatingDecimal digits (Spark 3.5), 1 = Java 19+ shortest digits.
     static StatusOr<ColumnPtr> double_to_string(FunctionContext* context, const Columns& columns);
     static StatusOr<ColumnPtr> float_to_string(FunctionContext* context, const Columns& columns);
+    // CAST(VARCHAR AS DOUBLE/FLOAT/DECIMAL/DATE/TIMESTAMP/BOOLEAN) in ANSI mode and the try_* variants
+    // (phase 2, batch 3). The last argument is the constant eval_mode: ANSI raises [CAST_INVALID_INPUT],
+    // LEGACY/TRY return the Spark ansi=false value (NULL for a malformed string; a decimal overflow is
+    // returned as NULL by the native cast, so it cannot be told apart from a malformed input here).
+    DEFINE_VECTORIZED_FN(string_to_double);
+    DEFINE_VECTORIZED_FN(string_to_float);
+    DEFINE_VECTORIZED_FN(string_to_decimal);
+    DEFINE_VECTORIZED_FN(string_to_date);
+    DEFINE_VECTORIZED_FN(string_to_timestamp);
+    DEFINE_VECTORIZED_FN(string_to_boolean);
+    // parse_url(url, part, eval_mode): java.net.URI.getXxx semantics; an invalid URL raises [INVALID_URL] in
+    // ANSI mode and returns NULL in LEGACY/TRY. The part name is case sensitive like Spark.
+    DEFINE_VECTORIZED_FN(parse_url);
 };
 
 } // namespace starrocks

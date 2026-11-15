@@ -29,7 +29,9 @@
 #include "exprs/expr.h"
 #include "exprs/function_helper.h"
 #include "exprs/math_functions.h"
+#include "exprs/spark_decimal_cast.h"
 #include "exprs/spark_dialect_kernels.h"
+#include "exprs/spark_errors.h"
 #include "runtime/datetime_value.h"
 #include "runtime/runtime_state.h"
 #include "util/murmur_hash3.h"
@@ -715,8 +717,9 @@ int spark_pmod_column_scale(const ColumnPtr& column) {
 
 template <LogicalType Type>
 StatusOr<ColumnPtr> MathFunctions::spark_pmod(FunctionContext* context, const Columns& columns) {
-    DCHECK_EQ(columns.size(), 2);
+    DCHECK_GE(columns.size(), 2);
     using CppType = RunTimeCppType<Type>;
+    ASSIGN_OR_RETURN(SparkEvalMode mode, spark_eval_mode_or_legacy(context, columns, 2));
     if (columns[0]->only_null() || columns[1]->only_null()) {
         return ColumnHelper::create_const_null_column(columns[0]->size());
     }
@@ -728,9 +731,20 @@ StatusOr<ColumnPtr> MathFunctions::spark_pmod(FunctionContext* context, const Co
         const auto& return_type = context->get_return_type();
         const int left_scale = spark_pmod_column_scale<Type>(columns[0]);
         const int right_scale = spark_pmod_column_scale<Type>(columns[1]);
-        ColumnBuilder<Type> builder(num_rows, return_type.precision, return_type.scale);
+        // The result column must use the family the FE pinned as the return type (SparkDecimalColumnBuilder).
+        SparkDecimalColumnBuilder builder(return_type.type, num_rows, return_type.precision, return_type.scale);
         for (size_t row = 0; row < num_rows; ++row) {
             if (left.is_null(row) || right.is_null(row)) {
+                builder.append_null();
+                continue;
+            }
+            if (right.value(row) == 0) {
+                if (mode == SparkEvalMode::ANSI) {
+                    const Status status = spark_error("REMAINDER_BY_ZERO", "Remainder by zero");
+                    const std::string text(status.message());
+                    context->set_error(text.c_str());
+                    return status;
+                }
                 builder.append_null();
                 continue;
             }
@@ -738,11 +752,24 @@ StatusOr<ColumnPtr> MathFunctions::spark_pmod(FunctionContext* context, const Co
             if (!spark_pmod_decimal(int256_t(static_cast<int128_t>(left.value(row))), left_scale,
                                     int256_t(static_cast<int128_t>(right.value(row))), right_scale,
                                     return_type.precision, return_type.scale, &value)) {
+                if (mode == SparkEvalMode::ANSI) {
+                    const Status status = spark_error(
+                            "NUMERIC_VALUE_OUT_OF_RANGE",
+                            "result cannot be represented as Decimal(" + std::to_string(return_type.precision) +
+                                    ", " + std::to_string(return_type.scale) + ")");
+                    const std::string text(status.message());
+                    context->set_error(text.c_str());
+                    return status;
+                }
                 builder.append_null();
                 continue;
             }
             // |value| < 10^precision of the return family, so the narrowing is exact
-            builder.append(static_cast<CppType>(static_cast<int128_t>(value)));
+            if (return_type.type == TYPE_DECIMAL256) {
+                builder.append(value);
+            } else {
+                builder.append(static_cast<int128_t>(value));
+            }
         }
         return builder.build(all_const);
     } else {
@@ -754,6 +781,12 @@ StatusOr<ColumnPtr> MathFunctions::spark_pmod(FunctionContext* context, const Co
             }
             CppType value;
             if (!spark_pmod_value<Type>(left.value(row), right.value(row), &value)) {
+                if (mode == SparkEvalMode::ANSI) {
+                    const Status status = spark_error("REMAINDER_BY_ZERO", "Remainder by zero");
+                    const std::string text(status.message());
+                    context->set_error(text.c_str());
+                    return status;
+                }
                 builder.append_null();
                 continue;
             }

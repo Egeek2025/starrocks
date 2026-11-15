@@ -23,6 +23,7 @@
 #include "exprs/agg/aggregate.h"
 #include "exprs/agg/spark_avg.h"
 #include "exprs/function_context.h"
+#include "exprs/spark_errors.h"
 #include "gutil/casts.h"
 #include "runtime/decimalv3.h"
 #include "types/logical_type.h"
@@ -44,6 +45,8 @@ struct SparkSumAggregateState {
     int128_t sum_limit{};
     int64_t count = 0;
     bool overflowed = false;
+    // -1 until the first update/merge, then SparkEvalMode. Carried through the two-phase boundary.
+    int8_t mode = -1;
 };
 
 inline void spark_sum_init_metadata(const FunctionContext* ctx, SparkSumAggregateState& state) {
@@ -77,13 +80,12 @@ struct SparkSumNullPred {
         if (state.count <= 0) {
             return true;
         }
-        if (state.overflowed) {
+        const bool out_of_range =
+                state.overflowed || (state.sum_limit != 0 && spark_decimal_abs_ge(state.sum, state.sum_limit));
+        if (out_of_range && state.mode != static_cast<int8_t>(SparkEvalMode::ANSI)) {
             return true;
         }
-        if (state.sum_limit == 0) {
-            return false;
-        }
-        return spark_decimal_abs_ge(state.sum, state.sum_limit);
+        return false;
     }
 };
 
@@ -110,6 +112,11 @@ public:
         DCHECK(!columns[0]->is_nullable());
         auto& agg_state = this->data(state);
         spark_sum_init_metadata(ctx, agg_state);
+        if (agg_state.mode < 0) {
+            const bool has_mode_column = ctx->get_num_args() > 1 && columns[1] != nullptr;
+            agg_state.mode = has_mode_column ? spark_agg_eval_mode(columns[1], row_num)
+                                             : static_cast<int8_t>(SparkEvalMode::LEGACY);
+        }
         if constexpr (is_inc) {
             agg_state.count++;
         } else {
@@ -133,12 +140,44 @@ public:
         return AggStateTableKind::INTERMEDIATE;
     }
 
+    // Same tight batch loop as the integer sum: the per-row overhead of the generic update_batch_single_state
+    // (column down_cast, nullability checks, eval_mode probe) dominates the checked add for large inputs.
+    void update_batch_single_state(FunctionContext* ctx, size_t chunk_size, const Column** columns,
+                                   AggDataPtr __restrict state) const override {
+        auto& agg_state = this->data(state);
+        spark_sum_init_metadata(ctx, agg_state);
+        if (agg_state.mode < 0) {
+            const bool has_mode_column = ctx->get_num_args() > 1 && columns[1] != nullptr;
+            agg_state.mode = has_mode_column ? spark_agg_eval_mode(columns[1], 0)
+                                             : static_cast<int8_t>(SparkEvalMode::LEGACY);
+        }
+        const auto* column = down_cast<const InputColumnType*>(columns[0]);
+        const auto* data = column->immutable_data().data();
+        for (size_t i = 0; i < chunk_size; ++i) {
+            spark_sum_accumulate<true>(static_cast<int128_t>(data[i]), agg_state);
+        }
+        agg_state.count += static_cast<int64_t>(chunk_size);
+    }
+
     void update_batch_single_state_with_frame(FunctionContext* ctx, AggDataPtr __restrict state, const Column** columns,
                                               int64_t peer_group_start, int64_t peer_group_end, int64_t frame_start,
                                               int64_t frame_end) const override {
-        for (size_t i = frame_start; i < frame_end; ++i) {
-            update(ctx, columns, state, i);
+        if (frame_start >= frame_end) {
+            return;
         }
+        auto& agg_state = this->data(state);
+        spark_sum_init_metadata(ctx, agg_state);
+        if (agg_state.mode < 0) {
+            const bool has_mode_column = ctx->get_num_args() > 1 && columns[1] != nullptr;
+            agg_state.mode = has_mode_column ? spark_agg_eval_mode(columns[1], 0)
+                                             : static_cast<int8_t>(SparkEvalMode::LEGACY);
+        }
+        const auto* column = down_cast<const InputColumnType*>(columns[0]);
+        const auto* data = column->immutable_data().data();
+        for (int64_t i = frame_start; i < frame_end; ++i) {
+            spark_sum_accumulate<true>(static_cast<int128_t>(data[i]), agg_state);
+        }
+        agg_state.count += frame_end - frame_start;
     }
 
     void update_state_removable_cumulatively(FunctionContext* ctx, AggDataPtr __restrict state, const Column** columns,
@@ -167,9 +206,16 @@ public:
         int128_t other_sum = 0;
         int64_t other_count = 0;
         uint8_t other_overflowed = 0;
+        int8_t other_mode = -1;
         memcpy(&other_sum, slice.data, sizeof(int128_t));
         memcpy(&other_count, slice.data + sizeof(int128_t), sizeof(int64_t));
         memcpy(&other_overflowed, slice.data + sizeof(int128_t) + sizeof(int64_t), sizeof(uint8_t));
+        memcpy(&other_mode, slice.data + sizeof(int128_t) + sizeof(int64_t) + sizeof(uint8_t), sizeof(int8_t));
+        // A partial state that never saw a row carries no mode (-1): it must not pin this state to LEGACY,
+        // or an ANSI overflow of the other partial states would silently become NULL.
+        if (agg_state.mode < 0 && other_mode >= 0) {
+            agg_state.mode = other_mode;
+        }
 
         if (other_overflowed != 0) {
             agg_state.overflowed = true;
@@ -197,9 +243,13 @@ public:
         bytes.resize(new_size);
 
         uint8_t overflowed = this->data(state).overflowed ? 1 : 0;
+        // Serialized as is: -1 marks a state that never saw a row, so the merge side can tell "unknown" from
+        // LEGACY.
+        const int8_t mode = this->data(state).mode;
         memcpy(bytes.data() + old_size, &this->data(state).sum, sizeof(int128_t));
         memcpy(bytes.data() + old_size + sizeof(int128_t), &this->data(state).count, sizeof(int64_t));
         memcpy(bytes.data() + old_size + sizeof(int128_t) + sizeof(int64_t), &overflowed, sizeof(uint8_t));
+        memcpy(bytes.data() + old_size + sizeof(int128_t) + sizeof(int64_t) + sizeof(uint8_t), &mode, sizeof(int8_t));
 
         column->get_offset().emplace_back(new_size);
     }
@@ -218,10 +268,14 @@ public:
         const int64_t count = 1;
         const uint8_t overflowed = 0;
         for (size_t i = 0; i < chunk_size; ++i) {
+            const int8_t mode = src.size() > 1 ? spark_agg_eval_mode(src[1].get(), i)
+                                               : static_cast<int8_t>(SparkEvalMode::LEGACY);
             const int128_t value = static_cast<int128_t>(src_column->immutable_data()[i]);
             memcpy(bytes.data() + old_size, &value, sizeof(int128_t));
             memcpy(bytes.data() + old_size + sizeof(int128_t), &count, sizeof(int64_t));
             memcpy(bytes.data() + old_size + sizeof(int128_t) + sizeof(int64_t), &overflowed, sizeof(uint8_t));
+            memcpy(bytes.data() + old_size + sizeof(int128_t) + sizeof(int64_t) + sizeof(uint8_t), &mode,
+                   sizeof(int8_t));
             old_size += kStateSize;
             dst_column->get_offset()[i + 1] = old_size;
         }
@@ -231,6 +285,19 @@ public:
         DCHECK(!to->is_nullable());
         auto* column = down_cast<ResultColumnType*>(to);
         const auto& agg_state = this->data(state);
+        const bool out_of_range =
+                agg_state.count > 0 &&
+                (agg_state.overflowed ||
+                 (agg_state.sum_limit != 0 && spark_decimal_abs_ge(agg_state.sum, agg_state.sum_limit)));
+        if (out_of_range && agg_state.mode == static_cast<int8_t>(SparkEvalMode::ANSI)) {
+            const auto& return_type = ctx->get_return_type();
+            const std::string message = "[NUMERIC_VALUE_OUT_OF_RANGE] sum cannot be represented as Decimal(" +
+                                        std::to_string(return_type.precision) + ", " +
+                                        std::to_string(return_type.scale) + ")";
+            ctx->set_error(message.c_str(), /*is_udf=*/false);
+            column->append_default();
+            return;
+        }
         if (agg_state.count <= 0 || agg_state.overflowed ||
             (agg_state.sum_limit != 0 && spark_decimal_abs_ge(agg_state.sum, agg_state.sum_limit))) {
             column->append_default();
@@ -248,6 +315,14 @@ public:
         if (agg_state.count > 0 && !agg_state.overflowed &&
             (agg_state.sum_limit == 0 || !spark_decimal_abs_ge(agg_state.sum, agg_state.sum_limit))) {
             result = agg_state.sum;
+        } else if (agg_state.count > 0 && agg_state.mode == static_cast<int8_t>(SparkEvalMode::ANSI)) {
+            // The window path has no finalize: an ANSI overflow of the frame has to be raised here, exactly
+            // as finalize_to_column does (SparkSumNullPred keeps the row non-NULL in ANSI for that purpose).
+            const auto& return_type = ctx->get_return_type();
+            const std::string message = "[NUMERIC_VALUE_OUT_OF_RANGE] sum cannot be represented as Decimal(" +
+                                        std::to_string(return_type.precision) + ", " +
+                                        std::to_string(return_type.scale) + ")";
+            ctx->set_error(message.c_str(), /*is_udf=*/false);
         }
         for (size_t i = start; i < end; ++i) {
             column->get_data()[i] = result;
@@ -260,7 +335,7 @@ private:
     // int128 sum + int64 count + uint8 overflow flag. The count is needed by the combine stage to distinguish an
     // empty partial state (NULL) from a zero sum; the flag has to be carried across the two-phase boundary as
     // well, because a partial stage that overflowed a sum would otherwise contribute a meaningless value.
-    static constexpr size_t kStateSize = sizeof(int128_t) + sizeof(int64_t) + sizeof(uint8_t);
+    static constexpr size_t kStateSize = sizeof(int128_t) + sizeof(int64_t) + sizeof(uint8_t) + sizeof(int8_t);
 };
 
 } // namespace starrocks

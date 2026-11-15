@@ -14,9 +14,12 @@
 
 #include "exprs/compound_predicate.h"
 
+#include "column/column_builder.h"
+#include "column/column_viewer.h"
 #include "common/object_pool.h"
 #include "exprs/binary_function.h"
 #include "exprs/predicate.h"
+#include "exprs/selective_eval.h"
 #include "exprs/unary_function.h"
 #include "runtime/runtime_state.h"
 
@@ -25,6 +28,97 @@
 #endif
 
 namespace starrocks {
+
+namespace {
+
+// The rows the right branch of AND has to be evaluated on: the left side is TRUE or NULL there. A FALSE
+// left side short-circuits the row. The mask is the same as the three-valued logic below: NULL does not
+// short-circuit, because `NULL AND FALSE` is FALSE and `NULL AND TRUE` still needs the right value.
+std::vector<uint32_t> collect_and_rows(const ColumnPtr& left, size_t num_rows) {
+    ColumnViewer<TYPE_BOOLEAN> viewer(left);
+    std::vector<uint32_t> rows;
+    rows.reserve(num_rows);
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (viewer.is_null(row) || viewer.value(row)) {
+            rows.push_back(static_cast<uint32_t>(row));
+        }
+    }
+    return rows;
+}
+
+// The rows the right branch of OR has to be evaluated on: the left side is FALSE or NULL there. A TRUE
+// left side short-circuits the row; NULL does not, because `NULL OR FALSE` is still NULL.
+std::vector<uint32_t> collect_or_rows(const ColumnPtr& left, size_t num_rows) {
+    ColumnViewer<TYPE_BOOLEAN> viewer(left);
+    std::vector<uint32_t> rows;
+    rows.reserve(num_rows);
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (viewer.is_null(row) || !viewer.value(row)) {
+            rows.push_back(static_cast<uint32_t>(row));
+        }
+    }
+    return rows;
+}
+
+// `right` holds one row per entry of `selected`, in the same order; the rows the left side already decided
+// are consumed by the left viewer and never read from it.
+ColumnPtr combine_and(const ColumnPtr& left, const ColumnPtr& right, size_t num_rows) {
+    ColumnViewer<TYPE_BOOLEAN> left_viewer(left);
+    ColumnViewer<TYPE_BOOLEAN> right_viewer(right);
+    ColumnBuilder<TYPE_BOOLEAN> builder(num_rows);
+    size_t position = 0;
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (left_viewer.is_null(row)) {
+            // NULL AND x: NULL when x is TRUE or NULL, FALSE when x is FALSE.
+            if (right_viewer.is_null(position) || right_viewer.value(position)) {
+                builder.append_null();
+            } else {
+                builder.append(false);
+            }
+            ++position;
+        } else if (left_viewer.value(row)) {
+            if (right_viewer.is_null(position)) {
+                builder.append_null();
+            } else {
+                builder.append(right_viewer.value(position));
+            }
+            ++position;
+        } else {
+            builder.append(false);
+        }
+    }
+    return builder.build(false);
+}
+
+ColumnPtr combine_or(const ColumnPtr& left, const ColumnPtr& right, size_t num_rows) {
+    ColumnViewer<TYPE_BOOLEAN> left_viewer(left);
+    ColumnViewer<TYPE_BOOLEAN> right_viewer(right);
+    ColumnBuilder<TYPE_BOOLEAN> builder(num_rows);
+    size_t position = 0;
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (left_viewer.is_null(row)) {
+            // NULL OR x: TRUE when x is TRUE, NULL when x is FALSE or NULL.
+            if (!right_viewer.is_null(position) && right_viewer.value(position)) {
+                builder.append(true);
+            } else {
+                builder.append_null();
+            }
+            ++position;
+        } else if (left_viewer.value(row)) {
+            builder.append(true);
+        } else {
+            if (right_viewer.is_null(position)) {
+                builder.append_null();
+            } else {
+                builder.append(right_viewer.value(position));
+            }
+            ++position;
+        }
+    }
+    return builder.build(false);
+}
+
+} // namespace
 
 #define DEFINE_COMPOUND_CONSTRUCT(CLASS)              \
     CLASS(const TExprNode& node) : Predicate(node) {} \
@@ -50,6 +144,14 @@ public:
     DEFINE_COMPOUND_CONSTRUCT(VectorizedAndCompoundPredicate);
 
     StatusOr<ColumnPtr> evaluate_checked(ExprContext* context, Chunk* ptr) override {
+        // Eager first, lazy only when the eager attempt reports a row error (N26 item 5).
+        return evaluate_eager_or_lazy(this, ptr != nullptr && _children[1]->may_raise_error(),
+                                      [&] { return _evaluate_eager(context, ptr); },
+                                      [&] { return _evaluate_lazy(context, ptr); });
+    }
+
+private:
+    StatusOr<ColumnPtr> _evaluate_eager(ExprContext* context, Chunk* ptr) {
         ASSIGN_OR_RETURN(auto l, _children[0]->evaluate_checked(context, ptr));
         int l_falses = ColumnHelper::count_false_with_notnull(l);
 
@@ -62,6 +164,29 @@ public:
 
         return VectorizedLogicPredicateBinaryFunction<AndNullImpl, AndImpl>::template evaluate<TYPE_BOOLEAN>(l, r);
     }
+
+    // When the right branch can raise, evaluate it only on the rows where the left side is TRUE or NULL, so a
+    // FALSE left side short-circuits even an invalid right value.
+    StatusOr<ColumnPtr> _evaluate_lazy(ExprContext* context, Chunk* ptr) {
+        ASSIGN_OR_RETURN(auto l, _children[0]->evaluate_checked(context, ptr));
+        if (ColumnHelper::count_false_with_notnull(l) == l->size()) {
+            return Column::mutate(std::move(l));
+        }
+        const size_t num_rows = ptr->num_rows();
+        std::vector<uint32_t> rows = collect_and_rows(l, num_rows);
+        if (rows.empty()) {
+            return Column::mutate(std::move(l));
+        }
+        ASSIGN_OR_RETURN(auto compact, evaluate_on_rows(context, _children[1], ptr, rows));
+        if (compact != nullptr) {
+            return combine_and(l, compact, num_rows);
+        }
+        // The right branch reads no slot, so it cannot depend on the row; fall back to the eager path.
+        ASSIGN_OR_RETURN(auto r, _children[1]->evaluate_checked(context, ptr));
+        return VectorizedLogicPredicateBinaryFunction<AndNullImpl, AndImpl>::template evaluate<TYPE_BOOLEAN>(l, r);
+    }
+
+public:
 
 #ifdef STARROCKS_JIT_ENABLE
     bool is_compilable(RuntimeState* state) const override { return state->can_jit_expr(CompilableExprType::LOGICAL); }
@@ -129,6 +254,14 @@ class VectorizedOrCompoundPredicate final : public Predicate {
 public:
     DEFINE_COMPOUND_CONSTRUCT(VectorizedOrCompoundPredicate);
     StatusOr<ColumnPtr> evaluate_checked(ExprContext* context, Chunk* ptr) override {
+        // Eager first, lazy only when the eager attempt reports a row error (N26 item 5).
+        return evaluate_eager_or_lazy(this, ptr != nullptr && _children[1]->may_raise_error(),
+                                      [&] { return _evaluate_eager(context, ptr); },
+                                      [&] { return _evaluate_lazy(context, ptr); });
+    }
+
+private:
+    StatusOr<ColumnPtr> _evaluate_eager(ExprContext* context, Chunk* ptr) {
         ASSIGN_OR_RETURN(auto l, _children[0]->evaluate_checked(context, ptr));
 
         int l_trues = ColumnHelper::count_true_with_notnull(l);
@@ -141,6 +274,28 @@ public:
 
         return VectorizedLogicPredicateBinaryFunction<OrNullImpl, OrImpl>::template evaluate<TYPE_BOOLEAN>(l, r);
     }
+
+    // When the right branch can raise, evaluate it only on the rows where the left side is FALSE or NULL, so a
+    // TRUE left side short-circuits even an invalid right value.
+    StatusOr<ColumnPtr> _evaluate_lazy(ExprContext* context, Chunk* ptr) {
+        ASSIGN_OR_RETURN(auto l, _children[0]->evaluate_checked(context, ptr));
+        if (ColumnHelper::count_true_with_notnull(l) == l->size()) {
+            return Column::mutate(std::move(l));
+        }
+        const size_t num_rows = ptr->num_rows();
+        std::vector<uint32_t> rows = collect_or_rows(l, num_rows);
+        if (rows.empty()) {
+            return Column::mutate(std::move(l));
+        }
+        ASSIGN_OR_RETURN(auto compact, evaluate_on_rows(context, _children[1], ptr, rows));
+        if (compact != nullptr) {
+            return combine_or(l, compact, num_rows);
+        }
+        ASSIGN_OR_RETURN(auto r, _children[1]->evaluate_checked(context, ptr));
+        return VectorizedLogicPredicateBinaryFunction<OrNullImpl, OrImpl>::template evaluate<TYPE_BOOLEAN>(l, r);
+    }
+
+public:
 
 #ifdef STARROCKS_JIT_ENABLE
 

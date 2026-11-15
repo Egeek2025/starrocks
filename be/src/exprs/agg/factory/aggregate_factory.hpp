@@ -51,6 +51,8 @@
 #include "exprs/agg/percentile_union.h"
 #include "exprs/agg/retention.h"
 #include "exprs/agg/spark_avg.h"
+#include "exprs/agg/spark_integer_sum.h"
+#include "exprs/agg/spark_nullable_aggregate.h"
 #include "exprs/agg/spark_percentile_approx.h"
 #include "exprs/agg/spark_sum.h"
 #include "exprs/agg/stream/retract_maxmin.h"
@@ -141,6 +143,13 @@ public:
         return new SparkSumAggregateFunction<LT>();
     }
 
+    // Spark sum(TINYINT/SMALLINT/INT/BIGINT) -> BIGINT: int128 accumulator, wrapped in ansi=false and
+    // [ARITHMETIC_OVERFLOW] in ansi=true.
+    template <LogicalType LT>
+    static auto MakeSparkIntegerSumAggregateFunction() {
+        return new SparkIntegerSumAggregateFunction<LT>();
+    }
+
     // Spark percentile_approx: exact Greenwald-Khanna port, result type = argument type (or ARRAY<LT>).
     template <LogicalType LT, bool IsArrayPct>
     static auto MakeSparkPercentileApproxAggregateFunction() {
@@ -177,6 +186,11 @@ public:
     template <typename NestedState, IsAggNullPred<NestedState> AggNullPredType = AggNonNullPred<NestedState>>
     static AggregateFunctionPtr MakeNullableAggregateFunctionVariadic(AggregateFunctionPtr nested_function,
                                                                       AggNullPredType null_pred = AggNullPredType());
+
+    // Spark-only variant: same wrapper, plus a no-NULL batch fast path for the nested Spark aggregate.
+    template <typename NestedState, IsAggNullPred<NestedState> AggNullPredType = AggNonNullPred<NestedState>>
+    static AggregateFunctionPtr MakeSparkNullableAggregateFunctionVariadic(
+            AggregateFunctionPtr nested_function, AggNullPredType null_pred = AggNullPredType());
 
     template <LogicalType LT>
     static auto MakeSumAggregateFunction();
@@ -383,6 +397,14 @@ AggregateFunctionPtr AggregateFactory::MakeNullableAggregateFunctionVariadic(Agg
     using AggregateDataType = NullableAggregateFunctionState<NestedState, false>;
     return new NullableAggregateFunctionVariadic<AggregateDataType, AggNullPredType>(nested_function,
                                                                                      std::move(null_pred));
+}
+
+template <typename NestedState, IsAggNullPred<NestedState> AggNullPredType>
+AggregateFunctionPtr AggregateFactory::MakeSparkNullableAggregateFunctionVariadic(
+        AggregateFunctionPtr nested_function, AggNullPredType null_pred) {
+    using AggregateDataType = NullableAggregateFunctionState<NestedState, false>;
+    return new SparkNullableAggregateFunctionVariadic<AggregateDataType, AggNullPredType>(nested_function,
+                                                                                          std::move(null_pred));
 }
 
 template <LogicalType LT>
