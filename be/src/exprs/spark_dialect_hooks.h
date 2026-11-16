@@ -28,6 +28,7 @@
 //   * set_error() keeps its existing one-line hook, spark_suppress_function_context_error() of
 //     spark_error_suppression.h, which runs only on the error path.
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -208,6 +209,78 @@ StatusOr<ColumnPtr> evaluate_case(const Expr* node, ExprContext* context, Chunk*
     return evaluate_eager_or_lazy(node, true, std::forward<Eager>(eager),
                                   [&] { return lazy_case(node, context, chunk, has_case_expr, has_else_expr); });
 }
+
+// ------------------------------------------------------------------- exec/olap_scan_prepare.cpp (5a r1, R1-1)
+
+// A scan conjunct that may raise a Spark ANSI error stays out of every storage predicate pushdown: it is not
+// normalized into a column predicate or a scan key, not pushed down as a ColumnExprPredicate (late
+// materialization, zone map, dictionary and bitmap filtering), and a compound conjunct containing it is not split
+// into child builders. The whole conjunct is left in the not-push-down conjuncts and is evaluated after the scan
+// by the lazy conditional operators, which keep the Spark short circuit.
+//
+// Why: the FE merges the guards and the raising items into one AND (audit-b5a-conjuncts.md); the compound
+// normalization used to hand its children to a child builder one by one, so a single-column raising child became
+// a ColumnExprPredicate evaluated over every row read, outside its guard (`where a <> 0 and 10 div a > 1` raised
+// DIVIDE_BY_ZERO on an OLAP table). The guard copies the FE puts in front are separate conjuncts without a raising
+// function, so they are still normalized and keep the zone map and short key pruning.
+//
+// may_raise_error() covers the whole subtree (a parent of a raising node may raise), so testing the root of each
+// conjunct is enough: the child builders of a non-raising compound never see a raising child.
+//
+// Native: may_raise_error() is false for every native expression (compute_may_raise_error() only knows the Spark
+// function names), so nothing is kept out and the builder runs its baseline code. The cost is one cached
+// may_raise_error() per conjunct per parse_conjuncts() call, at scan prepare time, never per chunk or per row.
+inline bool keep_out_of_storage_pushdown(const Expr& root) {
+    return root.may_raise_error();
+}
+
+// The RAII form used by ChunkPredicateBuilder::parse_conjuncts(). The constructor marks the kept-out conjuncts in
+// the builder's normalized flags with kKeptOut, so every normalization step skips them (each one starts with
+// `if (_normalized_exprs[i]) continue;`). restore(), also run by the destructor so that an early error return
+// cleans up, clears the marks back to 0 before the builder reports what it normalized: a kept-out conjunct then
+// reads as not normalized and stays in ScanConjunctsManager::get_not_push_down_conjuncts(), and a child builder
+// holding one reports that not all of its children are normalized. Only flags that were 0 are marked, and only
+// flags still holding kKeptOut are cleared.
+//
+// `Boxed` is BoxedExpr or BoxedExprContext of exec/olap_scan_prepare.h: root() returns the conjunct root as the
+// normalization steps see it (the child of a DictMappingExpr).
+//
+// Native: nothing is marked, `_marked` stays empty (no allocation) and restore() is a no-op.
+class StoragePushdownKeepOut {
+public:
+    static constexpr uint8_t kKeptOut = 2;
+
+    template <class Boxed>
+    StoragePushdownKeepOut(const std::vector<Boxed>& exprs, std::vector<uint8_t>* normalized)
+            : _normalized(normalized) {
+        const size_t n = std::min(exprs.size(), normalized->size());
+        for (size_t i = 0; i < n; ++i) {
+            if ((*normalized)[i] == 0 && keep_out_of_storage_pushdown(*exprs[i].root())) {
+                (*normalized)[i] = kKeptOut;
+                _marked.push_back(i);
+            }
+        }
+    }
+    ~StoragePushdownKeepOut() { restore(); }
+
+    StoragePushdownKeepOut(const StoragePushdownKeepOut&) = delete;
+    StoragePushdownKeepOut& operator=(const StoragePushdownKeepOut&) = delete;
+
+    void restore() {
+        for (size_t i : _marked) {
+            if ((*_normalized)[i] == kKeptOut) {
+                (*_normalized)[i] = 0;
+            }
+        }
+        _marked.clear();
+    }
+
+    size_t num_kept_out() const { return _marked.size(); }
+
+private:
+    std::vector<uint8_t>* _normalized;
+    std::vector<size_t> _marked;
+};
 
 // ------------------------------------------------------------------------------- function_context.cpp (B13)
 // Unchanged: FunctionContext::set_error() keeps calling spark_suppress_function_context_error() of

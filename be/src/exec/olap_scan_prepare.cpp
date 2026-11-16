@@ -25,6 +25,7 @@
 #include "exprs/in_const_predicate.hpp"
 #include "exprs/is_null_predicate.h"
 #include "exprs/runtime_filter.h"
+#include "exprs/spark_dialect_hooks.h" // keep_out_of_storage_pushdown (Spark ANSI, 5a r1)
 #include "gutil/map_util.h"
 #include "runtime/descriptors.h"
 #include "storage/column_placeholder_predicate.h"
@@ -271,6 +272,8 @@ ChunkPredicateBuilder<E, Type>::ChunkPredicateBuilder(const ScanConjunctsManager
 
 template <BoxedExprType E, CompoundNodeType Type>
 StatusOr<bool> ChunkPredicateBuilder<E, Type>::parse_conjuncts() {
+    // Spark ANSI: a conjunct that may raise is kept out of the storage pushdown, see exprs/spark_dialect_hooks.h.
+    spark_hooks::StoragePushdownKeepOut spark_keep_out(_exprs, &_normalized_exprs);
     RETURN_IF_ERROR(normalize_expressions());
     RETURN_IF_ERROR(build_olap_filters());
 
@@ -285,6 +288,7 @@ StatusOr<bool> ChunkPredicateBuilder<E, Type>::parse_conjuncts() {
     }
 
     ASSIGN_OR_RETURN(auto normalized, _normalize_compound_predicates());
+    spark_keep_out.restore();
     if (_is_root_builder) {
         return normalized;
     }
