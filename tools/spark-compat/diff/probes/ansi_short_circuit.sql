@@ -32,3 +32,7 @@ ansi_sc_23 ||| select x, case when x = 0 then 1 / 0 else 1 end c from (select 5 
 ansi_sc_24 ||| select x, case when x = 0 then 1 / 0 else 1 end c from (select 0 x union all select 5) t order by x
 ansi_sc_25 ||| select x, if(x = 0, 1 / 0, 1) c from (select 5 x) t
 ansi_sc_26 ||| select x, x <> 0 or 1 / 0 > 0 c from (select 5 x) t
+# D6: the VALUES form of T4 rows 1 and 21. The SELECT sits directly above a VALUES relation, so there is no
+# scan node and the scan-predicate split cannot help; the plan pass has to keep the guard with the raising item.
+ansi_sc_27 ||| select x from values (0), (5) as t(x) where x <> 0 and 10 div x > 1 order by x
+ansi_sc_28 ||| select x from values (0), (5) as t(x) where case when x = 0 then false else 10 div x > 1 end order by x
