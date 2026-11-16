@@ -21,15 +21,17 @@ import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.QueryStatement;
 import com.starrocks.sql.ast.SelectRelation;
 import com.starrocks.sql.ast.StatementBase;
-import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.parser.SqlParser;
 import com.starrocks.sql.plan.PlanTestBase;
 import com.starrocks.type.DateType;
+import com.starrocks.type.IntegerType;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 /**
  * The dialect-independent business UDF aliases: the rewritten builtin and the translated mask, under the default
@@ -116,39 +118,59 @@ public class BusinessUdfAliasTest extends PlanTestBase {
     }
 
     @Test
-    public void testAliasesAreDialectIndependent() throws Exception {
-        assertSameRewrite("select nvl(1, 2)");
-        assertSameRewrite("select gl_nvl(1, 2)");
-        assertSameRewrite("select gl_to_char('2017-08-11', 'YYYY-MM-DD')");
-        assertSameRewrite("select gl_to_date('2017-08-11', 'YYYY-MM-DD')");
-        assertSameRewrite("select gl_to_date('2017-08-11')");
+    public void testAliasesRewriteTheSameAndLetTheTypeFollowTheDialect() throws Exception {
+        // The aliases rewrite to the same function in every dialect, and the value is the same: nvl(1, 2) is 1
+        // on the deployed cluster in both dialects. The type follows the dialect: Spark keeps INT, the default
+        // dialect keeps the argument type TINYINT (phase 2 batch 5a, review N10).
+        Expr sparkNvl = analyzeExpression("select nvl(1, 2)", "spark");
+        Assertions.assertEquals("ifnull", ((FunctionCallExpr) sparkNvl).getFunctionName());
+        Assertions.assertEquals(IntegerType.INT, sparkNvl.getType());
+
+        Expr defaultNvl = analyzeExpression("select nvl(1, 2)");
+        Assertions.assertEquals("ifnull", ((FunctionCallExpr) defaultNvl).getFunctionName());
+        Assertions.assertEquals(IntegerType.TINYINT, defaultNvl.getType());
+
+        for (String sql : List.of("select gl_nvl(1, 2)",
+                "select gl_to_char('2017-08-11', 'YYYY-MM-DD')",
+                "select gl_to_date('2017-08-11', 'YYYY-MM-DD')",
+                "select gl_to_date('2017-08-11')")) {
+            Assertions.assertEquals(((FunctionCallExpr) analyzeExpression(sql)).getFunctionName(),
+                    ((FunctionCallExpr) analyzeExpression(sql, "spark")).getFunctionName(),
+                    "the alias must rewrite to the same function in every dialect for: " + sql);
+        }
     }
 
     @Test
     public void testSparkPlainToDateKeepsTheSparkPattern() throws Exception {
-        // Spark translates a Java pattern and casts the result to DATE; the Oracle alias would produce a bare
-        // str_to_date call, so the shape proves which translation ran.
+        // The Spark dialect keeps the Java pattern and calls spark_to_date; the value is 2017-08-11 and the type
+        // is DATE, verified on the deployed cluster. The Oracle alias would produce str_to_date('%Y-%m-%d')
+        // instead, so the function name and the untouched pattern prove which translation ran (review N10).
         Expr expr = analyzeExpression("select to_date('2017-08-11', 'yyyy-MM-dd')", "spark");
-        Assertions.assertTrue(expr instanceof CastExpr, "expected the Spark cast, got " + expr);
+        FunctionCallExpr call = (FunctionCallExpr) expr;
+        Assertions.assertEquals("spark_to_date", call.getFunctionName());
         Assertions.assertEquals(DateType.DATE, expr.getType());
-        FunctionCallExpr call = (FunctionCallExpr) expr.getChild(0);
-        Assertions.assertEquals("str_to_date", call.getFunctionName());
-        Assertions.assertEquals("%Y-%m-%d", ((StringLiteral) call.getChild(1)).getValue());
+        Assertions.assertEquals("yyyy-MM-dd", ((StringLiteral) call.getChild(1)).getValue());
 
-        // A fraction of seconds proves that the Java pattern translator ran: the Oracle mask would reject it.
+        // A fraction of seconds proves that the Spark path kept the pattern verbatim: the Oracle mask would
+        // reject it.
         Expr withFraction = analyzeExpression(
                 "select to_date('2017-08-11 12:34:56.123', 'yyyy-MM-dd HH:mm:ss.SSS')", "spark");
-        FunctionCallExpr fractionCall = (FunctionCallExpr) withFraction.getChild(0);
-        Assertions.assertEquals("%Y-%m-%d %H:%i:%s.%f",
+        FunctionCallExpr fractionCall = (FunctionCallExpr) withFraction;
+        Assertions.assertEquals("spark_to_date", fractionCall.getFunctionName());
+        Assertions.assertEquals("yyyy-MM-dd HH:mm:ss.SSS",
                 ((StringLiteral) fractionCall.getChild(1)).getValue());
     }
 
     @Test
-    public void testSparkPlainToCharIsRejected() {
-        SemanticException exception = Assertions.assertThrows(SemanticException.class,
-                () -> analyzeExpression("select to_char('2017-08-11', 'YYYY-MM-DD')", "spark"));
-        Assertions.assertTrue(exception.getMessage().contains("not supported in the Spark dialect"),
-                "unexpected message: " + exception.getMessage());
+    public void testSparkPlainToCharIsRejected() throws Exception {
+        // Spark 3.5.2 and 4.2.0 both reject this to_char: the mask has no number digit for the year. StarRocks
+        // keeps the call as spark_to_char (neither the Oracle alias nor a folded literal) and raises
+        // INVALID_FORMAT.WRONG_NUM_DIGIT at run time; on the deployed cluster:
+        //   SET sql_dialect='spark'; select to_char('2017-08-11','YYYY-MM-DD');
+        //   -> [INVALID_FORMAT.WRONG_NUM_DIGIT] The format is invalid: 'YYYY-MM-DD'
+        Expr expr = analyzeExpression("select to_char('2017-08-11', 'YYYY-MM-DD')", "spark");
+        Assertions.assertEquals("spark_to_char", ((FunctionCallExpr) expr).getFunctionName());
+        Assertions.assertFalse(expr instanceof StringLiteral, "the invalid mask must not be folded: " + expr);
     }
 
     @Test
@@ -170,31 +192,6 @@ public class BusinessUdfAliasTest extends PlanTestBase {
                 "select to_char('2017-08-11', 'YYYY-MM-DD')");
         Assertions.assertEquals("date_format", toChar.getFunctionName());
         Assertions.assertEquals("%Y-%m-%d", ((StringLiteral) toChar.getChild(1)).getValue());
-    }
-
-    private void assertSameRewrite(String sql) throws Exception {
-        String defaultDialect = defaultRewrite(sql);
-        String sparkDialect = rewriteUnder(sql, "spark");
-        Assertions.assertEquals(defaultDialect, sparkDialect,
-                "the alias must be rewritten identically in every dialect for: " + sql);
-    }
-
-    private String defaultRewrite(String sql) throws Exception {
-        return rewriteUnder(sql, "mysql");
-    }
-
-    private String rewriteUnder(String sql, String dialect) throws Exception {
-        FunctionCallExpr expr = (FunctionCallExpr) analyzeExpression(sql, dialect);
-        StringBuilder builder = new StringBuilder(expr.getFunctionName());
-        for (Expr child : expr.getChildren()) {
-            builder.append('|');
-            if (child instanceof StringLiteral) {
-                builder.append(((StringLiteral) child).getValue());
-            } else {
-                builder.append(child.getType().toSql());
-            }
-        }
-        return builder.toString();
     }
 
     private Expr analyzeExpression(String sql) throws Exception {
