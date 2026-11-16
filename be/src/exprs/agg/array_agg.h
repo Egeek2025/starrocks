@@ -654,15 +654,17 @@ public:
                 finalize_to_column(ctx, state, result_column);
             }
             DCHECK(result_column->size() == 1);
-            if (result_column->is_nullable() && !dst->is_nullable()) {
-                // The analytic executor builds a non-nullable result column when the aggregate declares
-                // is_result_non_nullable(). result_column itself is nullable, and appending a NullableColumn as
-                // if it were an ArrayColumn reads the null mask as array data, so append its data column.
-                const auto* data = down_cast<const NullableColumn*>(result_column)->data_column().get();
-                dst->append_value_multiple_times(*data, 0, end - start);
-            } else {
-                dst->append_value_multiple_times(*result_column, 0, end - start);
+            if constexpr (SkipNull) { // Spark collect_list/collect_set, see exprs/spark_dialect_hooks.h
+                if (result_column->is_nullable() && !dst->is_nullable()) {
+                    // The analytic executor builds a non-nullable result column when the aggregate declares
+                    // is_result_non_nullable(). result_column itself is nullable, and appending a NullableColumn
+                    // as if it were an ArrayColumn reads the null mask as array data, so append its data column.
+                    const auto* data = down_cast<const NullableColumn*>(result_column)->data_column().get();
+                    dst->append_value_multiple_times(*data, 0, end - start);
+                    return;
+                }
             }
+            dst->append_value_multiple_times(*result_column, 0, end - start);
         }
     }
 

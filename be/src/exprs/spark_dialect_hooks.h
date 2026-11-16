@@ -31,6 +31,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <utility>
+#include <vector>
 
 #include "column/column.h"
 #include "common/statusor.h"
@@ -71,8 +72,9 @@ StatusOr<ColumnPtr> evaluate_array_element(int8_t kind, const ColumnPtr& arg0, c
 // The row-selective (lazy) evaluation of each conditional operator. They are not templates: the result is built
 // with ColumnHelper::create_column(node->type(), ...) and the children are read through node->children(), so one
 // definition serves every LogicalType instantiation. Defined in spark_lazy_eval.cpp (WP2), moved from the private
-// _evaluate_lazy / evaluate_case_lazy / evaluate_no_case_lazy members (mechanical replacement R1: `_children[i]`
-// becomes `node->get_child(i)`, `this->type()` becomes `node->type()`).
+// _evaluate_lazy / evaluate_case_lazy / evaluate_no_case_lazy members (mechanical replacement: each function opens
+// with `const std::vector<Expr*>& children = node->children();`, then `_children` becomes `children` and
+// `this->type()` becomes `node->type()`; the list is audit-b5a-hooks.md section 2.2).
 StatusOr<ColumnPtr> lazy_and(const Expr* node, ExprContext* context, Chunk* chunk);
 StatusOr<ColumnPtr> lazy_or(const Expr* node, ExprContext* context, Chunk* chunk);
 StatusOr<ColumnPtr> lazy_ifnull(const Expr* node, ExprContext* context, Chunk* chunk);
@@ -80,6 +82,21 @@ StatusOr<ColumnPtr> lazy_if(const Expr* node, ExprContext* context, Chunk* chunk
 StatusOr<ColumnPtr> lazy_coalesce(const Expr* node, ExprContext* context, Chunk* chunk);
 StatusOr<ColumnPtr> lazy_case(const Expr* node, ExprContext* context, Chunk* chunk, bool has_case_expr,
                               bool has_else_expr);
+
+// The gate of COALESCE (first = 1) and CASE (first = 0): some child from `first` on may raise. The former inline
+// loop `might_raise = might_raise || child->may_raise_error()` stopped calling may_raise_error() at the first true
+// as well, and may_raise_error() has no side effect, so the result and the calls made are the same.
+//
+// Native: one cached may_raise_error() per child and chunk, all false.
+inline bool children_may_raise(const Expr& node, size_t first) {
+    const std::vector<Expr*>& children = node.children();
+    for (size_t i = first; i < children.size(); ++i) {
+        if (children[i]->may_raise_error()) {
+            return true;
+        }
+    }
+    return false;
+}
 
 // Eager first, lazy only when the eager attempt reports a row error (N26 item 5), for an operator whose selected
 // branch may raise. `eager` is the operator's baseline evaluation (`[&] { return _evaluate_eager(context, ptr); }`).
@@ -132,7 +149,8 @@ StatusOr<ColumnPtr> evaluate_case(const Expr* node, ExprContext* context, Chunk*
 // exprs/spark_error_suppression.h. It runs only when an error is set and reads one thread_local depth.
 
 // ------------------------------------------------------------------------------------- array_agg.h (B3b)
-// No hook: the window result branch is wrapped in `if constexpr (SkipNull)`, so the native instantiation
-// (SkipNull = false) compiles to the baseline get_values().
+// No hook: the window result branch is wrapped in `if constexpr (SkipNull)` (SkipNull is true only for
+// spark_collect_list / spark_collect_set), so the native instantiation (SkipNull = false) compiles to the baseline
+// get_values().
 
 } // namespace starrocks::spark_hooks

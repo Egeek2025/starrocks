@@ -92,7 +92,10 @@ set(EXPR_FILES
   runtime_filter.cpp
   split.cpp
   regexp_split.cpp
+  spark_array_access.cpp
   spark_date_functions.cpp
+  spark_dialect_hooks.cpp
+  spark_lazy_eval.cpp
   spark_math_functions.cpp
   spark_native_math_functions.cpp
   spark_number_format_functions.cpp

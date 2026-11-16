@@ -224,6 +224,7 @@ set(EXEC_FILES
         ./exprs/percentile_functions_test.cpp
         ./exprs/regexp_split_test.cpp
         ./exprs/spark_ansi_functions_test.cpp
+        ./exprs/spark_array_access_test.cpp
         ./exprs/spark_ceil_floor_test.cpp
         ./exprs/spark_date_functions_test.cpp
         ./exprs/spark_math_functions_test.cpp

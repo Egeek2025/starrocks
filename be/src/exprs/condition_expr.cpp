@@ -14,8 +14,6 @@
 
 #include "exprs/condition_expr.h"
 
-#include <vector>
-
 #include "column/chunk.h"
 #include "column/column_builder.h"
 #include "column/column_helper.h"
@@ -25,7 +23,7 @@
 #include "column/type_traits.h"
 #include "column/vectorized_fwd.h"
 #include "common/object_pool.h"
-#include "exprs/selective_eval.h"
+#include "exprs/spark_dialect_hooks.h"
 #include "gutil/casts.h"
 #include "runtime/types.h"
 #include "simd/selector.h"
@@ -34,27 +32,6 @@
 #include "util/percentile_value.h"
 
 namespace starrocks {
-
-namespace {
-
-// Evaluate one branch on |rows| when it can raise, so the rows the operator did not select never reach the
-// raising function. An empty |rows| yields an empty column and never evaluates the branch. Otherwise, a
-// branch that reads no slot is evaluated on the whole chunk as before: a row did select it.
-// Returns the resulting column and sets |compacted| when it holds one row per entry of |rows|.
-StatusOr<ColumnPtr> evaluate_condition_branch(ExprContext* context, Chunk* chunk, Expr* expr,
-                                              const std::vector<uint32_t>& rows, bool* compacted) {
-    *compacted = false;
-    if (expr->may_raise_error()) {
-        ASSIGN_OR_RETURN(auto compact, evaluate_on_rows(context, expr, chunk, rows));
-        if (compact != nullptr) {
-            *compacted = true;
-            return compact;
-        }
-    }
-    return expr->evaluate_checked(context, chunk);
-}
-
-} // namespace
 
 template <bool isConstC0, bool isConst1, LogicalType Type>
 struct SelectIfOP {
@@ -106,14 +83,13 @@ public:
     DEFINE_CLASS_CONSTRUCT_FN(VectorizedIfNullExpr);
 
     StatusOr<ColumnPtr> evaluate_checked(ExprContext* context, Chunk* ptr) override {
-        // Eager first, lazy only when the eager attempt reports a row error (N26 item 5).
-        return evaluate_eager_or_lazy(
-                this, ptr != nullptr && _children[1]->may_raise_error(),
-                [&] { return _evaluate_eager(context, ptr); },
-                [&] { return _evaluate_lazy_from_context(context, ptr); });
+        // Spark ANSI, see exprs/spark_dialect_hooks.h
+        if (ptr != nullptr && _children[1]->may_raise_error()) {
+            return spark_hooks::evaluate_ifnull(this, context, ptr, [&] { return _evaluate_eager(context, ptr); });
+        }
+        return _evaluate_eager(context, ptr);
     }
 
-private:
     StatusOr<ColumnPtr> _evaluate_eager(ExprContext* context, Chunk* ptr) {
         ASSIGN_OR_RETURN(auto lhs, _children[0]->evaluate_checked(context, ptr));
 
@@ -135,49 +111,7 @@ private:
         }
     }
 
-    // The lazy path needs the left side: it decides per row whether the right side is read at all.
-    StatusOr<ColumnPtr> _evaluate_lazy_from_context(ExprContext* context, Chunk* ptr) {
-        ASSIGN_OR_RETURN(auto lhs, _children[0]->evaluate_checked(context, ptr));
-        if (ColumnHelper::count_nulls(lhs) == lhs->size()) {
-            ASSIGN_OR_RETURN(auto rhs, _children[1]->evaluate_checked(context, ptr));
-            return Column::mutate(std::move(rhs));
-        }
-        return _evaluate_lazy(context, ptr, lhs);
-    }
-
-    StatusOr<ColumnPtr> _evaluate_lazy(ExprContext* context, Chunk* chunk, const ColumnPtr& lhs) {
-        const size_t num_rows = chunk->num_rows();
-        std::vector<uint32_t> rows;
-        rows.reserve(num_rows);
-        for (size_t row = 0; row < num_rows; ++row) {
-            if (lhs->is_null(row)) {
-                rows.push_back(static_cast<uint32_t>(row));
-            }
-        }
-
-        bool compacted = false;
-        ColumnPtr rhs;
-        ASSIGN_OR_RETURN(rhs, evaluate_condition_branch(context, chunk, _children[1], rows, &compacted));
-        const size_t rhs_length = compacted ? rows.size() : num_rows;
-        ColumnPtr rhs_column = ColumnHelper::unpack_and_duplicate_const_column(rhs_length, rhs);
-        ColumnPtr lhs_column = ColumnHelper::unpack_and_duplicate_const_column(num_rows, lhs);
-
-        // A NON-NULL left side keeps its own row; NULL is mine only through the right side.
-        MutableColumnPtr result = ColumnHelper::create_column(this->type(), true);
-        result->reserve(num_rows);
-        size_t rhs_position = 0;
-        for (size_t row = 0; row < num_rows; ++row) {
-            if (lhs_column->is_null(row)) {
-                const size_t position = compacted ? rhs_position : row;
-                result->append(*rhs_column, position, 1);
-                ++rhs_position;
-            } else {
-                result->append(*lhs_column, row, 1);
-            }
-        }
-        return result;
-    }
-
+private:
     ColumnPtr _evaluate_general(const Columns& columns) {
         ColumnViewer<Type> lhs_viewer(columns[0]);
         ColumnViewer<Type> rhs_viewer(columns[1]);
@@ -303,14 +237,13 @@ public:
     DEFINE_CLASS_CONSTRUCT_FN(VectorizedIfExpr);
 
     StatusOr<ColumnPtr> evaluate_checked(ExprContext* context, Chunk* ptr) override {
-        // Eager first, lazy only when the eager attempt reports a row error (N26 item 5).
-        return evaluate_eager_or_lazy(
-                this, ptr != nullptr && (_children[1]->may_raise_error() || _children[2]->may_raise_error()),
-                [&] { return _evaluate_eager(context, ptr); },
-                [&] { return _evaluate_lazy_from_context(context, ptr); });
+        // Spark ANSI, see exprs/spark_dialect_hooks.h
+        if (ptr != nullptr && (_children[1]->may_raise_error() || _children[2]->may_raise_error())) {
+            return spark_hooks::evaluate_if(this, context, ptr, [&] { return _evaluate_eager(context, ptr); });
+        }
+        return _evaluate_eager(context, ptr);
     }
 
-private:
     StatusOr<ColumnPtr> _evaluate_eager(ExprContext* context, Chunk* ptr) {
         ASSIGN_OR_RETURN(auto bhs, _children[0]->evaluate_checked(context, ptr));
         const int true_count = ColumnHelper::count_true_with_notnull(bhs);
@@ -373,75 +306,6 @@ private:
     }
 
 private:
-    // The lazy path needs the condition column: it decides per row which branch is read at all.
-    StatusOr<ColumnPtr> _evaluate_lazy_from_context(ExprContext* context, Chunk* ptr) {
-        ASSIGN_OR_RETURN(auto bhs, _children[0]->evaluate_checked(context, ptr));
-        return _evaluate_lazy(context, ptr, bhs);
-    }
-
-    StatusOr<ColumnPtr> _evaluate_lazy(ExprContext* context, Chunk* chunk, const ColumnPtr& condition) {
-        const size_t num_rows = chunk->num_rows();
-        std::vector<uint32_t> then_rows;
-        std::vector<uint32_t> else_rows;
-        then_rows.reserve(num_rows);
-        else_rows.reserve(num_rows);
-        ColumnViewer<TYPE_BOOLEAN> condition_viewer(condition);
-        for (size_t row = 0; row < num_rows; ++row) {
-            if (!condition_viewer.is_null(row) && condition_viewer.value(row)) {
-                then_rows.push_back(static_cast<uint32_t>(row));
-            } else {
-                else_rows.push_back(static_cast<uint32_t>(row));
-            }
-        }
-
-        // A branch with no selected row is not evaluated at all.
-        if (then_rows.empty()) {
-            ASSIGN_OR_RETURN(auto rhs, _children[2]->evaluate_checked(context, chunk));
-            return Column::mutate(std::move(rhs));
-        }
-        if (else_rows.empty()) {
-            ASSIGN_OR_RETURN(auto lhs, _children[1]->evaluate_checked(context, chunk));
-            return Column::mutate(std::move(lhs));
-        }
-
-        bool then_compacted = false;
-        bool else_compacted = false;
-        ColumnPtr then_column;
-        ColumnPtr else_column;
-        ASSIGN_OR_RETURN(then_column,
-                         evaluate_condition_branch(context, chunk, _children[1], then_rows, &then_compacted));
-        ASSIGN_OR_RETURN(else_column,
-                         evaluate_condition_branch(context, chunk, _children[2], else_rows, &else_compacted));
-
-        const bool result_nullable = then_column->is_nullable() || then_column->only_null() ||
-                                     else_column->is_nullable() || else_column->only_null();
-        ColumnPtr then_values =
-                ColumnHelper::unpack_and_duplicate_const_column(then_compacted ? then_rows.size() : num_rows,
-                                                                then_column);
-        ColumnPtr else_values =
-                ColumnHelper::unpack_and_duplicate_const_column(else_compacted ? else_rows.size() : num_rows,
-                                                                else_column);
-
-        MutableColumnPtr result = ColumnHelper::create_column(this->type(), result_nullable);
-        result->reserve(num_rows);
-        size_t then_position = 0;
-        size_t else_position = 0;
-        size_t then_cursor = 0;
-        for (size_t row = 0; row < num_rows; ++row) {
-            if (then_cursor < then_rows.size() && then_rows[then_cursor] == row) {
-                const size_t position = then_compacted ? then_position : row;
-                result->append(*then_values, position, 1);
-                ++then_position;
-                ++then_cursor;
-            } else {
-                const size_t position = else_compacted ? else_position : row;
-                result->append(*else_values, position, 1);
-                ++else_position;
-            }
-        }
-        return result;
-    }
-
     ColumnPtr get_null_column(int num_rows, ColumnPtr& input_col) {
         if (input_col->only_null()) {
             return ColumnHelper::create_const_column<TYPE_BOOLEAN>(1, num_rows);
@@ -535,20 +399,13 @@ public:
     DEFINE_CLASS_CONSTRUCT_FN(VectorizedCoalesceExpr);
 
     StatusOr<ColumnPtr> evaluate_checked(ExprContext* context, Chunk* ptr) override {
-        // Eager first, lazy only when the eager attempt reports a row error (N26 item 5). Argument k only has
-        // to run on the rows where every earlier argument is NULL, so a later argument that can raise still
-        // needs the lazy path.
-        bool might_raise = false;
-        if (ptr != nullptr) {
-            for (size_t i = 1; i < _children.size(); ++i) {
-                might_raise = might_raise || _children[i]->may_raise_error();
-            }
+        // Spark ANSI, see exprs/spark_dialect_hooks.h
+        if (ptr != nullptr && spark_hooks::children_may_raise(*this, 1)) {
+            return spark_hooks::evaluate_coalesce(this, context, ptr, [&] { return _evaluate_eager(context, ptr); });
         }
-        return evaluate_eager_or_lazy(this, might_raise, [&] { return _evaluate_eager(context, ptr); },
-                                      [&] { return _evaluate_lazy(context, ptr); });
+        return _evaluate_eager(context, ptr);
     }
 
-private:
     StatusOr<ColumnPtr> _evaluate_eager(ExprContext* context, Chunk* ptr) {
         Columns columns;
         for (int i = 0; i < _children.size(); ++i) {
@@ -592,76 +449,6 @@ private:
     }
 
 private:
-    StatusOr<ColumnPtr> _evaluate_lazy(ExprContext* context, Chunk* chunk) {
-        const size_t num_rows = chunk->num_rows();
-        const size_t num_arguments = _children.size();
-        // owner is num_arguments for "every argument was NULL", which stays NULL in every mode.
-        std::vector<uint32_t> owner(num_rows, static_cast<uint32_t>(num_arguments));
-        std::vector<uint32_t> position(num_rows, 0);
-        std::vector<ColumnPtr> argument_columns(num_arguments, nullptr);
-        std::vector<size_t> argument_lengths(num_arguments, num_rows);
-
-        std::vector<uint32_t> remaining(num_rows);
-        for (size_t row = 0; row < num_rows; ++row) {
-            remaining[row] = static_cast<uint32_t>(row);
-        }
-
-        for (size_t i = 0; i < num_arguments && !remaining.empty(); ++i) {
-            ColumnPtr column;
-            bool compacted = false;
-            if (i > 0 && _children[i]->may_raise_error()) {
-                ASSIGN_OR_RETURN(auto compact, evaluate_on_rows(context, _children[i], chunk, remaining));
-                if (compact != nullptr) {
-                    column = std::move(compact);
-                    compacted = true;
-                }
-            }
-            if (column == nullptr) {
-                ASSIGN_OR_RETURN(column, _children[i]->evaluate_checked(context, chunk));
-            }
-            argument_columns[i] = column;
-            argument_lengths[i] = compacted ? remaining.size() : num_rows;
-
-            std::vector<uint32_t> next;
-            next.reserve(remaining.size());
-            for (size_t k = 0; k < remaining.size(); ++k) {
-                const uint32_t row = remaining[k];
-                const size_t value_position = compacted ? k : row;
-                if (column->is_null(value_position)) {
-                    next.push_back(row);
-                } else {
-                    owner[row] = static_cast<uint32_t>(i);
-                    position[row] = static_cast<uint32_t>(value_position);
-                }
-            }
-            remaining.swap(next);
-        }
-
-        bool result_nullable = !remaining.empty();
-        std::vector<ColumnPtr> values(num_arguments, nullptr);
-        for (size_t i = 0; i < num_arguments; ++i) {
-            if (argument_columns[i] == nullptr) {
-                continue;
-            }
-            if (argument_columns[i]->is_nullable() || argument_columns[i]->only_null()) {
-                result_nullable = true;
-            }
-            values[i] = ColumnHelper::unpack_and_duplicate_const_column(argument_lengths[i], argument_columns[i]);
-        }
-
-        MutableColumnPtr result = ColumnHelper::create_column(this->type(), result_nullable);
-        result->reserve(num_rows);
-        for (size_t row = 0; row < num_rows; ++row) {
-            const uint32_t argument = owner[row];
-            if (argument == num_arguments) {
-                result->append_nulls(1);
-            } else {
-                result->append(*values[argument], position[row], 1);
-            }
-        }
-        return result;
-    }
-
     StatusOr<ColumnPtr> _evaluate_general(const Columns& columns) {
         std::vector<ColumnViewer<Type>> viewers;
         for (auto& value : columns) {
