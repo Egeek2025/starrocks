@@ -1157,7 +1157,12 @@ _LINE_NUMBER = re.compile(r"at line \d+")
 # Spark analysis errors embed expression ids that change between sessions, so
 # the same error text never repeats verbatim.
 _EXPRESSION_ID = re.compile(r"#[0-9]+")
+# Backend ids are per-cluster (BE:<id> in an error), so the same error text differs
+# between a local cluster and a remote one.
+_BE_ID = re.compile(r"BE:\d+")
 # A stage failure reports the task, stage and TID numbers of that run.
+# The executor host name is the node the harness ran on, so it differs between machines.
+_EXECUTOR_HOST = re.compile(r"\([^()]*? executor driver\)")
 _STAGE_IDS = [
     (re.compile(r"Task \d+(?:\.\d+)? in stage \d+\.\d+"), "Task N in stage N.N"),
     (re.compile(r"stage \d+\.\d+"), "stage N.N"),
@@ -1167,6 +1172,8 @@ _STAGE_IDS = [
 
 def normalize_error(text):
     text = _EXPRESSION_ID.sub("#N", _LINE_NUMBER.sub("at line N", text))
+    text = _BE_ID.sub("BE:N", text)
+    text = _EXECUTOR_HOST.sub("(executor driver)", text)
     for pattern, replacement in _STAGE_IDS:
         text = pattern.sub(replacement, text)
     return text

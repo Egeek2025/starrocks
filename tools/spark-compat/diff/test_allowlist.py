@@ -405,3 +405,36 @@ class ErrorClassTest(unittest.TestCase):
             {"tag": "ansi_x", "group": "ansi_short_circuit"}, "LEGACY", spark, sr)
         self.assertEqual("both_error", outcome["status"])
         self.assertFalse(outcome["class_mismatch"])
+
+
+class ErrorNormalizationTest(unittest.TestCase):
+    """Recorded errors carry the backend id and the executor host of the run that
+    captured them, so the same error never repeats verbatim on another cluster.
+    Both samples below are verbatim captures (`allowlist.csv`, `results/`)."""
+
+    SR_TEXT = "Illegal pattern character 'O': BE:10128"
+    SPARK_TEXT = (
+        "Lost task 0.0 in stage 1273.0 (TID 1595) (dev03.ws.com executor driver): "
+        "org.apache.spark.SparkArithmeticException: [CAST_OVERFLOW] The value "
+        "TIMESTAMP '2020-01-01 00:00:00'")
+
+    def testBackendIdIsNormalized(self):
+        self.assertEqual("Illegal pattern character 'O': BE:N",
+                         harness.normalize_error(self.SR_TEXT))
+        self.assertEqual(harness.normalize_error(self.SR_TEXT),
+                         harness.normalize_error("Illegal pattern character 'O': BE:10002"))
+
+    def testExecutorHostIsNormalized(self):
+        moved = self.SPARK_TEXT.replace("dev03.ws.com", "gpu-a10-node01")
+        self.assertIn("(executor driver)", harness.normalize_error(moved))
+        self.assertEqual(harness.normalize_error(self.SPARK_TEXT),
+                         harness.normalize_error(moved))
+
+    def testDifferentMessagesStayDifferent(self):
+        self.assertNotEqual(
+            harness.normalize_error(self.SR_TEXT),
+            harness.normalize_error("Illegal pattern character 'Q': BE:10128"))
+        self.assertNotEqual(
+            harness.normalize_error(self.SPARK_TEXT),
+            harness.normalize_error(self.SPARK_TEXT.replace(
+                "[CAST_OVERFLOW]", "[DIVIDE_BY_ZERO]")))
