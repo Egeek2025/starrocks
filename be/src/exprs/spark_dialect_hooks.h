@@ -21,19 +21,21 @@
 // is handbook/plans/active/2026-11-12-spark42-alignment/drafts-p2/audit-b5a-hooks.md section 1.
 //
 // Rules every hook follows:
-//   * the native caller decides with one field read per chunk (a cached may_raise_error(), an int8 kind) whether
-//     the hook runs at all; with the native dialect the gate is always false and the native code is the baseline
-//     code unchanged;
+//   * the native caller decides with one field read per chunk (a ConditionalGate byte decided at prepare time, an
+//     int8 kind) whether the hook runs at all; with the native dialect the gate is always false and the native code
+//     is the baseline code unchanged (audit-b5a-hooks.md section 4);
 //   * no hook adds work to a per-row loop of a native operator;
 //   * set_error() keeps its existing one-line hook, spark_suppress_function_context_error() of
 //     spark_error_suppression.h, which runs only on the error path.
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <vector>
 
 #include "column/column.h"
+#include "common/compiler_util.h" // UNLIKELY, ALWAYS_NOINLINE for the callers of ConditionalGate
 #include "common/statusor.h"
 #include "exprs/selective_eval.h" // evaluate_eager_or_lazy, the test counters; includes expr.h and chunk.h
 
@@ -87,7 +89,7 @@ StatusOr<ColumnPtr> lazy_case(const Expr* node, ExprContext* context, Chunk* chu
 // loop `might_raise = might_raise || child->may_raise_error()` stopped calling may_raise_error() at the first true
 // as well, and may_raise_error() has no side effect, so the result and the calls made are the same.
 //
-// Native: one cached may_raise_error() per child and chunk, all false.
+// Native: computed once per node by ConditionalGate (prepare time), never per chunk.
 inline bool children_may_raise(const Expr& node, size_t first) {
     const std::vector<Expr*>& children = node.children();
     for (size_t i = first; i < children.size(); ++i) {
@@ -98,15 +100,78 @@ inline bool children_may_raise(const Expr& node, size_t first) {
     return false;
 }
 
+// The gate of AND, OR and IFNULL: the right child may raise. The size check only matters for a malformed node,
+// on which the former per-chunk `_children[1]->may_raise_error()` read out of bounds.
+inline bool right_child_may_raise(const Expr& node) {
+    const std::vector<Expr*>& children = node.children();
+    return children.size() > 1 && children[1]->may_raise_error();
+}
+
+// The gate of IF: the THEN or the ELSE child may raise (the condition is always evaluated on every row).
+inline bool if_branches_may_raise(const Expr& node) {
+    const std::vector<Expr*>& children = node.children();
+    return children.size() > 2 && (children[1]->may_raise_error() || children[2]->may_raise_error());
+}
+
+// The gate of one conditional node, decided once instead of per chunk (audit-b5a-hooks.md section 4).
+//
+// The value is one of the gate functions above. It depends only on the children's cached may_raise_error(), which
+// is fixed once the tree is built (the ANSI eval_mode is a literal child, see compute_may_raise_error()), so the
+// node decides it in prepare(), after its children are prepared: `_spark_gate.set(<gate>(*this))`. A node that is
+// evaluated without prepare() (the BE unit tests, a parent whose prepare() skips a child) starts unknown and
+// decides it on its first evaluation with a chunk through resolve().
+//
+// The per-chunk use is
+//     if (UNLIKELY(_spark_gate.maybe_open())) { return _evaluate_spark(context, chunk); }
+//     return _evaluate_eager(context, chunk);
+// where _evaluate_spark() is an ALWAYS_NOINLINE member holding the former gate test and hook call:
+//     if (chunk != nullptr && _spark_gate.resolve([this] { return <gate>(*this); })) { return <hook>; }
+//     return _evaluate_eager(context, chunk);
+// so the native dialect reads one byte per chunk, never calls may_raise_error() and never walks the children, and
+// the hook's template instantiation stays out of the native evaluate_checked().
+//
+// The state is atomic because the tree is shared by every clone of its ExprContext (ExprContext::clone() keeps
+// _root): an unprepared node may be resolved by two threads at once, and both store the same value. A copy
+// (Expr::clone(), used by Expr::copy() before it appends the new children) starts unknown again.
+class ConditionalGate {
+public:
+    ConditionalGate() = default;
+    ConditionalGate(const ConditionalGate&) noexcept {}
+    ConditionalGate& operator=(const ConditionalGate&) = delete;
+
+    void set(bool open) { _state.store(open ? kOpen : kClosed, std::memory_order_relaxed); }
+
+    // False only once the gate is decided closed: after set(false), or after a resolve() that returned false.
+    bool maybe_open() const { return _state.load(std::memory_order_relaxed) != kClosed; }
+
+    // The decided value; an unknown gate is decided now with `compute` (the gate function of the node).
+    template <class Compute>
+    bool resolve(Compute&& compute) {
+        const int8_t state = _state.load(std::memory_order_relaxed);
+        if (state != kUnknown) {
+            return state == kOpen;
+        }
+        const bool open = compute();
+        set(open);
+        return open;
+    }
+
+private:
+    static constexpr int8_t kUnknown = -1;
+    static constexpr int8_t kClosed = 0;
+    static constexpr int8_t kOpen = 1;
+    std::atomic<int8_t> _state{kUnknown};
+};
+
 // Eager first, lazy only when the eager attempt reports a row error (N26 item 5), for an operator whose selected
 // branch may raise. `eager` is the operator's baseline evaluation (`[&] { return _evaluate_eager(context, ptr); }`).
 // Precondition: the caller's gate held (chunk != nullptr and the gate child may_raise_error()). The body is the
 // former call `evaluate_eager_or_lazy(node, true, eager, lazy)`, so the nesting depth, the counters of
 // selective_eval.h and the nondeterministic and slot-free exits are unchanged.
 //
-// Native: never called. The caller's gate is `ptr != nullptr && <child>->may_raise_error()`, a virtual call per
-// chunk that returns the value cached at prepare time (false for the native dialect), and the caller then returns
-// `_evaluate_eager(context, ptr)`, the baseline body.
+// Native: never called. The caller's per-chunk gate is ConditionalGate::maybe_open(), one byte decided closed at
+// prepare time for the native dialect, and the caller then returns `_evaluate_eager(context, ptr)`, the baseline
+// body.
 template <class Eager>
 StatusOr<ColumnPtr> evaluate_and(const Expr* node, ExprContext* context, Chunk* chunk, Eager&& eager) {
     return evaluate_eager_or_lazy(node, true, std::forward<Eager>(eager),

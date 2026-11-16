@@ -50,10 +50,16 @@ class VectorizedAndCompoundPredicate final : public Predicate {
 public:
     DEFINE_COMPOUND_CONSTRUCT(VectorizedAndCompoundPredicate);
 
+    Status prepare(RuntimeState* state, ExprContext* context) override {
+        RETURN_IF_ERROR(Expr::prepare(state, context));
+        _spark_gate.set(spark_hooks::right_child_may_raise(*this)); // Spark ANSI, see exprs/spark_dialect_hooks.h
+        return Status::OK();
+    }
+
     StatusOr<ColumnPtr> evaluate_checked(ExprContext* context, Chunk* ptr) override {
         // Spark ANSI, see exprs/spark_dialect_hooks.h
-        if (ptr != nullptr && _children[1]->may_raise_error()) {
-            return spark_hooks::evaluate_and(this, context, ptr, [&] { return _evaluate_eager(context, ptr); });
+        if (UNLIKELY(_spark_gate.maybe_open())) {
+            return _evaluate_spark(context, ptr);
         }
         return _evaluate_eager(context, ptr);
     }
@@ -118,6 +124,17 @@ public:
             << ", rhs_is_constant=" << _children[1]->is_constant() << ", expr (" << expr_debug_string << ") )";
         return out.str();
     }
+
+private:
+    // The Spark ANSI gate and hook, out of line so that the native evaluate_checked() keeps the baseline shape.
+    ALWAYS_NOINLINE StatusOr<ColumnPtr> _evaluate_spark(ExprContext* context, Chunk* ptr) {
+        if (ptr != nullptr && _spark_gate.resolve([this] { return spark_hooks::right_child_may_raise(*this); })) {
+            return spark_hooks::evaluate_and(this, context, ptr, [&] { return _evaluate_eager(context, ptr); });
+        }
+        return _evaluate_eager(context, ptr);
+    }
+
+    spark_hooks::ConditionalGate _spark_gate;
 };
 
 /**
@@ -137,10 +154,17 @@ DEFINE_BINARY_FUNCTION_WITH_IMPL(OrImpl, l_value, r_value) {
 class VectorizedOrCompoundPredicate final : public Predicate {
 public:
     DEFINE_COMPOUND_CONSTRUCT(VectorizedOrCompoundPredicate);
+
+    Status prepare(RuntimeState* state, ExprContext* context) override {
+        RETURN_IF_ERROR(Expr::prepare(state, context));
+        _spark_gate.set(spark_hooks::right_child_may_raise(*this)); // Spark ANSI, see exprs/spark_dialect_hooks.h
+        return Status::OK();
+    }
+
     StatusOr<ColumnPtr> evaluate_checked(ExprContext* context, Chunk* ptr) override {
         // Spark ANSI, see exprs/spark_dialect_hooks.h
-        if (ptr != nullptr && _children[1]->may_raise_error()) {
-            return spark_hooks::evaluate_or(this, context, ptr, [&] { return _evaluate_eager(context, ptr); });
+        if (UNLIKELY(_spark_gate.maybe_open())) {
+            return _evaluate_spark(context, ptr);
         }
         return _evaluate_eager(context, ptr);
     }
@@ -206,6 +230,17 @@ public:
             << ", rhs_is_constant=" << _children[1]->is_constant() << ", expr (" << expr_debug_string << ") )";
         return out.str();
     }
+
+private:
+    // The Spark ANSI gate and hook, out of line so that the native evaluate_checked() keeps the baseline shape.
+    ALWAYS_NOINLINE StatusOr<ColumnPtr> _evaluate_spark(ExprContext* context, Chunk* ptr) {
+        if (ptr != nullptr && _spark_gate.resolve([this] { return spark_hooks::right_child_may_raise(*this); })) {
+            return spark_hooks::evaluate_or(this, context, ptr, [&] { return _evaluate_eager(context, ptr); });
+        }
+        return _evaluate_eager(context, ptr);
+    }
+
+    spark_hooks::ConditionalGate _spark_gate;
 };
 
 DEFINE_UNARY_FN_WITH_IMPL(CompoundPredNot, l) {

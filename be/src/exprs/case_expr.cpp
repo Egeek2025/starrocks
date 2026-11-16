@@ -281,11 +281,16 @@ public:
         return out.str();
     }
 
+    Status prepare(RuntimeState* state, ExprContext* context) override {
+        RETURN_IF_ERROR(Expr::prepare(state, context));
+        _spark_gate.set(spark_hooks::children_may_raise(*this, 0)); // Spark ANSI, see exprs/spark_dialect_hooks.h
+        return Status::OK();
+    }
+
     StatusOr<ColumnPtr> evaluate_checked(ExprContext* context, Chunk* chunk) override {
         // Spark ANSI, see exprs/spark_dialect_hooks.h
-        if (chunk != nullptr && spark_hooks::children_may_raise(*this, 0)) {
-            return spark_hooks::evaluate_case(this, context, chunk, _has_case_expr, _has_else_expr,
-                                              [&] { return _evaluate_eager(context, chunk); });
+        if (UNLIKELY(_spark_gate.maybe_open())) {
+            return _evaluate_spark(context, chunk);
         }
         return _evaluate_eager(context, chunk);
     }
@@ -299,6 +304,15 @@ public:
     }
 
 private:
+    // The Spark ANSI gate and hook, out of line so that the native evaluate_checked() keeps the baseline shape.
+    ALWAYS_NOINLINE StatusOr<ColumnPtr> _evaluate_spark(ExprContext* context, Chunk* chunk) {
+        if (chunk != nullptr && _spark_gate.resolve([this] { return spark_hooks::children_may_raise(*this, 0); })) {
+            return spark_hooks::evaluate_case(this, context, chunk, _has_case_expr, _has_else_expr,
+                                              [&] { return _evaluate_eager(context, chunk); });
+        }
+        return _evaluate_eager(context, chunk);
+    }
+
     // CASE 1:
     //   CASE sex
     //       WHEN '1' THEN 'man'
@@ -824,6 +838,7 @@ private:
 private:
     const bool _has_case_expr;
     const bool _has_else_expr;
+    spark_hooks::ConditionalGate _spark_gate;
 };
 
 #define CASE_WHEN_RESULT_TYPE(WHEN_TYPE, RESULT_TYPE)                \
