@@ -40,8 +40,9 @@ import java.util.Set;
  *
  * <p>{@link #skipConditionalReuse(SessionVariable)} makes {@code ScalarOperatorsReuse} keep a conditionally
  * evaluated expression in place, so a raising expression stays inside its CASE/IF/COALESCE/AND/OR branch (T4
- * {@code batch4-T4.md} section 3.4). {@link #containsRaisingFunction(ScalarOperator)} is the same list at the
- * lowered operator level, used by the OLAP scan predicate split ({@code PlanFragmentBuilder}).
+ * {@code batch4-T4.md} section 3.4). {@link #containsRaisingFunction(Expr)} decides which conjuncts the plan
+ * pass {@code plan.SparkConjunctGrouping} keeps with their guards (batch 5a, solution A);
+ * {@link #containsRaisingFunction(ScalarOperator)} is the same list at the lowered operator level.
  */
 public final class SparkRaisingFunctions {
 

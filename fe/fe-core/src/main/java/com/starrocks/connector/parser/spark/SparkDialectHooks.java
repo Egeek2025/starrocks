@@ -20,6 +20,7 @@ import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.AnalysisException;
 import com.starrocks.connector.parser.spark.function.SparkFunctionAlignment;
 import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
+import com.starrocks.connector.parser.spark.plan.SparkConjunctGrouping;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.analyzer.Scope;
 import com.starrocks.sql.analyzer.SemanticException;
@@ -57,7 +58,9 @@ import java.util.List;
  * <ul>
  *   <li>the native caller decides with one field read ({@link #isSparkExpr}, {@link #isSparkCollectionElement},
  *   {@code isSparkDialect()}, {@code getDialectContext() != null}) whether the hook runs at all, and only then builds
- *   the {@link Bridge}; a native statement never reaches a hook body and never allocates a bridge;</li>
+ *   the {@link Bridge}; a native statement never reaches a hook body and never allocates a bridge. The one
+ *   exception is {@link #groupRaisingConjuncts}, which reads every plan's conjuncts once because it decides on the
+ *   expression, not the session (review R6), and changes nothing in a native plan;</li>
  *   <li>the hooks are static (invokestatic) and run at analysis or plan time only, never per row;</li>
  *   <li>the extension points that already exist stay where they are and are not wrapped again:
  *   {@code SparkDialect.INSTANCE} (parsing), {@code SparkConstantFolding.fold}, {@code SparkCaseInsensitiveNames},
@@ -476,16 +479,16 @@ public final class SparkDialectHooks {
 
     /**
      * Regroups the conjuncts of every plan node so that a raising Spark conjunct is evaluated inside one AND with the
-     * guards the optimizer ordered before it (batch5a-isolation.md section 3). Called once per plan between
-     * createOutputFragment and finalizeFragments. Returns at once unless the session is Spark with ANSI on
-     * ({@link SparkRaisingFunctions#skipConditionalReuse}): the native dialect and Spark LEGACY keep the plan
-     * unchanged.
+     * guards the optimizer ordered before it (batch5a-isolation.md section 3, audit-b5a-conjuncts.md). Called once
+     * per plan between createOutputFragment and finalizeFragments.
+     *
+     * <p>There is no session gate: whether a conjunct raises is read from the expression
+     * ({@link SparkRaisingFunctions#containsRaisingFunction(Expr)}, the ANSI eval_mode on the node), so a Spark
+     * view analyzed under ANSI keeps the grouping in a LEGACY or StarRocks session (review R6). The StarRocks
+     * dialect never produces such a node, so its plans are never changed; the cost there is one walk over the
+     * conjunct expressions of the plan.
      */
     public static void groupRaisingConjuncts(ExecPlan plan) {
-        ConnectContext context = plan.getConnectContext();
-        if (context == null || !SparkRaisingFunctions.skipConditionalReuse(context.getSessionVariable())) {
-            return;
-        }
-        // TODO(batch 5a WP4): SparkConjunctGrouping.apply(plan) (audit-b5a-conjuncts.md)
+        SparkConjunctGrouping.apply(plan);
     }
 }
