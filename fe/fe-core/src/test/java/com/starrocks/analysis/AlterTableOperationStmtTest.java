@@ -212,8 +212,8 @@ public class AlterTableOperationStmtTest {
     public void testRewriteDataFilesProcedureWithWhereClause(@Mocked IcebergTable icebergTable) {
         new MockUp<ExpressionAnalyzer>() {
             @Mock
-            public void analyzeExpression(Expr expr, AnalyzeState analyzeState, Scope scope, ConnectContext context) {
-                // do nothing
+            public Expr analyzeExpression(Expr expr, AnalyzeState analyzeState, Scope scope, ConnectContext context) {
+                return expr;
             }
         };
         new MockUp<SqlToScalarOperatorTranslator>() {

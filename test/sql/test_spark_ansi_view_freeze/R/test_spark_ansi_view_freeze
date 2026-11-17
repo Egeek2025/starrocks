@@ -1,0 +1,131 @@
+-- name: test_spark_ansi_view_freeze
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+CREATE TABLE r5a (
+  id INT,
+  a INT NULL,
+  s STRING NULL
+) ENGINE=OLAP
+PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO r5a VALUES (1, 0, 'x'), (2, 5, '7'), (3, 2, 'abc'), (4, NULL, '9');
+-- result:
+-- !result
+create view v5b2 as
+select id,
+       case when a <> 0 then 10 div a + 1 end c1,
+       case when a <> 0 then 10 div a + 1 else 0 end c2
+from r5a;
+-- result:
+-- !result
+create view v5b1 as select id, 10 div a d, nvl('1', 1) c from r5a;
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select * from v5b2 order by id;
+-- result:
+1	None	0
+2	3	3
+3	6	6
+4	None	0
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select * from v5b2 order by id;
+-- result:
+1	None	0
+2	3	3
+3	6	6
+4	None	0
+-- !result
+select * from v5b1 order by id;
+-- result:
+[REGEX].*DIVIDE_BY_ZERO.*
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select typeof(c) from v5b1 limit 1;
+-- result:
+bigint
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+create view v5b3 as select id, 10 div a d, nvl('1', 1) c, cast('abc' as int) e from r5a;
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select id, d, c, e from v5b3 order by id;
+-- result:
+1	None	1	None
+2	2	1	None
+3	5	1	None
+4	None	1	None
+-- !result
+select typeof(c) c_type, typeof(e) e_type from v5b3 limit 1;
+-- result:
+string	int
+-- !result
+select typeof(nvl('1', 1)) a, typeof(coalesce('1', 1)) b, typeof('1' + 1) c;
+-- result:
+bigint	bigint	bigint
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select typeof(nvl('1', 1)) a, typeof(coalesce('1', 1)) b, typeof('1' + 1) c, typeof(cast('abc' as int)) d;
+-- result:
+string	string	double	int
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+create materialized view mv5b2 refresh deferred manual as
+select id, sum(c1) s1, sum(c2) s2 from (
+    select id,
+           case when a <> 0 then 10 div a + 1 end c1,
+           case when a <> 0 then 10 div a + 1 else 0 end c2
+    from r5a) t
+group by id;
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+refresh materialized view mv5b2 with sync mode;
+select * from mv5b2 order by id;
+-- result:
+1	None	0
+2	3	3
+3	6	6
+4	None	0
+-- !result
+drop materialized view mv5b2;
+-- result:
+-- !result
+drop view v5b1;
+-- result:
+-- !result
+drop view v5b2;
+-- result:
+-- !result
+drop view v5b3;
+-- result:
+-- !result
+drop table r5a;
+-- result:
+-- !result

@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Parser level tests that need no cluster.
@@ -144,8 +145,17 @@ public class SparkParserTest {
     }
 
     private static void assertCastNull(String literal, String type, boolean ansi) {
-        Expr expr = parseSparkCast(literal, type, ansi);
-        Assertions.assertTrue(expr instanceof NullLiteral, literal + " -> " + expr.getClass().getSimpleName());
+        assertTypedNull(parseSparkCast(literal, type, ansi), PrimitiveType.valueOf(type.toUpperCase(Locale.ROOT)),
+                literal);
+    }
+
+    /** The fold of an invalid string is a NULL of the target type (CAST(NULL AS type)), not a NULL_TYPE literal. */
+    private static void assertTypedNull(Expr expr, PrimitiveType expectedType, String label) {
+        Assertions.assertTrue(expr instanceof CastExpr, label + " -> " + expr.getClass().getSimpleName());
+        Assertions.assertTrue(expr.getChild(0) instanceof NullLiteral,
+                label + " -> " + expr.getChild(0).getClass().getSimpleName());
+        Assertions.assertEquals(expectedType,
+                ((CastExpr) expr).getTargetTypeDef().getType().getPrimitiveType(), label);
     }
 
     /**
@@ -250,15 +260,17 @@ public class SparkParserTest {
         // TRY_CAST always parses the strict integer form and returns NULL on failure, in either ANSI mode
         Assertions.assertEquals(1L,
                 ((IntLiteral) parseSparkExpr("select try_cast('1' as int)", true)).getLongValue());
-        Assertions.assertTrue(parseSparkExpr("select try_cast('1.5' as int)", true) instanceof NullLiteral);
-        Assertions.assertTrue(parseSparkExpr("select try_cast('1.5' as int)", false) instanceof NullLiteral);
-        Assertions.assertTrue(parseSparkExpr("select try_cast('2147483648' as int)", false) instanceof NullLiteral);
+        assertTypedNull(parseSparkExpr("select try_cast('1.5' as int)", true), PrimitiveType.INT, "1.5");
+        assertTypedNull(parseSparkExpr("select try_cast('1.5' as int)", false), PrimitiveType.INT, "1.5");
+        assertTypedNull(parseSparkExpr("select try_cast('2147483648' as int)", false), PrimitiveType.INT,
+                "2147483648");
         // measured on Spark 3.5.2: TRY_CAST to TINYINT/SMALLINT is strict and returns NULL on overflow
         Assertions.assertEquals(127L,
                 ((IntLiteral) parseSparkExpr("select try_cast('127' as tinyint)", true)).getLongValue());
-        Assertions.assertTrue(parseSparkExpr("select try_cast('1.5' as tinyint)", false) instanceof NullLiteral);
-        Assertions.assertTrue(parseSparkExpr("select try_cast('128' as tinyint)", false) instanceof NullLiteral);
-        Assertions.assertTrue(parseSparkExpr("select try_cast('32768' as smallint)", false) instanceof NullLiteral);
+        assertTypedNull(parseSparkExpr("select try_cast('1.5' as tinyint)", false), PrimitiveType.TINYINT, "1.5");
+        assertTypedNull(parseSparkExpr("select try_cast('128' as tinyint)", false), PrimitiveType.TINYINT, "128");
+        assertTypedNull(parseSparkExpr("select try_cast('32768' as smallint)", false), PrimitiveType.SMALLINT,
+                "32768");
     }
 
     @Test

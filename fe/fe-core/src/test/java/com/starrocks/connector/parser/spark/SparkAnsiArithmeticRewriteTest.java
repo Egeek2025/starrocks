@@ -777,7 +777,14 @@ public class SparkAnsiArithmeticRewriteTest extends SparkTestBase {
         Assertions.assertNotNull(findFunction(fractional, "spark_string_to_int_ansi"),
                 ExprToSql.toSql(fractional));
         // non ANSI keeps the parse time fold of the lenient form: 'a' is NULL and '1.5' is 1 (ansi_an_35/36)
-        Assertions.assertTrue(output("select cast('a' as int) from t0", false) instanceof NullLiteral);
+        // the NULL keeps the target type, typeof is int like Spark (audit-b5b-wp3-typeof.md)
+        Expr legacyInvalid = output("select cast('a' as int) from t0", false);
+        Assertions.assertEquals(IntegerType.INT, legacyInvalid.getType(), ExprToSql.toSql(legacyInvalid));
+        Expr legacyValue = legacyInvalid;
+        while (legacyValue instanceof CastExpr) {
+            legacyValue = legacyValue.getChild(0);
+        }
+        Assertions.assertTrue(legacyValue instanceof NullLiteral, ExprToSql.toSql(legacyInvalid));
         Assertions.assertTrue(output("select cast('1.5' as int) from t0", false) instanceof IntLiteral);
     }
 

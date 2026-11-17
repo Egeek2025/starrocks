@@ -2,11 +2,7 @@
 -- Spark ANSI on an OLAP table: a conjunct that may raise is kept out of the BE storage predicate pushdown
 -- (5a r1, R1-1), so the guard short-circuits the raising item as in Spark. The guard copy is still pushed down.
 set sql_dialect = 'spark';
--- result:
--- !result
 set spark_ansi_enabled = true;
--- result:
--- !result
 
 CREATE TABLE r5a (
   id INT,
@@ -14,43 +10,19 @@ CREATE TABLE r5a (
   s STRING NULL
 ) ENGINE=OLAP
 PROPERTIES("replication_num"="1");
--- result:
--- !result
 INSERT INTO r5a VALUES (1, 0, 'x'), (2, 5, '7'), (3, 2, 'abc'), (4, NULL, '9');
--- result:
--- !result
 
 -- R1-1: guard and divisor on the same column (Spark 3.5.2 and 4.2.0 both return 2, 3)
 select id from r5a where a <> 0 and 10 div a > 1 order by id;
--- result:
-2
-3
--- !result
 
 -- a guard on another column in front (the merged AND nests)
 select id from r5a where id <= 3 and a <> 0 and 10 div a > 1 order by id;
--- result:
-2
-3
--- !result
 
 -- OR short circuit: the division is not evaluated where a = 0
 select id from r5a where a = 0 or 10 div a > 1 order by id;
--- result:
-1
-2
-3
--- !result
 
 -- the CASE guard stays one conjunct
 select id from r5a where case when a = 0 then false else 10 div a > 1 end order by id;
--- result:
-2
-3
--- !result
 
 -- the guard selects the invalid row: Spark raises, and so does the scan
 select id from r5a where a = 0 and 10 div a > 1 order by id;
--- result:
-[REGEX].*DIVIDE_BY_ZERO.*
--- !result

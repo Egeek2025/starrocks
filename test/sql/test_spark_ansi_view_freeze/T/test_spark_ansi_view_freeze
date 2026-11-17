@@ -1,0 +1,69 @@
+-- name: test_spark_ansi_view_freeze
+-- The Spark ANSI mode of a view is frozen at creation time: the AST keeps the eval_mode constant of the raising
+-- functions, so a view created under ANSI stays ANSI in a LEGACY session and in the native dialect, and a view
+-- created under LEGACY stays LEGACY in an ANSI session (spec T2 item 6, batch5b-T5.md section 6).
+set sql_dialect = 'spark';
+set spark_ansi_enabled = true;
+
+CREATE TABLE r5a (
+  id INT,
+  a INT NULL,
+  s STRING NULL
+) ENGINE=OLAP
+PROPERTIES("replication_num"="1");
+INSERT INTO r5a VALUES (1, 0, 'x'), (2, 5, '7'), (3, 2, 'abc'), (4, NULL, '9');
+
+-- created under ANSI: the two CASE branches hold spark_int_divide(10, a, 1)
+create view v5b2 as
+select id,
+       case when a <> 0 then 10 div a + 1 end c1,
+       case when a <> 0 then 10 div a + 1 else 0 end c2
+from r5a;
+create view v5b1 as select id, 10 div a d, nvl('1', 1) c from r5a;
+
+-- row 1: ANSI view in a LEGACY session keeps the ANSI semantics (R6)
+set spark_ansi_enabled = false;
+select * from v5b2 order by id;
+
+-- row 2: the same view in the native dialect (R6)
+set sql_dialect = 'starrocks';
+select * from v5b2 order by id;
+
+-- row 3: the ANSI view raises in the native dialect, and its ANSI type inference is frozen too
+select * from v5b1 order by id;
+set sql_dialect = 'spark';
+set spark_ansi_enabled = true;
+select typeof(c) from v5b1 limit 1;
+
+-- row 4: a LEGACY view keeps the LEGACY semantics in an ANSI session
+set spark_ansi_enabled = false;
+create view v5b3 as select id, 10 div a d, nvl('1', 1) c, cast('abc' as int) e from r5a;
+set spark_ansi_enabled = true;
+select id, d, c, e from v5b3 order by id;
+select typeof(c) c_type, typeof(e) e_type from v5b3 limit 1;
+
+-- row 6: the session level type inference under ANSI
+select typeof(nvl('1', 1)) a, typeof(coalesce('1', 1)) b, typeof('1' + 1) c;
+
+-- row 7: the same under LEGACY, plus the folded cast
+set spark_ansi_enabled = false;
+select typeof(nvl('1', 1)) a, typeof(coalesce('1', 1)) b, typeof('1' + 1) c, typeof(cast('abc' as int)) d;
+
+-- row 5: an ANSI materialized view refreshed from a LEGACY session keeps the ANSI semantics
+set spark_ansi_enabled = true;
+create materialized view mv5b2 refresh deferred manual as
+select id, sum(c1) s1, sum(c2) s2 from (
+    select id,
+           case when a <> 0 then 10 div a + 1 end c1,
+           case when a <> 0 then 10 div a + 1 else 0 end c2
+    from r5a) t
+group by id;
+set spark_ansi_enabled = false;
+refresh materialized view mv5b2 with sync mode;
+select * from mv5b2 order by id;
+
+drop materialized view mv5b2;
+drop view v5b1;
+drop view v5b2;
+drop view v5b3;
+drop table r5a;
