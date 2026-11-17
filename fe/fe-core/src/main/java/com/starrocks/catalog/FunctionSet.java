@@ -1041,6 +1041,8 @@ public class FunctionSet {
                     .add(LC_PERCENTILE_DISC)
                     .add(MAP_AGG)
                     .add(SUM_MAP)
+                    // internal aggregates of the Spark dialect rewriting
+                    .addAll(SparkFunctionNames.AGGREGATES_WITHOUT_AGG_STATE)
                     .build();
 
     public static final Set<String> RANK_RALATED_FUNCTIONS =

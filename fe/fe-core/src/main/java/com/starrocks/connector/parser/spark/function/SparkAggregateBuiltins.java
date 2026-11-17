@@ -38,8 +38,10 @@ import static com.starrocks.catalog.FunctionSet.SPARK_SUM;
 /**
  * The builtin aggregates of the Spark dialect (collect_list/collect_set, avg, sum, percentile_approx), registered by
  * {@code FunctionSet#initAggregateBuiltins} at the position they always had, before group_concat (phase 2 batch 5a,
- * F4d). The registration goes through {@code FunctionSet#addBuiltin(AggregateFunction)}, so the _state, _merge,
- * _union and _combine combinators are registered as before.
+ * F4d). The registration goes through {@code FunctionSet#addBuiltin(AggregateFunction)}, but these aggregates are
+ * internal targets of the Spark rewrite and get no agg_state combinator (_state, _merge, _union, _combine, _if):
+ * every name registered here must be in {@link SparkFunctionNames#AGGREGATES_WITHOUT_AGG_STATE}, which
+ * {@code FunctionSet#UNSUPPORTED_AGG_STATE_FUNCTIONS} includes.
  */
 public final class SparkAggregateBuiltins {
     private final Consumer<AggregateFunction> sink;

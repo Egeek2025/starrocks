@@ -30,4 +30,12 @@ public final class SparkFunctionNames {
     // NULL argument shortcut (measured ansi_an_48/ansi_err_09, 1.0 / 0 and 1.5 / 0)
     public static final ImmutableSet<String> NULL_ARG_NO_FOLD =
             ImmutableSet.of(FunctionSet.SPARK_DECIMAL_CHECK, FunctionSet.SPARK_DECIMAL_DIV_CHECK);
+
+    // The aggregates of SparkAggregateBuiltins are internal targets of the Spark rewrite, so they get no agg_state
+    // combinator (_state, _merge, _union, _combine, _if): FunctionSet#UNSUPPORTED_AGG_STATE_FUNCTIONS includes this
+    // list. Their pseudo intermediate or return types (ANY_STRUCT, ANY_ELEMENT) cannot be resolved for a combinator:
+    // a registered one failed the native call spark_collect_list_state(x) with an IllegalStateException.
+    public static final ImmutableSet<String> AGGREGATES_WITHOUT_AGG_STATE =
+            ImmutableSet.of(FunctionSet.SPARK_COLLECT_LIST, FunctionSet.SPARK_COLLECT_SET, FunctionSet.SPARK_AVG,
+                    FunctionSet.SPARK_SUM, FunctionSet.SPARK_PERCENTILE_APPROX);
 }
