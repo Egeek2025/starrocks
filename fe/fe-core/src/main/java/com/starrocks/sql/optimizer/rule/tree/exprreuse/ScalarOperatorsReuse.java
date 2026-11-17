@@ -22,6 +22,7 @@ import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.Config;
+import com.starrocks.connector.parser.spark.SparkDialectHooks;
 import com.starrocks.connector.parser.spark.SparkRaisingFunctions;
 import com.starrocks.qe.SessionVariable;
 import com.starrocks.qe.SqlModeHelper;
@@ -128,7 +129,10 @@ public class ScalarOperatorsReuse {
 
     /**
      * @param unconditionalOnly only reuse an operator that has at least one occurrence evaluated unconditionally,
-     *                          see {@link #allowThrowException}.
+     *                          see {@link #allowThrowException}. Without it the rule still holds for an operator
+     *                          that can raise by itself whatever the session (a Spark call frozen with the ANSI
+     *                          eval_mode, e.g. a Spark ANSI view queried from another session), see
+     *                          {@link SparkDialectHooks#keepInConditionalBranch}.
      */
     public static Map<Integer, Map<ScalarOperator, ColumnRefOperator>> collectCommonSubScalarOperators(
             Projection projection,
@@ -162,7 +166,8 @@ public class ScalarOperatorsReuse {
                     // An operator holding a non-deterministic call is reused as before even when only referenced
                     // conditionally: one evaluation of a shared rand() is what makes every reference see the same
                     // value, and the replacement may not reach the call itself (e.g. inside an array constructor).
-                    .filter(id -> !unconditionalOnly || operatorCollector.unconditionalOperators.contains(id)
+                    .filter(id -> operatorCollector.unconditionalOperators.contains(id)
+                            || (!unconditionalOnly && !SparkDialectHooks.keepInConditionalBranch(id.key()))
                             || Utils.hasNonDeterministicFunc(id.key()))
                     .map(CommonSubScalarOperatorCollector.OperatorId::key)
                     .toList();

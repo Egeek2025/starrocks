@@ -38,6 +38,7 @@ import com.starrocks.sql.ast.expression.LikePredicate;
 import com.starrocks.sql.ast.expression.SlotRef;
 import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.ast.expression.SubfieldExpr;
+import com.starrocks.sql.optimizer.operator.scalar.ScalarOperator;
 import com.starrocks.sql.plan.ExecPlan;
 import com.starrocks.type.ArrayType;
 import com.starrocks.type.IntegerType;
@@ -60,7 +61,8 @@ import java.util.List;
  *   {@code isSparkDialect()}, {@code getDialectContext() != null}) whether the hook runs at all, and only then builds
  *   the {@link Bridge}; a native statement never reaches a hook body and never allocates a bridge. The one
  *   exception is {@link #groupRaisingConjuncts}, which reads every plan's conjuncts once because it decides on the
- *   expression, not the session (review R6), and changes nothing in a native plan;</li>
+ *   expression, not the session (review R6), and changes nothing in a native plan; {@link #keepInConditionalBranch}
+ *   is the same kind of exception for the conditionally referenced common subexpression candidates;</li>
  *   <li>the hooks are static (invokestatic) and run at analysis or plan time only, never per row;</li>
  *   <li>the extension points that already exist stay where they are and are not wrapped again:
  *   {@code SparkDialect.INSTANCE} (parsing), {@code SparkConstantFolding.fold}, {@code SparkCaseInsensitiveNames},
@@ -490,5 +492,25 @@ public final class SparkDialectHooks {
      */
     public static void groupRaisingConjuncts(ExecPlan plan) {
         SparkConjunctGrouping.apply(plan);
+    }
+
+    // =============================================== ScalarOperatorsReuse.collectCommonSubScalarOperators (R6)
+
+    /**
+     * Whether a common subexpression candidate whose every occurrence is evaluated conditionally (a later branch of
+     * CASE/IF/IFNULL/NULLIF/COALESCE, the right side of AND/OR, a lambda body) must stay in its branches instead of
+     * being hoisted into the common map, which the backend evaluates on every row before the outputs.
+     *
+     * <p>There is no session gate: whether the candidate raises is read from the operator
+     * ({@link SparkRaisingFunctions#containsRaisingFunction(ScalarOperator)}: the ANSI eval_mode on the call, the
+     * always raising functions, the raising array accesses), so a Spark view analyzed under ANSI keeps its branches
+     * in a LEGACY or StarRocks session (review R6, batch5b-T5.md section 1). The session rule
+     * ({@code ScalarOperatorsReuse.allowThrowException}) is unchanged and still covers every candidate of a Spark
+     * ANSI or MODE_ALLOW_THROW_EXCEPTION statement. The StarRocks dialect never produces such an operator, so the
+     * answer is always false there and its plans are unchanged; the cost is one walk over each conditionally
+     * referenced common candidate, at plan time only.
+     */
+    public static boolean keepInConditionalBranch(ScalarOperator candidate) {
+        return SparkRaisingFunctions.containsRaisingFunction(candidate);
     }
 }

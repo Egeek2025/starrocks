@@ -140,8 +140,10 @@ public final class SparkRaisingFunctions {
      * raising expression stays in its conditional branch.
      *
      * <p>Only the Spark dialect with ANSI enabled has this rule: Spark evaluates CASE/IF/COALESCE/AND/OR lazily, so
-     * a conditionally reachable {@code 1 / 0} must not be hoisted. Every other dialect keeps the previous reuse
-     * behavior.
+     * a conditionally reachable {@code 1 / 0} must not be hoisted. Every other session keeps the previous reuse
+     * behavior for the operators that cannot raise; an operator that raises by itself (a Spark ANSI view queried
+     * from another session) is kept in its branch by {@code SparkDialectHooks.keepInConditionalBranch} whatever
+     * the session (review R6).
      */
     public static boolean skipConditionalReuse(SessionVariable sessionVariable) {
         return sessionVariable != null
