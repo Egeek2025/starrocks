@@ -889,8 +889,14 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             boolean ansiEnabled = semantics.ansi();
             ParseNode folded = foldStringCast(((StringLiteral) value).getValue(), targetType, ansiEnabled || tryCast,
                     pos(ctx));
-            if (!(folded instanceof NullLiteral) || !ansiEnabled || tryCast) {
+            if (!(folded instanceof NullLiteral)) {
                 return folded;
+            }
+            if (!ansiEnabled || tryCast) {
+                // The folded NULL keeps the target type: Spark types CAST('abc' AS INT) and TRY_CAST('x' AS INT)
+                // as int (typeof is int on 3.5.2 and 4.2.0, audit-b5b-wp3-typeof.md), so does a view or a subquery
+                // column over it. A bare NULL literal would be NULL_TYPE (typeof void).
+                return new CastExpr(new TypeDef(targetType), (Expr) folded, pos(ctx));
             }
             String marker = castSourceMarker(targetType.getPrimitiveType());
             FunctionCallExpr source = new FunctionCallExpr(marker, Lists.newArrayList(value), pos(ctx));

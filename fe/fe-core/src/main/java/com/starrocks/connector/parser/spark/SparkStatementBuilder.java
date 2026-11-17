@@ -64,6 +64,7 @@ import com.starrocks.sql.ast.TableRenameClause;
 import com.starrocks.sql.ast.TruncateTableStmt;
 import com.starrocks.sql.ast.UpdateStmt;
 import com.starrocks.sql.ast.UseDbStmt;
+import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.LiteralExpr;
 import com.starrocks.sql.ast.expression.NullLiteral;
@@ -1139,7 +1140,9 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
         ColumnDef.DefaultValueDef defaultValue = ColumnDef.DefaultValueDef.NOT_SET;
         if (defaultExpr != null) {
             Expr expr = root.visit(defaultExpr.expression(), Expr.class);
-            if (expr instanceof NullLiteral) {
+            if (expr instanceof NullLiteral
+                    || (expr instanceof CastExpr && expr.getChild(0) instanceof NullLiteral)) {
+                // a folded CAST('abc' AS INT) is a typed NULL, see SparkExprBuilder#castOf
                 defaultValue = ColumnDef.DefaultValueDef.NULL_DEFAULT_VALUE;
             } else if (expr instanceof LiteralExpr) {
                 defaultValue = new ColumnDef.DefaultValueDef(true, new StringLiteral(((LiteralExpr) expr)
