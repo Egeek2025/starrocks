@@ -181,7 +181,8 @@ public enum ScalarOperatorEvaluator {
         }
 
         // Spark dialect hook: the string conversions of a constant (spark_string_to_*) fold by the Spark rules of
-        // the backend, see SparkConstantFolding. Any other function is not touched (the call returns null).
+        // the backend, and the DECIMAL checks with a NULL operand fold to NULL, see SparkConstantFolding. Any other
+        // function is not touched (the call returns null).
         ScalarOperator sparkConstant = SparkConstantFolding.fold(root);
         if (sparkConstant != null) {
             return sparkConstant;

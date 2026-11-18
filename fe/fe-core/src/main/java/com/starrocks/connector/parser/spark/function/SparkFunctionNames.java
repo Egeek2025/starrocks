@@ -31,6 +31,16 @@ public final class SparkFunctionNames {
     public static final ImmutableSet<String> NULL_ARG_NO_FOLD =
             ImmutableSet.of(FunctionSet.SPARK_DECIMAL_CHECK, FunctionSet.SPARK_DECIMAL_DIV_CHECK);
 
+    // The Spark string functions that may be evaluated on the dictionary of a low cardinality column, like the
+    // native upper and lower of FunctionSet#couldApplyDictOptimizationFunctions: a deterministic value to value
+    // mapping that never raises (audit-plan-impact.md). The V1 rewrite (AddDecodeNodeForDictStringRule) reads the
+    // Function flag set from this list, the V2 rewrite (DecodeCollector) reads SparkDialectHooks.
+    // spark_split_part (like the native split_part) raises only for a part number of 0; the dictionary rewrite needs
+    // the other arguments to be constants, and a constant 0 is rejected when the statement is analyzed
+    // (audit-plan-fixes-c.md C5).
+    public static final ImmutableSet<String> DICT_OPTIMIZE =
+            ImmutableSet.of(FunctionSet.SPARK_UPPER, FunctionSet.SPARK_LOWER, "spark_split_part");
+
     // The aggregates of SparkAggregateBuiltins are internal targets of the Spark rewrite, so they get no agg_state
     // combinator (_state, _merge, _union, _combine, _if): FunctionSet#UNSUPPORTED_AGG_STATE_FUNCTIONS includes this
     // list. Their pseudo intermediate or return types (ANY_STRUCT, ANY_ELEMENT) cannot be resolved for a combinator:

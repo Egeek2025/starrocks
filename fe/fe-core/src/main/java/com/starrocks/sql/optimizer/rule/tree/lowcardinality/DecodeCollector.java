@@ -31,6 +31,7 @@ import com.starrocks.common.FeConstants;
 import com.starrocks.common.Pair;
 import com.starrocks.common.util.UnionFind;
 import com.starrocks.connector.hive.HiveStorageFormat;
+import com.starrocks.connector.parser.spark.SparkDialectHooks;
 import com.starrocks.qe.SessionVariable;
 import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.ast.AggregateType;
@@ -1382,7 +1383,8 @@ public class DecodeCollector extends OptExpressionVisitor<DecodeInfo, DecodeInfo
                     LOW_CARD_AGGREGATE_FUNCTIONS.contains(call.getFnName())) {
                 return mergeWithArray(visitChildren(call, context), call);
             }
-            if (LOW_CARD_STRING_FUNCTIONS.contains(call.getFnName())) {
+            if (LOW_CARD_STRING_FUNCTIONS.contains(call.getFnName())
+                    || SparkDialectHooks.isLowCardinalityStringFunction(call.getFnName())) { // Spark dialect
                 return merge(visitChildren(call, context), call);
             }
             return forbidden(visitChildren(call, context), call);

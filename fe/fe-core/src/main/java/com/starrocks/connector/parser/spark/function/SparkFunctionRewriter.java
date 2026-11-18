@@ -304,6 +304,13 @@ public final class SparkFunctionRewriter {
         if (type != null && type.isStringType()) {
             return replace(node, ansiEnabled ? ansi + "_ansi" : lenient, args);
         }
+        if (type != null && isIntegral(type) && type.getTypeSize() <= targetType.getTypeSize()) {
+            // a widening (or identity) integral cast cannot overflow in any mode, so it stays the native CAST
+            // (the enclosing CAST of the marker): spark_cast_integral would hide the column from the native cast
+            // unwrapping, and with it the zone map, short key and partition pruning of `cast(int_col as bigint) = 5`
+            // (audit-plan-impact.md)
+            return replace(node, FunctionSet.COALESCE, args);
+        }
         if (type != null && isIntegral(type)) {
             // an integral source goes through the Spark cast function, so the ANSI overflow raises and the
             // LEGACY wrap match Spark; the source is widened to BIGINT (Spark's integer cast input)
@@ -1116,8 +1123,14 @@ public final class SparkFunctionRewriter {
         if (resultType == null) {
             return null;
         }
+        // An operand with a subquery takes the second shape as well: the first shape copies the operands into the
+        // check, and every copy of a scalar subquery is planned as a subquery of its own (spark-sql-perf q6, q23a,
+        // q23b, q44: 1.2 * (select avg(...) ...) joined the decorrelated aggregate twice). Without an adjustment the
+        // exact result has the Spark result type, so spark_decimal_<op> gives the value of the native operator and
+        // the same NULL or error out of range (audit-plan-impact.md).
         if (node.getOp() == ArithmeticExpr.Operator.DIVIDE
-                || decimalArithmeticNeedsAdjustment(node.getOp(), leftType, rightType)) {
+                || decimalArithmeticNeedsAdjustment(node.getOp(), leftType, rightType)
+                || containsSubquery(left) || containsSubquery(right)) {
             return sparkDecimalFunction(node, left, right, leftType, rightType, resultType, ctx);
         }
         Expr leftNative = castTo(decimal128(leftType), ctx.copyOf(left), ctx);
@@ -1135,6 +1148,12 @@ public final class SparkFunctionRewriter {
         // call back outside to keep the statement type.
         ctx.analyze(call);
         return castTo(resultType, call, ctx);
+    }
+
+    private static boolean containsSubquery(Expr expr) {
+        List<Expr> subqueries = Lists.newArrayList();
+        expr.collect(e -> e instanceof Subquery, subqueries);
+        return !subqueries.isEmpty();
     }
 
     /**

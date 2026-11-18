@@ -19,8 +19,10 @@ import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.AnalysisException;
 import com.starrocks.connector.parser.spark.function.SparkFunctionAlignment;
+import com.starrocks.connector.parser.spark.function.SparkFunctionNames;
 import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
 import com.starrocks.connector.parser.spark.plan.SparkConjunctGrouping;
+import com.starrocks.connector.parser.spark.plan.SparkStatisticsEquivalents;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.analyzer.Scope;
 import com.starrocks.sql.analyzer.SemanticException;
@@ -38,6 +40,7 @@ import com.starrocks.sql.ast.expression.LikePredicate;
 import com.starrocks.sql.ast.expression.SlotRef;
 import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.ast.expression.SubfieldExpr;
+import com.starrocks.sql.optimizer.operator.scalar.CallOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ScalarOperator;
 import com.starrocks.sql.plan.ExecPlan;
 import com.starrocks.type.ArrayType;
@@ -512,5 +515,36 @@ public final class SparkDialectHooks {
      */
     public static boolean keepInConditionalBranch(ScalarOperator candidate) {
         return SparkRaisingFunctions.containsRaisingFunction(candidate);
+    }
+
+    // ======================================================= ExpressionStatisticCalculator.visitCall (audit-plan-impact)
+
+    /**
+     * The native operator whose statistics estimate a Spark dialect call ({@link SparkStatisticsEquivalents}), or
+     * null. The estimate keys on the native function names, so without it a {@code spark_*} call has unknown
+     * statistics and the join reorder can pick a many-to-many join (spark-sql-perf q24a/q24b).
+     *
+     * <p>There is no session gate: the answer is read from the call name, and only a name with the
+     * {@code spark_} prefix is looked up, which the StarRocks dialect never produces (the native functions have
+     * no such name), so a native plan is unchanged; the cost is one prefix check per estimated call, at plan time
+     * only.
+     */
+    public static ScalarOperator statisticsEquivalent(CallOperator call) {
+        return SparkStatisticsEquivalents.of(call);
+    }
+
+    // ============================================================= DecodeCollector (low cardinality, audit-plan-impact)
+
+    /**
+     * Whether a Spark dialect string function may be evaluated on the dictionary of a low cardinality column, like
+     * the native functions of {@code DecodeCollector.LOW_CARD_STRING_FUNCTIONS}: spark_upper and spark_lower
+     * (upper/ucase and lower/lcase), a deterministic value to value mapping that never raises, so evaluating it on
+     * each dictionary value is the per row result. A function that can raise (an ANSI conversion) is not listed:
+     * the dictionary holds values that no surviving row may have.
+     *
+     * <p>No session gate: the answer is read from the function name; no native function has these names.
+     */
+    public static boolean isLowCardinalityStringFunction(String fnName) {
+        return SparkFunctionNames.DICT_OPTIMIZE.contains(fnName);
     }
 }

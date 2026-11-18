@@ -1315,7 +1315,8 @@ public class FunctionSet {
     }
 
     private void addVectorizedBuiltin(Function fn) {
-        fn.setCouldApplyDictOptimize(couldApplyDictOptimizationFunctions.contains(fn.functionName()));
+        fn.setCouldApplyDictOptimize(couldApplyDictOptimizationFunctions.contains(fn.functionName())
+                || SparkFunctionNames.DICT_OPTIMIZE.contains(fn.functionName()));
         fn.setIsNullable(!isAlwaysReturnNonNullableFunction(fn.functionName()));
         List<Function> fns = vectorizedFunctions.computeIfAbsent(fn.functionName(), k -> Lists.newArrayList());
         fns.add(fn);

@@ -18,6 +18,7 @@ package com.starrocks.sql.optimizer.statistics;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.Lists;
 import com.starrocks.catalog.FunctionSet;
+import com.starrocks.connector.parser.spark.SparkDialectHooks;
 import com.starrocks.sql.ast.expression.LargeIntLiteral;
 import com.starrocks.sql.common.ErrorType;
 import com.starrocks.sql.common.StarRocksPlannerException;
@@ -273,6 +274,10 @@ public class ExpressionStatisticCalculator {
 
         @Override
         public ColumnStatistic visitCall(CallOperator call, Void context) {
+            ScalarOperator sparkEquivalent = SparkDialectHooks.statisticsEquivalent(call); // Spark dialect
+            if (sparkEquivalent != null) {
+                return sparkEquivalent.accept(this, context);
+            }
             mapVariableStatistics(call);
 
             List<ColumnStatistic> childrenColumnStatistics =

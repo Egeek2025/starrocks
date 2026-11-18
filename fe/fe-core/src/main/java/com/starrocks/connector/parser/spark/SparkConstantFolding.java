@@ -14,6 +14,7 @@
 
 package com.starrocks.connector.parser.spark;
 
+import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.util.TimeUtils;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
@@ -93,7 +94,9 @@ public final class SparkConstantFolding {
     }
 
     /**
-     * Folds a Spark string conversion whose arguments are constants.
+     * Folds a Spark string conversion whose arguments are constants, a DECIMAL check with a NULL operand
+     * ({@link #foldDecimalCheck}), or a Spark datetime formatting or parsing of constants
+     * ({@link SparkDateTimeFolding}).
      *
      * @return the constant, or null when the call is not such a conversion or has to stay a call (the value is
      *         computed by the backend, or the string is invalid and the mode is ANSI)
@@ -104,6 +107,14 @@ public final class SparkConstantFolding {
             return null;
         }
         String name = function.toLowerCase(Locale.ROOT);
+        if (FunctionSet.SPARK_DECIMAL_CHECK.equals(name) || FunctionSet.SPARK_DECIMAL_DIV_CHECK.equals(name)) {
+            return foldDecimalCheck(call);
+        }
+        // spark_from_unixtime, spark_date_format and spark_to_date of constants (audit-plan-impact.md C1)
+        ScalarOperator datetime = SparkDateTimeFolding.fold(name, call);
+        if (datetime != null) {
+            return datetime;
+        }
         if (!name.startsWith(PREFIX)) {
             return null;
         }
@@ -128,6 +139,32 @@ public final class SparkConstantFolding {
             default:
                 return null;
         }
+    }
+
+    /**
+     * spark_decimal_check / spark_decimal_div_check(value, left, right, eval_mode) with constant arguments. They are
+     * excluded from the NULL argument shortcut of the evaluator (SparkFunctionNames.NULL_ARG_NO_FOLD) because a
+     * NULL value next to two non NULL operands is an overflow or a zero divisor, which raises in ANSI mode. A NULL
+     * left or right operand is not: the backend skips the row (no error in any mode) and the native arithmetic
+     * result is NULL (be/src/exprs/spark_math_functions.cpp, decimal_check and decimal_div_check), so the call is
+     * NULL. Folding it keeps the null rejection of the optimizer working ({@code Utils.canEliminateNull}): a
+     * correlated {@code x > avg(y) * 1.2} turns the left outer join of the decorrelated subquery into an inner join
+     * as in the native dialect (spark-sql-perf q1, q30, q32, q81, q92; audit-plan-impact.md).
+     *
+     * @return a typed NULL when an operand is a NULL constant, otherwise null (the call stays)
+     */
+    private static ScalarOperator foldDecimalCheck(CallOperator call) {
+        List<ScalarOperator> arguments = call.getArguments();
+        if (arguments.size() != 4) {
+            return null;
+        }
+        for (int i = 1; i <= 2; i++) {
+            ScalarOperator operand = arguments.get(i);
+            if (operand instanceof ConstantOperator && ((ConstantOperator) operand).isNull()) {
+                return ConstantOperator.createNull(call.getType());
+            }
+        }
+        return null;
     }
 
     /**
