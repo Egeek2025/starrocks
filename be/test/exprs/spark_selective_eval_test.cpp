@@ -2047,6 +2047,62 @@ TEST(SparkSelectiveEvalTest, mayRaiseErrorFollowsTheLiteralEvalMode) {
     }
 }
 
+// spark_split_part raises INVALID_INDEX_OF_ZERO for a part number of 0 in every mode (audit-plan-fixes-c.md C5), so
+// it is an always raising function, except when its part number is a constant: the frontend rejects a constant 0,
+// so a constant part number (NULL or not 0) cannot raise and keeps the storage pushdown and the eager evaluation.
+TEST(SparkSelectiveEvalTest, mayRaiseErrorOfSplitPartFollowsThePartNumber) {
+    TExprNode int_node = make_node(TYPE_INT);
+    const TypeDescriptor int_type(TYPE_INT);
+    MockConstVectorizedExpr<TYPE_INT> text(int_node, 1);
+    MockConstVectorizedExpr<TYPE_INT> delimiter(int_node, 1);
+    {
+        // a column (any non literal) part number may be 0 on some row
+        MockPlainFunctionExpr call(make_function_node(TYPE_VARCHAR, "spark_split_part"));
+        MockConstVectorizedExpr<TYPE_INT> part(int_node, 2);
+        call.add_child(&text);
+        call.add_child(&delimiter);
+        call.add_child(&part);
+        EXPECT_TRUE(call.may_raise_error());
+    }
+    for (int32_t value : {2, -1}) {
+        MockPlainFunctionExpr call(make_function_node(TYPE_VARCHAR, "spark_split_part"));
+        ColumnPtr part_value = ColumnHelper::create_const_column<TYPE_INT>(value, 1);
+        VectorizedLiteral part(std::move(part_value), int_type);
+        call.add_child(&text);
+        call.add_child(&delimiter);
+        call.add_child(&part);
+        EXPECT_FALSE(call.may_raise_error()) << value;
+    }
+    {
+        // a constant 0 that reaches the backend (a folded 1 - 1) raises
+        MockPlainFunctionExpr call(make_function_node(TYPE_VARCHAR, "spark_split_part"));
+        ColumnPtr part_value = ColumnHelper::create_const_column<TYPE_INT>(0, 1);
+        VectorizedLiteral part(std::move(part_value), int_type);
+        call.add_child(&text);
+        call.add_child(&delimiter);
+        call.add_child(&part);
+        EXPECT_TRUE(call.may_raise_error());
+    }
+    {
+        // a constant NULL part number is a NULL row, not an error
+        MockPlainFunctionExpr call(make_function_node(TYPE_VARCHAR, "spark_split_part"));
+        ColumnPtr part_value = ColumnHelper::create_const_null_column(1);
+        VectorizedLiteral part(std::move(part_value), int_type);
+        call.add_child(&text);
+        call.add_child(&delimiter);
+        call.add_child(&part);
+        EXPECT_FALSE(call.may_raise_error());
+    }
+    {
+        // guard: the other always raising functions keep raising whatever their arguments
+        MockPlainFunctionExpr call(make_function_node(TYPE_INT, "spark_string_to_int_ansi"));
+        ColumnPtr value_value = ColumnHelper::create_const_column<TYPE_INT>(2, 1);
+        VectorizedLiteral value(std::move(value_value), int_type);
+        call.add_child(&value);
+        EXPECT_TRUE(call.may_raise_error());
+    }
+}
+
 // Coverage for the guard's RAII: an exception that is not a RuntimeException propagates out of the eager
 // attempt, and the suppression must be closed on the way (no open depth, no left-over records), or every later
 // set_error() on this thread would be swallowed.

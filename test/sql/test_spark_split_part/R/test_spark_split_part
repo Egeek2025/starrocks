@@ -1,0 +1,106 @@
+-- name: test_spark_split_part
+-- Spark split_part (audit-plan-fixes-c.md C5): a part number of 0 computed per row raises INVALID_INDEX_OF_ZERO in
+-- every mode, as Spark 3.5.2 and 4.2.0 do; a guard (AND, IF, CASE) that keeps the row away still works.
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+
+CREATE TABLE sp (
+  id INT,
+  s STRING NULL,
+  n INT NULL
+) ENGINE=OLAP
+PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO sp VALUES (1, 'a,b,c', 2), (2, 'a,b,c', -1), (3, 'a,b,c', 5), (4, 'a,b,c', 0), (5, NULL, 1), (6, 'x', NULL);
+-- result:
+-- !result
+
+select id, concat('<', split_part(s, ',', n), '>') from sp where id <> 4 order by id;
+-- result:
+1	<b>
+2	<c>
+3	<>
+5	None
+6	None
+-- !result
+select id from sp where n <> 0 and split_part(s, ',', n) = 'c' order by id;
+-- result:
+2
+-- !result
+select id, if(n = 0, 'z', concat('<', split_part(s, ',', n), '>')) from sp order by id;
+-- result:
+1	<b>
+2	<c>
+3	<>
+4	z
+5	None
+6	None
+-- !result
+select id, case when n = 0 then 'zero' else concat('<', split_part(s, ',', n), '>') end from sp order by id;
+-- result:
+1	<b>
+2	<c>
+3	<>
+4	zero
+5	None
+6	None
+-- !result
+select id, concat('<', split_part(s, ',', 2), '>') from sp order by id;
+-- result:
+1	<b>
+2	<b>
+3	<b>
+4	<b>
+5	None
+6	<>
+-- !result
+select concat('<', split_part('a,b,c', '', 1), '>'), concat('<', split_part('a,b,c', '', 2), '>'), split_part('a,b,c', ',', -3), concat('<', split_part('a,b,c', ',', -4), '>'), split_part(cast(null as string), ',', 1), split_part('a,b', ',', cast(null as int));
+-- result:
+<a,b,c>	<>	a	<>	None	None
+-- !result
+select id, split_part(s, ',', n) from sp order by id;
+-- result:
+[REGEX].*INVALID_INDEX_OF_ZERO.*
+-- !result
+select id, split_part(s, ',', id - id) from sp order by id;
+-- result:
+[REGEX].*INVALID_INDEX_OF_ZERO.*
+-- !result
+select count(*) from sp where split_part(s, ',', n) = 'b';
+-- result:
+[REGEX].*INVALID_INDEX_OF_ZERO.*
+-- !result
+select split_part('a,b,c', ',', 0);
+-- result:
+[REGEX].*INVALID_INDEX_OF_ZERO.*
+-- !result
+
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select id from sp where n <> 0 and split_part(s, ',', n) = 'c' order by id;
+-- result:
+2
+-- !result
+select id, if(n = 0, 'z', concat('<', split_part(s, ',', n), '>')) from sp order by id;
+-- result:
+1	<b>
+2	<c>
+3	<>
+4	z
+5	None
+6	None
+-- !result
+select id, split_part(s, ',', n) from sp order by id;
+-- result:
+[REGEX].*INVALID_INDEX_OF_ZERO.*
+-- !result
+select id, split_part(s, ',', id - id) from sp order by id;
+-- result:
+[REGEX].*INVALID_INDEX_OF_ZERO.*
+-- !result

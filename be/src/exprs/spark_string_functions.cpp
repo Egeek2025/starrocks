@@ -1904,9 +1904,10 @@ static int64_t split_part_count(const Slice& haystack, const Slice& delimiter) {
  * whole string, everything else returns an empty string).
  * A part number of 0 raises INVALID_INDEX_OF_ZERO in every mode, as Spark 3.5.2 and 4.2.0 do for the row
  * (measured with ansi=false and ansi=true: `split_part('a,b', ',', x)` over x = 1, 0 fails, while
- * `if(x = 0, 'z', split_part('a,b', ',', x))` returns 'a' and 'z'). The function is listed in
- * kSparkAlwaysRaisingFunctions, so a CASE/IF/AND/OR branch that does not select the row is re-evaluated on the
- * selected rows only and the guarded form keeps working. The frontend still rejects a constant 0 when the
+ * `if(x = 0, 'z', split_part('a,b', ',', x))` returns 'a' and 'z'; audit-plan-fixes-c.md C5). The function is
+ * listed in kSparkAlwaysRaisingFunctions, so a CASE/IF/AND/OR branch that does not select the row is re-evaluated
+ * on the selected rows only and the guarded form keeps working; spark_hooks::compute_may_raise_error does not count
+ * a call whose part number is a constant (NULL or non zero). The frontend still rejects a constant 0 when the
  * statement is analyzed.
  * The non-empty delimiter path uses the same split_index helper as StarRocks' split_part, with a negative part
  * resolved against Spark's left-to-right split.
@@ -1932,10 +1933,17 @@ StatusOr<ColumnPtr> StringFunctions::spark_split_part(FunctionContext* context, 
 
         int32_t part_number = part_number_viewer.value(i);
         if (part_number == 0) {
-            // N37/D1: a runtime part number of 0 is still a NULL. The all-mode rejection needs the LEGACY
-            // protections of R6 (no predicate split, no common-expression extraction), which are phase 5.
-            res.append_null();
-            continue;
+            // Spark's error text, the same as the analysis-time rejection of a constant 0 (SparkStringFunctions).
+            // Recorded on the context as well, like the other Spark row errors, for the callers that check
+            // context->has_error().
+            Status status = spark_error("INVALID_INDEX_OF_ZERO",
+                                        "The index 0 is invalid. An index shall be either < 0 or > 0 (the first "
+                                        "element has index 1).");
+            if (context != nullptr) {
+                const std::string message(status.message());
+                context->set_error(message.c_str());
+            }
+            return status;
         }
 
         Slice haystack = haystack_viewer.value(i);

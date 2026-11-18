@@ -203,6 +203,9 @@ inline const std::vector<std::string> kSparkEvalModeRaisingFunctions = {
 // treat as a row error, so listing it would not give the Spark lazy semantics and would change the conditional
 // expressions of the default dialect (lazy path, no JIT); raise_error is not registered in the backend.
 inline const std::vector<std::string> kSparkAlwaysRaisingFunctions = {
+        // INVALID_INDEX_OF_ZERO for a part number of 0 in every mode; a constant part number cannot raise, see
+        // spark_hooks::compute_may_raise_error (audit-plan-fixes-c.md C5)
+        "spark_split_part",
         "spark_string_to_bigint_ansi",
         "spark_string_to_int_ansi",
         "spark_string_to_smallint_ansi",

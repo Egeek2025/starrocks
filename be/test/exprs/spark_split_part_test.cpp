@@ -170,10 +170,10 @@ TEST_F(SparkSplitPartTest, negativePartUsesForwardSplit) {
     assert_row(result, 3, "");
 }
 
-// N37/D1: review round 1 made a runtime part number of 0 fail the call, but the LEGACY protections that keep
-// `n <> 0 and split_part(s, ',', n) = 'a'` from raising (R6: no predicate split) are phase 5. Until then the row
-// is NULL, which keeps the query running.
-TEST_F(SparkSplitPartTest, partZeroFromColumnReturnsNull) {
+// A part number of 0 computed per row raises INVALID_INDEX_OF_ZERO in every mode, as Spark 3.5.2 and 4.2.0 do
+// (audit-plan-fixes-c.md C5: `split_part(s, ',', id - id)` fails in both versions with ansi on and off). The
+// function is an always raising one (kSparkAlwaysRaisingFunctions), so a CASE/IF/AND/OR guard keeps the row away.
+TEST_F(SparkSplitPartTest, partZeroFromColumnRaises) {
     Columns columns;
     columns.emplace_back(make_varchar_column({"a,b", "a,b", "a,b"}));
     columns.emplace_back(make_varchar_column({",", ",", ","}));
@@ -181,11 +181,12 @@ TEST_F(SparkSplitPartTest, partZeroFromColumnReturnsNull) {
 
     auto result = StringFunctions::spark_split_part(_ctx.get(), columns);
 
-    ASSERT_TRUE(result.ok()) << result.status().to_string();
-    assert_row(result.value(), 0, "a");
-    assert_null_row(result.value(), 1);
-    assert_row(result.value(), 2, "b");
-    ASSERT_FALSE(_ctx->has_error());
+    ASSERT_FALSE(result.ok());
+    EXPECT_EQ(
+            "[INVALID_INDEX_OF_ZERO] The index 0 is invalid. An index shall be either < 0 or > 0 (the first element "
+            "has index 1).",
+            std::string(result.status().message()));
+    EXPECT_TRUE(_ctx->has_error());
 
     // A NULL part number next to it is not an index: the row is NULL and nothing is raised.
     Columns null_part;
@@ -197,9 +198,23 @@ TEST_F(SparkSplitPartTest, partZeroFromColumnReturnsNull) {
     ASSERT_TRUE(null_result.ok()) << null_result.status().to_string();
     assert_null_row(null_result.value(), 0);
     assert_row(null_result.value(), 1, "b");
+    ASSERT_FALSE(ctx->has_error());
+
+    // A NULL string or delimiter makes the row NULL before the part number is looked at (Spark: NULL).
+    Columns null_text;
+    null_text.emplace_back(make_varchar_column({"", "a,b"}, {true, false}));
+    null_text.emplace_back(make_varchar_column({",", ""}, {false, true}));
+    null_text.emplace_back(make_int_column({0, 0}));
+    std::unique_ptr<FunctionContext> text_ctx(FunctionContext::create_test_context());
+    auto null_text_result = StringFunctions::spark_split_part(text_ctx.get(), null_text);
+    ASSERT_TRUE(null_text_result.ok()) << null_text_result.status().to_string();
+    assert_null_row(null_text_result.value(), 0);
+    assert_null_row(null_text_result.value(), 1);
 }
 
-TEST_F(SparkSplitPartTest, constantPartZeroReturnsNull) {
+// A constant 0 that reaches the backend (the frontend rejects a literal 0, a computed one such as 1 - 1 is folded
+// later) raises as well.
+TEST_F(SparkSplitPartTest, constantPartZeroRaises) {
     Columns columns;
     columns.emplace_back(ColumnHelper::create_const_column<TYPE_VARCHAR>(Slice("a,b"), 1));
     columns.emplace_back(ColumnHelper::create_const_column<TYPE_VARCHAR>(Slice(","), 1));
@@ -207,8 +222,8 @@ TEST_F(SparkSplitPartTest, constantPartZeroReturnsNull) {
 
     auto result = StringFunctions::spark_split_part(_ctx.get(), columns);
 
-    ASSERT_TRUE(result.ok()) << result.status().to_string();
-    assert_null_row(result.value(), 0);
+    ASSERT_FALSE(result.ok());
+    EXPECT_NE(std::string::npos, std::string(result.status().message()).find("[INVALID_INDEX_OF_ZERO]"));
 }
 
 TEST_F(SparkSplitPartTest, constantArgumentsStayConstant) {

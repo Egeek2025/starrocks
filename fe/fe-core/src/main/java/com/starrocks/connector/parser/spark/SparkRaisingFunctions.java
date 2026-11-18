@@ -20,6 +20,7 @@ import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.IntLiteral;
+import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.sql.optimizer.operator.scalar.CallOperator;
 import com.starrocks.sql.optimizer.operator.scalar.CollectionElementOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ConstantOperator;
@@ -45,6 +46,7 @@ import java.util.Set;
  * {@link #containsRaisingFunction(ScalarOperator)} is the same list at the lowered operator level.
  */
 public final class SparkRaisingFunctions {
+    private static final String SPLIT_PART = "spark_split_part";
 
     /**
      * Functions whose last argument is the constant {@code eval_mode}; they raise only when the mode is ANSI. The
@@ -89,6 +91,10 @@ public final class SparkRaisingFunctions {
      * invalid. {@code spark_string_to_int_ansi} and its wider siblings are the ANSI casts; the legacy
      * {@code spark_string_to_int} / {@code spark_string_to_bigint} forms return NULL and are not listed.
      *
+     * <p>{@code spark_split_part} raises INVALID_INDEX_OF_ZERO for a part number of 0 in every mode, as Spark 3.5.2
+     * and 4.2.0 do (audit-plan-fixes-c.md C5). A constant 0 is rejected when the statement is analyzed, so a call
+     * whose part number is a constant cannot raise and is not counted ({@link #splitPartCannotRaise}).
+     *
      * <p>{@code assert_true} and {@code raise_error} are deliberately not listed (phase2-later gap): the native
      * {@code assert_true} fails by throwing an exception the backend's eager-first conditional evaluation does not
      * treat as a row error, so listing it would change the default dialect without giving Spark's lazy semantics,
@@ -101,7 +107,8 @@ public final class SparkRaisingFunctions {
             "spark_string_to_int_ansi",
             "spark_string_to_bigint_ansi",
             "spark_string_to_tinyint_ansi",
-            "spark_string_to_smallint_ansi");
+            "spark_string_to_smallint_ansi",
+            SPLIT_PART);
 
     /** The union: every function that can fail a Spark statement. */
     public static final Set<String> SPARK_RAISING_FUNCTIONS;
@@ -169,7 +176,8 @@ public final class SparkRaisingFunctions {
             String name = functionName == null ? null : functionName.toLowerCase(Locale.ROOT);
             // a string conversion of a valid constant cannot raise: the optimizer folds it into a literal
             // (SparkConstantFolding), or the backend computes a value for it
-            boolean harmless = name != null && SparkConstantFolding.neverRaises(call);
+            boolean harmless = name != null && (SparkConstantFolding.neverRaises(call)
+                    || (SPLIT_PART.equals(name) && splitPartCannotRaise(call)));
             if (name != null && !harmless && ALWAYS_RAISING_FUNCTIONS.contains(name)) {
                 return true;
             }
@@ -222,7 +230,8 @@ public final class SparkRaisingFunctions {
         if (operator instanceof CallOperator) {
             CallOperator call = (CallOperator) operator;
             String name = call.getFnName() == null ? null : call.getFnName().toLowerCase(Locale.ROOT);
-            if (name != null && (ALWAYS_RAISING_FUNCTIONS.contains(name)
+            boolean harmless = SPLIT_PART.equals(name) && splitPartCannotRaise(call);
+            if (name != null && !harmless && (ALWAYS_RAISING_FUNCTIONS.contains(name)
                     || (EVAL_MODE_FUNCTIONS.contains(name) && isAnsiEvalMode(call)))) {
                 return true;
             }
@@ -237,6 +246,36 @@ public final class SparkRaisingFunctions {
             }
         }
         return false;
+    }
+
+    /**
+     * Whether an analyzer-level spark_split_part has a part number that is a non zero integer literal or NULL
+     * (possibly wrapped in a cast): such a call never raises. The literal 0 is rejected by the analysis already.
+     */
+    static boolean splitPartCannotRaise(FunctionCallExpr call) {
+        List<Expr> arguments = call.getChildren();
+        if (arguments.size() != 3) {
+            return false;
+        }
+        Expr part = arguments.get(2);
+        while (part instanceof CastExpr && part.getChildren().size() == 1) {
+            part = part.getChild(0);
+        }
+        return part instanceof NullLiteral
+                || (part instanceof IntLiteral && ((IntLiteral) part).getLongValue() != 0);
+    }
+
+    /**
+     * The lowered side of {@link #splitPartCannotRaise(FunctionCallExpr)}: the part number is a NULL or a non zero
+     * INT constant. The backend makes the same decision in {@code spark_hooks::compute_may_raise_error}.
+     */
+    static boolean splitPartCannotRaise(CallOperator call) {
+        List<ScalarOperator> arguments = call.getArguments();
+        if (arguments.size() != 3 || !(arguments.get(2) instanceof ConstantOperator)) {
+            return false;
+        }
+        ConstantOperator part = (ConstantOperator) arguments.get(2);
+        return part.isNull() || (part.getType().isInt() && part.getInt() != 0);
     }
 
     private static boolean isAnsiEvalMode(CallOperator call) {

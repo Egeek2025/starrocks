@@ -24,6 +24,26 @@
 
 namespace starrocks::spark_hooks {
 
+// The part number of spark_split_part(str, delimiter, part) is an INT literal that is NULL or not 0.
+static bool spark_split_part_index_is_safe_constant(const Expr& expr) {
+    if (expr.children().size() != 3) {
+        return false;
+    }
+    const Expr* part = expr.children()[2];
+    if (part->type().type != TYPE_INT || !part->is_literal()) {
+        return false;
+    }
+    const ColumnPtr& value = down_cast<const VectorizedLiteral*>(part)->value();
+    if (value == nullptr || value->size() == 0) {
+        return false;
+    }
+    if (value->only_null()) {
+        return true;
+    }
+    const Column* data = ColumnHelper::get_data_column(value.get());
+    return data->size() > 0 && data->get(0).get<int32_t>() != 0;
+}
+
 // Moved from Expr::compute_may_raise_error() (expr.cpp). Mechanical replacement: `_children` becomes
 // `expr.children()`, `_fn` becomes `expr.fn()`.
 bool compute_may_raise_error(const Expr& expr) {
@@ -37,7 +57,9 @@ bool compute_may_raise_error(const Expr& expr) {
         return false;
     }
     if (spark_function_always_raises(name)) {
-        return true;
+        // spark_split_part raises only for a part number of 0, so a constant part number (NULL, or non zero: the FE
+        // rejects a constant 0) cannot raise. The same rule as SparkRaisingFunctions.splitPartCannotRaise.
+        return !(name == "spark_split_part" && spark_split_part_index_is_safe_constant(expr));
     }
     if (!spark_function_raises_in_eval_mode(name) || expr.children().empty()) {
         return false;
