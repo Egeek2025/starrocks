@@ -146,6 +146,7 @@ Where StarRocks has an equivalent but the behavior is not identical, the dialect
 - **`array_intersect`**: both dialects return the distinct common elements and keep NULL, but Spark does not define the element order and StarRocks does not preserve the order of the first array.
 - **`get_json_object`**: a nested array or object is returned as re-serialized JSON with a space after `,` and `:`, so `get_json_object('{"a":{"b":[1,2]}}', '$.a')` returns `{"b": [1, 2]}` instead of Spark's `{"b":[1,2]}`. Scalars are returned unchanged.
 - **`version()`**: returns the StarRocks version string, not the Spark version.
+- **`timestamp_seconds` of a negative number**: `timestamp_seconds(-8)` is `1969-12-31 23:59:52` (UTC) in Spark and `NULL` in StarRocks, because the dialect runs it as the StarRocks `from_unixtime`, which does not accept a negative second count.
 - **`SELECT DISTINCT` with `typeof` of an aggregate**: `select distinct typeof(count(*)) from t` raises the StarRocks error for `DISTINCT` together with an aggregate, as `select distinct count(*) from t` does, while Spark returns one row. Without `DISTINCT`, `typeof` of an aggregate returns one row as in Spark.
 
 ## Functions with Spark values
