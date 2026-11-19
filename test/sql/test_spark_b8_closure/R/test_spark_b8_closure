@@ -1,0 +1,287 @@
+-- name: test_spark_b8_closure
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+CREATE TABLE t8 (k INT, v DECIMAL(7, 2), w DECIMAL(5, 0), i INT, s DECIMAL(3, 1)) ENGINE=OLAP DUPLICATE KEY(k)
+DISTRIBUTED BY HASH(k) BUCKETS 3 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO t8 VALUES (1, 1.25, 3, 7, 2.5), (2, -2.75, 7, -8, -0.5), (3, NULL, 1, 9, 1.0);
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select typeof(v % w), typeof(pmod(v, w)), typeof(ceil(v)), typeof(floor(v)), typeof(round(v, 1)), typeof(abs(v)), typeof(-v), typeof(v div w), typeof(try_divide(v, w)), typeof(try_multiply(v, w)), typeof(greatest(v, s)), typeof(least(v, s)), typeof(if(k > 1, v, s)), typeof(coalesce(v, s)), typeof(case when k = 1 then v else w end), typeof(v % s), typeof(pmod(i, 3)), typeof(i % 3), typeof(v + s), typeof(v - w), typeof(try_add(v, s)) from t8 limit 1;
+-- result:
+decimal(7,2)	decimal(7,2)	decimal(6,0)	decimal(6,0)	decimal(7,1)	decimal(7,2)	decimal(7,2)	bigint	decimal(13,8)	decimal(13,2)	decimal(7,2)	decimal(7,2)	decimal(7,2)	decimal(7,2)	decimal(7,2)	decimal(4,2)	int	int	decimal(8,2)	decimal(8,2)	decimal(8,2)
+-- !result
+select k, v % w, pmod(v, w), ceil(v), floor(v), round(v, 1), abs(v), -v, v div w, try_divide(v, w), try_multiply(v, w), greatest(v, s), least(v, s), if(k > 1, v, s), coalesce(v, s), case when k = 1 then v else w end, v % s, pmod(i, 3), i % 3, v + s, v - w, try_add(v, s) from t8 order by k;
+-- result:
+1	1.25	1.25	2	1	1.3	1.25	-1.25	0	0.41666667	3.75	2.50	1.25	2.50	1.25	1.25	1.25	1	1	3.75	-1.75	3.75
+2	-2.75	4.25	-2	-3	-2.8	2.75	2.75	0	-0.39285714	-19.25	-0.50	-2.75	-2.75	-2.75	7.00	-0.25	1	-2	-3.25	-9.75	-3.25
+3	None	None	None	None	None	None	None	None	None	None	1.00	1.00	None	1.00	1.00	None	0	0	None	None	None
+-- !result
+create view v8 as select k, v % w as e1, pmod(v, w) as e2, ceil(v) as e3, floor(v) as e4, round(v, 1) as e5, abs(v) as e7, -v as e8, v div w as e9, try_divide(v, w) as e10, try_multiply(v, w) as e11, greatest(v, s) as e12, least(v, s) as e13, if(k > 1, v, s) as e14, coalesce(v, s) as e15, case when k = 1 then v else w end as e16, v % s as e17, pmod(i, 3) as e18, i % 3 as e19, v + s as e20, v - w as e21, try_add(v, s) as e22 from t8;
+-- result:
+-- !result
+select typeof(e1), typeof(e2), typeof(e3), typeof(e4), typeof(e5), typeof(e7), typeof(e8), typeof(e9), typeof(e10), typeof(e11), typeof(e12), typeof(e13), typeof(e14), typeof(e15), typeof(e16), typeof(e17), typeof(e18), typeof(e19), typeof(e20), typeof(e21), typeof(e22) from v8 limit 1;
+-- result:
+decimal(7,2)	decimal(7,2)	decimal(6,0)	decimal(6,0)	decimal(7,1)	decimal(7,2)	decimal(7,2)	bigint	decimal(13,8)	decimal(13,2)	decimal(7,2)	decimal(7,2)	decimal(7,2)	decimal(7,2)	decimal(7,2)	decimal(4,2)	int	int	decimal(8,2)	decimal(8,2)	decimal(8,2)
+-- !result
+select k, e1, e2, e3, e4, e5, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21, e22 from v8 order by k;
+-- result:
+1	1.25	1.25	2	1	1.3	1.25	-1.25	0	0.41666667	3.75	2.50	1.25	2.50	1.25	1.25	1.25	1	1	3.75	-1.75	3.75
+2	-2.75	4.25	-2	-3	-2.8	2.75	2.75	0	-0.39285714	-19.25	-0.50	-2.75	-2.75	-2.75	7.00	-0.25	1	-2	-3.25	-9.75	-3.25
+3	None	None	None	None	None	None	None	None	None	None	1.00	1.00	None	1.00	1.00	None	0	0	None	None	None
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select k, e1, e2, e3, e4, e5, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21, e22 from v8 order by k;
+-- result:
+1	1.25	1.25	2	1	1.3	1.25	-1.25	0	0.41666667	3.75	2.50	1.25	2.50	1.25	1.25	1.25	1	1	3.75	-1.75	3.75
+2	-2.75	4.25	-2	-3	-2.8	2.75	2.75	0	-0.39285714	-19.25	-0.50	-2.75	-2.75	-2.75	7.00	-0.25	1	-2	-3.25	-9.75	-3.25
+3	None	None	None	None	None	None	None	None	None	None	1.00	1.00	None	1.00	1.00	None	0	0	None	None	None
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select typeof(v % w), typeof(pmod(v, w)), typeof(ceil(v)), typeof(floor(v)), typeof(round(v, 1)), typeof(abs(v)), typeof(-v), typeof(v div w), typeof(try_divide(v, w)), typeof(try_multiply(v, w)), typeof(greatest(v, s)), typeof(least(v, s)), typeof(if(k > 1, v, s)), typeof(coalesce(v, s)), typeof(case when k = 1 then v else w end), typeof(v % s), typeof(pmod(i, 3)), typeof(i % 3), typeof(v + s), typeof(v - w), typeof(try_add(v, s)) from t8 limit 1;
+-- result:
+decimal(7,2)	decimal(7,2)	decimal(6,0)	decimal(6,0)	decimal(7,1)	decimal(7,2)	decimal(7,2)	bigint	decimal(13,8)	decimal(13,2)	decimal(7,2)	decimal(7,2)	decimal(7,2)	decimal(7,2)	decimal(7,2)	decimal(4,2)	int	int	decimal(8,2)	decimal(8,2)	decimal(8,2)
+-- !result
+select k, v % w, pmod(v, w), ceil(v), floor(v), round(v, 1), abs(v), -v, v div w, try_divide(v, w), try_multiply(v, w), greatest(v, s), least(v, s), if(k > 1, v, s), coalesce(v, s), case when k = 1 then v else w end, v % s, pmod(i, 3), i % 3, v + s, v - w, try_add(v, s) from t8 order by k;
+-- result:
+1	1.25	1.25	2	1	1.3	1.25	-1.25	0	0.41666667	3.75	2.50	1.25	2.50	1.25	1.25	1.25	1	1	3.75	-1.75	3.75
+2	-2.75	4.25	-2	-3	-2.8	2.75	2.75	0	-0.39285714	-19.25	-0.50	-2.75	-2.75	-2.75	7.00	-0.25	1	-2	-3.25	-9.75	-3.25
+3	None	None	None	None	None	None	None	None	None	None	1.00	1.00	None	1.00	1.00	None	0	0	None	None	None
+-- !result
+create view v8a as select k, v % w as e1, pmod(v, w) as e2, ceil(v) as e3, floor(v) as e4, round(v, 1) as e5, abs(v) as e7, -v as e8, v div w as e9, try_divide(v, w) as e10, try_multiply(v, w) as e11, greatest(v, s) as e12, least(v, s) as e13, if(k > 1, v, s) as e14, coalesce(v, s) as e15, case when k = 1 then v else w end as e16, v % s as e17, pmod(i, 3) as e18, i % 3 as e19, v + s as e20, v - w as e21, try_add(v, s) as e22 from t8;
+-- result:
+-- !result
+select typeof(e1), typeof(e2), typeof(e3), typeof(e4), typeof(e5), typeof(e7), typeof(e8), typeof(e9), typeof(e10), typeof(e11), typeof(e12), typeof(e13), typeof(e14), typeof(e15), typeof(e16), typeof(e17), typeof(e18), typeof(e19), typeof(e20), typeof(e21), typeof(e22) from v8a limit 1;
+-- result:
+decimal(7,2)	decimal(7,2)	decimal(6,0)	decimal(6,0)	decimal(7,1)	decimal(7,2)	decimal(7,2)	bigint	decimal(13,8)	decimal(13,2)	decimal(7,2)	decimal(7,2)	decimal(7,2)	decimal(7,2)	decimal(7,2)	decimal(4,2)	int	int	decimal(8,2)	decimal(8,2)	decimal(8,2)
+-- !result
+select k, e1, e2, e3, e4, e5, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21, e22 from v8a order by k;
+-- result:
+1	1.25	1.25	2	1	1.3	1.25	-1.25	0	0.41666667	3.75	2.50	1.25	2.50	1.25	1.25	1.25	1	1	3.75	-1.75	3.75
+2	-2.75	4.25	-2	-3	-2.8	2.75	2.75	0	-0.39285714	-19.25	-0.50	-2.75	-2.75	-2.75	7.00	-0.25	1	-2	-3.25	-9.75	-3.25
+3	None	None	None	None	None	None	None	None	None	None	1.00	1.00	None	1.00	1.00	None	0	0	None	None	None
+-- !result
+select typeof(e1), typeof(e2), typeof(e3), typeof(e4), typeof(e5), typeof(e7), typeof(e8), typeof(e9), typeof(e10), typeof(e11), typeof(e12), typeof(e13), typeof(e14), typeof(e15), typeof(e16), typeof(e17), typeof(e18), typeof(e19), typeof(e20), typeof(e21), typeof(e22) from v8 limit 1;
+-- result:
+decimal(7,2)	decimal(7,2)	decimal(6,0)	decimal(6,0)	decimal(7,1)	decimal(7,2)	decimal(7,2)	bigint	decimal(13,8)	decimal(13,2)	decimal(7,2)	decimal(7,2)	decimal(7,2)	decimal(7,2)	decimal(7,2)	decimal(4,2)	int	int	decimal(8,2)	decimal(8,2)	decimal(8,2)
+-- !result
+select k, e1, e2, e3, e4, e5, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21, e22 from v8 order by k;
+-- result:
+1	1.25	1.25	2	1	1.3	1.25	-1.25	0	0.41666667	3.75	2.50	1.25	2.50	1.25	1.25	1.25	1	1	3.75	-1.75	3.75
+2	-2.75	4.25	-2	-3	-2.8	2.75	2.75	0	-0.39285714	-19.25	-0.50	-2.75	-2.75	-2.75	7.00	-0.25	1	-2	-3.25	-9.75	-3.25
+3	None	None	None	None	None	None	None	None	None	None	1.00	1.00	None	1.00	1.00	None	0	0	None	None	None
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select k, e1, e2, e3, e4, e5, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21, e22 from v8a order by k;
+-- result:
+1	1.25	1.25	2	1	1.3	1.25	-1.25	0	0.41666667	3.75	2.50	1.25	2.50	1.25	1.25	1.25	1	1	3.75	-1.75	3.75
+2	-2.75	4.25	-2	-3	-2.8	2.75	2.75	0	-0.39285714	-19.25	-0.50	-2.75	-2.75	-2.75	7.00	-0.25	1	-2	-3.25	-9.75	-3.25
+3	None	None	None	None	None	None	None	None	None	None	1.00	1.00	None	1.00	1.00	None	0	0	None	None	None
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+set time_zone = 'Asia/Shanghai';
+-- result:
+-- !result
+CREATE TABLE t8m (k INT, v DECIMAL(7, 2), w DECIMAL(5, 0), i INT, h SMALLINT, d DATE, ts DATETIME) ENGINE=OLAP
+DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 3 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO t8m VALUES (1, 1.25, 3, 7, 300, '2024-01-31', '2024-01-31 10:20:30'), (2, -2.75, 7, -8, -7, '2024-02-29', '2024-03-15 00:00:01'), (3, NULL, 1, 9, NULL, NULL, NULL);
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+create view v8m as select k, v % 3 as x1, v % i as x2, pmod(v, 2) as x3, pmod(v, i) as x4, ceil(i) as x5, floor(i) as x6, h + 1 as x7, h % 1000 as x8, pmod(h, 1000) as x9, h * 1000 as x10, date_add(d, 1) as x11, date_sub(d, 1) as x12, add_months(d, 1) as x13, date(ts) as x14, timestamp_seconds(i) as x15, trunc(ts, 'MM') as x16, round(v) as x17, round(v, -1) as x18, -(v * w) as x19 from t8m;
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select typeof(x1), typeof(x2), typeof(x3), typeof(x4), typeof(x5), typeof(x6), typeof(x7), typeof(x8), typeof(x9), typeof(x10), typeof(x11), typeof(x12), typeof(x13), typeof(x14), typeof(x15), typeof(x16), typeof(x17), typeof(x18), typeof(x19) from v8m limit 1;
+-- result:
+decimal(3,2)	decimal(7,2)	decimal(3,2)	decimal(7,2)	bigint	bigint	int	int	int	int	date	date	date	date	timestamp	date	decimal(6,0)	decimal(6,0)	decimal(13,2)
+-- !result
+select k, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x16, x17, x18, x19 from v8m order by k;
+-- result:
+1	1.25	1.25	1.25	1.25	7	7	301	300	300	300000	2024-02-01	2024-01-30	2024-02-29	2024-01-31	2024-01-01	1	0	-3.75
+2	-2.75	-2.75	1.25	-2.75	-8	-8	-6	-7	993	-7000	2024-03-01	2024-02-28	2024-03-29	2024-03-15	2024-03-01	-3	0	19.25
+3	None	None	None	None	9	9	None	None	None	None	None	None	None	None	None	None	None	None
+-- !result
+select k, x15 from v8m where k <> 2 order by k;
+-- result:
+1	1970-01-01 08:00:07
+3	1970-01-01 08:00:09
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select typeof(x1), typeof(x2), typeof(x3), typeof(x4), typeof(x5), typeof(x6), typeof(x7), typeof(x8), typeof(x9), typeof(x10), typeof(x11), typeof(x12), typeof(x13), typeof(x14), typeof(x15), typeof(x16), typeof(x17), typeof(x18), typeof(x19) from v8m limit 1;
+-- result:
+decimal(3,2)	decimal(7,2)	decimal(3,2)	decimal(7,2)	bigint	bigint	int	int	int	int	date	date	date	date	timestamp	date	decimal(6,0)	decimal(6,0)	decimal(13,2)
+-- !result
+select k, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x16, x17, x18, x19 from v8m order by k;
+-- result:
+1	1.25	1.25	1.25	1.25	7	7	301	300	300	300000	2024-02-01	2024-01-30	2024-02-29	2024-01-31	2024-01-01	1	0	-3.75
+2	-2.75	-2.75	1.25	-2.75	-8	-8	-6	-7	993	-7000	2024-03-01	2024-02-28	2024-03-29	2024-03-15	2024-03-01	-3	0	19.25
+3	None	None	None	None	9	9	None	None	None	None	None	None	None	None	None	None	None	None
+-- !result
+select k, x15 from v8m where k <> 2 order by k;
+-- result:
+1	1970-01-01 08:00:07
+3	1970-01-01 08:00:09
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select k, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x16, x17, x18, x19 from v8m order by k;
+-- result:
+1	1.25	1.25	1.25	1.25	7	7	301	300	300	300000	2024-02-01	2024-01-30	2024-02-29	2024-01-31	2024-01-01	1	0	-3.75
+2	-2.75	-2.75	1.25	-2.75	-8	-8	-6	-7	993	-7000	2024-03-01	2024-02-28	2024-03-29	2024-03-15	2024-03-01	-3	0	19.25
+3	None	None	None	None	9	9	None	None	None	None	None	None	None	None	None	None	None	None
+-- !result
+select k, x15 from v8m where k <> 2 order by k;
+-- result:
+1	1970-01-01 08:00:07
+3	1970-01-01 08:00:09
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+create view v8ma as select k, v % 3 as x1, v % i as x2, pmod(v, 2) as x3, pmod(v, i) as x4, ceil(i) as x5, floor(i) as x6, h + 1 as x7, h % 1000 as x8, pmod(h, 1000) as x9, h * 1000 as x10, date_add(d, 1) as x11, date_sub(d, 1) as x12, add_months(d, 1) as x13, date(ts) as x14, timestamp_seconds(i) as x15, trunc(ts, 'MM') as x16, round(v) as x17, round(v, -1) as x18, -(v * w) as x19 from t8m;
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select typeof(x1), typeof(x2), typeof(x3), typeof(x4), typeof(x5), typeof(x6), typeof(x7), typeof(x8), typeof(x9), typeof(x10), typeof(x11), typeof(x12), typeof(x13), typeof(x14), typeof(x15), typeof(x16), typeof(x17), typeof(x18), typeof(x19) from v8ma limit 1;
+-- result:
+decimal(3,2)	decimal(7,2)	decimal(3,2)	decimal(7,2)	bigint	bigint	int	int	int	int	date	date	date	date	timestamp	date	decimal(6,0)	decimal(6,0)	decimal(13,2)
+-- !result
+select k, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x16, x17, x18, x19 from v8ma order by k;
+-- result:
+1	1.25	1.25	1.25	1.25	7	7	301	300	300	300000	2024-02-01	2024-01-30	2024-02-29	2024-01-31	2024-01-01	1	0	-3.75
+2	-2.75	-2.75	1.25	-2.75	-8	-8	-6	-7	993	-7000	2024-03-01	2024-02-28	2024-03-29	2024-03-15	2024-03-01	-3	0	19.25
+3	None	None	None	None	9	9	None	None	None	None	None	None	None	None	None	None	None	None
+-- !result
+select k, x15 from v8ma where k <> 2 order by k;
+-- result:
+1	1970-01-01 08:00:07
+3	1970-01-01 08:00:09
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select typeof(x1), typeof(x2), typeof(x3), typeof(x4), typeof(x5), typeof(x6), typeof(x7), typeof(x8), typeof(x9), typeof(x10), typeof(x11), typeof(x12), typeof(x13), typeof(x14), typeof(x15), typeof(x16), typeof(x17), typeof(x18), typeof(x19) from v8ma limit 1;
+-- result:
+decimal(3,2)	decimal(7,2)	decimal(3,2)	decimal(7,2)	bigint	bigint	int	int	int	int	date	date	date	date	timestamp	date	decimal(6,0)	decimal(6,0)	decimal(13,2)
+-- !result
+select k, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x16, x17, x18, x19 from v8ma order by k;
+-- result:
+1	1.25	1.25	1.25	1.25	7	7	301	300	300	300000	2024-02-01	2024-01-30	2024-02-29	2024-01-31	2024-01-01	1	0	-3.75
+2	-2.75	-2.75	1.25	-2.75	-8	-8	-6	-7	993	-7000	2024-03-01	2024-02-28	2024-03-29	2024-03-15	2024-03-01	-3	0	19.25
+3	None	None	None	None	9	9	None	None	None	None	None	None	None	None	None	None	None	None
+-- !result
+select k, x15 from v8ma where k <> 2 order by k;
+-- result:
+1	1970-01-01 08:00:07
+3	1970-01-01 08:00:09
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select k, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x16, x17, x18, x19 from v8ma order by k;
+-- result:
+1	1.25	1.25	1.25	1.25	7	7	301	300	300	300000	2024-02-01	2024-01-30	2024-02-29	2024-01-31	2024-01-01	1	0	-3.75
+2	-2.75	-2.75	1.25	-2.75	-8	-8	-6	-7	993	-7000	2024-03-01	2024-02-28	2024-03-29	2024-03-15	2024-03-01	-3	0	19.25
+3	None	None	None	None	9	9	None	None	None	None	None	None	None	None	None	None	None	None
+-- !result
+select k, x15 from v8ma where k <> 2 order by k;
+-- result:
+1	1970-01-01 08:00:07
+3	1970-01-01 08:00:09
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+create materialized view mv_b8_sync as select k, sum(v) from t8 group by k;
+-- result:
+[REGEX].*A synchronous materialized view is not supported in the Spark dialect.*sql_dialect = 'starrocks'.*
+-- !result
+create materialized view mv_b8_incr refresh deferred manual properties ("refresh_mode" = "incremental") as select k, sum(v) s from t8 group by k;
+-- result:
+[REGEX].*refresh_mode = 'incremental' is not supported in the Spark dialect.*sql_dialect = 'starrocks'.*
+-- !result
+create materialized view mv_b8_unparsed refresh deferred manual as select t1.k from t8 t1 join [broadcast] t8 t2 on t1.k = t2.k;
+-- result:
+[REGEX].*the Spark parser cannot read it.*Write the query in Spark SQL.*sql_dialect = 'starrocks'.*
+-- !result
+create materialized view mv_b8 refresh deferred manual as select k, v % w as e1, round(v, 1) as e5, -v as e8, v % s as e17 from t8;
+-- result:
+-- !result
+refresh materialized view mv_b8 with sync mode;
+select typeof(e1), typeof(e5), typeof(e8), typeof(e17) from mv_b8 limit 1;
+-- result:
+decimal(7,2)	decimal(7,1)	decimal(7,2)	decimal(4,2)
+-- !result
+select k, e1, e5, e8, e17 from mv_b8 order by k;
+-- result:
+1	1.25	1.3	-1.25	1.25
+2	-2.75	-2.8	2.75	-0.25
+3	None	None	None	None
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+drop materialized view mv_b8;
+-- result:
+-- !result
+drop view v8ma;
+-- result:
+-- !result
+drop view v8m;
+-- result:
+-- !result
+drop view v8a;
+-- result:
+-- !result
+drop view v8;
+-- result:
+-- !result
+drop table t8m;
+-- result:
+-- !result
+drop table t8;
+-- result:
+-- !result

@@ -1,0 +1,87 @@
+-- name: test_spark_b8_closure
+-- Phase 2 batch 8 (batch8-closure.md, audit-b8-closure.md): R1 the Spark types of a stored view definition
+-- (the casts that carry a Spark type are explicit), round(DECIMAL, d) and -DECIMAL with Spark's type; R2 (D4)
+-- the three materialized view forms a Spark session rejects. Every expected value is b8/spark-expected.md (Spark
+-- 3.5.2 and 4.2.0, ANSI off and on, identical); e6 bround, e23 ceil(v, 1) and e24 floor(v, -1) are not supported.
+-- x1-x19 are the 补测 section of that file (session time zone Asia/Shanghai); x15 of k = 2 is left out (D5).
+set sql_dialect = 'starrocks';
+CREATE TABLE t8 (k INT, v DECIMAL(7, 2), w DECIMAL(5, 0), i INT, s DECIMAL(3, 1)) ENGINE=OLAP DUPLICATE KEY(k)
+DISTRIBUTED BY HASH(k) BUCKETS 3 PROPERTIES("replication_num"="1");
+INSERT INTO t8 VALUES (1, 1.25, 3, 7, 2.5), (2, -2.75, 7, -8, -0.5), (3, NULL, 1, 9, 1.0);
+set sql_dialect = 'spark';
+-- R1 with ANSI off: the direct query and the view v8 of b8/spark-expected.md have the Spark types and values
+set spark_ansi_enabled = false;
+select typeof(v % w), typeof(pmod(v, w)), typeof(ceil(v)), typeof(floor(v)), typeof(round(v, 1)), typeof(abs(v)), typeof(-v), typeof(v div w), typeof(try_divide(v, w)), typeof(try_multiply(v, w)), typeof(greatest(v, s)), typeof(least(v, s)), typeof(if(k > 1, v, s)), typeof(coalesce(v, s)), typeof(case when k = 1 then v else w end), typeof(v % s), typeof(pmod(i, 3)), typeof(i % 3), typeof(v + s), typeof(v - w), typeof(try_add(v, s)) from t8 limit 1;
+select k, v % w, pmod(v, w), ceil(v), floor(v), round(v, 1), abs(v), -v, v div w, try_divide(v, w), try_multiply(v, w), greatest(v, s), least(v, s), if(k > 1, v, s), coalesce(v, s), case when k = 1 then v else w end, v % s, pmod(i, 3), i % 3, v + s, v - w, try_add(v, s) from t8 order by k;
+create view v8 as select k, v % w as e1, pmod(v, w) as e2, ceil(v) as e3, floor(v) as e4, round(v, 1) as e5, abs(v) as e7, -v as e8, v div w as e9, try_divide(v, w) as e10, try_multiply(v, w) as e11, greatest(v, s) as e12, least(v, s) as e13, if(k > 1, v, s) as e14, coalesce(v, s) as e15, case when k = 1 then v else w end as e16, v % s as e17, pmod(i, 3) as e18, i % 3 as e19, v + s as e20, v - w as e21, try_add(v, s) as e22 from t8;
+select typeof(e1), typeof(e2), typeof(e3), typeof(e4), typeof(e5), typeof(e7), typeof(e8), typeof(e9), typeof(e10), typeof(e11), typeof(e12), typeof(e13), typeof(e14), typeof(e15), typeof(e16), typeof(e17), typeof(e18), typeof(e19), typeof(e20), typeof(e21), typeof(e22) from v8 limit 1;
+select k, e1, e2, e3, e4, e5, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21, e22 from v8 order by k;
+set sql_dialect = 'starrocks';
+select k, e1, e2, e3, e4, e5, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21, e22 from v8 order by k;
+set sql_dialect = 'spark';
+-- R1 with ANSI on: the direct query and the view v8 of b8/spark-expected.md have the Spark types and values
+set spark_ansi_enabled = true;
+select typeof(v % w), typeof(pmod(v, w)), typeof(ceil(v)), typeof(floor(v)), typeof(round(v, 1)), typeof(abs(v)), typeof(-v), typeof(v div w), typeof(try_divide(v, w)), typeof(try_multiply(v, w)), typeof(greatest(v, s)), typeof(least(v, s)), typeof(if(k > 1, v, s)), typeof(coalesce(v, s)), typeof(case when k = 1 then v else w end), typeof(v % s), typeof(pmod(i, 3)), typeof(i % 3), typeof(v + s), typeof(v - w), typeof(try_add(v, s)) from t8 limit 1;
+select k, v % w, pmod(v, w), ceil(v), floor(v), round(v, 1), abs(v), -v, v div w, try_divide(v, w), try_multiply(v, w), greatest(v, s), least(v, s), if(k > 1, v, s), coalesce(v, s), case when k = 1 then v else w end, v % s, pmod(i, 3), i % 3, v + s, v - w, try_add(v, s) from t8 order by k;
+create view v8a as select k, v % w as e1, pmod(v, w) as e2, ceil(v) as e3, floor(v) as e4, round(v, 1) as e5, abs(v) as e7, -v as e8, v div w as e9, try_divide(v, w) as e10, try_multiply(v, w) as e11, greatest(v, s) as e12, least(v, s) as e13, if(k > 1, v, s) as e14, coalesce(v, s) as e15, case when k = 1 then v else w end as e16, v % s as e17, pmod(i, 3) as e18, i % 3 as e19, v + s as e20, v - w as e21, try_add(v, s) as e22 from t8;
+select typeof(e1), typeof(e2), typeof(e3), typeof(e4), typeof(e5), typeof(e7), typeof(e8), typeof(e9), typeof(e10), typeof(e11), typeof(e12), typeof(e13), typeof(e14), typeof(e15), typeof(e16), typeof(e17), typeof(e18), typeof(e19), typeof(e20), typeof(e21), typeof(e22) from v8a limit 1;
+select k, e1, e2, e3, e4, e5, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21, e22 from v8a order by k;
+-- R1: the LEGACY view read in an ANSI session
+select typeof(e1), typeof(e2), typeof(e3), typeof(e4), typeof(e5), typeof(e7), typeof(e8), typeof(e9), typeof(e10), typeof(e11), typeof(e12), typeof(e13), typeof(e14), typeof(e15), typeof(e16), typeof(e17), typeof(e18), typeof(e19), typeof(e20), typeof(e21), typeof(e22) from v8 limit 1;
+select k, e1, e2, e3, e4, e5, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21, e22 from v8 order by k;
+set sql_dialect = 'starrocks';
+select k, e1, e2, e3, e4, e5, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21, e22 from v8a order by k;
+set sql_dialect = 'spark';
+-- R1, the shapes of the D2 measurement (b8/spark-expected.md, 补测): table t8m, session time zone Asia/Shanghai
+set sql_dialect = 'starrocks';
+set time_zone = 'Asia/Shanghai';
+CREATE TABLE t8m (k INT, v DECIMAL(7, 2), w DECIMAL(5, 0), i INT, h SMALLINT, d DATE, ts DATETIME) ENGINE=OLAP
+DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 3 PROPERTIES("replication_num"="1");
+INSERT INTO t8m VALUES (1, 1.25, 3, 7, 300, '2024-01-31', '2024-01-31 10:20:30'), (2, -2.75, 7, -8, -7, '2024-02-29', '2024-03-15 00:00:01'), (3, NULL, 1, 9, NULL, NULL, NULL);
+set sql_dialect = 'spark';
+set spark_ansi_enabled = false;
+create view v8m as select k, v % 3 as x1, v % i as x2, pmod(v, 2) as x3, pmod(v, i) as x4, ceil(i) as x5, floor(i) as x6, h + 1 as x7, h % 1000 as x8, pmod(h, 1000) as x9, h * 1000 as x10, date_add(d, 1) as x11, date_sub(d, 1) as x12, add_months(d, 1) as x13, date(ts) as x14, timestamp_seconds(i) as x15, trunc(ts, 'MM') as x16, round(v) as x17, round(v, -1) as x18, -(v * w) as x19 from t8m;
+set spark_ansi_enabled = false;
+select typeof(x1), typeof(x2), typeof(x3), typeof(x4), typeof(x5), typeof(x6), typeof(x7), typeof(x8), typeof(x9), typeof(x10), typeof(x11), typeof(x12), typeof(x13), typeof(x14), typeof(x15), typeof(x16), typeof(x17), typeof(x18), typeof(x19) from v8m limit 1;
+select k, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x16, x17, x18, x19 from v8m order by k;
+select k, x15 from v8m where k <> 2 order by k;
+set spark_ansi_enabled = true;
+select typeof(x1), typeof(x2), typeof(x3), typeof(x4), typeof(x5), typeof(x6), typeof(x7), typeof(x8), typeof(x9), typeof(x10), typeof(x11), typeof(x12), typeof(x13), typeof(x14), typeof(x15), typeof(x16), typeof(x17), typeof(x18), typeof(x19) from v8m limit 1;
+select k, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x16, x17, x18, x19 from v8m order by k;
+select k, x15 from v8m where k <> 2 order by k;
+set sql_dialect = 'starrocks';
+select k, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x16, x17, x18, x19 from v8m order by k;
+select k, x15 from v8m where k <> 2 order by k;
+set sql_dialect = 'spark';
+set spark_ansi_enabled = true;
+create view v8ma as select k, v % 3 as x1, v % i as x2, pmod(v, 2) as x3, pmod(v, i) as x4, ceil(i) as x5, floor(i) as x6, h + 1 as x7, h % 1000 as x8, pmod(h, 1000) as x9, h * 1000 as x10, date_add(d, 1) as x11, date_sub(d, 1) as x12, add_months(d, 1) as x13, date(ts) as x14, timestamp_seconds(i) as x15, trunc(ts, 'MM') as x16, round(v) as x17, round(v, -1) as x18, -(v * w) as x19 from t8m;
+set spark_ansi_enabled = false;
+select typeof(x1), typeof(x2), typeof(x3), typeof(x4), typeof(x5), typeof(x6), typeof(x7), typeof(x8), typeof(x9), typeof(x10), typeof(x11), typeof(x12), typeof(x13), typeof(x14), typeof(x15), typeof(x16), typeof(x17), typeof(x18), typeof(x19) from v8ma limit 1;
+select k, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x16, x17, x18, x19 from v8ma order by k;
+select k, x15 from v8ma where k <> 2 order by k;
+set spark_ansi_enabled = true;
+select typeof(x1), typeof(x2), typeof(x3), typeof(x4), typeof(x5), typeof(x6), typeof(x7), typeof(x8), typeof(x9), typeof(x10), typeof(x11), typeof(x12), typeof(x13), typeof(x14), typeof(x15), typeof(x16), typeof(x17), typeof(x18), typeof(x19) from v8ma limit 1;
+select k, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x16, x17, x18, x19 from v8ma order by k;
+select k, x15 from v8ma where k <> 2 order by k;
+set sql_dialect = 'starrocks';
+select k, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x16, x17, x18, x19 from v8ma order by k;
+select k, x15 from v8ma where k <> 2 order by k;
+set sql_dialect = 'spark';
+-- R2 (D4): a Spark session rejects a synchronous materialized view, refresh_mode = incremental and a query the Spark parser cannot read, with the reason and the way out
+set spark_ansi_enabled = false;
+create materialized view mv_b8_sync as select k, sum(v) from t8 group by k;
+create materialized view mv_b8_incr refresh deferred manual properties ("refresh_mode" = "incremental") as select k, sum(v) s from t8 group by k;
+create materialized view mv_b8_unparsed refresh deferred manual as select t1.k from t8 t1 join [broadcast] t8 t2 on t1.k = t2.k;
+-- R2: an asynchronous materialized view without those options is still created in the Spark dialect
+create materialized view mv_b8 refresh deferred manual as select k, v % w as e1, round(v, 1) as e5, -v as e8, v % s as e17 from t8;
+refresh materialized view mv_b8 with sync mode;
+select typeof(e1), typeof(e5), typeof(e8), typeof(e17) from mv_b8 limit 1;
+select k, e1, e5, e8, e17 from mv_b8 order by k;
+set sql_dialect = 'starrocks';
+drop materialized view mv_b8;
+drop view v8ma;
+drop view v8m;
+drop view v8a;
+drop view v8;
+drop table t8m;
+drop table t8;
