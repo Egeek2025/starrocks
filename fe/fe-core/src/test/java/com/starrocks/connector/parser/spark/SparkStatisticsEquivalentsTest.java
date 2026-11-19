@@ -50,6 +50,9 @@ public class SparkStatisticsEquivalentsTest {
     private final ColumnRefOperator dec = new ColumnRefOperator(5,
             TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, 18, 2), "m", true);
     private final ColumnRefOperator dt = new ColumnRefOperator(6, DateType.DATETIME, "t", true);
+    // a native sum of a DECIMAL64 amount: DECIMAL128(38, 2), with the row size of its argument (8 bytes)
+    private final ColumnRefOperator sum = new ColumnRefOperator(7,
+            TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, 38, 2), "sum", true);
 
     private final Statistics statistics = Statistics.builder()
             .setOutputRowCount(10000)
@@ -59,6 +62,7 @@ public class SparkStatisticsEquivalentsTest {
             .addColumnStatistic(dbl, stat(0, 400, 0, 8, 3000))
             .addColumnStatistic(dec, stat(0, 99999, 0.2, 16, 5000))
             .addColumnStatistic(dt, stat(1.6e9, 1.7e9, 0, 8, 9000))
+            .addColumnStatistic(sum, stat(-1e6, 1e8, 0.01, 8, 4000))
             .build();
 
     private static ColumnStatistic stat(double min, double max, double nulls, double size, double ndv) {
@@ -141,6 +145,30 @@ public class SparkStatisticsEquivalentsTest {
                 ANSI), value);
         assertSameAs(call(FunctionSet.SPARK_DECIMAL_DIV_CHECK, result, value, dec, ConstantOperator.createDouble(1.2),
                 ANSI), value);
+    }
+
+    /**
+     * Batch 6 (audit-b6-sum.md section 1.4): the checked native sum spark_decimal_check(CAST(sum AS
+     * DECIMAL128(p + 10, s)), sum, sum, mode) has the statistics of the sum column, row size included, like the
+     * native sum column; the CAST estimate would set 16 bytes and make a CTE producing the sum look twice as large
+     * (q4 and q11 inlined their CTE with cbo_push_down_aggregate_mode = 1).
+     */
+    @Test
+    public void testCheckedSumHasTheStatisticsOfTheSumColumn() {
+        Type checked = TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, 17, 2);
+        for (ConstantOperator mode : List.of(LEGACY, ANSI)) {
+            CallOperator check = call(FunctionSet.SPARK_DECIMAL_CHECK, checked, new CastOperator(checked, sum), sum,
+                    sum, mode);
+            assertSameAs(check, sum);
+            Assertions.assertEquals(8, ExpressionStatisticCalculator.calculate(check, statistics).getAverageRowSize(),
+                    1e-6, check.toString());
+        }
+        // a CAST that changes the scale is a conversion: it keeps the CAST estimate (the row size of the target)
+        Type rescaled = TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, 17, 3);
+        CallOperator rescale = call(FunctionSet.SPARK_DECIMAL_CHECK, rescaled, new CastOperator(rescaled, sum), sum,
+                sum, LEGACY);
+        Assertions.assertEquals(16, ExpressionStatisticCalculator.calculate(rescale, statistics).getAverageRowSize(),
+                1e-6, rescale.toString());
     }
 
     @Test

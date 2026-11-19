@@ -1253,11 +1253,12 @@ public final class SparkFunctionRewriter {
      * The precision and scale of the exact result of a DECIMAL {@code + - * /}, before the bound of 38 digits
      * (Add/Subtract/Multiply/Divide.resultDecimalType in arithmetic.scala, the same formulas in Spark 3.5.2 and
      * 4.2.0): ADD/SUBTRACT take the wider scale and the wider integer width plus one digit, MULTIPLY adds the
-     * scales and the precisions plus one, DIVIDE is the SQL rule with at least 6 fractional digits.
+     * scales and the precisions plus one, DIVIDE is the SQL rule with at least 6 fractional digits. Package private
+     * for the push down guard of SparkNativeDecimalAggregates, which needs the same exact type.
      *
      * @return {precision, scale}, or null for another operator
      */
-    private static int[] decimalArithmeticExact(ArithmeticExpr.Operator op, ScalarType left, ScalarType right) {
+    static int[] decimalArithmeticExact(ArithmeticExpr.Operator op, ScalarType left, ScalarType right) {
         int integer1 = left.getScalarPrecision() - left.getScalarScale();
         int integer2 = right.getScalarPrecision() - right.getScalarScale();
         int scale1 = left.getScalarScale();

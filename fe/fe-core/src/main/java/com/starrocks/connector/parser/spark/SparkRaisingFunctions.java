@@ -170,6 +170,24 @@ public final class SparkRaisingFunctions {
         if (expression == null) {
             return false;
         }
+        if (raisesByItself(expression)) {
+            return true;
+        }
+        for (Expr child : expression.getChildren()) {
+            if (containsRaisingFunction(child)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The node level part of {@link #containsRaisingFunction(Expr)}: whether the analyzed node itself, not counting its
+     * children, can fail a Spark statement. Split out unchanged for the push down guard of the native DECIMAL
+     * sum/avg (SparkNativeDecimalAggregates), which exempts a few nodes it can prove never raise and asks this for
+     * every other node.
+     */
+    public static boolean raisesByItself(Expr expression) {
         if (expression instanceof FunctionCallExpr) {
             FunctionCallExpr call = (FunctionCallExpr) expression;
             String functionName = call.getFunctionName();
@@ -185,16 +203,8 @@ public final class SparkRaisingFunctions {
                 return true;
             }
         }
-        if (expression instanceof CollectionElementExpr
-                && isRaisingArrayAccess(((CollectionElementExpr) expression).getSparkArrayAccess())) {
-            return true;
-        }
-        for (Expr child : expression.getChildren()) {
-            if (containsRaisingFunction(child)) {
-                return true;
-            }
-        }
-        return false;
+        return expression instanceof CollectionElementExpr
+                && isRaisingArrayAccess(((CollectionElementExpr) expression).getSparkArrayAccess());
     }
 
     /**

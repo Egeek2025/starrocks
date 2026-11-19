@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.regex.Pattern;
+
 /**
  * B1 of the 2026-11-11 review: {@code sum(DISTINCT ...)} / {@code avg(DISTINCT ...)} in the Spark dialect are
  * renamed to spark_sum / spark_avg, but the DISTINCT marker used to survive into a single-phase aggregate whose
@@ -80,9 +82,17 @@ public class SparkDistinctAggregationTest extends SparkTestBase {
 
     @Test
     public void testPlainAggregateIsUnchanged() throws Exception {
-        // a non-distinct aggregate must not gain a dedup step
+        // a non-distinct aggregate must not gain a dedup step (no grouping on the value). Since batch 6 the
+        // DECIMAL(10, 2) sum, at most 28 digits, is the native sum with the check of the final value
+        // (SparkNativeDecimalAggregates, audit-b6-sum.md R1), so the plan has no spark_sum
         String plan = getFragmentPlan("select sum(" + DECIMAL_COLUMN + ") from t0");
-        Assertions.assertTrue(plan.contains("spark_sum"), plan);
+        Assertions.assertFalse(plan.contains("spark_sum"), plan);
+        Assertions.assertTrue(plan.contains("spark_decimal_check(") && plan.contains("sum("), plan);
+        // the EXPLAIN of a global aggregate prints an empty "group by: " (hpdev fe-ut-e1-green.log); a dedup
+        // aggregation groups by the value, so a "group by: " followed by a column would be the extra step
+        Assertions.assertFalse(Pattern.compile("group by: \\S").matcher(plan).find(), plan);
+        // the DISTINCT form keeps spark_sum, deduplicated first (audit-b6-sum.md P2)
+        assertDeduplicated("select sum(distinct " + DECIMAL_COLUMN + ") from t0", "spark_sum");
     }
 
     @Test

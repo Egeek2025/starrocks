@@ -118,7 +118,10 @@ public class SparkTryFunctionVersionTest extends SparkTestBase {
         assertTryRewrite("select try_multiply(v1, v2) from t0", "spark_multiply");
         assertTryRewrite("select try_divide(v1, v2) from t0", "spark_divide");
         assertTryRewrite("select try_sum(v1) from t0", "spark_sum");
-        assertTryRewrite("select try_avg(tj) from tall", "spark_avg");
+        // a DECIMAL of more than 28 digits keeps spark_avg; up to 28 digits the TRY mode is on the native sum /
+        // count division (batch 6)
+        assertTryRewrite("select try_avg(cast(tj as decimal(30, 3))) from tall", "spark_avg");
+        assertTryRewrite("select try_avg(tj) from tall", "spark_decimal_divide");
         // the contract (section 2) gives spark_to_timestamp the (value, format, eval_mode) signature
         assertTryRewrite("select try_to_timestamp('x', 'yyyy-MM-dd HH:mm:ss') from t0", "spark_to_timestamp");
     }

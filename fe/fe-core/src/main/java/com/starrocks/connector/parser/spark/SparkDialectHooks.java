@@ -21,6 +21,7 @@ import com.starrocks.common.AnalysisException;
 import com.starrocks.connector.parser.spark.function.SparkFunctionAlignment;
 import com.starrocks.connector.parser.spark.function.SparkFunctionNames;
 import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
+import com.starrocks.connector.parser.spark.function.SparkNativeDecimalAggregates;
 import com.starrocks.connector.parser.spark.plan.SparkConjunctGrouping;
 import com.starrocks.connector.parser.spark.plan.SparkStatisticsEquivalents;
 import com.starrocks.qe.ConnectContext;
@@ -137,13 +138,15 @@ public final class SparkDialectHooks {
     /**
      * The gate of {@link #beforeVisit}/{@link #afterVisit}. Every Spark rewrite of the bottom-up analysis keys on the
      * dialect context (ArithmeticExpr, CastExpr, InPredicate, a Spark FunctionCallExpr), on a SlotRef with a Spark
-     * fallback, or on a zero-based CollectionElementExpr (struct['field']). A native or Trino expression has none of
-     * them: the native parsers never set a dialect context, a fallback or the zero-based flag.
+     * fallback, on a zero-based CollectionElementExpr (struct['field']) or on a window function whose call is a Spark
+     * call (the AnalyticExpr itself carries no dialect context). A native or Trino expression has none of them: the
+     * native parsers never set a dialect context, a fallback or the zero-based flag.
      */
     public static boolean isSparkExpr(Expr expr) {
         return expr.getDialectContext() != null
                 || (expr instanceof SlotRef slot && slot.getSparkFallback() != null)
-                || (expr instanceof CollectionElementExpr element && element.isZeroBasedSubscript());
+                || (expr instanceof CollectionElementExpr element && element.isZeroBasedSubscript())
+                || (expr instanceof AnalyticExpr analytic && analytic.getFnCall().isSparkDialect());
     }
 
     /**
@@ -190,7 +193,10 @@ public final class SparkDialectHooks {
      * need a different root node, so the visitor cannot do them in place; they land as explicit StarRocks AST (a
      * subfield access), so a view definition keeps them. The constant fold of {@code abs}/{@code negate} is here as
      * well: the call is renamed in place to {@code spark_abs}, and only a replacement of the whole node can turn it
-     * into the literal the backend would compute.
+     * into the literal the backend would compute. So is the native form of a DECIMAL(p &lt;= 28) sum/avg
+     * ({@link SparkNativeDecimalAggregates}): the in place rewrite already renamed the call to spark_sum/spark_avg,
+     * and the native aggregate needs a check and a cast around it. A caller that keeps the analyzed node instead of
+     * the replacement (PIVOT) keeps the Spark aggregate.
      *
      * @return the replacement, or {@code expr} itself
      */
@@ -214,6 +220,20 @@ public final class SparkDialectHooks {
             Expr folded = SparkFunctionRewriter.foldConstantUnaryFunction(call);
             if (folded != null) {
                 return folded;
+            }
+            // a DECIMAL(p <= 28) sum/avg runs the native aggregates with the Spark check of the final value (batch 6)
+            Expr nativeAggregate = SparkNativeDecimalAggregates.rewriteAggregate(call,
+                    bridge.rewriteContext(call.getSparkSemantics()));
+            if (nativeAggregate != null) {
+                return nativeAggregate;
+            }
+        }
+        if (expr instanceof AnalyticExpr analytic && analytic.getFnCall().isSparkDialect()) {
+            // the same for the window form; the window function itself is visited through its AnalyticExpr
+            Expr nativeWindow = SparkNativeDecimalAggregates.rewriteAnalytic(analytic,
+                    bridge.rewriteContext(analytic.getFnCall().getSparkSemantics()));
+            if (nativeWindow != null) {
+                return nativeWindow;
             }
         }
         return expr;

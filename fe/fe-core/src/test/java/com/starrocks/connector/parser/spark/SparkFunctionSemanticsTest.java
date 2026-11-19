@@ -177,10 +177,10 @@ public class SparkFunctionSemanticsTest extends SparkTestBase {
         // Spark derives decimal(p + 4, s + 4) from avg(decimal(p, s)): decimal(9, 3) -> decimal(13, 7)
         Expr avg = analyzedItem("select avg(tj) from tall");
         assertDecimalType(avg.getType(), 13, 7);
-        // a DECIMAL average is the separate Spark aggregate, which divides once at the Spark scale and is not
-        // a round + cast around the StarRocks avg (that would round twice)
+        // a DECIMAL average divides once at the Spark scale and is not a round + cast around the StarRocks avg (that
+        // would round twice): since batch 6 the exact native sum is divided by the count once, HALF_UP at s + 4
         Assertions.assertTrue(avg instanceof FunctionCallExpr, avg.getClass().getSimpleName());
-        Assertions.assertEquals("spark_avg", ((FunctionCallExpr) avg).getFunctionName());
+        Assertions.assertEquals("spark_decimal_divide", ((FunctionCallExpr) avg).getFunctionName());
 
         assertDecimalType(analyzedItem("select avg(distinct tj) from tall").getType(), 13, 7);
         assertDecimalType(analyzedItem("select avg(tj) over () from tall").getType(), 13, 7);
@@ -189,7 +189,7 @@ public class SparkFunctionSemanticsTest extends SparkTestBase {
         String unionSql = "select avg(v) from (select cast(1 as decimal(10, 2)) v union all "
                 + "select cast(1 as decimal(10, 2)) union all select cast(2 as decimal(10, 2))) t";
         assertDecimalType(analyzedItem(unionSql).getType(), 14, 6);
-        assertPlanContains(unionSql, "spark_avg");
+        assertPlanContains(unionSql, "spark_decimal_divide");
     }
 
     @Test

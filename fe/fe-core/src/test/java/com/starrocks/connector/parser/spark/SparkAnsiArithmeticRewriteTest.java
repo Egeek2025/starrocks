@@ -669,8 +669,12 @@ public class SparkAnsiArithmeticRewriteTest extends SparkTestBase {
         assertCall(output("select sum(v1) from t0", true), FunctionSet.SPARK_SUM, SparkEvalMode.ANSI.code());
         Assertions.assertNull(findFunction(output("select sum(v1) from t0", false), "spark_sum"),
                 "LEGACY keeps the native sum");
-        assertAnsiAndLegacy("select sum(tj) from tall", "spark_sum");
-        assertAnsiAndLegacy("select avg(tj) from tall", "spark_avg");
+        // a DECIMAL of more than 28 digits keeps spark_sum/spark_avg; up to 28 digits the native sum/count runs
+        // with the mode on the final check (batch 6, SparkNativeDecimalAggregateTest)
+        assertAnsiAndLegacy("select sum(cast(tj as decimal(30, 3))) from tall", "spark_sum");
+        assertAnsiAndLegacy("select avg(cast(tj as decimal(30, 3))) from tall", "spark_avg");
+        assertAnsiAndLegacy("select sum(tj) from tall", "spark_decimal_check");
+        assertAnsiAndLegacy("select avg(tj) from tall", "spark_decimal_divide");
         // integer avg is a DOUBLE in both engines and never raises; it keeps the StarRocks aggregate
         Expr avg = output("select avg(v1) from t0", true);
         Assertions.assertEquals(FloatType.DOUBLE, avg.getType());
@@ -700,8 +704,10 @@ public class SparkAnsiArithmeticRewriteTest extends SparkTestBase {
         // ANSI and the TRY form run the Spark aggregate with the matching eval_mode
         assertCall(output("select sum(v1) from t0", true), FunctionSet.SPARK_SUM, SparkEvalMode.ANSI.code());
         assertCall(output("select try_sum(v1) from t0", false), FunctionSet.SPARK_SUM, SparkEvalMode.TRY.code());
-        // a DECIMAL sum keeps spark_sum in every mode: the result type is capped at 38 and an overflow is NULL
-        assertCall(output("select sum(tj) from tall", false), FunctionSet.SPARK_SUM, SparkEvalMode.LEGACY.code());
+        // a DECIMAL sum of more than 28 digits keeps spark_sum in every mode: the result type is capped at 38 and
+        // an overflow is NULL (a DECIMAL(9, 3) is the native sum with the final check since batch 6)
+        assertCall(output("select sum(cast(tj as decimal(30, 3))) from tall", false), FunctionSet.SPARK_SUM,
+                SparkEvalMode.LEGACY.code());
     }
 
     @Test

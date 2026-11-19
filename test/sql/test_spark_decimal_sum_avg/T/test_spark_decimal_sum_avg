@@ -1,0 +1,85 @@
+-- name: test_spark_decimal_sum_avg
+-- Phase 2 batch 6 (batch6-sum.md R1-R4, audit-b6-sum.md): a Spark DECIMAL(p <= 28) sum/avg runs the native
+-- sum/count with the Spark type and the final check. Every value of the b6_t, b6_r and boundary queries is the
+-- value measured on Spark 4.2.0 and 3.5.2 (sum-pushdown/spark-expected.md); the b6_rand part compares the native
+-- form with spark_avg/spark_sum on the same rows, which must agree on every group and every window row.
+set sql_dialect = 'starrocks';
+CREATE TABLE b6_t (k INT, v DECIMAL(7, 2)) ENGINE=OLAP DUPLICATE KEY(k)
+DISTRIBUTED BY HASH(k) BUCKETS 3 PROPERTIES("replication_num"="1");
+INSERT INTO b6_t VALUES (1, 1.00), (1, 2.00), (1, 2.00), (2, -1.00), (2, -2.00), (2, -2.00), (3, NULL), (3, NULL), (4, 0.00), (4, 0.05);
+CREATE TABLE b6_r (g INT, d DECIMAL(1, 0), e DECIMAL(3, 2)) ENGINE=OLAP DUPLICATE KEY(g)
+DISTRIBUTED BY HASH(g) BUCKETS 3 PROPERTIES("replication_num"="1");
+INSERT INTO b6_r VALUES (1, 1, NULL), (1, 1, NULL), (1, 2, NULL), (2, -1, NULL), (2, -1, NULL), (2, -2, NULL), (3, 1, NULL), (3, 1, NULL), (3, 0, NULL), (4, 2, NULL), (4, 0, NULL), (4, 0, NULL), (5, -2, NULL), (5, 0, NULL), (5, 0, NULL), (6, NULL, 0.05), (6, NULL, 0.00), (6, NULL, 0.00);
+set sql_dialect = 'spark';
+-- the same rows in ANSI off
+set spark_ansi_enabled = false;
+select k, sum(v), typeof(sum(v)), avg(v), typeof(avg(v)), sum(distinct v), avg(distinct v), try_sum(v), try_avg(v) from b6_t group by k order by k;
+select sum(v), avg(v), try_sum(v), try_avg(v) from b6_t where k = 99;
+select k, v, sum(v) over (partition by k order by v rows unbounded preceding) s from b6_t where k in (1, 4) order by k, v, s;
+select k, a from (select k, avg(v) over (partition by k) a from b6_t where k in (1, 4)) t group by k, a order by k;
+select g, avg(d), typeof(avg(d)) from b6_r where g <= 5 group by g order by g;
+select a, typeof(a) from (select avg(e) a from b6_r where g = 6) t;
+select typeof(s28), typeof(s29), typeof(a28), typeof(a34), typeof(a35) from (select sum(cast(v as decimal(28, 2))) s28, sum(cast(v as decimal(29, 2))) s29, avg(cast(v as decimal(28, 2))) a28, avg(cast(v as decimal(34, 2))) a34, avg(cast(v as decimal(35, 2))) a35 from b6_t) t;
+-- the same rows in ANSI on
+set spark_ansi_enabled = true;
+select k, sum(v), typeof(sum(v)), avg(v), typeof(avg(v)), sum(distinct v), avg(distinct v), try_sum(v), try_avg(v) from b6_t group by k order by k;
+select sum(v), avg(v), try_sum(v), try_avg(v) from b6_t where k = 99;
+select k, v, sum(v) over (partition by k order by v rows unbounded preceding) s from b6_t where k in (1, 4) order by k, v, s;
+select k, a from (select k, avg(v) over (partition by k) a from b6_t where k in (1, 4)) t group by k, a order by k;
+select g, avg(d), typeof(avg(d)) from b6_r where g <= 5 group by g order by g;
+select a, typeof(a) from (select avg(e) a from b6_r where g = 6) t;
+select typeof(s28), typeof(s29), typeof(a28), typeof(a34), typeof(a35) from (select sum(cast(v as decimal(28, 2))) s28, sum(cast(v as decimal(29, 2))) s29, avg(cast(v as decimal(28, 2))) a28, avg(cast(v as decimal(34, 2))) a34, avg(cast(v as decimal(35, 2))) a35 from b6_t) t;
+-- R4: a view stores the native form and keeps the Spark types in both dialects
+set spark_ansi_enabled = false;
+create view v_b6 as select k, sum(v) s, avg(v) a from b6_t group by k;
+select * from v_b6 order by k;
+select typeof(s), typeof(a) from v_b6 limit 1;
+set sql_dialect = 'starrocks';
+select * from v_b6 order by k;
+-- R4: CREATE MATERIALIZED VIEW in a Spark session is parsed by the StarRocks parser (native avg), then a native rollup materialized view that a Spark query hits
+set sql_dialect = 'spark';
+create materialized view mv_b6 refresh deferred manual as select k, sum(v) s, avg(v) a from b6_t group by k;
+refresh materialized view mv_b6 with sync mode;
+select * from mv_b6 order by k;
+drop materialized view mv_b6;
+set sql_dialect = 'starrocks';
+create materialized view mv_b6_rollup refresh deferred manual as select k, v, sum(v) s, count(v) c from b6_t group by k, v;
+refresh materialized view mv_b6_rollup with sync mode;
+set sql_dialect = 'spark';
+set spark_ansi_enabled = false;
+function: print_hit_materialized_view("select k, sum(v), avg(v) from b6_t group by k", "mv_b6_rollup")
+select k, sum(v), avg(v) from b6_t group by k order by k;
+set spark_ansi_enabled = true;
+function: print_hit_materialized_view("select k, sum(v), avg(v) from b6_t group by k", "mv_b6_rollup")
+select k, sum(v), avg(v) from b6_t group by k order by k;
+-- the native form against spark_avg/spark_sum on 200000 rows: 997 groups of about 200 rows, 49999 groups of
+-- about 4 rows (many rounding cases), and a sliding window; every difference count must be 0
+set sql_dialect = 'starrocks';
+CREATE TABLE b6_rand (x BIGINT, g INT, g2 INT, v DECIMAL(7, 2), d1 DECIMAL(1, 0), v28 DECIMAL(28, 6)) ENGINE=OLAP
+DUPLICATE KEY(x) DISTRIBUTED BY HASH(x) BUCKETS 4 PROPERTIES("replication_num"="1");
+INSERT INTO b6_rand SELECT generate_series, generate_series % 997, generate_series % 49999,
+    if(generate_series % 13 = 0, null, cast((murmur_hash3_32(generate_series) % 1000000) * 0.01 as decimal(7, 2))),
+    cast(murmur_hash3_32(generate_series) % 10 as decimal(1, 0)),
+    cast(murmur_hash3_32(generate_series * 7) * 123456789.123457 as decimal(28, 6))
+FROM TABLE(generate_series(1, 200000));
+set sql_dialect = 'spark';
+set spark_ansi_enabled = false;
+create view v_b6_rand as select g, sum(v) s, avg(v) a, sum(d1) sd, avg(d1) ad, sum(v28) s28, avg(v28) a28 from b6_rand group by g;
+create view v_b6_rand2 as select g2, sum(v) s, avg(v) a, sum(d1) sd, avg(d1) ad, sum(v28) s28, avg(v28) a28 from b6_rand group by g2;
+create view v_b6_rand_w as select x, sum(v) over (partition by g order by x rows between 3 preceding and current row) s, avg(v) over (partition by g order by x rows between 3 preceding and current row) a, avg(d1) over (partition by g2) ad from b6_rand;
+set sql_dialect = 'starrocks';
+select count(*), sum(if(n.s <=> o.s, 0, 1)), sum(if(n.a <=> o.a, 0, 1)), sum(if(n.sd <=> o.sd, 0, 1)), sum(if(n.ad <=> o.ad, 0, 1)), sum(if(n.s28 <=> o.s28, 0, 1)), sum(if(n.a28 <=> o.a28, 0, 1)) from v_b6_rand n join (select g, spark_sum(v, 0) s, spark_avg(v, 0) a, spark_sum(d1, 0) sd, spark_avg(d1, 0) ad, spark_sum(v28, 0) s28, spark_avg(v28, 0) a28 from b6_rand group by g) o on n.g = o.g;
+select count(*), sum(if(n.s <=> o.s, 0, 1)), sum(if(n.a <=> o.a, 0, 1)), sum(if(n.sd <=> o.sd, 0, 1)), sum(if(n.ad <=> o.ad, 0, 1)), sum(if(n.s28 <=> o.s28, 0, 1)), sum(if(n.a28 <=> o.a28, 0, 1)) from v_b6_rand2 n join (select g2, spark_sum(v, 0) s, spark_avg(v, 0) a, spark_sum(d1, 0) sd, spark_avg(d1, 0) ad, spark_sum(v28, 0) s28, spark_avg(v28, 0) a28 from b6_rand group by g2) o on n.g2 = o.g2;
+select count(*), sum(if(n.s <=> o.s, 0, 1)), sum(if(n.a <=> o.a, 0, 1)), sum(if(n.ad <=> o.ad, 0, 1)) from v_b6_rand_w n join
+    (select x, spark_sum(v, 0) over (partition by g order by x rows between 3 preceding and current row) s,
+            spark_avg(v, 0) over (partition by g order by x rows between 3 preceding and current row) a,
+            spark_avg(d1, 0) over (partition by g2) ad from b6_rand) o on n.x = o.x;
+select count(*), sum(if(a is null, 1, 0)), min(a) < 0, max(a) > 0 from v_b6_rand2;
+drop view v_b6_rand_w;
+drop view v_b6_rand2;
+drop view v_b6_rand;
+drop materialized view mv_b6_rollup;
+drop view v_b6;
+drop table b6_rand;
+drop table b6_r;
+drop table b6_t;

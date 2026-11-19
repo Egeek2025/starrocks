@@ -19,8 +19,11 @@ import com.google.common.collect.ImmutableSet;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.sql.optimizer.operator.scalar.CallOperator;
 import com.starrocks.sql.optimizer.operator.scalar.CastOperator;
+import com.starrocks.sql.optimizer.operator.scalar.ColumnRefOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ConstantOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ScalarOperator;
+import com.starrocks.type.ScalarType;
+import com.starrocks.type.Type;
 
 import java.util.List;
 import java.util.Locale;
@@ -45,7 +48,9 @@ import java.util.Set;
  *   eval_mode only decides what an overflowing row does (wrap, NULL or an error); the estimate ranges are bounds
  *   on the values, an overflowing row is outside them in both dialects;</li>
  *   <li>{@code spark_decimal_check}/{@code spark_decimal_div_check}: the value is the first argument, the check
- *   only turns an out of range row NULL or raises;</li>
+ *   only turns an out of range row NULL or raises; a first argument that is a CAST of a column to a DECIMAL of
+ *   the same scale (the checked native sum, {@code spark_decimal_check(CAST(sum AS DECIMAL128(p + 10, s)), ...)})
+ *   is the column value retyped, so it has the statistics of the column (see {@link #checkedValue});</li>
  *   <li>the Spark casts ({@code spark_cast_integral}, {@code spark_cast_decimal}, {@code spark_decimal_to_*},
  *   {@code spark_timestamp_to_*}, {@code spark_string_to_*}, {@code spark_*_to_string}): a CAST of the first
  *   argument to the call type, which is how the native dialect plans the same conversion;</li>
@@ -147,11 +152,36 @@ public final class SparkStatisticsEquivalents {
                     zero ? List.of(args.get(0)) : args.subList(0, 2));
         }
         if (FIRST_ARGUMENT.contains(name)) {
-            return args.get(0);
+            return checkedValue(args.get(0));
         }
         if (CASTS.contains(name) || CAST_PREFIXES.stream().anyMatch(name::startsWith)) {
             return new CastOperator(call.getType(), args.get(0));
         }
         return null;
+    }
+
+    /**
+     * The value whose statistics the check has. A CAST of a column to a DECIMAL of the same scale only retypes the
+     * column value (the check turns a value out of range NULL or raises), so the statistics are those of the column.
+     * This is the checked native sum of batch 6, {@code spark_decimal_check(CAST(sum AS DECIMAL128(p + 10, s)),
+     * sum, sum, mode)} (SparkNativeDecimalAggregates): the native estimate of a sum column keeps the row size of
+     * its argument (8 bytes for a DECIMAL64 amount), while the native CAST estimate sets the row size of the target
+     * type, 16 bytes for the DECIMAL128. The doubled row size doubled the estimated output of a CTE that produces
+     * the sum (spark-sql-perf q4 and q11, year_total), so the CTE anchor cost picked the inlined CTE where the
+     * native plan reuses it, and with cbo_push_down_aggregate_mode = 1 every inlined consumer got its own pushed
+     * down aggregates: 24 AGGREGATE nodes for the 12 of the native q4 (audit-b6-sum.md section 1.4). Any other
+     * first argument (the native arithmetic of the DECIMAL + - * rewrite) keeps its own estimate.
+     */
+    static ScalarOperator checkedValue(ScalarOperator value) {
+        if (value instanceof CastOperator && value.getChildren().size() == 1
+                && value.getChild(0) instanceof ColumnRefOperator) {
+            Type target = value.getType();
+            Type source = value.getChild(0).getType();
+            if (target != null && source != null && target.isDecimalV3() && source.isDecimalV3()
+                    && ((ScalarType) target).getScalarScale() == ((ScalarType) source).getScalarScale()) {
+                return value.getChild(0);
+            }
+        }
+        return value;
     }
 }

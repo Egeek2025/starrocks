@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableSortedSet;
 import com.starrocks.catalog.AggregateFunction;
 import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionSet;
+import com.starrocks.connector.parser.spark.function.SparkNativeDecimalAggregates;
 import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.expression.ExprUtils;
 import com.starrocks.type.PrimitiveType;
@@ -164,6 +165,20 @@ public final class SparkDecimalFunctions {
             newFn.setArgsType(argumentTypes);
             newFn.setRetType(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
                     checkType.getScalarPrecision(), checkType.getScalarScale()));
+        } else if (FunctionSet.SPARK_DECIMAL_DIVIDE.equals(fnName) && argumentTypes.length == 3
+                && argumentTypes[0].isDecimalV3() && !argumentTypes[0].isDecimal256()
+                && SparkNativeDecimalAggregates.isCountDivisor(argumentTypes[1])) {
+            // The Spark avg of a DECIMAL(p <= 28) (batch 6, R2): the checked DECIMAL(p + 10, s) sum divided by the
+            // count, which is passed as an explicit CAST to DECIMAL128(19, 0), so the call is typed from its
+            // arguments alone: the expression of a view or a materialized view is analyzed again from its SQL, where
+            // the return type a rewrite pins is not stored. The backend reads the result precision and scale from
+            // the return type and rounds the exact quotient HALF_UP once to the scale s + 4. A DECIMAL division of an
+            // expression pins its return type and does not come here.
+            ScalarType sumType = (ScalarType) argumentTypes[0];
+            newFn = fn.copy();
+            newFn.setArgsType(new Type[] {TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                    sumType.getScalarPrecision(), sumType.getScalarScale()), argumentTypes[1], argumentTypes[2]});
+            newFn.setRetType(SparkNativeDecimalAggregates.averageType(sumType));
         } else if (FunctionSet.SPARK_PMOD.equals(fnName) && argumentTypes.length == 3
                 && argumentTypes[0].isDecimalV3() && argumentTypes[1].isDecimalV3()) {
             // Spark pmod of two DECIMALs: the Spark dialect casts each operand once to its Spark operand type

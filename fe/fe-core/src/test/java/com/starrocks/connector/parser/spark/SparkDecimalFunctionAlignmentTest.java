@@ -31,7 +31,9 @@ import org.junit.jupiter.api.Test;
 /**
  * Batch 5 of the Spark function alignment: avg/ceil/floor of a DECIMAL. The StarRocks avg/ceil/floor keep their
  * own semantics; in the Spark dialect they are renamed to the spark_* functions whose return type is the Spark
- * one. Integer and floating point arguments keep the StarRocks name.
+ * one. Integer and floating point arguments keep the StarRocks name. Since phase 2 batch 6 a DECIMAL sum/avg of a
+ * precision of at most 28 is the native sum/count with the Spark type and check (SparkNativeDecimalAggregateTest),
+ * so the spark_sum/spark_avg renames are asserted on a DECIMAL(30, 2) here.
  */
 public class SparkDecimalFunctionAlignmentTest extends SparkTestBase {
     @BeforeAll
@@ -69,14 +71,15 @@ public class SparkDecimalFunctionAlignmentTest extends SparkTestBase {
 
     @Test
     public void testAvgDecimalIsRenamed() {
-        // Spark: DECIMAL(p + 4, s + 4); DECIMAL(10, 2) -> DECIMAL(14, 6), rounded once in the backend
-        FunctionCallExpr avg = call("select avg(cast(v1 as decimal(10, 2))) from t0");
+        // Spark: DECIMAL(min(p + 4, 38), min(s + 4, 38)); DECIMAL(30, 2) -> DECIMAL(34, 6), rounded once in the
+        // backend
+        FunctionCallExpr avg = call("select avg(cast(v1 as decimal(30, 2))) from t0");
         Assertions.assertEquals("spark_avg", avg.getFunctionName());
-        assertDecimalType(avg.getType(), 14, 6);
+        assertDecimalType(avg.getType(), 34, 6);
 
-        // a decimal literal goes through the same path
+        // a decimal literal is a DECIMAL(3, 2): the native sum / count of batch 6, at the same Spark type
         FunctionCallExpr literal = call("select avg(1.23) from t0");
-        Assertions.assertEquals("spark_avg", literal.getFunctionName());
+        Assertions.assertEquals("spark_decimal_divide", literal.getFunctionName());
         assertDecimalType(literal.getType(), 7, 6);
     }
 
@@ -94,22 +97,22 @@ public class SparkDecimalFunctionAlignmentTest extends SparkTestBase {
 
     @Test
     public void testAvgDistinctIsRenamed() {
-        FunctionCallExpr avg = call("select avg(distinct cast(v1 as decimal(10, 2))) from t0");
+        FunctionCallExpr avg = call("select avg(distinct cast(v1 as decimal(30, 2))) from t0");
         Assertions.assertEquals("spark_avg", avg.getFunctionName());
         Assertions.assertTrue(avg.getParams().isDistinct());
-        assertDecimalType(avg.getType(), 14, 6);
+        assertDecimalType(avg.getType(), 34, 6);
     }
 
     @Test
     public void testAvgOverWindowIsRenamed() {
-        Expr expression = output("select avg(cast(v1 as decimal(10, 2))) over (partition by v2) from t0");
+        Expr expression = output("select avg(cast(v1 as decimal(30, 2))) over (partition by v2) from t0");
         Assertions.assertTrue(expression instanceof AnalyticExpr,
                 "expected an analytic expression, got " + expression.getClass().getName());
         AnalyticExpr analytic = (AnalyticExpr) expression;
         // the rename has to keep the call recognizable as an aggregate for the window resolution
         Assertions.assertEquals("spark_avg", analytic.getFnCall().getFunctionName());
-        assertDecimalType(analytic.getFnCall().getType(), 14, 6);
-        assertDecimalType(analytic.getType(), 14, 6);
+        assertDecimalType(analytic.getFnCall().getType(), 34, 6);
+        assertDecimalType(analytic.getType(), 34, 6);
 
         // the DOUBLE window average keeps the StarRocks name
         AnalyticExpr doubleAvg = (AnalyticExpr) output(
@@ -120,14 +123,14 @@ public class SparkDecimalFunctionAlignmentTest extends SparkTestBase {
 
     @Test
     public void testSumDecimalIsRenamed() {
-        // Spark: DECIMAL(min(p + 10, 38), s); DECIMAL(10, 2) -> DECIMAL(20, 2)
-        FunctionCallExpr sum = call("select sum(cast(v1 as decimal(10, 2))) from t0");
+        // Spark: DECIMAL(min(p + 10, 38), s); DECIMAL(30, 2) -> DECIMAL(38, 2)
+        FunctionCallExpr sum = call("select sum(cast(v1 as decimal(30, 2))) from t0");
         Assertions.assertEquals("spark_sum", sum.getFunctionName());
-        assertDecimalType(sum.getType(), 20, 2);
+        assertDecimalType(sum.getType(), 38, 2);
 
-        // a decimal literal goes through the same path
+        // a decimal literal is a DECIMAL(3, 2): the native sum with the final check of batch 6, at the Spark type
         FunctionCallExpr literal = call("select sum(1.23) from t0");
-        Assertions.assertEquals("spark_sum", literal.getFunctionName());
+        Assertions.assertEquals("spark_decimal_check", literal.getFunctionName());
         assertDecimalType(literal.getType(), 13, 2);
 
         // the precision is bounded at 38 like Spark's DecimalType.bounded
@@ -163,21 +166,21 @@ public class SparkDecimalFunctionAlignmentTest extends SparkTestBase {
 
     @Test
     public void testSumDistinctIsRenamed() {
-        FunctionCallExpr sum = call("select sum(distinct cast(v1 as decimal(10, 2))) from t0");
+        FunctionCallExpr sum = call("select sum(distinct cast(v1 as decimal(30, 2))) from t0");
         Assertions.assertEquals("spark_sum", sum.getFunctionName());
         Assertions.assertTrue(sum.getParams().isDistinct());
-        assertDecimalType(sum.getType(), 20, 2);
+        assertDecimalType(sum.getType(), 38, 2);
     }
 
     @Test
     public void testSumOverWindowIsRenamed() {
-        Expr expression = output("select sum(cast(v1 as decimal(10, 2))) over (partition by v2) from t0");
+        Expr expression = output("select sum(cast(v1 as decimal(30, 2))) over (partition by v2) from t0");
         Assertions.assertTrue(expression instanceof AnalyticExpr,
                 "expected an analytic expression, got " + expression.getClass().getName());
         AnalyticExpr analytic = (AnalyticExpr) expression;
         Assertions.assertEquals("spark_sum", analytic.getFnCall().getFunctionName());
-        assertDecimalType(analytic.getFnCall().getType(), 20, 2);
-        assertDecimalType(analytic.getType(), 20, 2);
+        assertDecimalType(analytic.getFnCall().getType(), 38, 2);
+        assertDecimalType(analytic.getType(), 38, 2);
 
         // the DOUBLE window sum keeps the StarRocks name
         AnalyticExpr doubleSum = (AnalyticExpr) output(
