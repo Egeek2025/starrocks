@@ -18,8 +18,8 @@ select sum(v), avg(v), try_sum(v), try_avg(v) from b6_t where k = 99;
 select k, v, sum(v) over (partition by k order by v rows unbounded preceding) s from b6_t where k in (1, 4) order by k, v, s;
 select k, a from (select k, avg(v) over (partition by k) a from b6_t where k in (1, 4)) t group by k, a order by k;
 select g, avg(d), typeof(avg(d)) from b6_r where g <= 5 group by g order by g;
-select a, typeof(a) from (select avg(e) a from b6_r where g = 6) t;
-select typeof(s28), typeof(s29), typeof(a28), typeof(a34), typeof(a35) from (select sum(cast(v as decimal(28, 2))) s28, sum(cast(v as decimal(29, 2))) s29, avg(cast(v as decimal(28, 2))) a28, avg(cast(v as decimal(34, 2))) a34, avg(cast(v as decimal(35, 2))) a35 from b6_t) t;
+select avg(e), typeof(avg(e)) from b6_r where g = 6;
+select typeof(sum(cast(v as decimal(28, 2)))), typeof(sum(cast(v as decimal(29, 2)))), typeof(avg(cast(v as decimal(28, 2)))), typeof(avg(cast(v as decimal(34, 2)))), typeof(avg(cast(v as decimal(35, 2)))) from b6_t;
 -- the same rows in ANSI on
 set spark_ansi_enabled = true;
 select k, sum(v), typeof(sum(v)), avg(v), typeof(avg(v)), sum(distinct v), avg(distinct v), try_sum(v), try_avg(v) from b6_t group by k order by k;
@@ -27,8 +27,8 @@ select sum(v), avg(v), try_sum(v), try_avg(v) from b6_t where k = 99;
 select k, v, sum(v) over (partition by k order by v rows unbounded preceding) s from b6_t where k in (1, 4) order by k, v, s;
 select k, a from (select k, avg(v) over (partition by k) a from b6_t where k in (1, 4)) t group by k, a order by k;
 select g, avg(d), typeof(avg(d)) from b6_r where g <= 5 group by g order by g;
-select a, typeof(a) from (select avg(e) a from b6_r where g = 6) t;
-select typeof(s28), typeof(s29), typeof(a28), typeof(a34), typeof(a35) from (select sum(cast(v as decimal(28, 2))) s28, sum(cast(v as decimal(29, 2))) s29, avg(cast(v as decimal(28, 2))) a28, avg(cast(v as decimal(34, 2))) a34, avg(cast(v as decimal(35, 2))) a35 from b6_t) t;
+select avg(e), typeof(avg(e)) from b6_r where g = 6;
+select typeof(sum(cast(v as decimal(28, 2)))), typeof(sum(cast(v as decimal(29, 2)))), typeof(avg(cast(v as decimal(28, 2)))), typeof(avg(cast(v as decimal(34, 2)))), typeof(avg(cast(v as decimal(35, 2)))) from b6_t;
 -- R4: a view stores the native form and keeps the Spark types in both dialects
 set spark_ansi_enabled = false;
 create view v_b6 as select k, sum(v) s, avg(v) a from b6_t group by k;
@@ -36,7 +36,7 @@ select * from v_b6 order by k;
 select typeof(s), typeof(a) from v_b6 limit 1;
 set sql_dialect = 'starrocks';
 select * from v_b6 order by k;
--- R4: CREATE MATERIALIZED VIEW in a Spark session is parsed by the StarRocks parser (native avg), then a native rollup materialized view that a Spark query hits
+-- R4: CREATE MATERIALIZED VIEW in a Spark session analyzes its query in the Spark dialect (batch 7 R2: avg has 6 digits), then a native rollup materialized view that a Spark query hits
 set sql_dialect = 'spark';
 create materialized view mv_b6 refresh deferred manual as select k, sum(v) s, avg(v) a from b6_t group by k;
 refresh materialized view mv_b6 with sync mode;

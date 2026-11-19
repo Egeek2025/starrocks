@@ -1,0 +1,230 @@
+-- name: test_spark_b7_fixes
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+CREATE TABLE t7 (k INT, v DECIMAL(7, 2), w DECIMAL(5, 0), i INT) ENGINE=OLAP DUPLICATE KEY(k)
+DISTRIBUTED BY HASH(k) BUCKETS 3 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO t7 VALUES (1, 1.00, 3, 7), (2, 2.00, 7, 8), (3, NULL, 1, 9);
+-- result:
+-- !result
+CREATE TABLE b7_t (k INT, v DECIMAL(7, 2)) ENGINE=OLAP DUPLICATE KEY(k)
+DISTRIBUTED BY HASH(k) BUCKETS 3 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO b7_t VALUES (1, 1.00), (1, 2.00), (1, 2.00), (2, -1.00), (2, -2.00), (2, -2.00), (3, NULL), (3, NULL), (4, 0.00), (4, 0.05);
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select typeof(count(*)) from t7;
+-- result:
+bigint
+-- !result
+select typeof(sum(v)), typeof(avg(v)), typeof(max(v)) from t7;
+-- result:
+decimal(17,2)	decimal(11,6)	decimal(7,2)
+-- !result
+select typeof(count(*)), count(*) from t7;
+-- result:
+bigint	3
+-- !result
+select typeof(sum(v)) from t7 where k > 100;
+-- result:
+decimal(17,2)
+-- !result
+create view v7 as select k, v / w as q, cast(i as tinyint) as c, v * w as m from t7;
+-- result:
+-- !result
+select typeof(q), typeof(c), typeof(m) from v7 limit 1;
+-- result:
+decimal(13,8)	tinyint	decimal(13,2)
+-- !result
+select k, q, c, m from v7 order by k;
+-- result:
+1	0.33333333	7	3.00
+2	0.28571429	8	14.00
+3	None	9	None
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select k, q, c, m from v7 order by k;
+-- result:
+1	0.33333333	7	3.00
+2	0.28571429	8	14.00
+3	None	9	None
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select typeof(count(*)) from t7;
+-- result:
+bigint
+-- !result
+select typeof(sum(v)), typeof(avg(v)), typeof(max(v)) from t7;
+-- result:
+decimal(17,2)	decimal(11,6)	decimal(7,2)
+-- !result
+select typeof(count(*)), count(*) from t7;
+-- result:
+bigint	3
+-- !result
+select typeof(sum(v)) from t7 where k > 100;
+-- result:
+decimal(17,2)
+-- !result
+create view v7a as select k, v / w as q, cast(i as tinyint) as c, v * w as m from t7;
+-- result:
+-- !result
+select typeof(q), typeof(c), typeof(m) from v7a limit 1;
+-- result:
+decimal(13,8)	tinyint	decimal(13,2)
+-- !result
+select k, q, c, m from v7a order by k;
+-- result:
+1	0.33333333	7	3.00
+2	0.28571429	8	14.00
+3	None	9	None
+-- !result
+select k, q, c, m from v7 order by k;
+-- result:
+1	0.33333333	7	3.00
+2	0.28571429	8	14.00
+3	None	9	None
+-- !result
+select typeof(q), typeof(c), typeof(m) from v7 limit 1;
+-- result:
+decimal(13,8)	tinyint	decimal(13,2)
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select k, q, c, m from v7a order by k;
+-- result:
+1	0.33333333	7	3.00
+2	0.28571429	8	14.00
+3	None	9	None
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+create materialized view mv_b7 refresh deferred manual as select k, sum(v) s, avg(v) a from b7_t group by k;
+-- result:
+-- !result
+refresh materialized view mv_b7 with sync mode;
+select * from mv_b7 order by k;
+-- result:
+1	5.00	1.666667
+2	-5.00	-1.666667
+3	None	None
+4	0.05	0.025000
+-- !result
+select typeof(s), typeof(a) from mv_b7 limit 1;
+-- result:
+decimal(17,2)	decimal(11,6)
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+refresh materialized view mv_b7 force with sync mode;
+select * from mv_b7 order by k;
+-- result:
+1	5.00	1.666667
+2	-5.00	-1.666667
+3	None	None
+4	0.05	0.025000
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select * from mv_b7 order by k;
+-- result:
+1	5.00	1.666667
+2	-5.00	-1.666667
+3	None	None
+4	0.05	0.025000
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+create materialized view mv_b7_ansi refresh deferred manual as select k, nvl('1', 1) c from t7;
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+refresh materialized view mv_b7_ansi with sync mode;
+select k, c from mv_b7_ansi order by k;
+-- result:
+1	1
+2	1
+3	1
+-- !result
+select typeof(c) from mv_b7_ansi limit 1;
+-- result:
+bigint
+-- !result
+create materialized view mv_b7_div refresh deferred manual as select k, v / w as q, cast(i as tinyint) as c, v * w as m from t7;
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+refresh materialized view mv_b7_div with sync mode;
+select k, q, c, m from mv_b7_div order by k;
+-- result:
+1	0.33333333	7	3.00
+2	0.28571429	8	14.00
+3	None	9	None
+-- !result
+select typeof(q), typeof(c), typeof(m) from mv_b7_div limit 1;
+-- result:
+decimal(13,8)	tinyint	decimal(13,2)
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select spark_string_to_decimal(cast(k as string), 0) from t7;
+-- result:
+[REGEX].*spark_string_to_decimal: the result type DECIMAL\(-1, -1\) is not resolved.*
+-- !result
+select count(*) from t7;
+-- result:
+3
+-- !result
+drop materialized view mv_b7_div;
+-- result:
+-- !result
+drop materialized view mv_b7_ansi;
+-- result:
+-- !result
+drop materialized view mv_b7;
+-- result:
+-- !result
+drop view v7a;
+-- result:
+-- !result
+drop view v7;
+-- result:
+-- !result
+drop table b7_t;
+-- result:
+-- !result
+drop table t7;
+-- result:
+-- !result

@@ -1,0 +1,78 @@
+-- name: test_spark_b7_fixes
+-- Phase 2 batch 7 (batch7-fixes.md, audit-b7-fixes.md): R1 typeof of an aggregate without GROUP BY, R2 CREATE
+-- MATERIALIZED VIEW in a Spark session, R3 the pinned return types in a stored definition. Every expected value
+-- is a Spark 3.5.2 and 4.2.0 measurement, the same in both ANSI settings: t7 and v7 of b7/spark-expected.md, the
+-- sum/avg of b7_t (the b6_t rows) of sum-pushdown/spark-expected.md, nvl('1', 1) of batch5b-T5.md section 6.
+-- R4 (the backend error for an unresolved DECIMAL result type) runs only on a build with the R4 fix.
+set sql_dialect = 'starrocks';
+CREATE TABLE t7 (k INT, v DECIMAL(7, 2), w DECIMAL(5, 0), i INT) ENGINE=OLAP DUPLICATE KEY(k)
+DISTRIBUTED BY HASH(k) BUCKETS 3 PROPERTIES("replication_num"="1");
+INSERT INTO t7 VALUES (1, 1.00, 3, 7), (2, 2.00, 7, 8), (3, NULL, 1, 9);
+CREATE TABLE b7_t (k INT, v DECIMAL(7, 2)) ENGINE=OLAP DUPLICATE KEY(k)
+DISTRIBUTED BY HASH(k) BUCKETS 3 PROPERTIES("replication_num"="1");
+INSERT INTO b7_t VALUES (1, 1.00), (1, 2.00), (1, 2.00), (2, -1.00), (2, -2.00), (2, -2.00), (3, NULL), (3, NULL), (4, 0.00), (4, 0.05);
+set sql_dialect = 'spark';
+-- R1 and R3 with ANSI off: typeof of an aggregate without GROUP BY is one row, an empty input as well
+set spark_ansi_enabled = false;
+select typeof(count(*)) from t7;
+select typeof(sum(v)), typeof(avg(v)), typeof(max(v)) from t7;
+select typeof(count(*)), count(*) from t7;
+select typeof(sum(v)) from t7 where k > 100;
+-- R3: the view keeps the pinned return types (spark_decimal_divide, spark_cast_integral)
+create view v7 as select k, v / w as q, cast(i as tinyint) as c, v * w as m from t7;
+select typeof(q), typeof(c), typeof(m) from v7 limit 1;
+select k, q, c, m from v7 order by k;
+set sql_dialect = 'starrocks';
+select k, q, c, m from v7 order by k;
+set sql_dialect = 'spark';
+-- R1 and R3 with ANSI on: typeof of an aggregate without GROUP BY is one row, an empty input as well
+set spark_ansi_enabled = true;
+select typeof(count(*)) from t7;
+select typeof(sum(v)), typeof(avg(v)), typeof(max(v)) from t7;
+select typeof(count(*)), count(*) from t7;
+select typeof(sum(v)) from t7 where k > 100;
+-- R3: the view keeps the pinned return types (spark_decimal_divide, spark_cast_integral)
+create view v7a as select k, v / w as q, cast(i as tinyint) as c, v * w as m from t7;
+select typeof(q), typeof(c), typeof(m) from v7a limit 1;
+select k, q, c, m from v7a order by k;
+select k, q, c, m from v7 order by k;
+select typeof(q), typeof(c), typeof(m) from v7 limit 1;
+set sql_dialect = 'starrocks';
+select k, q, c, m from v7a order by k;
+set sql_dialect = 'spark';
+-- R2: a materialized view created in a Spark session is analyzed in the Spark dialect (avg has 6 digits) and refreshed with the frozen definition from either session
+set spark_ansi_enabled = false;
+create materialized view mv_b7 refresh deferred manual as select k, sum(v) s, avg(v) a from b7_t group by k;
+refresh materialized view mv_b7 with sync mode;
+select * from mv_b7 order by k;
+select typeof(s), typeof(a) from mv_b7 limit 1;
+set spark_ansi_enabled = true;
+refresh materialized view mv_b7 force with sync mode;
+select * from mv_b7 order by k;
+set sql_dialect = 'starrocks';
+select * from mv_b7 order by k;
+set sql_dialect = 'spark';
+-- R2: an ANSI materialized view keeps the ANSI type inference in a LEGACY refresh (nvl('1', 1) is bigint with ANSI on, string with ANSI off)
+set spark_ansi_enabled = true;
+create materialized view mv_b7_ansi refresh deferred manual as select k, nvl('1', 1) c from t7;
+set spark_ansi_enabled = false;
+refresh materialized view mv_b7_ansi with sync mode;
+select k, c from mv_b7_ansi order by k;
+select typeof(c) from mv_b7_ansi limit 1;
+-- R2 and R3: a LEGACY materialized view with pinned return types, refreshed from an ANSI session
+create materialized view mv_b7_div refresh deferred manual as select k, v / w as q, cast(i as tinyint) as c, v * w as m from t7;
+set spark_ansi_enabled = true;
+refresh materialized view mv_b7_div with sync mode;
+select k, q, c, m from mv_b7_div order by k;
+select typeof(q), typeof(c), typeof(m) from mv_b7_div limit 1;
+set sql_dialect = 'starrocks';
+-- R4: the stored form of a view created by an earlier build (spark_string_to_decimal without its pinned type) raises a named error instead of taking the backend down; the backend still answers afterwards
+select spark_string_to_decimal(cast(k as string), 0) from t7;
+select count(*) from t7;
+drop materialized view mv_b7_div;
+drop materialized view mv_b7_ansi;
+drop materialized view mv_b7;
+drop view v7a;
+drop view v7;
+drop table b7_t;
+drop table t7;

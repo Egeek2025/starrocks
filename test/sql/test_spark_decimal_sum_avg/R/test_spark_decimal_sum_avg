@@ -54,11 +54,11 @@ select g, avg(d), typeof(avg(d)) from b6_r where g <= 5 group by g order by g;
 4	0.6667	decimal(5,4)
 5	-0.6667	decimal(5,4)
 -- !result
-select a, typeof(a) from (select avg(e) a from b6_r where g = 6) t;
+select avg(e), typeof(avg(e)) from b6_r where g = 6;
 -- result:
 0.016667	decimal(7,6)
 -- !result
-select typeof(s28), typeof(s29), typeof(a28), typeof(a34), typeof(a35) from (select sum(cast(v as decimal(28, 2))) s28, sum(cast(v as decimal(29, 2))) s29, avg(cast(v as decimal(28, 2))) a28, avg(cast(v as decimal(34, 2))) a34, avg(cast(v as decimal(35, 2))) a35 from b6_t) t;
+select typeof(sum(cast(v as decimal(28, 2)))), typeof(sum(cast(v as decimal(29, 2)))), typeof(avg(cast(v as decimal(28, 2)))), typeof(avg(cast(v as decimal(34, 2)))), typeof(avg(cast(v as decimal(35, 2)))) from b6_t;
 -- result:
 decimal(38,2)	decimal(38,2)	decimal(32,6)	decimal(38,6)	decimal(38,6)
 -- !result
@@ -97,11 +97,11 @@ select g, avg(d), typeof(avg(d)) from b6_r where g <= 5 group by g order by g;
 4	0.6667	decimal(5,4)
 5	-0.6667	decimal(5,4)
 -- !result
-select a, typeof(a) from (select avg(e) a from b6_r where g = 6) t;
+select avg(e), typeof(avg(e)) from b6_r where g = 6;
 -- result:
 0.016667	decimal(7,6)
 -- !result
-select typeof(s28), typeof(s29), typeof(a28), typeof(a34), typeof(a35) from (select sum(cast(v as decimal(28, 2))) s28, sum(cast(v as decimal(29, 2))) s29, avg(cast(v as decimal(28, 2))) a28, avg(cast(v as decimal(34, 2))) a34, avg(cast(v as decimal(35, 2))) a35 from b6_t) t;
+select typeof(sum(cast(v as decimal(28, 2)))), typeof(sum(cast(v as decimal(29, 2)))), typeof(avg(cast(v as decimal(28, 2)))), typeof(avg(cast(v as decimal(34, 2)))), typeof(avg(cast(v as decimal(35, 2)))) from b6_t;
 -- result:
 decimal(38,2)	decimal(38,2)	decimal(32,6)	decimal(38,6)	decimal(38,6)
 -- !result
@@ -141,10 +141,10 @@ create materialized view mv_b6 refresh deferred manual as select k, sum(v) s, av
 refresh materialized view mv_b6 with sync mode;
 select * from mv_b6 order by k;
 -- result:
-1	5.00	1.66666667
-2	-5.00	-1.66666667
+1	5.00	1.666667
+2	-5.00	-1.666667
 3	None	None
-4	0.05	0.02500000
+4	0.05	0.025000
 -- !result
 drop materialized view mv_b6;
 -- result:
