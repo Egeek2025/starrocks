@@ -19,9 +19,35 @@
 
 #include "column/column_builder.h"
 #include "common/logging.h"
+#include "common/status.h"
+#include "exprs/function_context.h"
 #include "util/decimal_types.h"
 
 namespace starrocks {
+
+// Phase 2 batch 7, R4 (audit-b7-fixes.md section 9): the Spark functions whose DECIMAL result precision and scale
+// the FE pins as the return type (spark_string_to_decimal, spark_decimal_add/subtract/multiply/divide) read them
+// from the return type. A view or a materialized view stored by an earlier build has no pinned type in its SQL,
+// so the FE resolves the registered wildcard DECIMAL128 and the return type reaches the backend as
+// DECIMAL128(-1, -1). The column built from it has a negative scale, and formatting a value of it reads
+// get_scale_factor(-1), outside the power table (util/decimal_types.h): the backend went down on such a query.
+// The check returns an error instead.
+inline Status check_spark_decimal_return_type(FunctionContext* context, const char* function) {
+    const auto& type = context->get_return_type();
+    const int limit = type.type == TYPE_DECIMAL32    ? decimal_precision_limit<int32_t>
+                      : type.type == TYPE_DECIMAL64  ? decimal_precision_limit<int64_t>
+                      : type.type == TYPE_DECIMAL256 ? decimal_precision_limit<int256_t>
+                                                     : decimal_precision_limit<int128_t>;
+    if (type.precision >= 1 && type.precision <= limit && type.scale >= 0 && type.scale <= type.precision) {
+        return Status::OK();
+    }
+    const std::string message = std::string(function) + ": the result type DECIMAL(" +
+                                std::to_string(type.precision) + ", " + std::to_string(type.scale) +
+                                ") is not resolved. A view or materialized view created by an earlier build stores "
+                                "this Spark function without its result type; recreate it";
+    context->set_error(message.c_str());
+    return Status::InvalidArgument(message);
+}
 
 // Shared by SparkMathFunctions::cast_decimal (the explicit numeric -> DECIMAL cast) and
 // SparkStringFunctions::string_to_decimal. Both follow Spark's Decimal.changePrecision: round the value HALF_UP

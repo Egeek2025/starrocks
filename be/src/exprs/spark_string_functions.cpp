@@ -1614,6 +1614,7 @@ StatusOr<ColumnPtr> SparkStringFunctions::string_to_float(FunctionContext* conte
 }
 
 StatusOr<ColumnPtr> SparkStringFunctions::string_to_decimal(FunctionContext* context, const Columns& columns) {
+    RETURN_IF_ERROR(check_spark_decimal_return_type(context, "spark_string_to_decimal"));
     ASSIGN_OR_RETURN(const SparkEvalMode mode, spark_eval_mode(context, columns, 1));
     ColumnViewer<TYPE_VARCHAR> viewer(columns[0]);
     const size_t num_rows = columns[0]->size();

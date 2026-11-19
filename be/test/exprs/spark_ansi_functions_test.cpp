@@ -641,6 +641,27 @@ TEST(SparkAnsiStringCastTest, stringToFloat) {
     expect_error(ansi, "CAST_INVALID_INPUT");
 }
 
+// Phase 2 batch 7, R4 (audit-b7-fixes.md section 9): a view stored by an earlier build re-analyzes
+// spark_string_to_decimal without its pinned type, and the return type reaches the backend as the registered
+// wildcard DECIMAL128(-1, -1) (e1fix: typeof of such a call is decimal128(-1, -1), and the query took the backend
+// down). The function raises a named error in every mode instead of building a column with a negative scale.
+TEST(SparkAnsiStringCastTest, stringToDecimalWithAnUnresolvedReturnTypeRaises) {
+    const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT)};
+    // type_of keeps the defaults for a non-positive precision; the wildcard is spelled out
+    FunctionContext::TypeDesc wildcard = TypeDescriptor::from_logical_type(TYPE_DECIMAL128);
+    wildcard.precision = -1;
+    wildcard.scale = -1;
+    for (const SparkEvalMode mode : {SparkEvalMode::LEGACY, SparkEvalMode::ANSI, SparkEvalMode::TRY}) {
+        auto result = call(SparkStringFunctions::string_to_decimal, arg_types, wildcard,
+                           {binary_column({"1.5", "x"}), mode_column(mode, 2)});
+        ASSERT_FALSE(result.status.ok()) << "mode " << static_cast<int>(mode);
+        const std::string message(result.status.message());
+        EXPECT_NE(std::string::npos, message.find("spark_string_to_decimal: the result type DECIMAL(-1, -1)"))
+                << message;
+        EXPECT_NE(std::string::npos, message.find("recreate it")) << message;
+    }
+}
+
 TEST(SparkAnsiStringCastTest, stringToDecimal) {
     const auto arg_types = std::vector<FunctionContext::TypeDesc>{type_of(TYPE_VARCHAR), type_of(TYPE_TINYINT)};
     auto legacy = call(SparkStringFunctions::string_to_decimal, arg_types, type_of(TYPE_DECIMAL128, 10, 2),

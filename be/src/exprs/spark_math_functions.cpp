@@ -1374,6 +1374,7 @@ StatusOr<ColumnPtr> decimal_arithmetic_batch(FunctionContext* context, SparkEval
 }
 
 StatusOr<ColumnPtr> spark_decimal_arithmetic(FunctionContext* context, const Columns& columns, DecimalOp op) {
+    RETURN_IF_ERROR(check_spark_decimal_return_type(context, "spark_decimal_arithmetic"));
     ASSIGN_OR_RETURN(SparkEvalMode mode, spark_eval_mode(context, columns, 2));
     const size_t num_rows = columns[0]->size();
     const auto& return_type = context->get_return_type();
