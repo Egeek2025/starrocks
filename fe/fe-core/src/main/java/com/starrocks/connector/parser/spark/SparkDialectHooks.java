@@ -231,6 +231,11 @@ public final class SparkDialectHooks {
             if (folded != null) {
                 return folded;
             }
+            // round(DECIMAL) has Spark's result type, not the native DECIMAL128(38, d) (batch 8, R1)
+            Expr round = SparkFunctionRewriter.castDecimalRound(call, bridge.rewriteContext(call.getSparkSemantics()));
+            if (round != null) {
+                return round;
+            }
             // a DECIMAL(p <= 28) sum/avg runs the native aggregates with the Spark check of the final value (batch 6)
             Expr nativeAggregate = SparkNativeDecimalAggregates.rewriteAggregate(call,
                     bridge.rewriteContext(call.getSparkSemantics()));

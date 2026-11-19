@@ -1060,10 +1060,10 @@ public class ExpressionAnalyzer {
         @Override
         public Void visitCastExpr(CastExpr cast, Scope context) {
             Type castType;
-            // If cast expr is implicit, targetTypeDef is null. A conversion the Spark coercion
-            // (SparkTypeCoercion#castTo) inserts at analysis time is also built from an already resolved type and
+            // If cast expr is implicit, targetTypeDef is null. A conversion the Spark dialect inserts
+            // (SparkTypeCoercion#castTo, SparkExprs#cast) is also built from an already resolved type and
             // has no TypeDef, but is not implicit: it is printed in the view SQL and may be analyzed a second
-            // time. Only that Spark coercion creates such a non implicit cast without a TypeDef.
+            // time. Only the Spark dialect creates such a non implicit cast without a TypeDef.
             if (cast.isImplicit() || cast.getTargetTypeDef() == null) {
                 castType = cast.getType();
             } else {

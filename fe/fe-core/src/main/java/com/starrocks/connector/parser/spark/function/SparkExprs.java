@@ -128,8 +128,18 @@ public final class SparkExprs {
         return new NullLiteral();
     }
 
+    /**
+     * A conversion the Spark dialect writes into the expression. It is explicit (without a TypeDef, like the Spark
+     * coercion of {@code SparkTypeCoercion.castTo}): the view and materialized view SQL leaves an implicit cast out
+     * (AST2StringVisitor.visitCastExpr), so a stored definition analyzed again lost the Spark type the cast carries,
+     * for example the BIGINT of {@code ceil(i)}, the DATE of {@code date_add(d, 1)} or the DECIMAL operands of
+     * {@code v % 3} (batch 8, R1, audit-b8-closure.md section 1). The value does not change: an explicit cast without
+     * a TypeDef is the same native conversion.
+     */
     public static CastExpr cast(Type type, Expr e) {
-        return new CastExpr(type, e);
+        CastExpr cast = new CastExpr(type, e);
+        cast.setImplicit(false);   // batch 8, R1: stored in a view definition
+        return cast;
     }
 
     public static IsNullPredicate isNull(Expr e) {

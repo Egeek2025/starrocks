@@ -1364,6 +1364,20 @@ public final class SparkFunctionRewriter {
                     "(\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\" or \"INTERVAL\")",
                     operand, operand.getType(), ctx.semantics().isV42());
         }
+        if (operand.getType().isDecimalV3() && !operand.getType().isDecimal256()) {
+            // Spark's UnaryMinus keeps the DECIMAL type of its operand and never overflows; the parser's (-1) * v is
+            // a native DECIMAL multiply of a wider type (decimal(16,2) for a decimal(7,2), measured in a Spark session
+            // on f1fix; Spark: decimal(7,2), b8/spark-expected.md e8). The native negative() keeps the operand type,
+            // also when a stored definition is analyzed again (batch 8, R1). A constant keeps the native multiply,
+            // which the planner folds, cast back to the operand type.
+            if (operand.isConstant()) {
+                ArithmeticExpr product = new ArithmeticExpr(ArithmeticExpr.Operator.MULTIPLY, new IntLiteral(-1),
+                        operand);
+                ctx.analyze(product);
+                return castTo(operand.getType(), product, ctx);
+            }
+            return analyzedCall(FunctionSet.NEGATIVE, Lists.newArrayList(operand), ctx);
+        }
         if (!isIntegral(operand.getType())) {
             return null;
         }
@@ -2288,6 +2302,54 @@ public final class SparkFunctionRewriter {
             return replace(node, "round", Lists.newArrayList(args.get(0), lit(0)));
         }
         return false;
+    }
+
+    /**
+     * The Spark type of {@code round(DECIMAL(p, s)[, d])} (RoundBase.dataType, the same in Spark 3.5.2 and 4.2.0): one
+     * more integer digit than the argument, and the scale {@code min(s, d)}; a negative {@code d} is a DECIMAL with
+     * scale 0 and at least {@code -d + 1} digits; the precision is bounded at 38. The native round keeps the value
+     * (HALF_UP, like Spark's ROUND_HALF_UP) but types the result DECIMAL128(38, d): measured in a Spark session on
+     * f1fix, {@code typeof(round(v, 1))} of a DECIMAL(7,2) was decimal(38,1) where Spark gives decimal(7,1)
+     * (b8/spark-expected.md e5). The call is wrapped in an explicit cast to the Spark type, so a view stores it. A
+     * scale that is not an integer constant keeps the native call (Spark requires a foldable scale).
+     *
+     * @return the cast replacement, or null when the call is not a Spark round of a DECIMAL
+     */
+    public static Expr castDecimalRound(FunctionCallExpr call, Context ctx) {
+        if (!FunctionSet.ROUND.equalsIgnoreCase(call.getFunctionName()) || call.getChildren().isEmpty()
+                || call.getChildren().size() > 2 || call.getType() == null || !call.getType().isDecimalV3()) {
+            return null;
+        }
+        Type argType = call.getChild(0).getType();
+        if (argType == null || !argType.isDecimalV3() || argType.isDecimal256()) {
+            return null;
+        }
+        Long scaleArg = call.getChildren().size() == 1 ? Long.valueOf(0) : constantScale(call.getChild(1));
+        if (scaleArg == null || scaleArg < -SPARK_MAX_DECIMAL_PRECISION || scaleArg > SPARK_MAX_DECIMAL_PRECISION) {
+            return null;
+        }
+        ScalarType decimal = (ScalarType) argType;
+        int integralDigits = decimal.getScalarPrecision() - decimal.getScalarScale() + 1;
+        int scale = (int) (long) scaleArg;
+        ScalarType sparkType = scale < 0
+                ? TypeFactory.createDecimalV3NarrowestType(
+                        Math.min(Math.max(integralDigits, -scale + 1), SPARK_MAX_DECIMAL_PRECISION), 0)
+                : TypeFactory.createDecimalV3NarrowestType(
+                        Math.min(integralDigits + Math.min(decimal.getScalarScale(), scale),
+                                SPARK_MAX_DECIMAL_PRECISION), Math.min(decimal.getScalarScale(), scale));
+        if (sparkType.equals(call.getType())) {
+            return null;
+        }
+        return castTo(sparkType, call, ctx);
+    }
+
+    /** The integer constant of a round scale, also through a cast. */
+    private static Long constantScale(Expr expr) {
+        Long value = constInt(expr);
+        if (value == null && expr instanceof CastExpr && expr.getChildren().size() == 1) {
+            return constantScale(expr.getChild(0));
+        }
+        return value;
     }
 
     // avg(DECIMAL) is a separate Spark aggregate: it divides once at the Spark scale (p + 4, s + 4). The
