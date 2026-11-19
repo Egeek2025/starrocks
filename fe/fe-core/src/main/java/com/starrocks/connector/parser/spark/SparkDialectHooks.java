@@ -27,6 +27,7 @@ import com.starrocks.connector.parser.spark.plan.SparkStatisticsEquivalents;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.analyzer.Scope;
 import com.starrocks.sql.analyzer.SemanticException;
+import com.starrocks.sql.ast.CreateMaterializedViewStatement;
 import com.starrocks.sql.ast.expression.AnalyticExpr;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.BoolLiteral;
@@ -66,7 +67,8 @@ import java.util.List;
  *   the {@link Bridge}; a native statement never reaches a hook body and never allocates a bridge. The one
  *   exception is {@link #groupRaisingConjuncts}, which reads every plan's conjuncts once because it decides on the
  *   expression, not the session (review R6), and changes nothing in a native plan; {@link #keepInConditionalBranch}
- *   is the same kind of exception for the conditionally referenced common subexpression candidates;</li>
+ *   is the same kind of exception for the conditionally referenced common subexpression candidates, and so is
+ *   {@link #restorePinnedReturnType} for a CAST of a CAST of a call in a stored definition (batch 7, R3);</li>
  *   <li>the hooks are static (invokestatic) and run at analysis or plan time only, never per row;</li>
  *   <li>the extension points that already exist stay where they are and are not wrapped again:
  *   {@code SparkDialect.INSTANCE} (parsing), {@code SparkConstantFolding.fold}, {@code SparkCaseInsensitiveNames},
@@ -183,6 +185,14 @@ public final class SparkDialectHooks {
             Expr sparkCast = SparkFunctionRewriter.rewriteSparkCast(cast, bridge.rewriteContext(semantics));
             if (sparkCast != null) {
                 return sparkCast;
+            }
+        }
+        if (expr instanceof FunctionCallExpr call && call.isSparkDialect()) {
+            // typeof(<aggregate>) keeps the statement an aggregation; the native visit would fold the argument away
+            // before the select analysis collects the aggregates (batch 7, R1)
+            Expr typeOf = SparkTypeOf.keepAggregation(call, bridge);
+            if (typeOf != null) {
+                return typeOf;
             }
         }
         return null;
@@ -438,6 +448,42 @@ public final class SparkDialectHooks {
             SparkFunctionResolution.bindPinnedDecimalArgs(fn, argumentTypes);
         }
         return fn;
+    }
+
+    // ================================================== stored definitions (batch 7, R2 and R3)
+
+    /**
+     * The StarRocks SQL of a call whose return type a Spark rewrite pinned, for a view or materialized view
+     * definition ({@link SparkPinnedReturnTypes#print}). Precondition (call site gate in
+     * {@code AST2StringVisitor.visitFunctionCall}): {@code node.getSparkPinnedReturnType() != null}; a native call
+     * never has a pinned type.
+     */
+    public static String printPinnedCall(FunctionCallExpr node, java.util.function.Function<Expr, String> visit) {
+        return SparkPinnedReturnTypes.print(node, visit);
+    }
+
+    /**
+     * Pins the type of a stored pinned call again when its marker is analyzed ({@link SparkPinnedReturnTypes#restore}).
+     * Called from {@code ExpressionAnalyzer.visitCastExpr} for a CAST whose child is a CAST of a call; like
+     * {@link #groupRaisingConjuncts} it decides on the expression, because the stored definition is analyzed without
+     * a Spark dialect context, and it changes nothing unless the call is one of the Spark functions that pin their
+     * return type ({@link SparkPinnedReturnTypes#PINNING_FUNCTIONS}) under the same CAST twice.
+     */
+    public static void restorePinnedReturnType(CastExpr outer, Type castType) {
+        SparkPinnedReturnTypes.restore(outer, castType);
+    }
+
+    /**
+     * A materialized view created in a Spark session ({@link SparkMaterializedViews}) keeps the StarRocks SQL of its
+     * analyzed Spark query as the original definition as well. The original definition is the one
+     * {@code MaterializedView#initDefineQueryParseNode} parses again (in the StarRocks dialect) for the text based
+     * query rewrite and for ADD/DROP COLUMN; the Spark text it would hold otherwise reads as a native query there
+     * ({@code avg(v)} the native avg), so a native query of the same text would be answered from the Spark results.
+     * Precondition (call site gate in {@code MaterializedViewAnalyzer}): the statement is
+     * {@code ParsedDialect.SPARK}.
+     */
+    public static void freezeMaterializedViewDefinition(CreateMaterializedViewStatement statement) {
+        statement.setOriginalViewDefineSql(statement.getInlineViewDef());
     }
 
     /**

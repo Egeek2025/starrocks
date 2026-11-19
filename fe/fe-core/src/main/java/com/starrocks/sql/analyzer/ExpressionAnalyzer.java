@@ -1076,6 +1076,10 @@ public class ExpressionAnalyzer {
                         AstToStringBuilder.toString(cast.getChild(0)).replace("%", "%%") + "`",
                         cast.getPos());
             }
+            if (cast.getChild(0) instanceof CastExpr && cast.getChild(0).getChild(0) instanceof FunctionCallExpr) {
+                // Spark dialect: a stored Spark call whose return type was pinned, see SparkDialectHooks
+                SparkDialectHooks.restorePinnedReturnType(cast, castType);
+            }
 
             cast.setType(castType);
             return null;

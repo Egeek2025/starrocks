@@ -1133,11 +1133,16 @@ public final class SparkFunctionRewriter {
                 || containsSubquery(left) || containsSubquery(right)) {
             return sparkDecimalFunction(node, left, right, leftType, rightType, resultType, ctx);
         }
-        Expr leftNative = castTo(decimal128(leftType), ctx.copyOf(left), ctx);
-        Expr rightNative = castTo(decimal128(rightType), ctx.copyOf(right), ctx);
+        // The casts of this shape carry the Spark types (the operands widened to DECIMAL128, the Spark result
+        // precision of the native result, the Spark node type of the check): they are explicit, so a view or a
+        // materialized view stores them and its definition analyzed again has the same types (batch 7, R3; an
+        // implicit cast is left out of the stored SQL, and v * w of DECIMAL(7,2) and DECIMAL(5,0) read back as the
+        // native decimal(12,2) instead of Spark's decimal(13,2)).
+        Expr leftNative = storedCastTo(decimal128(leftType), ctx.copyOf(left), ctx);
+        Expr rightNative = storedCastTo(decimal128(rightType), ctx.copyOf(right), ctx);
         ArithmeticExpr nativeOp = new ArithmeticExpr(node.getOp(), leftNative, rightNative);
         ctx.analyze(nativeOp);
-        Expr value = castTo(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+        Expr value = storedCastTo(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
                 resultType.getScalarPrecision(), resultType.getScalarScale()), nativeOp, ctx);
         Expr leftCheck = ctx.copyOf(leftNative);
         Expr rightCheck = ctx.copyOf(rightNative);
@@ -1147,7 +1152,19 @@ public final class SparkFunctionRewriter {
         // sets it from the first argument); the native Spark node type is the narrower DECIMAL32/64, so cast the
         // call back outside to keep the statement type.
         ctx.analyze(call);
-        return castTo(resultType, call, ctx);
+        return storedCastTo(resultType, call, ctx);
+    }
+
+    /** {@link #castTo}, with an explicit cast: the view SQL prints it (AST2StringVisitor leaves implicit ones out). */
+    private static Expr storedCastTo(Type type, Expr expr, Context ctx) {
+        Type source = expr.getType();
+        if (source != null && source.equals(type)) {
+            return expr;
+        }
+        CastExpr casted = cast(type, expr);
+        casted.setImplicit(false);
+        ctx.analyze(casted);
+        return casted;
     }
 
     private static boolean containsSubquery(Expr expr) {

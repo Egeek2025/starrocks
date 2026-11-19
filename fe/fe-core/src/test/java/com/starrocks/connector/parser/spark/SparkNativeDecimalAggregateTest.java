@@ -138,14 +138,19 @@ public class SparkNativeDecimalAggregateTest extends SparkTestBase {
         Assertions.assertTrue(calls(divide, FunctionSet.SPARK_AVG).isEmpty(), ExprToSql.toSql(divide));
     }
 
-    /** The constant typeof folds into: a StringLiteral, or the child of the resolved typeof_internal call. */
+    /**
+     * The constant typeof folds into: a StringLiteral, the child of the resolved typeof_internal call, or for an
+     * aggregate argument a branch of the batch 7 replacement {@code if(count(*) IS NULL, '<type>', '<type>')}
+     * (SparkTypeOf).
+     */
     private static String typeOf(String expression, String from) {
         Expr expr = output("select typeof(" + expression + ") from " + from);
         if (expr instanceof StringLiteral) {
             return ((StringLiteral) expr).getValue();
         }
         Assertions.assertTrue(expr instanceof FunctionCallExpr, expr.getClass().getName());
-        Expr child = ((FunctionCallExpr) expr).getChild(0);
+        FunctionCallExpr call = (FunctionCallExpr) expr;
+        Expr child = "if".equalsIgnoreCase(call.getFunctionName()) ? call.getChild(1) : call.getChild(0);
         Assertions.assertTrue(child instanceof StringLiteral, child.getClass().getName());
         return ((StringLiteral) child).getValue();
     }

@@ -68,7 +68,10 @@ public class SparkDialect implements SqlDialect {
             // Spark 4.2 syntax that is known and not translated is named, instead of being tried on the StarRocks
             // parser, which reads some of it (QUALIFY, SELECT * EXCEPT) with another meaning
             Spark42UnsupportedSyntax.rejectIfUsed(semantics, sql);
-            return DialectDowngradePolicy.rollback(this, sql, sessionVariable, e);
+            List<StatementBase> statements = DialectDowngradePolicy.rollback(this, sql, sessionVariable, e);
+            // the Spark grammar has no CREATE MATERIALIZED VIEW: the StarRocks parser reads its options, and its
+            // query is parsed again here in the Spark dialect (batch 7, R2)
+            return SparkMaterializedViews.adoptSparkQueries(sql, statements, semantics, sessionVariable);
         }
     }
 

@@ -25,6 +25,7 @@ import com.starrocks.catalog.TableName;
 import com.starrocks.common.util.ParseUtil;
 import com.starrocks.common.util.PrintableMap;
 import com.starrocks.common.util.SqlCredentialRedactor;
+import com.starrocks.connector.parser.spark.SparkDialectHooks;
 import com.starrocks.mysql.privilege.AuthPlugin;
 import com.starrocks.sql.ast.AlterStorageVolumeStmt;
 import com.starrocks.sql.ast.AlterUserStmt;
@@ -1374,6 +1375,9 @@ public class AST2StringVisitor implements AstVisitorExtendInterface<String, Void
 
     @Override
     public String visitFunctionCall(FunctionCallExpr node, Void context) {
+        if (node.getSparkPinnedReturnType() != null) {   // Spark dialect, see SparkDialectHooks
+            return SparkDialectHooks.printPinnedCall(node, this::visit);
+        }
         FunctionParams fnParams = node.getParams();
         StringBuilder sb = new StringBuilder();
         if (options.isAddFunctionDbName() && node.getDbName() != null) {
