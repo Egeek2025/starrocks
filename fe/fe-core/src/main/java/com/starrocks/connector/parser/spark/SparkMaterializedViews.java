@@ -16,7 +16,9 @@ package com.starrocks.connector.parser.spark;
 
 import com.starrocks.common.util.PropertyAnalyzer;
 import com.starrocks.qe.SessionVariable;
+import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.CreateMaterializedViewStatement;
+import com.starrocks.sql.ast.CreateMaterializedViewStmt;
 import com.starrocks.sql.ast.ParseNode;
 import com.starrocks.sql.ast.ParsedDialect;
 import com.starrocks.sql.ast.QueryStatement;
@@ -46,12 +48,30 @@ import java.util.Map;
  * the names case-insensitively, and the materialized view analysis stores the StarRocks SQL as the original
  * definition as well ({@link SparkDialectHooks#freezeMaterializedViewDefinition}).
  *
- * <p>Left as they were (the query stays the StarRocks one): a synchronous materialized view (a rollup index, whose
- * analysis accepts only the native aggregates), the {@code refresh_mode = incremental} property (the incremental
- * rewrite analyzes the query AST a second time), and a query the Spark parser cannot read, which is the same
- * downgrade the whole statement had before.
+ * <p>Rejected with an error that names the reason and the way out (batch 8, R2, decision D4 of batch8-closure.md):
+ * a synchronous materialized view (a rollup index, whose analysis accepts only the native aggregates), the
+ * {@code refresh_mode} {@code incremental} and {@code auto} (the incremental rewrite analyzes the query AST a second
+ * time, with the StarRocks semantics; {@code auto} can choose it), and a query the Spark parser cannot read. Before
+ * batch 8 these kept the StarRocks query silently, so a Spark session created a materialized view with the native
+ * semantics. A native session is not affected: it does not parse with the Spark dialect.
  */
 public final class SparkMaterializedViews {
+    private static final String NATIVE_WAY_OUT =
+            "set sql_dialect = 'starrocks' to create it with the StarRocks semantics";
+
+    static final String SYNC_MV_MESSAGE = "A synchronous materialized view is not supported in the Spark dialect: its "
+            + "query would be analyzed with the StarRocks semantics, not the Spark ones. Create an asynchronous "
+            + "materialized view instead (add a REFRESH clause, for example REFRESH DEFERRED MANUAL, and "
+            + "DISTRIBUTED BY), or " + NATIVE_WAY_OUT + ".";
+
+    static final String INCREMENTAL_MV_MESSAGE = "The materialized view property refresh_mode = '%s' is not supported "
+            + "in the Spark dialect: the incremental refresh analyzes the query again with the StarRocks semantics, "
+            + "not the Spark ones. Remove the property or use refresh_mode = 'pct', or " + NATIVE_WAY_OUT + ".";
+
+    static final String UNPARSED_QUERY_MESSAGE = "The query of a materialized view created in the Spark dialect is "
+            + "analyzed as Spark SQL, and the Spark parser cannot read it (%s). Write the query in Spark SQL, or "
+            + NATIVE_WAY_OUT + ".";
+
     private SparkMaterializedViews() {
     }
 
@@ -64,6 +84,9 @@ public final class SparkMaterializedViews {
     public static List<StatementBase> adoptSparkQueries(String sql, List<StatementBase> statements,
                                                         SparkSemantics semantics, SessionVariable sessionVariable) {
         for (StatementBase statement : statements) {
+            if (statement instanceof CreateMaterializedViewStmt) {
+                throw new SemanticException(SYNC_MV_MESSAGE);
+            }
             if (statement instanceof CreateMaterializedViewStatement createMv) {
                 adoptSparkQuery(sql, createMv, semantics, sessionVariable);
             }
@@ -73,36 +96,44 @@ public final class SparkMaterializedViews {
 
     private static void adoptSparkQuery(String sql, CreateMaterializedViewStatement statement,
                                         SparkSemantics semantics, SessionVariable sessionVariable) {
+        String mode = incrementalMode(statement.getProperties());
+        if (mode != null) {
+            throw new SemanticException(INCREMENTAL_MV_MESSAGE, mode);
+        }
         int start = statement.getQueryStartIndex();
         int stop = statement.getQueryStopIndex();
-        if (start < 0 || stop > sql.length() || start >= stop || isIncremental(statement.getProperties())) {
-            return;
+        if (start < 0 || stop > sql.length() || start >= stop) {
+            throw new SemanticException(UNPARSED_QUERY_MESSAGE, "the query of the statement was not found");
         }
         QueryStatement query;
         try (SparkSemantics.Scope ignored = SparkSemantics.enter(semantics)) {
             List<SparkSqlBaseParser.SingleStatementContext> contexts =
                     new SparkParser(sessionVariable).parseStatements(sql.substring(start, stop));
             if (contexts.size() != 1) {
-                return;
+                throw new SemanticException(UNPARSED_QUERY_MESSAGE, "it is not one query");
             }
             ParseNode node = new SparkAstBuilder(sessionVariable).visit(contexts.get(0));
             if (!(node instanceof QueryStatement) || ((QueryStatement) node).isExplain()) {
-                return;
+                throw new SemanticException(UNPARSED_QUERY_MESSAGE, "it is not a query");
             }
             query = (QueryStatement) node;
         } catch (SparkUnsupportedException | ParsingException e) {
-            // the query stays the StarRocks one, as the downgrade of the whole statement had it
-            return;
+            throw new SemanticException(UNPARSED_QUERY_MESSAGE, e.getMessage());
         }
         statement.setQueryStatement(query);
         statement.setParsedDialect(ParsedDialect.SPARK);
     }
 
-    private static boolean isIncremental(Map<String, String> properties) {
+    /** The {@code refresh_mode} that runs the incremental rewrite ({@code incremental}, {@code auto}), or null. */
+    private static String incrementalMode(Map<String, String> properties) {
         if (properties == null) {
-            return false;
+            return null;
         }
         String mode = properties.get(PropertyAnalyzer.PROPERTIES_MV_REFRESH_MODE);
-        return mode != null && !"pct".equals(mode.toLowerCase(Locale.ROOT));
+        if (mode == null) {
+            return null;
+        }
+        String normalized = mode.trim().toLowerCase(Locale.ROOT);
+        return "incremental".equals(normalized) || "auto".equals(normalized) ? mode : null;
     }
 }

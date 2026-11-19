@@ -20,7 +20,9 @@ import com.starrocks.common.util.UUIDUtil;
 import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.StatementPlanner;
 import com.starrocks.sql.analyzer.Analyzer;
+import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.CreateMaterializedViewStatement;
+import com.starrocks.sql.ast.CreateMaterializedViewStmt;
 import com.starrocks.sql.ast.ParsedDialect;
 import com.starrocks.sql.ast.QueryStatement;
 import com.starrocks.sql.ast.SelectRelation;
@@ -201,6 +203,72 @@ public class SparkMaterializedViewDialectTest extends SparkTestBase {
         Assertions.assertEquals("1", statement.getProperties().get("replication_num"));
         Assertions.assertNotNull(statement.getDistributionDesc());
         Assertions.assertNotNull(statement.getRefreshSchemeDesc());
+    }
+
+    // batch 8, R2 (decision D4 of batch8-closure.md): the three forms that kept the StarRocks query silently raise
+    private static final String SYNC_MV = "create materialized view mv_b8_sync as select k, sum(v) from b7_mv_t "
+            + "group by k";
+    private static final String INCREMENTAL_MV = "create materialized view mv_b8_incr distributed by hash(k) "
+            + "buckets 1 refresh deferred manual properties (\"replication_num\" = \"1\", "
+            + "\"refresh_mode\" = \"incremental\") as select k, sum(v) s from b7_mv_t group by k";
+    // the join hint in brackets is StarRocks syntax the Spark parser cannot read
+    private static final String UNPARSED_MV = "create materialized view mv_b8_unparsed distributed by hash(k) "
+            + "buckets 1 refresh deferred manual properties (\"replication_num\" = \"1\") as select t1.k, t1.v "
+            + "from b7_mv_t t1 join [broadcast] b7_mv_t t2 on t1.k = t2.k";
+
+    private static SemanticException parseFails(String sql) {
+        return Assertions.assertThrows(SemanticException.class,
+                () -> SqlParser.parse(sql, connectContext.getSessionVariable()));
+    }
+
+    @Test
+    public void testSparkSessionRejectsASynchronousMaterializedView() {
+        for (boolean ansi : new boolean[] {false, true}) {
+            useSpark(ansi);
+            String message = parseFails(SYNC_MV).getMessage();
+            Assertions.assertTrue(message.contains("A synchronous materialized view is not supported in the Spark "
+                    + "dialect"), message);
+            Assertions.assertTrue(message.contains("REFRESH") && message.contains("sql_dialect = 'starrocks'"),
+                    message);
+        }
+    }
+
+    @Test
+    public void testSparkSessionRejectsAnIncrementalRefresh() {
+        for (String mode : new String[] {"incremental", "INCREMENTAL", "auto"}) {
+            useSpark(false);
+            String message = parseFails(INCREMENTAL_MV.replace("incremental", mode)).getMessage();
+            Assertions.assertTrue(message.contains("refresh_mode = '" + mode + "' is not supported in the Spark "
+                    + "dialect"), message);
+            Assertions.assertTrue(message.contains("'pct'") && message.contains("sql_dialect = 'starrocks'"),
+                    message);
+        }
+        // pct keeps the Spark analysis of batch 7
+        StatementBase statement = SqlParser.parse(INCREMENTAL_MV.replace("incremental", "pct"),
+                connectContext.getSessionVariable()).get(0);
+        Assertions.assertEquals(ParsedDialect.SPARK, ((CreateMaterializedViewStatement) statement).getParsedDialect());
+    }
+
+    @Test
+    public void testSparkSessionRejectsAQueryTheSparkParserCannotRead() {
+        useSpark(true);
+        String message = parseFails(UNPARSED_MV).getMessage();
+        Assertions.assertTrue(message.contains("the Spark parser cannot read it"), message);
+        Assertions.assertTrue(message.contains("Write the query in Spark SQL")
+                && message.contains("sql_dialect = 'starrocks'"), message);
+    }
+
+    @Test
+    public void testNativeSessionParsesTheThreeFormsAsBefore() {
+        connectContext.getSessionVariable().setSqlDialect("StarRocks");
+        Assertions.assertTrue(SqlParser.parse(SYNC_MV, connectContext.getSessionVariable()).get(0)
+                instanceof CreateMaterializedViewStmt);
+        for (String sql : new String[] {INCREMENTAL_MV, UNPARSED_MV}) {
+            StatementBase statement = SqlParser.parse(sql, connectContext.getSessionVariable()).get(0);
+            Assertions.assertTrue(statement instanceof CreateMaterializedViewStatement, sql);
+            Assertions.assertNotEquals(ParsedDialect.SPARK,
+                    ((CreateMaterializedViewStatement) statement).getParsedDialect(), sql);
+        }
     }
 
     @Test
