@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "column/chunk.h"
@@ -169,6 +170,14 @@ StatusOr<ColumnPtr> evaluate_eager_or_lazy(const Expr* node, bool may_raise, Eag
 //   * For a non-empty `rows`, `evaluate_on_rows` returns nullptr when the branch reads no slot. The caller
 //     may then evaluate the branch on the whole chunk: some row did select it, so raising there is correct.
 //   * Fast path: a full selection evaluates the branch on the original chunk.
+//   * A slot the chunk does not carry but its MissingColumnProvider can provide (a lazily read column of the
+//     parquet reader, LazyMaterializationContext) is a present slot: the provider materializes the whole
+//     column and the selected rows are gathered from it like from a carried column (phase 2 batch 10, R1). It
+//     is not a slot the expression supplies itself; leaving it out made the compact chunk miss the column
+//     ("slot_id N not found"), or, with no other slot, sent the branch back to the whole chunk and the error
+//     of a row nobody selected came back. A provider error is returned. The compact chunk has no provider:
+//     its columns are all materialized. The full-selection fast path needs nothing: ColumnRef asks the
+//     provider of the original chunk itself.
 
 inline StatusOr<ColumnPtr> evaluate_on_rows(ExprContext* context, Expr* expr, Chunk* chunk,
                                             const std::vector<uint32_t>& rows) {
@@ -182,11 +191,13 @@ inline StatusOr<ColumnPtr> evaluate_on_rows(ExprContext* context, Expr* expr, Ch
     slot_ids.erase(std::unique(slot_ids.begin(), slot_ids.end()), slot_ids.end());
 
     // A reported slot that the chunk does not carry is supplied by the expression itself (a lambda
-    // argument, a hoisted common sub expression); gathering it is neither possible nor needed.
+    // argument, a hoisted common sub expression); gathering it is neither possible nor needed. A lazily read
+    // column is not such a slot: the chunk's MissingColumnProvider supplies it (see the contract above).
+    MissingColumnProvider* provider = chunk->missing_column_provider();
     std::vector<SlotId> present;
     present.reserve(slot_ids.size());
     for (SlotId slot_id : slot_ids) {
-        if (chunk->is_slot_exist(slot_id)) {
+        if (chunk->is_slot_exist(slot_id) || (provider != nullptr && provider->can_provide(slot_id))) {
             present.push_back(slot_id);
         }
     }
@@ -213,7 +224,17 @@ inline StatusOr<ColumnPtr> evaluate_on_rows(ExprContext* context, Expr* expr, Ch
     auto sub_chunk = std::make_unique<Chunk>();
     sub_chunk->reserve(rows.size());
     for (SlotId slot_id : present) {
-        const ColumnPtr& src = chunk->get_column_by_slot_id(slot_id);
+        ColumnPtr provided;
+        if (!chunk->is_slot_exist(slot_id)) {
+            // a lazily read column: materialized by the provider, then gathered like a carried one
+            ASSIGN_OR_RETURN(provided, provider->provide(slot_id));
+            if (provided == nullptr) {
+                return Status::InternalError("the missing column provider returned no column for slot_id " +
+                                             std::to_string(slot_id));
+            }
+            DCHECK(provided->is_constant() || provided->size() == num_rows);
+        }
+        const ColumnPtr& src = provided != nullptr ? provided : chunk->get_column_by_slot_id(slot_id);
         if (src->is_constant()) {
             // A constant slot stays a constant of the compact length. It must not go through
             // ColumnHelper::unpack_and_duplicate_const_column(): that helper resizes the data column of the

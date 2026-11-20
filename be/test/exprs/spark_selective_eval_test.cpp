@@ -20,6 +20,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "column/chunk.h"
@@ -2175,6 +2176,285 @@ TEST(SparkSelectiveEvalTest, assertTrueIsNotARaisingFunctionForTheDefaultDialect
         auto expr = make_if_as(TYPE_BOOLEAN, &condition, &then_expr, &call);
         EXPECT_FALSE(expr->may_raise_error()) << name;
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Lazily read columns of an external table (phase 2 batch 10, R1)
+// ---------------------------------------------------------------------------------------------------------
+//
+// The parquet reader of an external table leaves a lazily read column out of the active chunk and attaches a
+// MissingColumnProvider (LazyMaterializationContext) instead; ColumnRef asks it for the column. Measured on
+// Iceberg (research-ext/README.md, A3): `k = 1 and cast(s as int) > 1` raised CAST_INVALID_INPUT for the 'abc'
+// of a k = 2 row in Spark 4.2 ANSI, where Spark returns 200. The eager attempt materialized the whole s column
+// and raised, as it should; the lazy retry (evaluate_on_rows) then did not count s as present, so with no
+// other slot it sent the branch back to the whole chunk, and with k present the compact chunk had no s
+// ("slot_id 2 not found"). Revert I1 (evaluate_on_rows counts only the slots the chunk carries) turns the
+// cases marked "Red" below red; the other two are green before and after the fix.
+
+namespace {
+
+// A stand-in for LazyMaterializationContext: it provides the columns it holds, counts the calls, and can fail.
+class FakeMissingColumnProvider final : public MissingColumnProvider {
+public:
+    void add(SlotId slot_id, ColumnPtr column) { _columns.emplace_back(slot_id, std::move(column)); }
+
+    void fail_with(Status status) { _failure = std::move(status); }
+
+    bool can_provide(SlotId slot_id) const override {
+        for (const auto& entry : _columns) {
+            if (entry.first == slot_id) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    StatusOr<ColumnPtr> provide(SlotId slot_id) override {
+        ++_provided;
+        if (!_failure.ok()) {
+            return _failure;
+        }
+        for (const auto& entry : _columns) {
+            if (entry.first == slot_id) {
+                return entry.second;
+            }
+        }
+        return Status::InternalError("FakeMissingColumnProvider cannot provide slot_id " + std::to_string(slot_id));
+    }
+
+    int32_t provided() const { return _provided; }
+
+private:
+    std::vector<std::pair<SlotId, ColumnPtr>> _columns;
+    Status _failure = Status::OK();
+    int32_t _provided = 0;
+};
+
+// ColumnRef's reading of a slot (column_ref.cpp: the chunk's column, else the chunk's provider), except that a
+// slot neither of them has is a returned error: the real get_column_by_slot_id would DCHECK in a test build,
+// and the red run must fail on an assertion instead of aborting. The message is the one of the real failure.
+class MockLazySlotRef final : public Expr {
+public:
+    MockLazySlotRef(const TExprNode& node, SlotId slot_id) : Expr(node), _slot_id(slot_id) {}
+
+    StatusOr<ColumnPtr> evaluate_checked(ExprContext*, Chunk* chunk) override {
+        if (chunk->is_slot_exist(_slot_id)) {
+            return chunk->get_column_by_slot_id(_slot_id);
+        }
+        MissingColumnProvider* provider = chunk->missing_column_provider();
+        if (provider != nullptr && provider->can_provide(_slot_id)) {
+            return provider->provide(_slot_id);
+        }
+        return Status::InternalError("slot_id " + std::to_string(_slot_id) + " not found");
+    }
+
+    Expr* clone(ObjectPool* pool) const override { return pool->add(new MockLazySlotRef(*this)); }
+
+    bool is_constant() const override { return false; }
+
+    int get_slot_ids(std::vector<SlotId>* slot_ids) const override {
+        slot_ids->push_back(_slot_id);
+        return 1;
+    }
+
+private:
+    SlotId _slot_id;
+};
+
+// Spark ANSI `spark_string_to_int_ansi(s) > 1`, or `> k` with a second child: CAST_INVALID_INPUT on a
+// non-digit string. The slots are read through the children (MockLazySlotRef), as a real cast reads them
+// through ColumnRef, so a lazily read s comes from the provider.
+class MockAnsiCastGreaterExpr final : public Expr {
+public:
+    explicit MockAnsiCastGreaterExpr(const TExprNode& node) : Expr(node) { _is_nullable = false; }
+
+    StatusOr<ColumnPtr> evaluate_checked(ExprContext* context, Chunk* chunk) override {
+        ASSIGN_OR_RETURN(ColumnPtr strings, _children[0]->evaluate_checked(context, chunk));
+        ColumnPtr bounds;
+        if (_children.size() > 1) {
+            ASSIGN_OR_RETURN(bounds, _children[1]->evaluate_checked(context, chunk));
+        }
+        const auto* text = down_cast<const BinaryColumn*>(ColumnHelper::get_data_column(strings.get()));
+        auto result = BooleanColumn::create();
+        for (size_t row = 0; row < strings->size(); ++row) {
+            const std::string value = text->get_slice(row).to_string();
+            if (value.empty() || value.find_first_not_of("0123456789") != std::string::npos) {
+                return spark_error("CAST_INVALID_INPUT",
+                                   "The value '" + value + "' of the type \"STRING\" cannot be cast to \"INT\"");
+            }
+            int32_t bound = 1;
+            if (bounds != nullptr) {
+                bound = down_cast<const Int32Column*>(ColumnHelper::get_data_column(bounds.get()))->get_data()[row];
+            }
+            result->append(static_cast<uint8_t>(std::stoi(value) > bound));
+        }
+        return result;
+    }
+
+    Expr* clone(ObjectPool* pool) const override { return pool->add(new MockAnsiCastGreaterExpr(*this)); }
+
+    bool is_constant() const override { return false; }
+
+    bool may_raise_error() const override { return true; }
+};
+
+// The A3 rows: k = 1, 2, 2, 1 in the chunk, s = '5', 'abc', '7', '0' lazily read (only the k = 2 rows hold
+// the invalid value).
+void add_a3_columns(Chunk* chunk, FakeMissingColumnProvider* provider) {
+    chunk->append_column(int_column({1, 2, 2, 1}), kIntSlot);
+    provider->add(kStringSlot, varchar_column({"5", "abc", "7", "0"}));
+    chunk->set_missing_column_provider(provider);
+}
+
+} // namespace
+
+// A3: `k = 1 and cast(s as int) > 1` with s lazily read. The eager attempt raises on 'abc' (k = 2); the lazy
+// retry evaluates the cast on the k = 1 rows only, so the result is true, false, false, false. Red: the retry
+// went back to the whole chunk and raised CAST_INVALID_INPUT.
+TEST(SparkSelectiveEvalTest, andOverALazilyReadColumnEvaluatesTheSelectedRows) {
+    TExprNode bool_node = make_node(TYPE_BOOLEAN);
+    TExprNode string_node = make_node(TYPE_VARCHAR);
+    MockColumnExpr left(bool_node, bool_column({true, false, false, true}));  // k = 1
+    MockAnsiCastGreaterExpr right(bool_node);
+    MockLazySlotRef s(string_node, kStringSlot);
+    right.add_child(&s);
+    auto expr = make_and(&left, &right);
+
+    Chunk chunk;
+    FakeMissingColumnProvider provider;
+    add_a3_columns(&chunk, &provider);
+
+    auto result = evaluate(expr.get(), &chunk);
+    ASSERT_TRUE(result.ok()) << result.status();
+    ColumnPtr column = materialize(result.value(), 4);
+    expect_bool(column, 0, true);
+    expect_bool(column, 1, false);
+    expect_bool(column, 2, false);
+    expect_bool(column, 3, false);
+}
+
+// The same with a selected row that holds the invalid value: the error is a selected row's, so it is reported.
+// Green before and after the fix.
+TEST(SparkSelectiveEvalTest, andOverALazilyReadColumnRaisesForASelectedRow) {
+    TExprNode bool_node = make_node(TYPE_BOOLEAN);
+    TExprNode string_node = make_node(TYPE_VARCHAR);
+    MockColumnExpr left(bool_node, bool_column({true, true, false, false}));
+    MockAnsiCastGreaterExpr right(bool_node);
+    MockLazySlotRef s(string_node, kStringSlot);
+    right.add_child(&s);
+    auto expr = make_and(&left, &right);
+
+    Chunk chunk;
+    FakeMissingColumnProvider provider;
+    add_a3_columns(&chunk, &provider);
+
+    expect_error(evaluate(expr.get(), &chunk), "CAST_INVALID_INPUT");
+}
+
+// `cast(s as int) > k`: the branch reads k, which the chunk carries, and s, which the provider supplies. Before
+// the fix the compact chunk had k only and the cast failed with "slot_id 2 not found" (Red).
+TEST(SparkSelectiveEvalTest, evaluateOnRowsGathersACarriedAndALazilyReadSlot) {
+    TExprNode bool_node = make_node(TYPE_BOOLEAN);
+    TExprNode string_node = make_node(TYPE_VARCHAR);
+    TExprNode int_node = make_node(TYPE_INT);
+    MockAnsiCastGreaterExpr branch(bool_node);
+    MockLazySlotRef s(string_node, kStringSlot);
+    MockLazySlotRef k(int_node, kIntSlot);
+    branch.add_child(&s);
+    branch.add_child(&k);
+
+    Chunk chunk;
+    FakeMissingColumnProvider provider;
+    add_a3_columns(&chunk, &provider);
+
+    // rows 0 and 3 (k = 1): '5' > 1 is true, '0' > 1 is false
+    auto result = evaluate_on_rows(nullptr, &branch, &chunk, {0, 3});
+    ASSERT_TRUE(result.ok()) << result.status();
+    ASSERT_TRUE(result.value() != nullptr);
+    ASSERT_EQ(2, result.value()->size());
+    expect_bool(result.value(), 0, true);
+    expect_bool(result.value(), 1, false);
+    EXPECT_EQ(1, provider.provided());
+}
+
+// A provider error is returned as it is, not replaced by a whole-chunk evaluation or a missing slot. Red: the
+// slot did not count as present, so nothing asked the provider and the caller got nullptr.
+TEST(SparkSelectiveEvalTest, evaluateOnRowsReturnsTheErrorOfTheProvider) {
+    TExprNode bool_node = make_node(TYPE_BOOLEAN);
+    TExprNode string_node = make_node(TYPE_VARCHAR);
+    MockAnsiCastGreaterExpr branch(bool_node);
+    MockLazySlotRef s(string_node, kStringSlot);
+    branch.add_child(&s);
+
+    Chunk chunk;
+    FakeMissingColumnProvider provider;
+    add_a3_columns(&chunk, &provider);
+    provider.fail_with(Status::IOError("lazy column read failed"));
+
+    auto result = evaluate_on_rows(nullptr, &branch, &chunk, {0, 3});
+    ASSERT_FALSE(result.ok());
+    EXPECT_TRUE(result.status().is_io_error()) << result.status();
+    EXPECT_NE(std::string::npos, std::string(result.status().message()).find("lazy column read failed"))
+            << result.status();
+}
+
+// The full selection keeps the fast path on the original chunk: the branch asks the provider itself (once) and
+// no compact chunk is built. Red: with s not present the function returned nullptr before reaching the fast path.
+TEST(SparkSelectiveEvalTest, evaluateOnRowsFullSelectionUsesTheOriginalChunkAndItsProvider) {
+    TExprNode bool_node = make_node(TYPE_BOOLEAN);
+    TExprNode string_node = make_node(TYPE_VARCHAR);
+    MockAnsiCastGreaterExpr branch(bool_node);
+    MockLazySlotRef s(string_node, kStringSlot);
+    branch.add_child(&s);
+
+    Chunk chunk;
+    FakeMissingColumnProvider provider;
+    chunk.append_column(int_column({1, 1}), kIntSlot);
+    provider.add(kStringSlot, varchar_column({"5", "0"}));
+    chunk.set_missing_column_provider(&provider);
+
+    auto result = evaluate_on_rows(nullptr, &branch, &chunk, {0, 1});
+    ASSERT_TRUE(result.ok()) << result.status();
+    ASSERT_TRUE(result.value() != nullptr);
+    ASSERT_EQ(2, result.value()->size());
+    expect_bool(result.value(), 0, true);
+    expect_bool(result.value(), 1, false);
+    EXPECT_EQ(1, provider.provided());
+}
+
+// Without a provider, or with one that cannot provide the slot, a slot the chunk does not carry is still one the
+// expression supplies itself: the branch reads no row-dependent input and the caller falls back to the whole
+// chunk (nullptr), as before the fix; an empty selection never evaluates the branch nor asks the provider. Green
+// before and after the fix.
+TEST(SparkSelectiveEvalTest, evaluateOnRowsWithoutAProviderKeepsTheFormerContract) {
+    TExprNode bool_node = make_node(TYPE_BOOLEAN);
+    TExprNode string_node = make_node(TYPE_VARCHAR);
+    MockAnsiCastGreaterExpr branch(bool_node);
+    MockLazySlotRef s(string_node, kStringSlot);
+    branch.add_child(&s);
+
+    Chunk chunk;
+    chunk.append_column(int_column({1, 2, 2, 1}), kIntSlot);
+    auto no_provider = evaluate_on_rows(nullptr, &branch, &chunk, {0, 3});
+    ASSERT_TRUE(no_provider.ok()) << no_provider.status();
+    EXPECT_TRUE(no_provider.value() == nullptr);
+
+    FakeMissingColumnProvider other;
+    other.add(kStringSlot + 10, varchar_column({"1", "1", "1", "1"}));
+    chunk.set_missing_column_provider(&other);
+    auto cannot_provide = evaluate_on_rows(nullptr, &branch, &chunk, {0, 3});
+    ASSERT_TRUE(cannot_provide.ok()) << cannot_provide.status();
+    EXPECT_TRUE(cannot_provide.value() == nullptr);
+    EXPECT_EQ(0, other.provided());
+
+    Chunk lazy;
+    FakeMissingColumnProvider provider;
+    add_a3_columns(&lazy, &provider);
+    auto empty = evaluate_on_rows(nullptr, &branch, &lazy, {});
+    ASSERT_TRUE(empty.ok()) << empty.status();
+    ASSERT_TRUE(empty.value() != nullptr);
+    EXPECT_EQ(0, empty.value()->size());
+    EXPECT_EQ(0, provider.provided());
 }
 
 } // namespace starrocks
