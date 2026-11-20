@@ -92,8 +92,6 @@ public final class SparkFunctionCatalog {
                 "the Spark bitmap is a fixed size bit array, not a StarRocks BITMAP");
         put(map, "bitmap_or_agg",
                 "no StarRocks equivalent yet (skip)");
-        put(map, "bround",
-                "no StarRocks equivalent yet (new BE fn (or decimal rounding mode))");
         put(map, "collation",
                 "no StarRocks equivalent yet (N/A)");
         put(map, "collations",

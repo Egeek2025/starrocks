@@ -118,8 +118,8 @@ public class SparkFunctionTest extends SparkTestBase {
         // trap 5: greatest/least skip NULL, the array functions skip NULL elements
         assertPlanContains("select greatest(v1, v2) from t0", "array_max");
         assertPlanContains("select least(v1, v2) from t0", "array_min");
-        // trap 16: round(DOUBLE) returns a DOUBLE in Spark
-        assertPlanContains("select round(tf) from tall", "round(", ", 0)");
+        // trap 16: round(DOUBLE) returns a DOUBLE in Spark; batch 9 rounds its decimal form HALF_UP (mode 0)
+        assertPlanContains("select round(tf) from tall", "spark_double_round(", ", 0, 0, ");
         assertPlanContains("select signum(tf) from tall", "sign");
     }
 

@@ -1,0 +1,441 @@
+-- name: test_spark_b9_rounding
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+CREATE TABLE t9 (k INT, v DECIMAL(7, 2), i INT, b TINYINT, l BIGINT, d DOUBLE, f FLOAT) ENGINE=OLAP DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 3 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO t9 VALUES (1, 1.25, 25, 25, 35, 0.285, 0.285), (2, -2.75, -35, -15, -25, 2.675, 1.15), (3, 0.05, 0, 0, 123456789, -0.125, -2.5), (4, NULL, NULL, NULL, NULL, NULL, NULL);
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select k, bround(v,1), bround(v,0), bround(v,-1), bround(v), typeof(bround(v,1)), typeof(bround(v,-1)), typeof(bround(v)) from t9 order by k;
+-- result:
+1	1.2	1	0	1	decimal(7,1)	decimal(6,0)	decimal(6,0)
+2	-2.8	-3	0	-3	decimal(7,1)	decimal(6,0)	decimal(6,0)
+3	0.0	0	0	0	decimal(7,1)	decimal(6,0)	decimal(6,0)
+4	None	None	None	None	decimal(7,1)	decimal(6,0)	decimal(6,0)
+-- !result
+select k, bround(i,-1), bround(b,-1), bround(l,-1), bround(i), typeof(bround(i,-1)), typeof(bround(b,-1)), typeof(bround(l,-1)) from t9 order by k;
+-- result:
+1	20	20	40	25	int	tinyint	bigint
+2	-40	-20	-20	-35	int	tinyint	bigint
+3	0	0	123456790	0	int	tinyint	bigint
+4	None	None	None	None	int	tinyint	bigint
+-- !result
+select k, cast(bround(d,2) as string), cast(bround(f,1) as string), cast(bround(d) as string), cast(bround(d,-1) as string), typeof(bround(d,2)), typeof(bround(f,1)) from t9 order by k;
+-- result:
+1	0.28	0.3	0.0	0.0	double	float
+2	2.68	1.1	3.0	0.0	double	float
+3	-0.12	-2.5	0.0	0.0	double	float
+4	None	None	None	None	double	float
+-- !result
+select k, cast(round(d,2) as string), cast(round(f,1) as string), cast(round(d,0) as string), cast(round(d,-1) as string), cast(round(d) as string), typeof(round(d,2)), typeof(round(f,1)) from t9 order by k;
+-- result:
+1	0.29	0.3	0.0	0.0	0.0	double	float
+2	2.68	1.1	3.0	0.0	3.0	double	float
+3	-0.13	-2.5	0.0	0.0	0.0	double	float
+4	None	None	None	None	None	double	float
+-- !result
+select k, ceil(v,1), floor(v,1), ceil(v,-1), floor(v,-1), ceil(v,3), typeof(ceil(v,1)), typeof(floor(v,-1)), typeof(ceil(v,3)) from t9 order by k;
+-- result:
+1	1.3	1.2	10	0	1.25	decimal(7,1)	decimal(6,0)	decimal(8,2)
+2	-2.7	-2.8	0	-10	-2.75	decimal(7,1)	decimal(6,0)	decimal(8,2)
+3	0.1	0.0	10	0	0.05	decimal(7,1)	decimal(6,0)	decimal(8,2)
+4	None	None	None	None	None	decimal(7,1)	decimal(6,0)	decimal(8,2)
+-- !result
+select k, ceil(i,-1), floor(b,-1), ceil(l,1), floor(l,-2), ceil(i,0), typeof(ceil(i,-1)), typeof(floor(b,-1)), typeof(ceil(l,1)), typeof(ceil(i,0)) from t9 order by k;
+-- result:
+1	30	20	35	0	25	decimal(11,0)	decimal(4,0)	decimal(21,0)	decimal(11,0)
+2	-30	-20	-25	-100	-35	decimal(11,0)	decimal(4,0)	decimal(21,0)	decimal(11,0)
+3	0	0	123456789	123456700	0	decimal(11,0)	decimal(4,0)	decimal(21,0)	decimal(11,0)
+4	None	None	None	None	None	decimal(11,0)	decimal(4,0)	decimal(21,0)	decimal(11,0)
+-- !result
+select k, ceil(d,2), floor(d,-1), ceil(f,1), floor(f,0), typeof(ceil(d,2)), typeof(floor(d,-1)), typeof(ceil(f,1)) from t9 order by k;
+-- result:
+1	0.29	0	0.3	0	decimal(18,2)	decimal(16,0)	decimal(9,1)
+2	2.68	0	1.2	1	decimal(18,2)	decimal(16,0)	decimal(9,1)
+3	-0.12	-10	-2.5	-3	decimal(18,2)	decimal(16,0)	decimal(9,1)
+4	None	None	None	None	decimal(18,2)	decimal(16,0)	decimal(9,1)
+-- !result
+select ceiling(cast(1.234 as decimal(7,3)), 2), typeof(ceiling(cast(1.234 as decimal(7,3)), 2));
+-- result:
+1.24	decimal(7,2)
+-- !result
+select bround(cast(2147483647 as int), -1);
+-- result:
+-2147483646
+-- !result
+select round(cast(125 as tinyint), -1);
+-- result:
+-126
+-- !result
+select bround(cast(125 as tinyint), -1), bround(cast(127 as tinyint), -2);
+-- result:
+120	100
+-- !result
+select bround(cast(127 as tinyint), -1);
+-- result:
+-126
+-- !result
+select ceil(cast(1e300 as double), 2);
+-- result:
+None
+-- !result
+select ceil(cast('NaN' as double), 1), floor(cast('Infinity' as double), 1);
+-- result:
+None	None
+-- !result
+select cast(bround(cast('NaN' as double), 1) as string), cast(round(cast('Infinity' as double), 2) as string), cast(bround(cast('-Infinity' as float), 1) as string);
+-- result:
+NaN	Infinity	-Infinity
+-- !result
+select k, ceil(v, k) from t9;
+-- result:
+[REGEX].*NON_FOLDABLE_ARGUMENT.*
+-- !result
+select ceil(cast(9.5 as decimal(38,1)), 0), typeof(ceil(cast(9.5 as decimal(38,1)), 0)), floor(cast(-99999999999999999999999999999999999.5 as decimal(36,1)), -2), typeof(floor(cast(-99999999999999999999999999999999999.5 as decimal(36,1)), -2));
+-- result:
+10	decimal(38,0)	-100000000000000000000000000000000000	decimal(36,0)
+-- !result
+select bround(cast(1.25 as decimal(38,2)), 1), typeof(bround(cast(1.25 as decimal(38,2)), 1)), round(cast(9.95 as decimal(38,2)), 1), typeof(round(cast(9.95 as decimal(38,2)), 1));
+-- result:
+1.2	decimal(38,1)	10.0	decimal(38,1)
+-- !result
+select ceil(1.5, null);
+-- result:
+[REGEX].*NON_FOLDABLE_ARGUMENT.*
+-- !result
+select typeof(floor(f, 0)), typeof(bround(v, 0)), typeof(bround(i)), typeof(bround(b)), typeof(bround(l,-1)) from t9 limit 1;
+-- result:
+decimal(8,0)	decimal(6,0)	int	tinyint	bigint
+-- !result
+select ceil(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1);
+-- result:
+[REGEX].*DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION.*
+-- !result
+select typeof(ceil(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1));
+-- result:
+decimal(38,0)
+-- !result
+select round(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1), typeof(round(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1));
+-- result:
+[REGEX].*DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION.*
+-- !result
+select bround(cast(99999999999999999999999999999999999995 as decimal(38,0)), -1);
+-- result:
+[REGEX].*DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION.*
+-- !result
+select floor(cast(-9.99 as decimal(38,2)), 0), typeof(floor(cast(-9.99 as decimal(38,2)), 0));
+-- result:
+-10	decimal(37,0)
+-- !result
+select bround(v, k) from t9;
+-- result:
+[REGEX].*DATATYPE_MISMATCH.NON_FOLDABLE_INPUT.*
+-- !result
+select bround(1.25, null);
+-- result:
+None
+-- !result
+select cast(round(2.5d, null) as string), typeof(round(2.5d, null));
+-- result:
+None	double
+-- !result
+select ceil('1.5', 1), typeof(ceil('1.5', 1));
+-- result:
+1.5	decimal(22,1)
+-- !result
+select ceil(null, 1), typeof(ceil(null, 1));
+-- result:
+None	decimal(22,1)
+-- !result
+select floor(cast(15 as smallint), -1), typeof(floor(cast(15 as smallint), -1));
+-- result:
+10	decimal(6,0)
+-- !result
+select ceil(1.5, 2147483647), typeof(ceil(1.5, 2147483647));
+-- result:
+1.5	decimal(3,1)
+-- !result
+select cast(round(2.5d, -400) as string), cast(bround(1.0E23d, -22) as string), cast(round(1.0E23d, -22) as string);
+-- result:
+0.0	9.999999999999999E22	9.999999999999999E22
+-- !result
+select cast(round(2.0E-3d, 3) as string), cast(round(1.0E23d, -22) as string), cast(2.0E-3d as string), cast(1.0E23d as string), cast(round(5.0E-324d, 330) as string), cast(4.35d as string), cast(round(4.35d,1) as string), cast(round(1.005d, 2) as string), cast(round(9.995d, 2) as string), cast(round(8.41d, 1) as string);
+-- result:
+0.002	9.999999999999999E22	0.002	9.999999999999999E22	4.9E-324	4.35	4.4	1.01	10.0	8.4
+-- !result
+select cast(2.0E-3d as string), cast(1.0E23d as string), cast(2.0E-3d * 1 as string), cast(round(1.0E-5d * 3, 5) as string), cast(1.0E-5d * 3 as string), cast(round(0.1d + 0.2d, 16) as string), cast(0.1d+0.2d as string), cast(round(100.0d/3, 14) as string);
+-- result:
+0.002	9.999999999999999E22	0.002	3.0E-5	3.0000000000000004E-5	0.3	0.30000000000000004	33.33333333333334
+-- !result
+select ceil(v, 1), floor(v, -1), bround(v, 1), bround(v) from (select cast(1.25 as decimal(7,2)) v) t9b;
+-- result:
+1.3	0	1.2	1
+-- !result
+create view v9 as select k, bround(v, 1) e1, bround(i, -1) e2, bround(d, 2) e3, round(d, 2) e4, floor(v, -1) e5, ceil(d, 2) e7 from t9;
+-- result:
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select k, bround(v,1), bround(v,0), bround(v,-1), bround(v), typeof(bround(v,1)), typeof(bround(v,-1)), typeof(bround(v)) from t9 order by k;
+-- result:
+1	1.2	1	0	1	decimal(7,1)	decimal(6,0)	decimal(6,0)
+2	-2.8	-3	0	-3	decimal(7,1)	decimal(6,0)	decimal(6,0)
+3	0.0	0	0	0	decimal(7,1)	decimal(6,0)	decimal(6,0)
+4	None	None	None	None	decimal(7,1)	decimal(6,0)	decimal(6,0)
+-- !result
+select k, bround(i,-1), bround(b,-1), bround(l,-1), bround(i), typeof(bround(i,-1)), typeof(bround(b,-1)), typeof(bround(l,-1)) from t9 order by k;
+-- result:
+1	20	20	40	25	int	tinyint	bigint
+2	-40	-20	-20	-35	int	tinyint	bigint
+3	0	0	123456790	0	int	tinyint	bigint
+4	None	None	None	None	int	tinyint	bigint
+-- !result
+select k, cast(bround(d,2) as string), cast(bround(f,1) as string), cast(bround(d) as string), cast(bround(d,-1) as string), typeof(bround(d,2)), typeof(bround(f,1)) from t9 order by k;
+-- result:
+1	0.28	0.3	0.0	0.0	double	float
+2	2.68	1.1	3.0	0.0	double	float
+3	-0.12	-2.5	0.0	0.0	double	float
+4	None	None	None	None	double	float
+-- !result
+select k, cast(round(d,2) as string), cast(round(f,1) as string), cast(round(d,0) as string), cast(round(d,-1) as string), cast(round(d) as string), typeof(round(d,2)), typeof(round(f,1)) from t9 order by k;
+-- result:
+1	0.29	0.3	0.0	0.0	0.0	double	float
+2	2.68	1.1	3.0	0.0	3.0	double	float
+3	-0.13	-2.5	0.0	0.0	0.0	double	float
+4	None	None	None	None	None	double	float
+-- !result
+select k, ceil(v,1), floor(v,1), ceil(v,-1), floor(v,-1), ceil(v,3), typeof(ceil(v,1)), typeof(floor(v,-1)), typeof(ceil(v,3)) from t9 order by k;
+-- result:
+1	1.3	1.2	10	0	1.25	decimal(7,1)	decimal(6,0)	decimal(8,2)
+2	-2.7	-2.8	0	-10	-2.75	decimal(7,1)	decimal(6,0)	decimal(8,2)
+3	0.1	0.0	10	0	0.05	decimal(7,1)	decimal(6,0)	decimal(8,2)
+4	None	None	None	None	None	decimal(7,1)	decimal(6,0)	decimal(8,2)
+-- !result
+select k, ceil(i,-1), floor(b,-1), ceil(l,1), floor(l,-2), ceil(i,0), typeof(ceil(i,-1)), typeof(floor(b,-1)), typeof(ceil(l,1)), typeof(ceil(i,0)) from t9 order by k;
+-- result:
+1	30	20	35	0	25	decimal(11,0)	decimal(4,0)	decimal(21,0)	decimal(11,0)
+2	-30	-20	-25	-100	-35	decimal(11,0)	decimal(4,0)	decimal(21,0)	decimal(11,0)
+3	0	0	123456789	123456700	0	decimal(11,0)	decimal(4,0)	decimal(21,0)	decimal(11,0)
+4	None	None	None	None	None	decimal(11,0)	decimal(4,0)	decimal(21,0)	decimal(11,0)
+-- !result
+select k, ceil(d,2), floor(d,-1), ceil(f,1), floor(f,0), typeof(ceil(d,2)), typeof(floor(d,-1)), typeof(ceil(f,1)) from t9 order by k;
+-- result:
+1	0.29	0	0.3	0	decimal(18,2)	decimal(16,0)	decimal(9,1)
+2	2.68	0	1.2	1	decimal(18,2)	decimal(16,0)	decimal(9,1)
+3	-0.12	-10	-2.5	-3	decimal(18,2)	decimal(16,0)	decimal(9,1)
+4	None	None	None	None	decimal(18,2)	decimal(16,0)	decimal(9,1)
+-- !result
+select ceiling(cast(1.234 as decimal(7,3)), 2), typeof(ceiling(cast(1.234 as decimal(7,3)), 2));
+-- result:
+1.24	decimal(7,2)
+-- !result
+select bround(cast(2147483647 as int), -1);
+-- result:
+[REGEX].*ARITHMETIC_OVERFLOW.*
+-- !result
+select round(cast(125 as tinyint), -1);
+-- result:
+[REGEX].*ARITHMETIC_OVERFLOW.*
+-- !result
+select bround(cast(125 as tinyint), -1), bround(cast(127 as tinyint), -2);
+-- result:
+120	100
+-- !result
+select bround(cast(127 as tinyint), -1);
+-- result:
+[REGEX].*ARITHMETIC_OVERFLOW.*
+-- !result
+select ceil(cast(1e300 as double), 2);
+-- result:
+[REGEX].*NUMERIC_VALUE_OUT_OF_RANGE.*
+-- !result
+select ceil(cast('NaN' as double), 1), floor(cast('Infinity' as double), 1);
+-- result:
+None	None
+-- !result
+select cast(bround(cast('NaN' as double), 1) as string), cast(round(cast('Infinity' as double), 2) as string), cast(bround(cast('-Infinity' as float), 1) as string);
+-- result:
+NaN	Infinity	-Infinity
+-- !result
+select k, ceil(v, k) from t9;
+-- result:
+[REGEX].*NON_FOLDABLE_ARGUMENT.*
+-- !result
+select ceil(cast(9.5 as decimal(38,1)), 0), typeof(ceil(cast(9.5 as decimal(38,1)), 0)), floor(cast(-99999999999999999999999999999999999.5 as decimal(36,1)), -2), typeof(floor(cast(-99999999999999999999999999999999999.5 as decimal(36,1)), -2));
+-- result:
+10	decimal(38,0)	-100000000000000000000000000000000000	decimal(36,0)
+-- !result
+select bround(cast(1.25 as decimal(38,2)), 1), typeof(bround(cast(1.25 as decimal(38,2)), 1)), round(cast(9.95 as decimal(38,2)), 1), typeof(round(cast(9.95 as decimal(38,2)), 1));
+-- result:
+1.2	decimal(38,1)	10.0	decimal(38,1)
+-- !result
+select ceil(1.5, null);
+-- result:
+[REGEX].*NON_FOLDABLE_ARGUMENT.*
+-- !result
+select typeof(floor(f, 0)), typeof(bround(v, 0)), typeof(bround(i)), typeof(bround(b)), typeof(bround(l,-1)) from t9 limit 1;
+-- result:
+decimal(8,0)	decimal(6,0)	int	tinyint	bigint
+-- !result
+select ceil(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1);
+-- result:
+[REGEX].*NUMERIC_VALUE_OUT_OF_RANGE.WITHOUT_SUGGESTION.*
+-- !result
+select typeof(ceil(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1));
+-- result:
+decimal(38,0)
+-- !result
+select round(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1), typeof(round(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1));
+-- result:
+[REGEX].*NUMERIC_VALUE_OUT_OF_RANGE.WITHOUT_SUGGESTION.*
+-- !result
+select bround(cast(99999999999999999999999999999999999995 as decimal(38,0)), -1);
+-- result:
+[REGEX].*NUMERIC_VALUE_OUT_OF_RANGE.WITHOUT_SUGGESTION.*
+-- !result
+select floor(cast(-9.99 as decimal(38,2)), 0), typeof(floor(cast(-9.99 as decimal(38,2)), 0));
+-- result:
+-10	decimal(37,0)
+-- !result
+select bround(v, k) from t9;
+-- result:
+[REGEX].*DATATYPE_MISMATCH.NON_FOLDABLE_INPUT.*
+-- !result
+select bround(1.25, null);
+-- result:
+None
+-- !result
+select cast(round(2.5d, null) as string), typeof(round(2.5d, null));
+-- result:
+None	double
+-- !result
+select ceil('1.5', 1), typeof(ceil('1.5', 1));
+-- result:
+1.5	decimal(22,1)
+-- !result
+select ceil(null, 1), typeof(ceil(null, 1));
+-- result:
+None	decimal(22,1)
+-- !result
+select floor(cast(15 as smallint), -1), typeof(floor(cast(15 as smallint), -1));
+-- result:
+10	decimal(6,0)
+-- !result
+select ceil(1.5, 2147483647), typeof(ceil(1.5, 2147483647));
+-- result:
+1.5	decimal(3,1)
+-- !result
+select cast(round(2.5d, -400) as string), cast(bround(1.0E23d, -22) as string), cast(round(1.0E23d, -22) as string);
+-- result:
+0.0	1.0E23	1.0E23
+-- !result
+select cast(round(2.0E-3d, 3) as string), cast(round(1.0E23d, -22) as string), cast(2.0E-3d as string), cast(1.0E23d as string), cast(round(5.0E-324d, 330) as string), cast(4.35d as string), cast(round(4.35d,1) as string), cast(round(1.005d, 2) as string), cast(round(9.995d, 2) as string), cast(round(8.41d, 1) as string);
+-- result:
+0.002	1.0E23	0.002	1.0E23	4.9E-324	4.35	4.4	1.01	10.0	8.4
+-- !result
+select cast(2.0E-3d as string), cast(1.0E23d as string), cast(2.0E-3d * 1 as string), cast(round(1.0E-5d * 3, 5) as string), cast(1.0E-5d * 3 as string), cast(round(0.1d + 0.2d, 16) as string), cast(0.1d+0.2d as string), cast(round(100.0d/3, 14) as string);
+-- result:
+0.002	1.0E23	0.002	3.0E-5	3.0000000000000004E-5	0.3	0.30000000000000004	33.33333333333334
+-- !result
+select ceil(v, 1), floor(v, -1), bround(v, 1), bround(v) from (select cast(1.25 as decimal(7,2)) v) t9b;
+-- result:
+1.3	0	1.2	1
+-- !result
+create view v9a as select k, bround(v, 1) e1, bround(i, -1) e2, bround(d, 2) e3, round(d, 2) e4, floor(v, -1) e5, ceil(d, 2) e7 from t9;
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select typeof(e1), typeof(e2), typeof(e3), typeof(e4), typeof(e5), typeof(e7) from v9 limit 1;
+-- result:
+decimal(7,1)	int	double	double	decimal(6,0)	decimal(18,2)
+-- !result
+select k, e1, e2, cast(e3 as string), cast(e4 as string), e5, e7 from v9 order by k;
+-- result:
+1	1.2	20	0.28	0.29	0	0.29
+2	-2.8	-40	2.68	2.68	-10	2.68
+3	0.0	0	-0.12	-0.13	0	-0.12
+4	None	None	None	None	None	None
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select typeof(e1), typeof(e2), typeof(e3), typeof(e4), typeof(e5), typeof(e7) from v9 limit 1;
+-- result:
+decimal(7,1)	int	double	double	decimal(6,0)	decimal(18,2)
+-- !result
+select k, e1, e2, cast(e3 as string), cast(e4 as string), e5, e7 from v9 order by k;
+-- result:
+1	1.2	20	0.28	0.29	0	0.29
+2	-2.8	-40	2.68	2.68	-10	2.68
+3	0.0	0	-0.12	-0.13	0	-0.12
+4	None	None	None	None	None	None
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select typeof(e1), typeof(e2), typeof(e3), typeof(e4), typeof(e5), typeof(e7) from v9a limit 1;
+-- result:
+decimal(7,1)	int	double	double	decimal(6,0)	decimal(18,2)
+-- !result
+select k, e1, e2, cast(e3 as string), cast(e4 as string), e5, e7 from v9a order by k;
+-- result:
+1	1.2	20	0.28	0.29	0	0.29
+2	-2.8	-40	2.68	2.68	-10	2.68
+3	0.0	0	-0.12	-0.13	0	-0.12
+4	None	None	None	None	None	None
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select typeof(e1), typeof(e2), typeof(e3), typeof(e4), typeof(e5), typeof(e7) from v9a limit 1;
+-- result:
+decimal(7,1)	int	double	double	decimal(6,0)	decimal(18,2)
+-- !result
+select k, e1, e2, cast(e3 as string), cast(e4 as string), e5, e7 from v9a order by k;
+-- result:
+1	1.2	20	0.28	0.29	0	0.29
+2	-2.8	-40	2.68	2.68	-10	2.68
+3	0.0	0	-0.12	-0.13	0	-0.12
+4	None	None	None	None	None	None
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+drop view v9a;
+-- result:
+-- !result
+drop view v9;
+-- result:
+-- !result
+drop table t9;
+-- result:
+-- !result

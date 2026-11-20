@@ -94,8 +94,16 @@ public:
     template <LogicalType SourceType>
     static StatusOr<ColumnPtr> cast_decimal(FunctionContext* context, const Columns& columns);
     // spark_round<T>(T value, INT scale, TINYINT eval_mode) -> T (HALF_UP, the TINYINT/SMALLINT/INT/BIGINT
-    // forms stay in the same type and wrap in LEGACY).
+    // forms stay in the same type and wrap in LEGACY). Batch 9: spark_round<T>(T value, INT scale, TINYINT mode,
+    // TINYINT eval_mode) takes the rounding mode of exprs/spark_rounding.h (bround is HALF_EVEN).
     DEFINE_VECTORIZED_FN_TEMPLATE(spark_round);
+    // Batch 9 (R1): spark_decimal_round(DECIMAL128 value, INT scale, TINYINT mode, TINYINT error_style) ->
+    // DECIMAL(p, s), the exact rounding of round/bround/ceil/floor of a DECIMAL to the pinned RoundBase type; a
+    // result that does not fit the 38 digit bound raises the error of the Spark version (error_style 0: 3.5.2,
+    // 1: 4.2.0) in every mode. spark_double_round<T>(T value, INT scale, TINYINT mode, TINYINT digit_mode) -> T for
+    // DOUBLE/FLOAT, the rounding of the Java decimal form (Double.toString) of the value, never raises.
+    DEFINE_VECTORIZED_FN(spark_decimal_round);
+    DEFINE_VECTORIZED_FN_TEMPLATE(spark_double_round);
 };
 
 } // namespace starrocks

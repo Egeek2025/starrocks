@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -33,6 +34,7 @@
 #include "common/status.h"
 #include "exprs/spark_decimal_cast.h"
 #include "exprs/spark_errors.h"
+#include "exprs/spark_rounding.h"
 #include "gutil/casts.h"
 #include "runtime/decimalv3.h"
 #include "types/int256.h"
@@ -2196,9 +2198,58 @@ StatusOr<ColumnPtr> SparkMathFunctions::conv(FunctionContext* context, const Col
     return builder.build(false);
 }
 
+namespace {
+
+// The constant TINYINT rounding mode argument of the batch 9 kernels (spark_rounding.h).
+StatusOr<SparkRoundingMode> spark_rounding_mode(const Columns& columns, size_t index, const char* function) {
+    if (index >= columns.size() || !columns[index]->is_constant()) {
+        return Status::InternalError(std::string(function) + ": the rounding mode argument must be a constant");
+    }
+    ColumnViewer<TYPE_TINYINT> viewer(columns[index]);
+    SparkRoundingMode mode;
+    if (viewer.is_null(0) || !parse_spark_rounding_mode(viewer.value(0), &mode)) {
+        return Status::InternalError(std::string(function) + ": invalid rounding mode argument");
+    }
+    return mode;
+}
+
+// The Java decimal form of a DOUBLE (Double.toString, the digits of the JVM selected by the digit mode) as
+// significant digits without leading zeros (empty for zero), the number of fractional digits and the sign.
+struct SparkDoubleDigits {
+    std::string digits;
+    int64_t scale = 0;
+    bool negative = false;
+};
+
+SparkDoubleDigits spark_double_digits(double value, DigitMode digit_mode) {
+    SparkDoubleDigits out;
+    JavaDecimalDigits java;
+    java_double_digits(value, digit_mode, &java);
+    out.negative = java.negative;
+    std::string digits(java.digits, static_cast<size_t>(java.n_digits));
+    const size_t first = digits.find_first_not_of('0');
+    if (first == std::string::npos) {
+        return out;
+    }
+    // value = 0.d1 d2 ... dn * 10^dec_exponent: n - dec_exponent fractional digits
+    out.scale = static_cast<int64_t>(java.n_digits) - java.dec_exponent;
+    out.digits = digits.substr(first);
+    // trailing zeros of the digit string do not change the value; keep them, the scale accounts for them
+    return out;
+}
+
+} // namespace
+
 template <LogicalType Type>
 StatusOr<ColumnPtr> SparkMathFunctions::spark_round(FunctionContext* context, const Columns& columns) {
-    ASSIGN_OR_RETURN(SparkEvalMode mode, spark_eval_mode(context, columns, 2));
+    // spark_round(value, scale, eval_mode) is HALF_UP (round); the batch 9 form spark_round(value, scale, mode,
+    // eval_mode) takes the rounding mode (bround is HALF_EVEN). The eval_mode stays the last argument.
+    const bool with_mode = columns.size() == 4;
+    ASSIGN_OR_RETURN(SparkEvalMode mode, spark_eval_mode(context, columns, with_mode ? 3 : 2));
+    SparkRoundingMode rounding = SparkRoundingMode::HALF_UP;
+    if (with_mode) {
+        ASSIGN_OR_RETURN(rounding, spark_rounding_mode(columns, 2, "spark_round"));
+    }
     ColumnViewer<Type> value(columns[0]);
     ColumnViewer<TYPE_INT> scale(columns[1]);
     const size_t num_rows = columns[0]->size();
@@ -2219,11 +2270,7 @@ StatusOr<ColumnPtr> SparkMathFunctions::spark_round(FunctionContext* context, co
             const int128_t input = static_cast<int128_t>(value.value(row));
             int128_t quotient = input / factor;
             const int128_t remainder = input % factor;
-            if (remainder >= factor / 2) {
-                quotient += 1;
-            } else if (remainder <= -(factor / 2)) {
-                quotient -= 1;
-            }
+            quotient += spark_rounding_step(quotient, remainder, factor, rounding);
             rounded = quotient * factor;
         }
         if (rounded < static_cast<int128_t>(min_of<Type>()) || rounded > static_cast<int128_t>(max_of<Type>())) {
@@ -2238,6 +2285,167 @@ StatusOr<ColumnPtr> SparkMathFunctions::spark_round(FunctionContext* context, co
             continue;
         }
         builder.append(static_cast<RunTimeCppType<Type>>(rounded));
+    }
+    return builder.build(false);
+}
+
+// spark_decimal_round(DECIMAL128 value, INT scale, TINYINT mode, TINYINT error_style) -> DECIMAL(p, s) (batch 9,
+// R1): Spark's RoundBase of a DECIMAL, i.e. Decimal.toPrecision with the rounding mode, for round, bround and
+// ceil/floor with a scale. The FE pins the result type DECIMAL(p, s) (RoundBase.dataType); the value is rounded
+// exactly in int128 to the scale argument and written at the result scale: a scale at or above the value's scale
+// keeps the value, a negative scale rounds to tens, hundreds, ... The RoundBase type leaves room for the one extra
+// integer digit, so only a type bounded at 38 digits can be too narrow; such a result raises in every mode, as in
+// Spark (b9/spark-expected.md section 4, T3: ceil/round/bround of the 38 digit 99...9 to -1). The constant error_style
+// selects the error of the Spark version: 0 is 3.5.2 [DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION] Decimal precision 39
+// exceeds max precision 38, 1 is 4.2.0 [NUMERIC_VALUE_OUT_OF_RANGE.WITHOUT_SUGGESTION] The ... rounded half up from
+// ... cannot be represented as Decimal(38, 0). (batch 9 revision, Q3)
+StatusOr<ColumnPtr> SparkMathFunctions::spark_decimal_round(FunctionContext* context, const Columns& columns) {
+    RETURN_IF_ERROR(check_spark_decimal_return_type(context, "spark_decimal_round"));
+    ASSIGN_OR_RETURN(SparkRoundingMode rounding, spark_rounding_mode(columns, 2, "spark_decimal_round"));
+    if (columns.size() != 4 || !columns[3]->is_constant()) {
+        return Status::InternalError("spark_decimal_round: the error style argument must be a constant");
+    }
+    ColumnViewer<TYPE_TINYINT> style_arg(columns[3]);
+    if (style_arg.is_null(0) || (style_arg.value(0) != 0 && style_arg.value(0) != 1)) {
+        return Status::InternalError("spark_decimal_round: invalid error style argument");
+    }
+    const bool spark42_error = style_arg.value(0) == 1;
+    const auto& return_type = context->get_return_type();
+    const size_t num_rows = columns[0]->size();
+    SparkDecimalColumnBuilder builder(return_type.type, num_rows, return_type.precision, return_type.scale);
+    if (columns[0]->only_null()) {
+        for (size_t row = 0; row < num_rows; ++row) {
+            builder.append_null();
+        }
+        return builder.build(false);
+    }
+    ColumnViewer<TYPE_DECIMAL128> value(columns[0]);
+    ColumnViewer<TYPE_INT> scale(columns[1]);
+    const int64_t value_scale = decimal_column_scale<TYPE_DECIMAL128>(columns[0]);
+    const int64_t result_scale = return_type.scale;
+    const int128_t limit = get_scale_factor<int128_t>(return_type.precision);
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (value.is_null(row) || scale.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        int128_t unscaled = static_cast<int128_t>(value.value(row));
+        int64_t current = value_scale;
+        // round to the scale argument when it drops digits, then express the value at the result scale
+        const int64_t target = scale.value(row);
+        if (target < current) {
+            unscaled = spark_round_unscaled(unscaled, current - target, rounding);
+            current = target;
+        }
+        if (result_scale < current) {
+            // a result type narrower than the scale argument (not a type the FE pins): round once more
+            unscaled = spark_round_unscaled(unscaled, current - result_scale, rounding);
+            current = result_scale;
+        }
+        bool fits = true;
+        const int64_t up = result_scale - current;
+        int128_t result = unscaled;
+        if (unscaled != 0 && up > 0) {
+            if (up > decimal_precision_limit<int128_t>) {
+                fits = false;
+            } else {
+                fits = !__builtin_mul_overflow(unscaled, get_scale_factor<int128_t>(static_cast<int>(up)), &result);
+            }
+        }
+        if (!fits || result >= limit || result <= -limit) {
+            // the rounded value: the digits of `unscaled` followed by `up` zeros, at the result scale
+            std::string digits = LargeIntValue::to_string(unscaled);
+            const bool negative = !digits.empty() && digits[0] == '-';
+            if (negative) {
+                digits = digits.substr(1);
+            }
+            if (up > 0) {
+                digits.append(static_cast<size_t>(up), '0');
+            }
+            const int64_t precision = static_cast<int64_t>(digits.size()) < result_scale + 1
+                                              ? result_scale + 1
+                                              : static_cast<int64_t>(digits.size());
+            if (spark42_error) {
+                return raise(context, "NUMERIC_VALUE_OUT_OF_RANGE.WITHOUT_SUGGESTION",
+                             "The " + spark_decimal_text(digits, static_cast<int>(result_scale), negative) +
+                                     " rounded half up from " +
+                                     spark_decimal_int128_text(static_cast<int128_t>(value.value(row)),
+                                                               static_cast<int>(value_scale)) +
+                                     " cannot be represented as Decimal(" + std::to_string(return_type.precision) +
+                                     ", " + std::to_string(return_type.scale) + ").");
+            }
+            return raise(context, "DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION",
+                         "Decimal precision " + std::to_string(precision) + " exceeds max precision " +
+                                 std::to_string(decimal_precision_limit<int128_t>));
+        }
+        builder.append(result);
+    }
+    return builder.build(false);
+}
+
+// spark_double_round<DOUBLE|FLOAT>(value, INT scale, TINYINT mode, TINYINT digit_mode) -> the argument type (batch 9,
+// R1): Spark's RoundBase of a DOUBLE/FLOAT, BigDecimal(value).setScale(scale, mode).toDouble/.toFloat. The decimal
+// form is Double.toString of the value (a FLOAT is widened to DOUBLE first, so 1.15f is 1.149999976158142 and rounds
+// to 1.1), with the digits of the JVM the digit mode names; NaN and +/-Infinity are returned unchanged. A scale at
+// or above the scale of that form keeps the value (the decimal form reads back as the same value); a zero result is
+// +0.0, as the BigDecimal has no sign of zero. The text of the rounded value is read back with strtod/strtof
+// (correctly rounded; digits and an exponent only, so the locale's decimal point does not matter).
+template <LogicalType Type>
+StatusOr<ColumnPtr> SparkMathFunctions::spark_double_round(FunctionContext* context, const Columns& columns) {
+    using T = RunTimeCppType<Type>;
+    static_assert(Type == TYPE_DOUBLE || Type == TYPE_FLOAT, "spark_double_round: DOUBLE or FLOAT");
+    ASSIGN_OR_RETURN(SparkRoundingMode rounding, spark_rounding_mode(columns, 2, "spark_double_round"));
+    if (!columns[3]->is_constant()) {
+        return Status::InternalError("spark_double_round: the digit mode argument must be a constant");
+    }
+    ColumnViewer<TYPE_TINYINT> digit_arg(columns[3]);
+    DigitMode digit_mode;
+    if (digit_arg.is_null(0) || !parse_digit_mode(digit_arg.value(0), &digit_mode)) {
+        return Status::InternalError("spark_double_round: invalid digit mode argument");
+    }
+    ColumnViewer<Type> value(columns[0]);
+    ColumnViewer<TYPE_INT> scale(columns[1]);
+    const size_t num_rows = columns[0]->size();
+    ColumnBuilder<Type> builder(static_cast<int32_t>(num_rows));
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (value.is_null(row) || scale.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        const T input = value.value(row);
+        const double widened = static_cast<double>(input);
+        if (std::isnan(widened) || std::isinf(widened)) {
+            builder.append(input);
+            continue;
+        }
+        const int64_t target = scale.value(row);
+        const SparkDoubleDigits parsed = spark_double_digits(widened, digit_mode);
+        if (parsed.digits.empty()) {
+            builder.append(T(0));
+            continue;
+        }
+        if (target >= parsed.scale) {
+            builder.append(input);
+            continue;
+        }
+        const std::string rounded =
+                spark_round_decimal_digits(parsed.digits, parsed.scale, target, parsed.negative, rounding);
+        if (rounded.empty()) {
+            builder.append(T(0));
+            continue;
+        }
+        std::string text;
+        if (parsed.negative) {
+            text.push_back('-');
+        }
+        text += rounded;
+        text.push_back('e');
+        text += std::to_string(-target);
+        if constexpr (Type == TYPE_DOUBLE) {
+            builder.append(std::strtod(text.c_str(), nullptr));
+        } else {
+            builder.append(std::strtof(text.c_str(), nullptr));
+        }
     }
     return builder.build(false);
 }
@@ -2317,6 +2525,9 @@ template StatusOr<ColumnPtr> SparkMathFunctions::spark_round<TYPE_TINYINT>(Funct
 template StatusOr<ColumnPtr> SparkMathFunctions::spark_round<TYPE_SMALLINT>(FunctionContext*, const Columns&);
 template StatusOr<ColumnPtr> SparkMathFunctions::spark_round<TYPE_INT>(FunctionContext*, const Columns&);
 template StatusOr<ColumnPtr> SparkMathFunctions::spark_round<TYPE_BIGINT>(FunctionContext*, const Columns&);
+
+template StatusOr<ColumnPtr> SparkMathFunctions::spark_double_round<TYPE_DOUBLE>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> SparkMathFunctions::spark_double_round<TYPE_FLOAT>(FunctionContext*, const Columns&);
 
 } // namespace starrocks
 

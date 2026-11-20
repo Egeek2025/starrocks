@@ -203,6 +203,10 @@ inline const std::vector<std::string> kSparkEvalModeRaisingFunctions = {
 // treat as a row error, so listing it would not give the Spark lazy semantics and would change the conditional
 // expressions of the default dialect (lazy path, no JIT); raise_error is not registered in the backend.
 inline const std::vector<std::string> kSparkAlwaysRaisingFunctions = {
+        // [DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION] / [NUMERIC_VALUE_OUT_OF_RANGE.WITHOUT_SUGGESTION] in every mode
+        // when the rounded DECIMAL does not fit 38 digits; a result type below 38 digits cannot overflow, see
+        // spark_hooks::compute_may_raise_error (batch 9)
+        "spark_decimal_round",
         // INVALID_INDEX_OF_ZERO for a part number of 0 in every mode; a constant part number cannot raise, see
         // spark_hooks::compute_may_raise_error (audit-plan-fixes-c.md C5)
         "spark_split_part",

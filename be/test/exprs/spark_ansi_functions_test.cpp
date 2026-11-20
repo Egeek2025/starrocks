@@ -37,12 +37,15 @@
 #include "exprs/spark_date_functions.h"
 #include "exprs/spark_errors.h"
 #include "exprs/spark_math_functions.h"
+#include "exprs/spark_rounding.h"
 #include "exprs/spark_string_functions.h"
 #include "runtime/decimalv3.h"
 #include "runtime/types.h"
 #include "types/date_value.h"
 #include "types/int256.h"
 #include "types/timestamp_value.h"
+#include "util/decimal_types.h"
+#include "util/java_double_to_string.h"
 
 namespace starrocks {
 
@@ -3339,6 +3342,414 @@ TEST(SparkAnsiPerfPathTest, integerSumNarrowGroupedBatchKeepsEveryGroupExact) {
             expect_integer_sum(finalize_integer_sum(read_ctx.get(), func, groups[g]->state()), exact, mode, rows);
         }
     }
+}
+
+// ---- batch 9 (R1): the Spark rounding kernels ----
+//
+// Ground truth: b9/spark-expected.md and research-l2-l5/res-*.txt (Spark 3.5.2 and 4.2.0, ANSI off and on). The
+// values of bround, ceil/floor(v, s) and round of a DOUBLE/FLOAT on the t9 rows (e1-e8), and the research probes
+// s1, s2, s6, s16, s18, s20.
+
+namespace {
+
+ColumnPtr rounding_mode_column(SparkRoundingMode mode, size_t size) {
+    return ColumnHelper::create_const_column<TYPE_TINYINT>(static_cast<int8_t>(mode), size);
+}
+
+ColumnPtr int_const(int32_t value, size_t size) {
+    return ColumnHelper::create_const_column<TYPE_INT>(value, size);
+}
+
+// spark_decimal_round(DECIMAL128(p, s) value, INT scale, TINYINT mode, TINYINT error_style) -> DECIMAL(rp, rs); the
+// error style of an overflow is 0 for Spark 3.5.2 (DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION), 1 for 4.2.0
+// (NUMERIC_VALUE_OUT_OF_RANGE.WITHOUT_SUGGESTION)
+CallResult decimal_round(int precision, int scale, const std::vector<std::optional<int128_t>>& values, int32_t digits,
+                         SparkRoundingMode mode, int result_precision, int result_scale,
+                         LogicalType result_family = TYPE_DECIMAL128, int8_t error_style = 0) {
+    const size_t rows = values.size();
+    return call(SparkMathFunctions::spark_decimal_round,
+                {type_of(TYPE_DECIMAL128, precision, scale), type_of(TYPE_INT), type_of(TYPE_TINYINT),
+                 type_of(TYPE_TINYINT)},
+                type_of(result_family, result_precision, result_scale),
+                {decimal_column(precision, scale, values), int_const(digits, rows), rounding_mode_column(mode, rows),
+                 ColumnHelper::create_const_column<TYPE_TINYINT>(error_style, rows)});
+}
+
+template <LogicalType Type>
+CallResult double_round(const std::vector<std::optional<RunTimeCppType<Type>>>& values, int32_t digits,
+                        SparkRoundingMode mode, DigitMode digit_mode = DigitMode::JDK17) {
+    const size_t rows = values.size();
+    return call(SparkMathFunctions::spark_double_round<Type>,
+                {type_of(Type), type_of(TYPE_INT), type_of(TYPE_TINYINT), type_of(TYPE_TINYINT)}, type_of(Type),
+                {column_of<Type>(values), int_const(digits, rows), rounding_mode_column(mode, rows),
+                 ColumnHelper::create_const_column<TYPE_TINYINT>(static_cast<int8_t>(digit_mode), rows)});
+}
+
+template <LogicalType Type>
+CallResult integral_round(const std::vector<std::optional<RunTimeCppType<Type>>>& values, int32_t digits,
+                          SparkRoundingMode mode, SparkEvalMode eval_mode) {
+    const size_t rows = values.size();
+    return call(SparkMathFunctions::spark_round<Type>,
+                {type_of(Type), type_of(TYPE_INT), type_of(TYPE_TINYINT), type_of(TYPE_TINYINT)}, type_of(Type),
+                {column_of<Type>(values), int_const(digits, rows), rounding_mode_column(mode, rows),
+                 mode_column(eval_mode, rows)});
+}
+
+// The exact value, and the sign of a zero (Spark's BigDecimal has no negative zero).
+template <typename T>
+void expect_exact_row(const CallResult& result, size_t row, std::optional<T> expected) {
+    ASSERT_TRUE(result.status.ok()) << result.status.message();
+    if (!expected.has_value()) {
+        EXPECT_TRUE(result.column->is_null(row)) << "row " << row;
+        return;
+    }
+    ASSERT_FALSE(result.column->is_null(row)) << "row " << row;
+    const T actual = result.column->get(row).get<T>();
+    if (std::isnan(*expected)) {
+        EXPECT_TRUE(std::isnan(actual)) << "row " << row;
+        return;
+    }
+    EXPECT_EQ(*expected, actual) << "row " << row;
+    EXPECT_EQ(std::signbit(*expected), std::signbit(actual)) << "row " << row << " sign of " << actual;
+}
+
+int128_t ten_pow(int n) {
+    return get_scale_factor<int128_t>(n);
+}
+
+} // namespace
+
+TEST(SparkRoundingTest, decimalRoundModesToAPositiveScale) {
+    // t9.v = 1.25, -2.75, 0.05, NULL as DECIMAL(7, 2), scale 1 -> DECIMAL(7, 1)
+    const std::vector<std::optional<int128_t>> v = {125, -275, 5, std::nullopt};
+    // e1 bround(v, 1) = 1.2, -2.8, 0.0, NULL (HALF_EVEN: 1.25 -> 1.2, -2.75 -> -2.8, 0.05 -> 0.0)
+    auto half_even = decimal_round(7, 2, v, 1, SparkRoundingMode::HALF_EVEN, 7, 1);
+    expect_row<int128_t>(half_even, 0, 12);
+    expect_row<int128_t>(half_even, 1, -28);
+    expect_row<int128_t>(half_even, 2, 0);
+    expect_row<int128_t>(half_even, 3, std::nullopt);
+    // HALF_UP (round): 1.3, -2.8, 0.1
+    auto half_up = decimal_round(7, 2, v, 1, SparkRoundingMode::HALF_UP, 7, 1);
+    expect_row<int128_t>(half_up, 0, 13);
+    expect_row<int128_t>(half_up, 1, -28);
+    expect_row<int128_t>(half_up, 2, 1);
+    // e5 ceil(v, 1) = 1.3, -2.7, 0.1 and floor(v, 1) = 1.2, -2.8, 0.0
+    auto ceiling = decimal_round(7, 2, v, 1, SparkRoundingMode::CEILING, 7, 1);
+    expect_row<int128_t>(ceiling, 0, 13);
+    expect_row<int128_t>(ceiling, 1, -27);
+    expect_row<int128_t>(ceiling, 2, 1);
+    auto floor = decimal_round(7, 2, v, 1, SparkRoundingMode::FLOOR, 7, 1);
+    expect_row<int128_t>(floor, 0, 12);
+    expect_row<int128_t>(floor, 1, -28);
+    expect_row<int128_t>(floor, 2, 0);
+    // e1 bround(v, 0) = 1, -3, 0 -> DECIMAL(6, 0)
+    auto zero = decimal_round(7, 2, v, 0, SparkRoundingMode::HALF_EVEN, 6, 0);
+    expect_row<int128_t>(zero, 0, 1);
+    expect_row<int128_t>(zero, 1, -3);
+    expect_row<int128_t>(zero, 2, 0);
+    // s1: bround(2.5bd, 0) = 2, bround(3.5bd, 0) = 4, bround(-2.5bd, 0) = -2, bround(1.35bd, 1) = 1.4
+    auto ties = decimal_round(2, 1, {25, 35, -25}, 0, SparkRoundingMode::HALF_EVEN, 2, 0);
+    expect_row<int128_t>(ties, 0, 2);
+    expect_row<int128_t>(ties, 1, 4);
+    expect_row<int128_t>(ties, 2, -2);
+    auto tie_up = decimal_round(3, 2, {135}, 1, SparkRoundingMode::HALF_EVEN, 3, 1);
+    expect_row<int128_t>(tie_up, 0, 14);
+}
+
+TEST(SparkRoundingTest, decimalRoundToANegativeScale) {
+    const std::vector<std::optional<int128_t>> v = {125, -275, 5};
+    // e5 ceil(v, -1) = 10, 0, 10 and floor(v, -1) = 0, -10, 0 -> DECIMAL(6, 0); e1 bround(v, -1) = 0, 0, 0
+    auto ceiling = decimal_round(7, 2, v, -1, SparkRoundingMode::CEILING, 6, 0);
+    expect_row<int128_t>(ceiling, 0, 10);
+    expect_row<int128_t>(ceiling, 1, 0);
+    expect_row<int128_t>(ceiling, 2, 10);
+    auto floor = decimal_round(7, 2, v, -1, SparkRoundingMode::FLOOR, 6, 0);
+    expect_row<int128_t>(floor, 0, 0);
+    expect_row<int128_t>(floor, 1, -10);
+    expect_row<int128_t>(floor, 2, 0);
+    auto half_even = decimal_round(7, 2, v, -1, SparkRoundingMode::HALF_EVEN, 6, 0);
+    for (size_t row = 0; row < 3; ++row) {
+        expect_row<int128_t>(half_even, row, 0);
+    }
+    // s1: bround(125bd, -1) = 120; s6: ceil(125.5bd, -1) = 130, floor(125.5bd, -1) = 120
+    auto tie = decimal_round(3, 0, {125}, -1, SparkRoundingMode::HALF_EVEN, 4, 0);
+    expect_row<int128_t>(tie, 0, 120);
+    auto ceil_dec = decimal_round(4, 1, {1255}, -1, SparkRoundingMode::CEILING, 5, 0);
+    expect_row<int128_t>(ceil_dec, 0, 130);
+    auto floor_dec = decimal_round(4, 1, {1255}, -1, SparkRoundingMode::FLOOR, 5, 0);
+    expect_row<int128_t>(floor_dec, 0, 120);
+    // s20: ceil(cast(12.5 as decimal(4,1)), -5) = 100000, a DECIMAL(6, 0); the dropped part is longer than the value
+    auto far = decimal_round(4, 1, {125}, -5, SparkRoundingMode::CEILING, 6, 0);
+    expect_row<int128_t>(far, 0, 100000);
+    // e6 floor(l, -2) of the BIGINT 123456789 and -25 as DECIMAL(20, 0) = 123456700, -100 -> DECIMAL(21, 0)
+    auto bigint = decimal_round(20, 0, {123456789, -25}, -2, SparkRoundingMode::FLOOR, 21, 0);
+    expect_row<int128_t>(bigint, 0, 123456700);
+    expect_row<int128_t>(bigint, 1, -100);
+    // a drop of more than 38 digits: only CEILING and FLOOR move the value
+    auto beyond = decimal_round(7, 2, {125, -275}, -40, SparkRoundingMode::HALF_UP, 38, 0);
+    expect_row<int128_t>(beyond, 0, 0);
+    expect_row<int128_t>(beyond, 1, 0);
+    // 10^40 does not fit DECIMAL(38, 0): an error (audit-b9.md Q3, the overflow raises in LEGACY and ANSI); the
+    // negative value rounds up to 0
+    expect_error(decimal_round(7, 2, {125}, -40, SparkRoundingMode::CEILING, 38, 0),
+                 "DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION");
+    expect_row<int128_t>(decimal_round(7, 2, {-275}, -40, SparkRoundingMode::CEILING, 38, 0), 0, 0);
+}
+
+TEST(SparkRoundingTest, decimalRoundToAScaleAboveTheValueScale) {
+    // e5 ceil(v, 3) = 1.25, -2.75, 0.05 -> DECIMAL(8, 2): the value is kept; s11 ceil(cast(1 as decimal(38,0)), 5)
+    auto above = decimal_round(7, 2, {125, -275, 5}, 3, SparkRoundingMode::CEILING, 8, 2);
+    expect_row<int128_t>(above, 0, 125);
+    expect_row<int128_t>(above, 1, -275);
+    expect_row<int128_t>(above, 2, 5);
+    auto wide = decimal_round(38, 0, {1}, 5, SparkRoundingMode::CEILING, 38, 0);
+    expect_row<int128_t>(wide, 0, 1);
+    // an INT as DECIMAL(10, 0) with a scale of 0: e6 ceil(i, 0) = 25, -35, 0 -> DECIMAL(11, 0)
+    auto integral = decimal_round(10, 0, {25, -35, 0}, 0, SparkRoundingMode::CEILING, 11, 0);
+    expect_row<int128_t>(integral, 0, 25);
+    expect_row<int128_t>(integral, 1, -35);
+    expect_row<int128_t>(integral, 2, 0);
+}
+
+TEST(SparkRoundingTest, decimalRoundAtPrecision38) {
+    // e8 ceil(cast(9.5 as decimal(38,1)), 0) = 10 -> DECIMAL(38, 0)
+    auto ceil38 = decimal_round(38, 1, {95}, 0, SparkRoundingMode::CEILING, 38, 0);
+    expect_row<int128_t>(ceil38, 0, 10);
+    // e8 floor(cast(-99999999999999999999999999999999999.5 as decimal(36,1)), -2)
+    //   = -100000000000000000000000000000000000 -> DECIMAL(36, 0)
+    auto floor36 = decimal_round(36, 1, {-(ten_pow(36) - 5)}, -2, SparkRoundingMode::FLOOR, 36, 0);
+    expect_row<int128_t>(floor36, 0, -ten_pow(35));
+    // e8 bround(cast(1.25 as decimal(38,2)), 1) = 1.2 -> DECIMAL(38, 1); HALF_UP of 9.95 is 10.0
+    auto bround38 = decimal_round(38, 2, {125}, 1, SparkRoundingMode::HALF_EVEN, 38, 1);
+    expect_row<int128_t>(bround38, 0, 12);
+    auto round38 = decimal_round(38, 2, {995}, 1, SparkRoundingMode::HALF_UP, 38, 1);
+    expect_row<int128_t>(round38, 0, 100);
+    // s16 ceil(9223372036854775807, -1) = 9223372036854775810 -> DECIMAL(21, 0), no overflow
+    auto long_max = decimal_round(20, 0, {static_cast<int128_t>(kInt64Max)}, -1, SparkRoundingMode::CEILING, 21, 0);
+    expect_row<int128_t>(long_max, 0, static_cast<int128_t>(kInt64Max) + 3);
+}
+
+// b9/spark-expected.md section 4 T3 (raw-t/t6, t8, t9): a result outside 38 digits raises in LEGACY and ANSI alike,
+// for ceil, round and bround; the class follows the Spark version (the error style argument). The NULL row and a row
+// that fits come back as before.
+// Red (H15 off): the overflow returns NULL instead of an error.
+TEST(SparkRoundingTest, decimalRoundOverflowRaisesTheSparkError) {
+    const int128_t nines = ten_pow(38) - 1;                // 38 nines
+    const int128_t nines_five = (ten_pow(37) - 1) * 10 + 5; // 37 nines followed by 5
+    struct Case {
+        int128_t value;
+        SparkRoundingMode mode;
+        const char* rounded;
+        const char* original;
+    };
+    const Case cases[] = {
+            // t6 ceil(<38 nines>, -1), t8 round(<38 nines>, -1), t9 bround(<37 nines>5, -1)
+            {nines, SparkRoundingMode::CEILING, "100000000000000000000000000000000000000",
+             "99999999999999999999999999999999999999"},
+            {nines, SparkRoundingMode::HALF_UP, "100000000000000000000000000000000000000",
+             "99999999999999999999999999999999999999"},
+            {nines_five, SparkRoundingMode::HALF_EVEN, "100000000000000000000000000000000000000",
+             "99999999999999999999999999999999999995"},
+    };
+    for (const Case& c : cases) {
+        SCOPED_TRACE(::testing::Message() << "mode " << static_cast<int>(c.mode));
+        // 3.5.2: [DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION] Decimal precision 39 exceeds max precision 38
+        auto spark35 = decimal_round(38, 0, {c.value}, -1, c.mode, 38, 0, TYPE_DECIMAL128, 0);
+        expect_error(spark35, "DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION");
+        EXPECT_NE(std::string::npos, std::string(spark35.status.message())
+                                             .find("Decimal precision 39 exceeds max precision 38"))
+                << spark35.status.message();
+        // 4.2.0: [NUMERIC_VALUE_OUT_OF_RANGE.WITHOUT_SUGGESTION] The <rounded> rounded half up from <original>
+        // cannot be represented as Decimal(38, 0).
+        auto spark42 = decimal_round(38, 0, {c.value}, -1, c.mode, 38, 0, TYPE_DECIMAL128, 1);
+        expect_error(spark42, "NUMERIC_VALUE_OUT_OF_RANGE.WITHOUT_SUGGESTION");
+        const std::string text(spark42.status.message());
+        EXPECT_NE(std::string::npos, text.find(std::string("The ") + c.rounded + " rounded half up from " +
+                                               c.original + " cannot be represented as Decimal(38, 0)."))
+                << text;
+    }
+    // a value that fits and a NULL row are not errors: floor of 38 nines to tens is 38 digits
+    for (int8_t style : {0, 1}) {
+        auto fits = decimal_round(38, 0, {nines, std::nullopt}, -1, SparkRoundingMode::FLOOR, 38, 0, TYPE_DECIMAL128,
+                                  style);
+        expect_row<int128_t>(fits, 0, nines - 9);
+        expect_row<int128_t>(fits, 1, std::nullopt);
+    }
+    // section 4 T3 (t10): floor(cast(-9.99 as decimal(38,2)), 0) = -10 -> DECIMAL(37, 0)
+    expect_row<int128_t>(decimal_round(38, 2, {-999}, 0, SparkRoundingMode::FLOOR, 37, 0), 0, -10);
+    // section 4 T5 (t17): ceil(1.5, 2147483647) = 1.5 -> DECIMAL(3, 1)
+    expect_row<int128_t>(decimal_round(2, 1, {15}, 2147483647, SparkRoundingMode::CEILING, 3, 1), 0, 15);
+    // section 4 T4 (t16): floor(cast(15 as smallint), -1) = 10, the SMALLINT as DECIMAL(5, 0) -> DECIMAL(6, 0)
+    expect_row<int128_t>(decimal_round(5, 0, {15}, -1, SparkRoundingMode::FLOOR, 6, 0), 0, 10);
+}
+
+TEST(SparkRoundingTest, decimalRoundBuildsThePinnedFamily) {
+    // the FE pins the narrowest family: DECIMAL32(7, 1) for bround(v, 1), DECIMAL64(18, 2) for ceil(d, 2)
+    auto d32 = decimal_round(7, 2, {125, -275}, 1, SparkRoundingMode::HALF_EVEN, 7, 1, TYPE_DECIMAL32);
+    ASSERT_TRUE(d32.status.ok()) << d32.status.message();
+    EXPECT_EQ(12, d32.column->get(0).get<int32_t>());
+    EXPECT_EQ(-28, d32.column->get(1).get<int32_t>());
+    auto d64 = decimal_round(30, 15, {285 * ten_pow(12)}, 2, SparkRoundingMode::CEILING, 18, 2, TYPE_DECIMAL64);
+    ASSERT_TRUE(d64.status.ok()) << d64.status.message();
+    EXPECT_EQ(29, d64.column->get(0).get<int64_t>());
+}
+
+TEST(SparkRoundingTest, integralRoundHalfEven) {
+    // e2 bround(i, -1) = 20, -40, 0; bround(b, -1) = 20, -20, 0; bround(l, -1) = 40, -20, 123456790
+    auto ints = integral_round<TYPE_INT>({25, -35, 0, 15, std::nullopt}, -1, SparkRoundingMode::HALF_EVEN,
+                                         SparkEvalMode::LEGACY);
+    expect_row<int32_t>(ints, 0, 20);
+    expect_row<int32_t>(ints, 1, -40);
+    expect_row<int32_t>(ints, 2, 0);
+    expect_row<int32_t>(ints, 3, 20);
+    expect_row<int32_t>(ints, 4, std::nullopt);
+    auto tinys = integral_round<TYPE_TINYINT>({25, -15, 0}, -1, SparkRoundingMode::HALF_EVEN, SparkEvalMode::ANSI);
+    expect_row<int8_t>(tinys, 0, 20);
+    expect_row<int8_t>(tinys, 1, -20);
+    expect_row<int8_t>(tinys, 2, 0);
+    auto longs = integral_round<TYPE_BIGINT>({35, -25, 123456789}, -1, SparkRoundingMode::HALF_EVEN,
+                                             SparkEvalMode::LEGACY);
+    expect_row<int64_t>(longs, 0, 40);
+    expect_row<int64_t>(longs, 1, -20);
+    expect_row<int64_t>(longs, 2, 123456790);
+    // e8: bround(cast(125 as tinyint), -1) = 120, bround(cast(127 as tinyint), -2) = 100
+    expect_row<int8_t>(integral_round<TYPE_TINYINT>({125}, -1, SparkRoundingMode::HALF_EVEN, SparkEvalMode::ANSI),
+                       0, 120);
+    expect_row<int8_t>(integral_round<TYPE_TINYINT>({127}, -2, SparkRoundingMode::HALF_EVEN, SparkEvalMode::ANSI),
+                       0, 100);
+    // a scale at or above 0 keeps the value: bround(i) = 25
+    expect_row<int32_t>(integral_round<TYPE_INT>({25}, 0, SparkRoundingMode::HALF_EVEN, SparkEvalMode::LEGACY), 0, 25);
+    // the HALF_UP mode of the four argument form is the three argument round: 25 -> 30
+    expect_row<int32_t>(integral_round<TYPE_INT>({25}, -1, SparkRoundingMode::HALF_UP, SparkEvalMode::LEGACY), 0, 30);
+}
+
+TEST(SparkRoundingTest, integralRoundOverflow) {
+    // section 3: bround(2147483647, -1) is -2147483646 in LEGACY and [ARITHMETIC_OVERFLOW] in ANSI;
+    // bround(cast(127 as tinyint), -1) is -126 and [ARITHMETIC_OVERFLOW]; TRY returns NULL
+    expect_row<int32_t>(integral_round<TYPE_INT>({kInt32Max}, -1, SparkRoundingMode::HALF_EVEN, SparkEvalMode::LEGACY),
+                        0, -2147483646);
+    expect_error(integral_round<TYPE_INT>({kInt32Max}, -1, SparkRoundingMode::HALF_EVEN, SparkEvalMode::ANSI),
+                 "ARITHMETIC_OVERFLOW");
+    expect_row<int8_t>(integral_round<TYPE_TINYINT>({127}, -1, SparkRoundingMode::HALF_EVEN, SparkEvalMode::LEGACY),
+                       0, -126);
+    expect_error(integral_round<TYPE_TINYINT>({127}, -1, SparkRoundingMode::HALF_EVEN, SparkEvalMode::ANSI),
+                 "ARITHMETIC_OVERFLOW");
+    expect_row<int8_t>(integral_round<TYPE_TINYINT>({127}, -1, SparkRoundingMode::HALF_EVEN, SparkEvalMode::TRY), 0,
+                       std::nullopt);
+}
+
+TEST(SparkRoundingTest, doubleRoundOfTheDecimalForm) {
+    const std::vector<std::optional<double>> d = {0.285, 2.675, -0.125, std::nullopt};
+    for (DigitMode digit_mode : {DigitMode::JDK17, DigitMode::SHORTEST}) {
+        // e4 round(d, 2) = 0.29, 2.68, -0.13 (the binary 0.28499999... rounded to 0.28 before)
+        auto round2 = double_round<TYPE_DOUBLE>(d, 2, SparkRoundingMode::HALF_UP, digit_mode);
+        expect_exact_row<double>(round2, 0, 0.29);
+        expect_exact_row<double>(round2, 1, 2.68);
+        expect_exact_row<double>(round2, 2, -0.13);
+        expect_exact_row<double>(round2, 3, std::nullopt);
+        // e3 bround(d, 2) = 0.28, 2.68, -0.12
+        auto bround2 = double_round<TYPE_DOUBLE>(d, 2, SparkRoundingMode::HALF_EVEN, digit_mode);
+        expect_exact_row<double>(bround2, 0, 0.28);
+        expect_exact_row<double>(bround2, 1, 2.68);
+        expect_exact_row<double>(bround2, 2, -0.12);
+        // e4 round(d, 0) and round(d) = 0.0, 3.0, 0.0; e3 bround(d) = 0.0, 3.0, 0.0: a zero is +0.0
+        for (SparkRoundingMode mode : {SparkRoundingMode::HALF_UP, SparkRoundingMode::HALF_EVEN}) {
+            auto zero = double_round<TYPE_DOUBLE>(d, 0, mode, digit_mode);
+            expect_exact_row<double>(zero, 0, 0.0);
+            expect_exact_row<double>(zero, 1, 3.0);
+            expect_exact_row<double>(zero, 2, 0.0);
+            // e4 round(d, -1), e3 bround(d, -1) = 0.0
+            auto tens = double_round<TYPE_DOUBLE>(d, -1, mode, digit_mode);
+            for (size_t row = 0; row < 3; ++row) {
+                expect_exact_row<double>(tens, row, 0.0);
+            }
+        }
+    }
+    // s2: bround(2.5d) = 2.0, bround(3.5d) = 4.0, bround(0.125d, 2) = 0.12, bround(2.675d, 2) = 2.68,
+    // bround(1.15d, 1) = 1.2
+    auto s2 = double_round<TYPE_DOUBLE>({2.5, 3.5}, 0, SparkRoundingMode::HALF_EVEN);
+    expect_exact_row<double>(s2, 0, 2.0);
+    expect_exact_row<double>(s2, 1, 4.0);
+    expect_exact_row<double>(double_round<TYPE_DOUBLE>({0.125}, 2, SparkRoundingMode::HALF_EVEN), 0, 0.12);
+    expect_exact_row<double>(double_round<TYPE_DOUBLE>({1.15}, 1, SparkRoundingMode::HALF_EVEN), 0, 1.2);
+    // s18: bround(1e300d, 2) = 1.0E300, bround(1.0e-300d, 2) = 0.0
+    auto big = double_round<TYPE_DOUBLE>({1e300, 1e-300, -0.0}, 2, SparkRoundingMode::HALF_EVEN);
+    expect_exact_row<double>(big, 0, 1e300);
+    expect_exact_row<double>(big, 1, 0.0);
+    expect_exact_row<double>(big, 2, 0.0);
+    // e8: bround(NaN, 1) = NaN, round(Infinity, 2) = Infinity
+    const double inf = std::numeric_limits<double>::infinity();
+    auto special = double_round<TYPE_DOUBLE>({std::nan(""), inf, -inf}, 1, SparkRoundingMode::HALF_EVEN);
+    expect_exact_row<double>(special, 0, std::nan(""));
+    expect_exact_row<double>(special, 1, inf);
+    expect_exact_row<double>(special, 2, -inf);
+}
+
+// b9/spark-expected.md section 4 T5/T6 (raw-t/t18-t20, the same values in Spark 3.5.2 and 4.2.0 except where the
+// JVM digits differ): the HALF_UP round of the decimal form of a DOUBLE.
+TEST(SparkRoundingTest, doubleRoundOfTheMeasuredEdgeValues) {
+    for (DigitMode digit_mode : {DigitMode::JDK17, DigitMode::SHORTEST}) {
+        SCOPED_TRACE(::testing::Message() << "digit mode " << static_cast<int>(digit_mode));
+        auto up = [&](double value, int32_t scale) {
+            return double_round<TYPE_DOUBLE>({value}, scale, SparkRoundingMode::HALF_UP, digit_mode);
+        };
+        // t18 round(2.5d, -400) = 0.0
+        expect_exact_row<double>(up(2.5, -400), 0, 0.0);
+        // t19 round(2.0E-3d, 3) = 0.002, round(5.0E-324d, 330) = 4.9E-324 (the value), round(4.35d, 1) = 4.4,
+        // round(1.005d, 2) = 1.01, round(9.995d, 2) = 10.0, round(8.41d, 1) = 8.4
+        expect_exact_row<double>(up(2.0E-3, 3), 0, 0.002);
+        expect_exact_row<double>(up(5.0E-324, 330), 0, 5.0E-324);
+        expect_exact_row<double>(up(4.35, 1), 0, 4.4);
+        expect_exact_row<double>(up(1.005, 2), 0, 1.01);
+        expect_exact_row<double>(up(9.995, 2), 0, 10.0);
+        expect_exact_row<double>(up(8.41, 1), 0, 8.4);
+        // t20 round(1.0E-5d * 3, 5) = 3.0E-5 (3.0000000000000004E-5), round(0.1d + 0.2d, 16) = 0.3,
+        // round(100.0d / 3, 14) = 33.33333333333334
+        expect_exact_row<double>(up(1.0E-5 * 3, 5), 0, 3.0E-5);
+        expect_exact_row<double>(up(0.1 + 0.2, 16), 0, 0.3);
+        expect_exact_row<double>(up(100.0 / 3, 14), 0, 33.33333333333334);
+        // t18/t19 round(1.0E23d, -22), bround(1.0E23d, -22): Spark 4.2.0 prints 1.0E23, 3.5.2 9.999999999999999E22,
+        // the same double 1e23 (JDK 17 rounds 9.999999999999999E22 to 10 * 10^22); the text is the cast to string
+        for (SparkRoundingMode mode : {SparkRoundingMode::HALF_UP, SparkRoundingMode::HALF_EVEN}) {
+            expect_exact_row<double>(double_round<TYPE_DOUBLE>({1.0E23}, -22, mode, digit_mode), 0, 1.0E23);
+        }
+    }
+}
+
+TEST(SparkRoundingTest, floatRoundOfTheWidenedDecimalForm) {
+    // e3 bround(f, 1) and e4 round(f, 1) = 0.3, 1.1, -2.5: 1.15f is 1.149999976158142 as a DOUBLE
+    for (SparkRoundingMode mode : {SparkRoundingMode::HALF_UP, SparkRoundingMode::HALF_EVEN}) {
+        auto f = double_round<TYPE_FLOAT>({0.285f, 1.15f, -2.5f, std::nullopt}, 1, mode);
+        expect_exact_row<float>(f, 0, 0.3f);
+        expect_exact_row<float>(f, 1, 1.1f);
+        expect_exact_row<float>(f, 2, -2.5f);
+        expect_exact_row<float>(f, 3, std::nullopt);
+    }
+    // e8 bround(cast('-Infinity' as float), 1) = -Infinity
+    const float inf = std::numeric_limits<float>::infinity();
+    expect_exact_row<float>(double_round<TYPE_FLOAT>({-inf}, 1, SparkRoundingMode::HALF_EVEN), 0, -inf);
+}
+
+TEST(SparkRoundingTest, decimalDigitsRounding) {
+    // spark_round_decimal_digits is BigDecimal.setScale on the magnitude; "285" at scale 3 is 0.285
+    EXPECT_EQ("29", spark_round_decimal_digits("285", 3, 2, false, SparkRoundingMode::HALF_UP));
+    EXPECT_EQ("28", spark_round_decimal_digits("285", 3, 2, false, SparkRoundingMode::HALF_EVEN));
+    EXPECT_EQ("29", spark_round_decimal_digits("2851", 4, 2, false, SparkRoundingMode::HALF_EVEN));
+    EXPECT_EQ("29", spark_round_decimal_digits("281", 3, 2, false, SparkRoundingMode::CEILING));
+    EXPECT_EQ("28", spark_round_decimal_digits("281", 3, 2, true, SparkRoundingMode::CEILING));
+    EXPECT_EQ("29", spark_round_decimal_digits("281", 3, 2, true, SparkRoundingMode::FLOOR));
+    // 9.99 -> 10.0 carries into a new digit; 0.001 to two digits is 0 (empty), CEILING makes it 0.01
+    EXPECT_EQ("100", spark_round_decimal_digits("999", 2, 1, false, SparkRoundingMode::HALF_UP));
+    EXPECT_EQ("", spark_round_decimal_digits("1", 3, 2, false, SparkRoundingMode::HALF_UP));
+    EXPECT_EQ("1", spark_round_decimal_digits("1", 3, 2, false, SparkRoundingMode::CEILING));
+    // 5 at scale 1 (0.5) to scale 0: HALF_EVEN keeps 0, HALF_UP is 1; 25 to tens: 2 (HALF_EVEN), 3 (HALF_UP)
+    EXPECT_EQ("", spark_round_decimal_digits("5", 1, 0, false, SparkRoundingMode::HALF_EVEN));
+    EXPECT_EQ("1", spark_round_decimal_digits("5", 1, 0, false, SparkRoundingMode::HALF_UP));
+    EXPECT_EQ("2", spark_round_decimal_digits("25", 0, -1, false, SparkRoundingMode::HALF_EVEN));
+    EXPECT_EQ("3", spark_round_decimal_digits("25", 0, -1, false, SparkRoundingMode::HALF_UP));
+    // a scale far below the digits does not build the dropped zeros
+    EXPECT_EQ("", spark_round_decimal_digits("1", 0, -2000000000, false, SparkRoundingMode::HALF_UP));
+    EXPECT_EQ("1", spark_round_decimal_digits("1", 0, -2000000000, false, SparkRoundingMode::CEILING));
 }
 
 } // namespace starrocks

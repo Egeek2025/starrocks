@@ -17,6 +17,7 @@ package com.starrocks.connector.parser.spark.plan;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.starrocks.catalog.FunctionSet;
+import com.starrocks.connector.parser.spark.function.SparkFunctionNames;
 import com.starrocks.sql.optimizer.operator.scalar.CallOperator;
 import com.starrocks.sql.optimizer.operator.scalar.CastOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ColumnRefOperator;
@@ -43,7 +44,8 @@ import java.util.Set;
  *   <li>upper/lower: a deterministic value to value mapping, so the output NDV is at most the input NDV and the
  *   null fraction and row count are those of the input (the case mapping of Spark and StarRocks differ for some
  *   characters, which the estimate does not see);</li>
- *   <li>the arithmetic of the ANSI/TRY batch ({@code + - * / % pmod}, unary minus, abs, round) and the
+ *   <li>the arithmetic of the ANSI/TRY batch ({@code + - * / % pmod}, unary minus, abs, round; bround and
+ *   ceil/floor with a scale run the same rounding functions with another mode, batch 9) and the
  *   DECIMAL arithmetic: the value of a row that does not overflow is the native value, and the trailing
  *   eval_mode only decides what an overflowing row does (wrap, NULL or an error); the estimate ranges are bounds
  *   on the values, an overflowing row is outside them in both dialects;</li>
@@ -101,6 +103,10 @@ public final class SparkStatisticsEquivalents {
             .put(FunctionSet.SPARK_AVG, FunctionSet.AVG)
             .build();
 
+    /** The Spark rounding functions: spark_x(value, scale, ...) whose statistics are those of round(value[, scale]). */
+    private static final Set<String> ROUNDING = ImmutableSet.of(FunctionSet.SPARK_ROUND,
+            SparkFunctionNames.SPARK_DECIMAL_ROUND, SparkFunctionNames.SPARK_DOUBLE_ROUND);
+
     /** spark_x(value, ...) whose value is its first argument. */
     private static final Set<String> FIRST_ARGUMENT =
             ImmutableSet.of(FunctionSet.SPARK_DECIMAL_CHECK, FunctionSet.SPARK_DECIMAL_DIV_CHECK);
@@ -138,10 +144,12 @@ public final class SparkStatisticsEquivalents {
             return args.size() < 2 ? null
                     : new CallOperator(nativeName, call.getType(), args.subList(0, args.size() - 1));
         }
-        if (FunctionSet.SPARK_ROUND.equals(name)) {
-            // spark_round(value, scale, eval_mode): the native round(value) keeps the input statistics, the
-            // native two argument form has none
-            if (args.size() != 3) {
+        if (ROUNDING.contains(name)) {
+            // spark_round(value, scale[, mode], eval_mode), spark_decimal_round(value, scale, mode) and
+            // spark_double_round(value, scale, mode, digit_mode) (batch 9): the native round(value) keeps the input
+            // statistics, the native two argument form has none. The rounding mode (HALF_UP, HALF_EVEN, CEILING,
+            // FLOOR) moves a value by less than one unit of the scale, which the estimate ranges do not see.
+            if (args.size() < 3 || args.size() > 4) {
                 return null;
             }
             ScalarOperator scale = args.get(1);

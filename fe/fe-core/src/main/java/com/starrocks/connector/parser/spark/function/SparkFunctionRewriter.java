@@ -38,6 +38,7 @@ import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.InPredicate;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.IsNullPredicate;
+import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.ast.expression.Subquery;
 import com.starrocks.type.ArrayType;
@@ -113,12 +114,22 @@ public final class SparkFunctionRewriter {
     public static final int DIGIT_MODE_SHORTEST = SparkSemantics.DigitMode.SHORTEST.code();
 
     /**
+     * The constant rounding mode argument of spark_decimal_round, spark_double_round and the four argument spark_round
+     * (batch 9, R1): Spark's ROUND_HALF_UP (round), ROUND_HALF_EVEN (bround), ROUND_CEILING and ROUND_FLOOR
+     * (ceil/floor with a scale). The values are the backend's SparkRoundingMode (be/src/exprs/spark_rounding.h).
+     */
+    public static final int ROUND_HALF_UP = 0;
+    public static final int ROUND_HALF_EVEN = 1;
+    public static final int ROUND_CEILING = 2;
+    public static final int ROUND_FLOOR = 3;
+
+    /**
      * The names handled by the switch of {@link #rewriteInPlace}, kept in sync with it. A rewrite is conditional:
      * a name in this set is not rewritten for every argument type, so most of these calls are left as StarRocks
      * calls for the types where the two engines already agree.
      */
     private static final Set<String> REWRITTEN_NAMES = Collections.unmodifiableSet(new TreeSet<>(Arrays.asList(
-            "size", "concat", "concat_ws", "length", "if", "nullif", "round", "pmod", "conv", "avg", "sum",
+            "size", "concat", "concat_ws", "length", "if", "nullif", "round", "bround", "pmod", "conv", "avg", "sum",
             "abs", "ceil", "ceiling", "floor", "greatest", "least", "percentile_approx", "first", "last",
             "first_value", "last_value", "sequence",
             "spark_months_between", "spark_cast_tinyint_source", "spark_cast_smallint_source",
@@ -180,6 +191,8 @@ public final class SparkFunctionRewriter {
                 return rewriteGreatestLeast(node, args, ctx, "array_min");
             case "round":
                 return rewriteRound(node, args, ctx);
+            case "bround":
+                return rewriteBround(node, args, ctx);
             case "pmod":
                 return rewritePmod(node, args, ctx);
             case "conv":
@@ -2287,6 +2300,17 @@ public final class SparkFunctionRewriter {
             return false;
         }
         Type type = args.get(0).getType();
+        boolean sparkDecimal = type.isDecimalV3() && !type.isDecimal256();
+        if (args.size() == 2 && (isIntegral(type) || type.isFloatingPointType() || sparkDecimal)) {
+            // batch 9 (Q4): a NULL scale is a NULL of the round type, a scale that is not a constant is Spark's
+            // DATATYPE_MISMATCH.NON_FOLDABLE_INPUT (b9/spark-expected.md section 4, T4)
+            if (isNullScale(args.get(1))) {
+                return replaceNullRound(node, args.get(0), ctx);
+            }
+            if (!args.get(1).isConstant()) {
+                throw nonFoldableInput(node, args);
+            }
+        }
         if (isIntegral(type)) {
             Type operandType = sparkIntegralType(args.get(0));
             Expr value = castTo(operandType, args.get(0), ctx);
@@ -2298,10 +2322,176 @@ public final class SparkFunctionRewriter {
             return replace(node, FunctionSet.SPARK_ROUND,
                     Lists.newArrayList(value, scale, evalMode(ctx.semantics(), false)));
         }
-        if (args.size() == 1 && type.isFloatingPointType()) {
-            return replace(node, "round", Lists.newArrayList(args.get(0), lit(0)));
+        if (type.isFloatingPointType()) {
+            // batch 9 (R2): Spark rounds a DOUBLE/FLOAT through its decimal form HALF_UP and keeps the type, so
+            // round(0.285d, 2) is 0.29, where the native binary rounding gave 0.28 (0.285 is 0.28499999... in
+            // binary). The one argument form takes the same kernel, so a .5 of the decimal form is rounded the same
+            // way. A constant scale outside the INT range keeps the native call as before (a scale that is not a
+            // constant raised NON_FOLDABLE_INPUT above).
+            Long scale = args.size() == 1 ? Long.valueOf(0) : intScale(args.get(1));
+            if (scale == null) {
+                return false;
+            }
+            return replaceDoubleRound(node, args.get(0), scale, ROUND_HALF_UP, ctx);
+        }
+        if (sparkDecimal) {
+            // batch 9 (Q3): round(DECIMAL) runs spark_decimal_round HALF_UP with the RoundBase type, so a result that
+            // does not fit 38 digits raises as in Spark (castDecimalRound, batch 8, then no longer sees a round)
+            Long scale = args.size() == 1 ? Long.valueOf(0) : intScale(args.get(1));
+            if (scale == null) {
+                return false;
+            }
+            return replaceDecimalRound(node, args.get(0), scale, ROUND_HALF_UP, ctx);
         }
         return false;
+    }
+
+    /**
+     * Spark's {@code bround(x[, d])} (BRound, batch 9 R2): the rules of round with the HALF_EVEN mode. A DECIMAL is
+     * rounded exactly by spark_decimal_round with the type of round(DECIMAL) ({@link #sparkRoundType}), pinned on the
+     * call; an integer keeps its type, wraps in LEGACY and raises ARITHMETIC_OVERFLOW in ANSI (the four argument
+     * spark_round); a DOUBLE/FLOAT is rounded through its decimal form and keeps its type (spark_double_round). A
+     * string or NULL argument takes Spark's implicit DOUBLE cast. The scale has to be an integer constant, as in
+     * Spark.
+     */
+    private static boolean rewriteBround(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() != 1 && args.size() != 2) {
+            return false;
+        }
+        if (args.size() == 2 && isNullScale(args.get(1))) {
+            // batch 9 (Q4): bround(1.25, null) is NULL, not an error (b9/spark-expected.md section 4, T4)
+            return replaceNullRound(node, args.get(0), ctx);
+        }
+        if (args.size() == 2 && !args.get(1).isConstant()) {
+            throw nonFoldableInput(node, args);
+        }
+        Long scale = args.size() == 1 ? Long.valueOf(0) : intScale(args.get(1));
+        if (scale == null) {
+            throw nonFoldableScale(node);
+        }
+        Expr value = args.get(0);
+        Type type = value.getType();
+        if (type.isNull() || type.isStringType()) {
+            value = SparkTypeCoercion.castTo(value, FloatType.DOUBLE, ctx.semantics().ansi());
+            if (value != args.get(0)) {
+                ctx.analyze(value);
+            }
+            type = value.getType();
+        }
+        if (isIntegral(type)) {
+            Expr operand = castTo(sparkIntegralType(value), value, ctx);
+            return replace(node, FunctionSet.SPARK_ROUND, Lists.newArrayList(operand,
+                    new IntLiteral(scale, IntegerType.INT), new IntLiteral(ROUND_HALF_EVEN, IntegerType.TINYINT),
+                    evalMode(ctx.semantics(), false)));
+        }
+        if (type.isFloatingPointType()) {
+            return replaceDoubleRound(node, value, scale, ROUND_HALF_EVEN, ctx);
+        }
+        if (type.isDecimalV3() && !type.isDecimal256()) {
+            return replaceDecimalRound(node, value, scale, ROUND_HALF_EVEN, ctx);
+        }
+        throw new SemanticException("bround does not accept a %s argument in the Spark dialect", type.toSql());
+    }
+
+    /**
+     * spark_double_round(value, scale, mode, digit_mode): the DOUBLE or FLOAT overload keeps the argument type. The
+     * type is pinned on the call (SparkPinnedReturnTypes): the stored scale literal reads back as a TINYINT, and the
+     * implicit cast rules would then pick the DOUBLE overload, registered first, for a FLOAT value (audit-b9.md 5.1).
+     */
+    private static boolean replaceDoubleRound(FunctionCallExpr node, Expr value, long scale, int mode, Context ctx) {
+        replace(node, SparkFunctionNames.SPARK_DOUBLE_ROUND, Lists.newArrayList(value,
+                new IntLiteral(scale, IntegerType.INT), new IntLiteral(mode, IntegerType.TINYINT),
+                new IntLiteral(ctx.semantics().digitMode().code(), IntegerType.TINYINT)));
+        node.setSparkPinnedReturnType(value.getType()); // H19
+        return true;
+    }
+
+    /**
+     * spark_decimal_round(DECIMAL128 value, scale, mode, error_style) with Spark's RoundBase result type pinned on the
+     * call: the registered DECIMAL128 return is a wildcard, and the backend reads the result precision and scale from
+     * the pinned type (a stored definition keeps it, SparkPinnedReturnTypes).
+     */
+    private static boolean replaceDecimalRound(FunctionCallExpr node, Expr value, long scale, int mode,
+                                               Context ctx) {
+        ScalarType decimal = (ScalarType) value.getType();
+        Expr operand = castTo(decimal128(decimal), value, ctx);
+        // the last argument picks the overflow error: 3.5.2 DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION (0), 4.2.0
+        // NUMERIC_VALUE_OUT_OF_RANGE.WITHOUT_SUGGESTION (1); both raise in LEGACY and ANSI (batch 9, Q3)
+        replace(node, SparkFunctionNames.SPARK_DECIMAL_ROUND, Lists.newArrayList(operand,
+                new IntLiteral(scale, IntegerType.INT), new IntLiteral(mode, IntegerType.TINYINT),
+                new IntLiteral(ctx.semantics().isV42() ? 1 : 0, IntegerType.TINYINT)));
+        node.setSparkPinnedReturnType(sparkRoundType(decimal, scale));
+        return true;
+    }
+
+    /** The integer constant of a round/bround/ceil/floor scale, null when it is not a constant of the INT range. */
+    private static Long intScale(Expr expr) {
+        Long value = constantScale(expr);
+        return value != null && value >= Integer.MIN_VALUE && value <= Integer.MAX_VALUE ? value : null;
+    }
+
+    /** Spark's error for a scale that is not a foldable non NULL INT (measured for ceil, b9/spark-expected.md). */
+    private static SemanticException nonFoldableScale(FunctionCallExpr node) {
+        return new SemanticException("[NON_FOLDABLE_ARGUMENT] The function `%s` requires the parameter `scale` to be "
+                + "a foldable expression of the type \"INT\", but the actual argument is a non-foldable.",
+                node.getFunctionName().toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * Spark's error for a round/bround scale that is not a constant (batch 9, Q4, measured for bround, T4):
+     * round and bround check the scale in RoundBase.checkInputDataTypes, ceil/floor in their builder
+     * ({@link #nonFoldableScale}).
+     */
+    private static SemanticException nonFoldableInput(FunctionCallExpr node, List<Expr> args) {
+        return new SemanticException("[DATATYPE_MISMATCH.NON_FOLDABLE_INPUT] Cannot resolve \"%s(%s, %s)\" due to data "
+                + "type mismatch: the input scale should be a foldable \"INT\" expression; however, got \"%s\".",
+                node.getFunctionName().toLowerCase(Locale.ROOT), sqlOf(args.get(0)), sqlOf(args.get(1)),
+                sqlOf(args.get(1)));
+    }
+
+    /** Whether a round/bround scale is the NULL literal, also through a cast. */
+    private static boolean isNullScale(Expr expr) {
+        while (expr instanceof CastExpr && expr.getChildren().size() == 1) {
+            expr = expr.getChild(0);
+        }
+        return expr instanceof NullLiteral;
+    }
+
+    /**
+     * round/bround(x, NULL): Spark folds the call to a NULL of the round type and does not raise (batch 9, Q4, T4:
+     * {@code round(2.5d, null)} is a NULL double, {@code bround(1.25, null)} NULL). The type is the one of the scale
+     * 0 form: an integer keeps its type, a DOUBLE/FLOAT its type, a DECIMAL the RoundBase type of scale 0, and a
+     * NULL or string argument is a DOUBLE (Spark's implicit cast).
+     */
+    private static boolean replaceNullRound(FunctionCallExpr node, Expr value, Context ctx) {
+        Type type = value.getType();
+        Type result;
+        if (isIntegral(type)) {
+            result = sparkIntegralType(value);
+        } else if (type.isFloatingPointType()) {
+            result = type;
+        } else if (type.isDecimalV3() && !type.isDecimal256()) {
+            result = sparkRoundType((ScalarType) type, 0);
+        } else {
+            result = FloatType.DOUBLE;
+        }
+        return replace(node, FunctionSet.COALESCE, Lists.newArrayList(typedNull(result, ctx)));
+    }
+
+    /**
+     * The Spark type of round/bround/ceil/floor(DECIMAL(p, s), d) (RoundBase.dataType, the same in Spark 3.5.2 and
+     * 4.2.0): one more integer digit than the argument, and the scale {@code min(s, d)}; a negative {@code d} is a
+     * DECIMAL with scale 0 and at least {@code -d + 1} digits; the precision is bounded at 38.
+     */
+    static ScalarType sparkRoundType(ScalarType decimal, long scale) {
+        long integralDigits = decimal.getScalarPrecision() - decimal.getScalarScale() + 1;
+        if (scale < 0) {
+            long precision = Math.min(Math.max(integralDigits, -scale + 1), SPARK_MAX_DECIMAL_PRECISION);
+            return TypeFactory.createDecimalV3NarrowestType((int) precision, 0);
+        }
+        int resultScale = (int) Math.min(decimal.getScalarScale(), scale);
+        int precision = (int) Math.min(integralDigits + resultScale, SPARK_MAX_DECIMAL_PRECISION);
+        return TypeFactory.createDecimalV3NarrowestType(precision, resultScale);
     }
 
     /**
@@ -2312,6 +2502,9 @@ public final class SparkFunctionRewriter {
      * f1fix, {@code typeof(round(v, 1))} of a DECIMAL(7,2) was decimal(38,1) where Spark gives decimal(7,1)
      * (b8/spark-expected.md e5). The call is wrapped in an explicit cast to the Spark type, so a view stores it. A
      * scale that is not an integer constant keeps the native call (Spark requires a foldable scale).
+     *
+     * <p>Since batch 9 (Q3) the Spark round of a DECIMAL with a constant INT scale is spark_decimal_round
+     * ({@link #rewriteRound}), so this cast only sees the round calls that rewrite leaves to the native function.
      *
      * @return the cast replacement, or null when the call is not a Spark round of a DECIMAL
      */
@@ -2328,15 +2521,7 @@ public final class SparkFunctionRewriter {
         if (scaleArg == null || scaleArg < -SPARK_MAX_DECIMAL_PRECISION || scaleArg > SPARK_MAX_DECIMAL_PRECISION) {
             return null;
         }
-        ScalarType decimal = (ScalarType) argType;
-        int integralDigits = decimal.getScalarPrecision() - decimal.getScalarScale() + 1;
-        int scale = (int) (long) scaleArg;
-        ScalarType sparkType = scale < 0
-                ? TypeFactory.createDecimalV3NarrowestType(
-                        Math.min(Math.max(integralDigits, -scale + 1), SPARK_MAX_DECIMAL_PRECISION), 0)
-                : TypeFactory.createDecimalV3NarrowestType(
-                        Math.min(integralDigits + Math.min(decimal.getScalarScale(), scale),
-                                SPARK_MAX_DECIMAL_PRECISION), Math.min(decimal.getScalarScale(), scale));
+        ScalarType sparkType = sparkRoundType((ScalarType) argType, scaleArg);
         if (sparkType.equals(call.getType())) {
             return null;
         }
@@ -2535,8 +2720,11 @@ public final class SparkFunctionRewriter {
     // (Spark's Ceil of a LONG is the argument itself), so neither the StarRocks function nor the DOUBLE
     // variant may run: both would take the DOUBLE path and round a value above 2^53. The rewrite keeps the
     // call node, so the value is carried by an identity coalesce of the BIGINT cast. The two argument form is
-    // rejected at parse time.
+    // Spark's RoundCeil/RoundFloor (batch 9, R2), see rewriteCeilFloorScale.
     private static boolean rewriteCeilFloor(FunctionCallExpr node, List<Expr> args, String target, Context ctx) {
+        if (args.size() == 2) {
+            return rewriteCeilFloorScale(node, args, "spark_ceil".equals(target) ? ROUND_CEILING : ROUND_FLOOR, ctx);
+        }
         if (args.size() != 1) {
             return false;
         }
@@ -2559,6 +2747,56 @@ public final class SparkFunctionRewriter {
             return replace(node, FunctionSet.COALESCE, args);
         }
         return false;
+    }
+
+    /**
+     * Spark's {@code ceil/floor/ceiling(x, scale)} (RoundCeil/RoundFloor since Spark 3.3, the same in 3.5.2 and
+     * 4.2.0, b9/spark-expected.md e5-e8): x is first converted to a DECIMAL with Spark's implicit cast (TINYINT
+     * DECIMAL(3,0), SMALLINT (5,0), INT (10,0), BIGINT (20,0), FLOAT (14,7), DOUBLE (30,15); the DOUBLE and FLOAT
+     * conversion is the Spark cast spark_cast_decimal, NULL for NaN/Infinity, and for a value out of the range NULL in
+     * LEGACY and [NUMERIC_VALUE_OUT_OF_RANGE] in ANSI), then rounded exactly by spark_decimal_round with the mode
+     * CEILING or FLOOR and the RoundBase result type ({@link #sparkRoundType}), which is a DECIMAL even for an
+     * integer and a scale of 0. The scale has to be a foldable non NULL INT, otherwise [NON_FOLDABLE_ARGUMENT].
+     */
+    private static boolean rewriteCeilFloorScale(FunctionCallExpr node, List<Expr> args, int mode, Context ctx) {
+        Long scale = intScale(args.get(1));
+        if (scale == null) {
+            throw nonFoldableScale(node);
+        }
+        Expr value = args.get(0);
+        Type type = value.getType();
+        Expr decimal;
+        if (type.isDecimalV3() && !type.isDecimal256()) {
+            decimal = value;
+        } else if (type.isNull()) {
+            // batch 9 (Q4, T4): ceil(null, 1) is a NULL decimal(22,1), the NULL taking part as DECIMAL(38,18)
+            decimal = typedNull(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, 38, 18), ctx);
+        } else if (type.isStringType()) {
+            // batch 9 (Q4, T4): ceil('1.5', 1) is 1.5 decimal(22,1): a string is cast to DECIMAL(38,18) (Spark's
+            // implicit cast of a string for a DECIMAL parameter, NULL in LEGACY and an error in ANSI when invalid)
+            decimal = SparkTypeCoercion.castTo(value,
+                    TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, 38, 18), ctx.semantics().ansi());
+            if (decimal != value) {
+                ctx.analyze(decimal);
+            }
+        } else if (isIntegral(type)) {
+            Type integral = sparkIntegralType(value);
+            int digits = integral.isTinyint() ? 3 : integral.isSmallint() ? 5 : integral.isInt() ? 10 : 20;
+            // the integer always fits: the cast is exact, and DECIMAL128 is the width spark_decimal_round reads
+            decimal = castTo(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, digits, 0), value, ctx);
+        } else if (type.isFloatingPointType()) {
+            ScalarType target = type.isFloat() ? TypeFactory.createDecimalV3NarrowestType(14, 7)
+                    : TypeFactory.createDecimalV3NarrowestType(30, 15);
+            decimal = decimalCastFunction(value, target, ctx);
+            if (decimal == null) {
+                throw new SemanticException("%s(expr, scale) does not accept a %s argument in the Spark dialect",
+                        node.getFunctionName().toLowerCase(Locale.ROOT), type.toSql());
+            }
+        } else {
+            throw new SemanticException("%s(expr, scale) does not accept a %s argument in the Spark dialect",
+                    node.getFunctionName().toLowerCase(Locale.ROOT), type.toSql());
+        }
+        return replaceDecimalRound(node, decimal, scale, mode, ctx);
     }
 
     // A single decimal argument of a type Spark has: Spark's DECIMAL stops at a precision of 38, so a

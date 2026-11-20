@@ -318,6 +318,26 @@ vectorized_functions = [
      'SparkMathFunctions::spark_round<TYPE_INT>'],
     [400149, 'spark_round', True, False, 'BIGINT', ['BIGINT', 'INT', 'TINYINT'],
      'SparkMathFunctions::spark_round<TYPE_BIGINT>'],
+    # Batch 9 (R1): the rounding kernels with a constant TINYINT rounding mode (0 HALF_UP, 1 HALF_EVEN, 2 CEILING,
+    # 3 FLOOR; be/src/exprs/spark_rounding.h). spark_round(value, scale, mode, eval_mode) is bround of an integer (the
+    # same function as the three argument form, which is HALF_UP); spark_decimal_round(value, scale, mode, error_style)
+    # returns the RoundBase DECIMAL(p, s) the FE pins (round/bround/ceil/floor of a DECIMAL) and raises the error of
+    # the Spark version (error_style 0: 3.5, 1: 4.2) when a 38 digit result does not fit; spark_double_round(value,
+    # scale, mode, digit_mode) rounds the Java decimal form of a DOUBLE/FLOAT and keeps its type.
+    [400157, 'spark_decimal_round', True, False, 'DECIMAL128', ['DECIMAL128', 'INT', 'TINYINT', 'TINYINT'],
+     'SparkMathFunctions::spark_decimal_round'],
+    [400158, 'spark_double_round', True, False, 'DOUBLE', ['DOUBLE', 'INT', 'TINYINT', 'TINYINT'],
+     'SparkMathFunctions::spark_double_round<TYPE_DOUBLE>'],
+    [400159, 'spark_double_round', True, False, 'FLOAT', ['FLOAT', 'INT', 'TINYINT', 'TINYINT'],
+     'SparkMathFunctions::spark_double_round<TYPE_FLOAT>'],
+    [400160, 'spark_round', True, False, 'TINYINT', ['TINYINT', 'INT', 'TINYINT', 'TINYINT'],
+     'SparkMathFunctions::spark_round<TYPE_TINYINT>'],
+    [400161, 'spark_round', True, False, 'SMALLINT', ['SMALLINT', 'INT', 'TINYINT', 'TINYINT'],
+     'SparkMathFunctions::spark_round<TYPE_SMALLINT>'],
+    [400162, 'spark_round', True, False, 'INT', ['INT', 'INT', 'TINYINT', 'TINYINT'],
+     'SparkMathFunctions::spark_round<TYPE_INT>'],
+    [400163, 'spark_round', True, False, 'BIGINT', ['BIGINT', 'INT', 'TINYINT', 'TINYINT'],
+     'SparkMathFunctions::spark_round<TYPE_BIGINT>'],
     # Explicit numeric CAST to DECIMAL, spark_cast_decimal<SourceType>(value, INT p, INT s, TINYINT eval_mode)
     # -> DECIMAL128(p, s). The FE sets the return type to the cast target and routes the DECIMAL128, BIGINT and
     # DOUBLE sources here (a narrower integral source is cast to BIGINT first; p > 38 and the string/date/...

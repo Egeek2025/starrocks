@@ -587,7 +587,9 @@ public final class SparkOutputNaming {
         if (rawName == null) {
             return null;
         }
-        String name = UPPER_CASE_FUNCTIONS.contains(rawName)
+        // the two argument ceil/floor is Spark's RoundCeil/RoundFloor, named in lower case (batch 9, b9/raw-t/hdr.txt)
+        boolean roundCeilFloor = (rawName.equals("ceil") || rawName.equals("floor")) && ctx.argument.size() == 2;
+        String name = UPPER_CASE_FUNCTIONS.contains(rawName) && !roundCeilFloor
                 ? rawName.toUpperCase(Locale.ROOT) : rawName;
         if (rawName.equals("rlike")) {
             name = "RLIKE";
@@ -620,7 +622,7 @@ public final class SparkOutputNaming {
             }
             args.add(rendered);
         }
-        if (rawName.equals("round") && args.size() == 1) {
+        if ((rawName.equals("round") || rawName.equals("bround")) && args.size() == 1) {
             // Spark shows the default scale
             args.add("0");
         }

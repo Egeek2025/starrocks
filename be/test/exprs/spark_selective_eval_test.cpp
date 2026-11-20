@@ -2047,6 +2047,20 @@ TEST(SparkSelectiveEvalTest, mayRaiseErrorFollowsTheLiteralEvalMode) {
     }
 }
 
+// spark_decimal_round (round/bround/ceil/floor of a DECIMAL, batch 9 Q3) raises when the rounded value does not fit
+// 38 digits, in LEGACY and ANSI alike; only a result type of precision 38 can overflow, so a narrower result keeps the
+// eager evaluation (SparkRaisingFunctions.decimalRoundCannotRaise on the FE side).
+// Red: drop the precision rule in spark_hooks::compute_may_raise_error (the DECIMAL(7, 1) call reports true).
+TEST(SparkSelectiveEvalTest, mayRaiseErrorOfDecimalRoundFollowsTheResultPrecision) {
+    for (int precision : {7, 37, 38}) {
+        TExprNode node = make_function_node(TYPE_DECIMAL128, "spark_decimal_round");
+        node.type.types[0].scalar_type.__set_precision(precision);
+        node.type.types[0].scalar_type.__set_scale(1);
+        MockPlainFunctionExpr call(node);
+        EXPECT_EQ(precision == 38, call.may_raise_error()) << precision;
+    }
+}
+
 // spark_split_part raises INVALID_INDEX_OF_ZERO for a part number of 0 in every mode (audit-plan-fixes-c.md C5), so
 // it is an always raising function, except when its part number is a constant: the frontend rejects a constant 0,
 // so a constant part number (NULL or not 0) cannot raise and keeps the storage pushdown and the eager evaluation.

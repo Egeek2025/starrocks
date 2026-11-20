@@ -21,6 +21,7 @@
 #include "exprs/literal.h"
 #include "exprs/spark_errors.h"
 #include "gutil/casts.h"
+#include "util/decimal_types.h"
 
 namespace starrocks::spark_hooks {
 
@@ -57,6 +58,11 @@ bool compute_may_raise_error(const Expr& expr) {
         return false;
     }
     if (spark_function_always_raises(name)) {
+        if (name == "spark_decimal_round") {
+            // the RoundBase result type has room for the rounded value unless it is bounded at 38 digits (batch 9),
+            // the same rule as SparkRaisingFunctions.decimalRoundCannotRaise
+            return expr.type().precision >= decimal_precision_limit<int128_t>;
+        }
         // spark_split_part raises only for a part number of 0, so a constant part number (NULL, or non zero: the FE
         // rejects a constant 0) cannot raise. The same rule as SparkRaisingFunctions.splitPartCannotRaise.
         return !(name == "spark_split_part" && spark_split_part_index_is_safe_constant(expr));

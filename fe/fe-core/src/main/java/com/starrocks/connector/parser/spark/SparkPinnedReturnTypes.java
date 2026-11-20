@@ -17,6 +17,7 @@ package com.starrocks.connector.parser.spark;
 import com.google.common.collect.ImmutableSet;
 import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionSet;
+import com.starrocks.connector.parser.spark.function.SparkFunctionNames;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
@@ -41,7 +42,11 @@ import java.util.Set;
  * {@code setSparkPinnedReturnType}): {@code spark_cast_integral} (SparkFunctionRewriter#replaceSparkCastIntegral),
  * {@code spark_cast_decimal} (SparkFunctionRewriter#decimalCastFunction), {@code spark_string_to_decimal}
  * (SparkTypeCoercion#stringCast) and {@code spark_decimal_add/subtract/multiply/divide}
- * (SparkFunctionRewriter#sparkDecimalFunction).
+ * (SparkFunctionRewriter#sparkDecimalFunction), {@code spark_decimal_round}
+ * (SparkFunctionRewriter#replaceDecimalRound, batch 9: bround and ceil/floor with a scale), and
+ * {@code spark_double_round} (SparkFunctionRewriter#replaceDoubleRound, batch 9: its DOUBLE and FLOAT overloads differ
+ * in the first argument only, and the stored scale literal reads back as a TINYINT, which no overload has, so
+ * without the pin a FLOAT call resolved to the DOUBLE overload listed first).
  *
  * <ul>
  *   <li>{@link #print}: a pinned call is written as {@code CAST(CAST(f(args) AS T) AS T)}, T the pinned type. The
@@ -63,7 +68,8 @@ public final class SparkPinnedReturnTypes {
     public static final Set<String> PINNING_FUNCTIONS = ImmutableSet.of(
             FunctionSet.SPARK_CAST_INTEGRAL, FunctionSet.SPARK_CAST_DECIMAL, FunctionSet.SPARK_STRING_TO_DECIMAL,
             FunctionSet.SPARK_DECIMAL_ADD, FunctionSet.SPARK_DECIMAL_SUBTRACT, FunctionSet.SPARK_DECIMAL_MULTIPLY,
-            FunctionSet.SPARK_DECIMAL_DIVIDE);
+            FunctionSet.SPARK_DECIMAL_DIVIDE, SparkFunctionNames.SPARK_DECIMAL_ROUND,
+            SparkFunctionNames.SPARK_DOUBLE_ROUND);
 
     private SparkPinnedReturnTypes() {
     }

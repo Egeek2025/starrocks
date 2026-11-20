@@ -62,6 +62,13 @@ public class SparkPinnedReturnTypeViewTest extends SparkTestBase {
             {"xs", "x - x"},
             {"xm", "x * x"},
             {"xq", "x / w"},
+            // batch 9 (R2): spark_decimal_round pins the RoundBase type of bround and ceil/floor with a scale; the
+            // DOUBLE argument of ceil goes through spark_cast_decimal to DECIMAL(30, 15) first
+            {"br", "bround(v, 1)"},
+            {"cl", "ceil(d, 2)"},
+            {"fl", "floor(i, -1)"},
+            // batch 9: spark_double_round pins the FLOAT result (its DOUBLE overload is listed first)
+            {"bf", "bround(f, 1)"},
     };
 
     @BeforeAll
@@ -75,7 +82,8 @@ public class SparkPinnedReturnTypeViewTest extends SparkTestBase {
                 + "  `b` bigint NULL,\n"
                 + "  `d` double NULL,\n"
                 + "  `s` varchar(20) NULL,\n"
-                + "  `x` decimal(38, 10) NULL\n"
+                + "  `x` decimal(38, 10) NULL,\n"
+                + "  `f` float NULL\n"
                 + ") ENGINE=OLAP\n"
                 + "DUPLICATE KEY(`k`)\n"
                 + "DISTRIBUTED BY HASH(`k`) BUCKETS 1\n"

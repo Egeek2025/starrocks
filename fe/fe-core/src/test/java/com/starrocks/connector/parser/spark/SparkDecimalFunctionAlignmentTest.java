@@ -20,6 +20,7 @@ import com.starrocks.sql.ast.StatementBase;
 import com.starrocks.sql.ast.expression.AnalyticExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
+import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.type.FloatType;
 import com.starrocks.type.IntegerType;
 import com.starrocks.type.ScalarType;
@@ -250,10 +251,21 @@ public class SparkDecimalFunctionAlignmentTest extends SparkTestBase {
     }
 
     @Test
-    public void testTwoArgumentCeilFloorStillRejected() {
-        analyzeFail("select ceil(cast(v1 as decimal(10, 2)), 1) from t0", "not supported");
-        analyzeFail("select ceiling(cast(v1 as decimal(10, 2)), 1) from t0", "not supported");
-        analyzeFail("select floor(cast(v1 as decimal(10, 2)), 1) from t0", "not supported");
+    public void testTwoArgumentCeilFloorRunsTheSparkRounding() {
+        // batch 9 (R2): Spark's RoundCeil/RoundFloor, spark_decimal_round with the CEILING (2) or FLOOR (3) mode and
+        // the RoundBase type: DECIMAL(10, 2) with a scale of 1 is DECIMAL(10, 1). They were rejected before.
+        String[][] cases = {
+                {"select ceil(cast(v1 as decimal(10, 2)), 1) from t0", "2"},
+                {"select ceiling(cast(v1 as decimal(10, 2)), 1) from t0", "2"},
+                {"select floor(cast(v1 as decimal(10, 2)), 1) from t0", "3"},
+        };
+        for (String[] c : cases) {
+            FunctionCallExpr round = call(c[0]);
+            Assertions.assertEquals("spark_decimal_round", round.getFunctionName(), c[0]);
+            assertDecimalType(round.getType(), 10, 1);
+            Assertions.assertTrue(round.getChild(2) instanceof IntLiteral, c[0]);
+            Assertions.assertEquals(Long.parseLong(c[1]), ((IntLiteral) round.getChild(2)).getLongValue(), c[0]);
+        }
     }
 
     @Test

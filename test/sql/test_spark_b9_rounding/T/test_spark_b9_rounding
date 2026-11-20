@@ -1,0 +1,119 @@
+-- name: test_spark_b9_rounding
+-- Phase 2 batch 9, 9b (batch9-l2-l5.md section 2, audit-b9.md): bround, ceil/floor/ceiling with a scale, and
+-- round of a DOUBLE/FLOAT on the decimal form. Every expected value is b9/raw (Spark 3.5.2 with ANSI off for the
+-- LEGACY round, Spark 4.2.0 with ANSI on for the ANSI round; the four outputs agree except the overflow errors).
+-- The queries are b9/raw/g1-g18.sql; a DOUBLE/FLOAT result is selected as cast(... as string), the Spark text of
+-- the value (Double.toString), which is what the Spark output shows. The view columns are the same expressions.
+-- The supplementary cases are b9/raw-t/t1-t21.sql (spark-expected.md section 4): a result outside 38 digits
+-- raises in LEGACY and ANSI, DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION in 3.5.2 and NUMERIC_VALUE_OUT_OF_RANGE in
+-- 4.2.0; a NULL round/bround scale is a NULL; a column scale of bround is DATATYPE_MISMATCH.NON_FOLDABLE_INPUT.
+set sql_dialect = 'starrocks';
+CREATE TABLE t9 (k INT, v DECIMAL(7, 2), i INT, b TINYINT, l BIGINT, d DOUBLE, f FLOAT) ENGINE=OLAP DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 3 PROPERTIES("replication_num"="1");
+INSERT INTO t9 VALUES (1, 1.25, 25, 25, 35, 0.285, 0.285), (2, -2.75, -35, -15, -25, 2.675, 1.15), (3, 0.05, 0, 0, 123456789, -0.125, -2.5), (4, NULL, NULL, NULL, NULL, NULL, NULL);
+set sql_dialect = 'spark';
+-- LEGACY (Spark 3.5): b9/raw/x-35-false.txt
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+select k, bround(v,1), bround(v,0), bround(v,-1), bround(v), typeof(bround(v,1)), typeof(bround(v,-1)), typeof(bround(v)) from t9 order by k;
+select k, bround(i,-1), bround(b,-1), bround(l,-1), bround(i), typeof(bround(i,-1)), typeof(bround(b,-1)), typeof(bround(l,-1)) from t9 order by k;
+select k, cast(bround(d,2) as string), cast(bround(f,1) as string), cast(bround(d) as string), cast(bround(d,-1) as string), typeof(bround(d,2)), typeof(bround(f,1)) from t9 order by k;
+select k, cast(round(d,2) as string), cast(round(f,1) as string), cast(round(d,0) as string), cast(round(d,-1) as string), cast(round(d) as string), typeof(round(d,2)), typeof(round(f,1)) from t9 order by k;
+select k, ceil(v,1), floor(v,1), ceil(v,-1), floor(v,-1), ceil(v,3), typeof(ceil(v,1)), typeof(floor(v,-1)), typeof(ceil(v,3)) from t9 order by k;
+select k, ceil(i,-1), floor(b,-1), ceil(l,1), floor(l,-2), ceil(i,0), typeof(ceil(i,-1)), typeof(floor(b,-1)), typeof(ceil(l,1)), typeof(ceil(i,0)) from t9 order by k;
+select k, ceil(d,2), floor(d,-1), ceil(f,1), floor(f,0), typeof(ceil(d,2)), typeof(floor(d,-1)), typeof(ceil(f,1)) from t9 order by k;
+select ceiling(cast(1.234 as decimal(7,3)), 2), typeof(ceiling(cast(1.234 as decimal(7,3)), 2));
+select bround(cast(2147483647 as int), -1);
+select round(cast(125 as tinyint), -1);
+select bround(cast(125 as tinyint), -1), bround(cast(127 as tinyint), -2);
+select bround(cast(127 as tinyint), -1);
+select ceil(cast(1e300 as double), 2);
+select ceil(cast('NaN' as double), 1), floor(cast('Infinity' as double), 1);
+select cast(bround(cast('NaN' as double), 1) as string), cast(round(cast('Infinity' as double), 2) as string), cast(bround(cast('-Infinity' as float), 1) as string);
+select k, ceil(v, k) from t9;
+select ceil(cast(9.5 as decimal(38,1)), 0), typeof(ceil(cast(9.5 as decimal(38,1)), 0)), floor(cast(-99999999999999999999999999999999999.5 as decimal(36,1)), -2), typeof(floor(cast(-99999999999999999999999999999999999.5 as decimal(36,1)), -2));
+select bround(cast(1.25 as decimal(38,2)), 1), typeof(bround(cast(1.25 as decimal(38,2)), 1)), round(cast(9.95 as decimal(38,2)), 1), typeof(round(cast(9.95 as decimal(38,2)), 1));
+select ceil(1.5, null);
+-- spark-expected.md section 4 (raw-t, T1 and T3-T7)
+select typeof(floor(f, 0)), typeof(bround(v, 0)), typeof(bround(i)), typeof(bround(b)), typeof(bround(l,-1)) from t9 limit 1;
+select ceil(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1);
+select typeof(ceil(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1));
+select round(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1), typeof(round(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1));
+select bround(cast(99999999999999999999999999999999999995 as decimal(38,0)), -1);
+select floor(cast(-9.99 as decimal(38,2)), 0), typeof(floor(cast(-9.99 as decimal(38,2)), 0));
+select bround(v, k) from t9;
+select bround(1.25, null);
+select cast(round(2.5d, null) as string), typeof(round(2.5d, null));
+select ceil('1.5', 1), typeof(ceil('1.5', 1));
+select ceil(null, 1), typeof(ceil(null, 1));
+select floor(cast(15 as smallint), -1), typeof(floor(cast(15 as smallint), -1));
+select ceil(1.5, 2147483647), typeof(ceil(1.5, 2147483647));
+select cast(round(2.5d, -400) as string), cast(bround(1.0E23d, -22) as string), cast(round(1.0E23d, -22) as string);
+select cast(round(2.0E-3d, 3) as string), cast(round(1.0E23d, -22) as string), cast(2.0E-3d as string), cast(1.0E23d as string), cast(round(5.0E-324d, 330) as string), cast(4.35d as string), cast(round(4.35d,1) as string), cast(round(1.005d, 2) as string), cast(round(9.995d, 2) as string), cast(round(8.41d, 1) as string);
+select cast(2.0E-3d as string), cast(1.0E23d as string), cast(2.0E-3d * 1 as string), cast(round(1.0E-5d * 3, 5) as string), cast(1.0E-5d * 3 as string), cast(round(0.1d + 0.2d, 16) as string), cast(0.1d+0.2d as string), cast(round(100.0d/3, 14) as string);
+select ceil(v, 1), floor(v, -1), bround(v, 1), bround(v) from (select cast(1.25 as decimal(7,2)) v) t9b;
+create view v9 as select k, bround(v, 1) e1, bround(i, -1) e2, bround(d, 2) e3, round(d, 2) e4, floor(v, -1) e5, ceil(d, 2) e7 from t9;
+-- ANSI (Spark 4.2): b9/raw/x-42-true.txt
+set spark_version = '4.2';
+set spark_ansi_enabled = true;
+select k, bround(v,1), bround(v,0), bround(v,-1), bround(v), typeof(bround(v,1)), typeof(bround(v,-1)), typeof(bround(v)) from t9 order by k;
+select k, bround(i,-1), bround(b,-1), bround(l,-1), bround(i), typeof(bround(i,-1)), typeof(bround(b,-1)), typeof(bround(l,-1)) from t9 order by k;
+select k, cast(bround(d,2) as string), cast(bround(f,1) as string), cast(bround(d) as string), cast(bround(d,-1) as string), typeof(bround(d,2)), typeof(bround(f,1)) from t9 order by k;
+select k, cast(round(d,2) as string), cast(round(f,1) as string), cast(round(d,0) as string), cast(round(d,-1) as string), cast(round(d) as string), typeof(round(d,2)), typeof(round(f,1)) from t9 order by k;
+select k, ceil(v,1), floor(v,1), ceil(v,-1), floor(v,-1), ceil(v,3), typeof(ceil(v,1)), typeof(floor(v,-1)), typeof(ceil(v,3)) from t9 order by k;
+select k, ceil(i,-1), floor(b,-1), ceil(l,1), floor(l,-2), ceil(i,0), typeof(ceil(i,-1)), typeof(floor(b,-1)), typeof(ceil(l,1)), typeof(ceil(i,0)) from t9 order by k;
+select k, ceil(d,2), floor(d,-1), ceil(f,1), floor(f,0), typeof(ceil(d,2)), typeof(floor(d,-1)), typeof(ceil(f,1)) from t9 order by k;
+select ceiling(cast(1.234 as decimal(7,3)), 2), typeof(ceiling(cast(1.234 as decimal(7,3)), 2));
+select bround(cast(2147483647 as int), -1);
+select round(cast(125 as tinyint), -1);
+select bround(cast(125 as tinyint), -1), bround(cast(127 as tinyint), -2);
+select bround(cast(127 as tinyint), -1);
+select ceil(cast(1e300 as double), 2);
+select ceil(cast('NaN' as double), 1), floor(cast('Infinity' as double), 1);
+select cast(bround(cast('NaN' as double), 1) as string), cast(round(cast('Infinity' as double), 2) as string), cast(bround(cast('-Infinity' as float), 1) as string);
+select k, ceil(v, k) from t9;
+select ceil(cast(9.5 as decimal(38,1)), 0), typeof(ceil(cast(9.5 as decimal(38,1)), 0)), floor(cast(-99999999999999999999999999999999999.5 as decimal(36,1)), -2), typeof(floor(cast(-99999999999999999999999999999999999.5 as decimal(36,1)), -2));
+select bround(cast(1.25 as decimal(38,2)), 1), typeof(bround(cast(1.25 as decimal(38,2)), 1)), round(cast(9.95 as decimal(38,2)), 1), typeof(round(cast(9.95 as decimal(38,2)), 1));
+select ceil(1.5, null);
+-- spark-expected.md section 4 (raw-t, T1 and T3-T7)
+select typeof(floor(f, 0)), typeof(bround(v, 0)), typeof(bround(i)), typeof(bround(b)), typeof(bround(l,-1)) from t9 limit 1;
+select ceil(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1);
+select typeof(ceil(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1));
+select round(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1), typeof(round(cast(99999999999999999999999999999999999999 as decimal(38,0)), -1));
+select bround(cast(99999999999999999999999999999999999995 as decimal(38,0)), -1);
+select floor(cast(-9.99 as decimal(38,2)), 0), typeof(floor(cast(-9.99 as decimal(38,2)), 0));
+select bround(v, k) from t9;
+select bround(1.25, null);
+select cast(round(2.5d, null) as string), typeof(round(2.5d, null));
+select ceil('1.5', 1), typeof(ceil('1.5', 1));
+select ceil(null, 1), typeof(ceil(null, 1));
+select floor(cast(15 as smallint), -1), typeof(floor(cast(15 as smallint), -1));
+select ceil(1.5, 2147483647), typeof(ceil(1.5, 2147483647));
+select cast(round(2.5d, -400) as string), cast(bround(1.0E23d, -22) as string), cast(round(1.0E23d, -22) as string);
+select cast(round(2.0E-3d, 3) as string), cast(round(1.0E23d, -22) as string), cast(2.0E-3d as string), cast(1.0E23d as string), cast(round(5.0E-324d, 330) as string), cast(4.35d as string), cast(round(4.35d,1) as string), cast(round(1.005d, 2) as string), cast(round(9.995d, 2) as string), cast(round(8.41d, 1) as string);
+select cast(2.0E-3d as string), cast(1.0E23d as string), cast(2.0E-3d * 1 as string), cast(round(1.0E-5d * 3, 5) as string), cast(1.0E-5d * 3 as string), cast(round(0.1d + 0.2d, 16) as string), cast(0.1d+0.2d as string), cast(round(100.0d/3, 14) as string);
+select ceil(v, 1), floor(v, -1), bround(v, 1), bround(v) from (select cast(1.25 as decimal(7,2)) v) t9b;
+create view v9a as select k, bround(v, 1) e1, bround(i, -1) e2, bround(d, 2) e3, round(d, 2) e4, floor(v, -1) e5, ceil(d, 2) e7 from t9;
+-- the view v9 read with ANSI off
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+select typeof(e1), typeof(e2), typeof(e3), typeof(e4), typeof(e5), typeof(e7) from v9 limit 1;
+select k, e1, e2, cast(e3 as string), cast(e4 as string), e5, e7 from v9 order by k;
+-- the view v9 read with ANSI on
+set spark_version = '4.2';
+set spark_ansi_enabled = true;
+select typeof(e1), typeof(e2), typeof(e3), typeof(e4), typeof(e5), typeof(e7) from v9 limit 1;
+select k, e1, e2, cast(e3 as string), cast(e4 as string), e5, e7 from v9 order by k;
+-- the view v9a read with ANSI off
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+select typeof(e1), typeof(e2), typeof(e3), typeof(e4), typeof(e5), typeof(e7) from v9a limit 1;
+select k, e1, e2, cast(e3 as string), cast(e4 as string), e5, e7 from v9a order by k;
+-- the view v9a read with ANSI on
+set spark_version = '4.2';
+set spark_ansi_enabled = true;
+select typeof(e1), typeof(e2), typeof(e3), typeof(e4), typeof(e5), typeof(e7) from v9a limit 1;
+select k, e1, e2, cast(e3 as string), cast(e4 as string), e5, e7 from v9a order by k;
+set sql_dialect = 'starrocks';
+drop view v9a;
+drop view v9;
+drop table t9;

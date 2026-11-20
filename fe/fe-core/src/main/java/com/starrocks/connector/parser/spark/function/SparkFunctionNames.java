@@ -24,6 +24,13 @@ public final class SparkFunctionNames {
     private SparkFunctionNames() {
     }
 
+    // The rounding kernels of batch 9 (R1, batch9-l2-l5.md section 2): spark_decimal_round(DECIMAL128 value, INT scale,
+    // TINYINT mode) returns the RoundBase type the rewrite pins on the call; spark_double_round(DOUBLE|FLOAT value,
+    // INT scale, TINYINT mode, TINYINT digit_mode) rounds the Java decimal form and keeps the argument type. Neither
+    // raises (an out of range DECIMAL is NULL), so neither is a SparkRaisingFunctions entry.
+    public static final String SPARK_DECIMAL_ROUND = "spark_decimal_round";
+    public static final String SPARK_DOUBLE_ROUND = "spark_double_round";
+
     // Spark's DECIMAL + - * / checks: a NULL operand may still be a division by zero
     // (spark_decimal_div_check raises DIVIDE_BY_ZERO in ANSI mode even when the native division
     // folded the result to NULL), so the optimizer must not fold the call to NULL with the

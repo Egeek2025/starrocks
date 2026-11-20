@@ -37,6 +37,7 @@
 #include "exprs/spark_decimal_cast.h"
 #include "exprs/spark_dialect_kernels.h"
 #include "exprs/spark_errors.h"
+#include "exprs/spark_rounding.h"
 #include "gutil/casts.h"
 
 namespace starrocks {
@@ -52,25 +53,14 @@ namespace {
 // truncated quotient, which also misses values in (0, 1) and (-1, 0). E.g. ceil(0.3) would
 // round to 0 instead of 1. Mirror the null/constant/overflow handling of
 // MathFunctions::decimal_round with direct integer arithmetic instead.
+//
+// Batch 9 (R1): the rounding rule is the shared spark_rounding_step of exprs/spark_rounding.h, which also serves
+// spark_decimal_round (HALF_UP, HALF_EVEN, CEILING, FLOOR at any target scale), spark_double_round and the four
+// argument spark_round; spark_ceil/spark_floor are its CEILING/FLOOR to scale 0. The quotient of a DECIMAL128 value
+// has at most 38 digits, so the step of one never overflows int128 (the former checked add/sub never reported it).
 template <bool ceiling>
 bool spark_decimal_round_one(int128_t value, int32_t scale, int128_t* result) {
-    if (scale <= 0) {
-        *result = value;
-        return false;
-    }
-    const int128_t divisor = get_scale_factor<int128_t>(scale);
-    const int128_t quotient = value / divisor;
-    const int128_t remainder = value % divisor;
-    if constexpr (ceiling) {
-        if (remainder > 0) {
-            return DecimalV3Arithmetics<int128_t, true>::add(quotient, int128_t(1), result);
-        }
-    } else {
-        if (remainder < 0) {
-            return DecimalV3Arithmetics<int128_t, true>::sub(quotient, int128_t(1), result);
-        }
-    }
-    *result = quotient;
+    *result = spark_round_unscaled(value, scale, ceiling ? SparkRoundingMode::CEILING : SparkRoundingMode::FLOOR);
     return false;
 }
 

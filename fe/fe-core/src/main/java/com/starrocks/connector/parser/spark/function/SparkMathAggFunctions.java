@@ -151,11 +151,8 @@ final class SparkMathAggFunctions {
         // try_mod is a Spark 4.2 function; in 3.5 the name must not resolve through an alias of mod
         register("try_mod", c -> c.size() == 2 && SparkSemantics.current().isV42()
                 ? tryArith(ArithmeticExpr.Operator.MOD, c) : null);
-        // trap 16 is the return type of round(double), handled by the analyzer; the two argument ceil/floor
-        // (scale) has no equivalent
-        register("ceil", c -> c.size() == 2 ? c.unsupported("ceil(expr, scale) is not supported") : null);
-        register("ceiling", c -> c.size() == 2 ? c.unsupported("ceiling(expr, scale) is not supported") : null);
-        register("floor", c -> c.size() == 2 ? c.unsupported("floor(expr, scale) is not supported") : null);
+        // trap 16 is the return type of round(double), handled by the analyzer; so is the two argument
+        // ceil/ceiling/floor (scale), Spark's RoundCeil/RoundFloor (batch 9, SparkFunctionRewriter#rewriteCeilFloor)
 
         // D1: Spark 3.5 (ansi=false) keeps NaN and +/-Infinity as values, while the StarRocks functions turn
         // them into NULL at the function boundary. The spark_* functions are the same implementations without

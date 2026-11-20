@@ -201,6 +201,9 @@ public class SparkOutputColumnNameTest extends SparkTestBase {
         assertColumnNames("SELECT ceiling(tf) FROM tall", "ceiling(tf)");
         assertColumnNames("SELECT ceil(tc) FROM tall", "CEIL(tc)");
         assertColumnNames("SELECT floor(tc) FROM tall", "FLOOR(tc)");
+        // batch 9 (b9/raw-t/hdr.txt): the two argument form is RoundCeil/RoundFloor, named in lower case
+        assertColumnNames("SELECT ceil(tc, 1) FROM tall", "ceil(tc, 1)");
+        assertColumnNames("SELECT floor(tc, -1) FROM tall", "floor(tc, -1)");
         assertColumnNames("SELECT pow(tf, 2) FROM tall", "pow(tf, 2)");
         assertColumnNames("SELECT power(tf, 2) FROM tall", "POWER(tf, 2)");
         assertColumnNames("SELECT sqrt(tf) FROM tall", "SQRT(tf)");

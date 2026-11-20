@@ -25,6 +25,8 @@ import com.starrocks.sql.optimizer.operator.scalar.CallOperator;
 import com.starrocks.sql.optimizer.operator.scalar.CollectionElementOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ConstantOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ScalarOperator;
+import com.starrocks.type.ScalarType;
+import com.starrocks.type.Type;
 
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -47,6 +49,7 @@ import java.util.Set;
  */
 public final class SparkRaisingFunctions {
     private static final String SPLIT_PART = "spark_split_part";
+    private static final String DECIMAL_ROUND = "spark_decimal_round";
 
     /**
      * Functions whose last argument is the constant {@code eval_mode}; they raise only when the mode is ANSI. The
@@ -100,10 +103,17 @@ public final class SparkRaisingFunctions {
      * treat as a row error, so listing it would change the default dialect without giving Spark's lazy semantics,
      * and {@code raise_error} is not a backend function.
      *
+     * <p>{@code spark_decimal_round} (round/bround/ceil/floor of a DECIMAL, batch 9) raises when the rounded value
+     * no longer fits 38 digits, in LEGACY and ANSI alike (Spark 3.5.2 DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION,
+     * 4.2.0 NUMERIC_VALUE_OUT_OF_RANGE). Only a result of precision 38 can overflow, so a call whose type is a
+     * DECIMAL of precision below 38 is not counted ({@link #decimalRoundCannotRaise}); the backend makes the same
+     * decision in {@code spark_hooks::compute_may_raise_error}.
+     *
      * <p>The backend keeps the same two groups: {@code kSparkAlwaysRaisingFunctions} and
      * {@code kSparkEvalModeRaisingFunctions}. The parity test compares both groups separately.
      */
     public static final Set<String> ALWAYS_RAISING_FUNCTIONS = Set.of(
+            DECIMAL_ROUND,
             "spark_string_to_int_ansi",
             "spark_string_to_bigint_ansi",
             "spark_string_to_tinyint_ansi",
@@ -195,7 +205,8 @@ public final class SparkRaisingFunctions {
             // a string conversion of a valid constant cannot raise: the optimizer folds it into a literal
             // (SparkConstantFolding), or the backend computes a value for it
             boolean harmless = name != null && (SparkConstantFolding.neverRaises(call)
-                    || (SPLIT_PART.equals(name) && splitPartCannotRaise(call)));
+                    || (SPLIT_PART.equals(name) && splitPartCannotRaise(call))
+                    || (DECIMAL_ROUND.equals(name) && decimalRoundCannotRaise(call.getType())));
             if (name != null && !harmless && ALWAYS_RAISING_FUNCTIONS.contains(name)) {
                 return true;
             }
@@ -237,17 +248,7 @@ public final class SparkRaisingFunctions {
         if (operator == null) {
             return false;
         }
-        if (operator instanceof CallOperator) {
-            CallOperator call = (CallOperator) operator;
-            String name = call.getFnName() == null ? null : call.getFnName().toLowerCase(Locale.ROOT);
-            boolean harmless = SPLIT_PART.equals(name) && splitPartCannotRaise(call);
-            if (name != null && !harmless && (ALWAYS_RAISING_FUNCTIONS.contains(name)
-                    || (EVAL_MODE_FUNCTIONS.contains(name) && isAnsiEvalMode(call)))) {
-                return true;
-            }
-        }
-        if (operator instanceof CollectionElementOperator
-                && isRaisingArrayAccess(((CollectionElementOperator) operator).getSparkArrayAccess())) {
+        if (raisesByItself(operator)) {
             return true;
         }
         for (ScalarOperator child : operator.getChildren()) {
@@ -256,6 +257,36 @@ public final class SparkRaisingFunctions {
             }
         }
         return false;
+    }
+
+    /**
+     * The node level part of {@link #containsRaisingFunction(ScalarOperator)}: whether the lowered operator itself,
+     * not counting its children, can fail a Spark statement. Split out unchanged for the aggregate push down guard
+     * ({@code function.SparkAggregatePushDownGuard}, batch 9 L5), which exempts the nodes it can prove never raise
+     * and asks this for every other node, as the batch 6 guard of the native DECIMAL sum/avg does on the analyzed
+     * expression ({@link #raisesByItself(Expr)}).
+     */
+    public static boolean raisesByItself(ScalarOperator operator) {
+        if (operator instanceof CallOperator) {
+            CallOperator call = (CallOperator) operator;
+            String name = call.getFnName() == null ? null : call.getFnName().toLowerCase(Locale.ROOT);
+            boolean harmless = (SPLIT_PART.equals(name) && splitPartCannotRaise(call))
+                    || (DECIMAL_ROUND.equals(name) && decimalRoundCannotRaise(call.getType()));
+            if (name != null && !harmless && (ALWAYS_RAISING_FUNCTIONS.contains(name)
+                    || (EVAL_MODE_FUNCTIONS.contains(name) && isAnsiEvalMode(call)))) {
+                return true;
+            }
+        }
+        return operator instanceof CollectionElementOperator
+                && isRaisingArrayAccess(((CollectionElementOperator) operator).getSparkArrayAccess());
+    }
+
+    /**
+     * Whether a spark_decimal_round of this result type cannot overflow: only a result of precision 38 can lose
+     * digits (batch 9, Q3). An unresolved or non DECIMAL type counts as raising.
+     */
+    static boolean decimalRoundCannotRaise(Type type) {
+        return type != null && type.isDecimalV3() && ((ScalarType) type).getScalarPrecision() < 38;
     }
 
     /**
