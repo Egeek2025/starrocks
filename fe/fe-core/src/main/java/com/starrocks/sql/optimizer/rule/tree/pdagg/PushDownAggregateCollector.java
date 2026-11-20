@@ -20,6 +20,7 @@ import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.Pair;
+import com.starrocks.connector.parser.spark.SparkDialectHooks;
 import com.starrocks.qe.SessionVariable;
 import com.starrocks.sql.optimizer.ExpressionContext;
 import com.starrocks.sql.optimizer.OptExpression;
@@ -716,7 +717,8 @@ public class PushDownAggregateCollector extends OptExpressionVisitor<Void, Aggre
 
         // distinct function, not support function can't push down
         if (context.aggregations.values().stream()
-                .anyMatch(v -> v.isDistinct() || !WHITE_FNS.contains(v.getFnName()))) {
+                .anyMatch(v -> v.isDistinct() || !WHITE_FNS.contains(v.getFnName()))
+                || SparkDialectHooks.blocksAggregatePushDown(context)) { // Spark: a raising argument stays above the join
             return false;
         }
 

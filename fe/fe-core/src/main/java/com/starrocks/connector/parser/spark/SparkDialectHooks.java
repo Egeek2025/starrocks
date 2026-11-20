@@ -18,6 +18,7 @@ import com.google.common.collect.Lists;
 import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.AnalysisException;
+import com.starrocks.connector.parser.spark.function.SparkAggregatePushDownGuard;
 import com.starrocks.connector.parser.spark.function.SparkFunctionAlignment;
 import com.starrocks.connector.parser.spark.function.SparkFunctionNames;
 import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
@@ -44,6 +45,7 @@ import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.ast.expression.SubfieldExpr;
 import com.starrocks.sql.optimizer.operator.scalar.CallOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ScalarOperator;
+import com.starrocks.sql.optimizer.rule.tree.pdagg.AggregatePushDownContext;
 import com.starrocks.sql.plan.ExecPlan;
 import com.starrocks.type.ArrayType;
 import com.starrocks.type.IntegerType;
@@ -67,7 +69,8 @@ import java.util.List;
  *   the {@link Bridge}; a native statement never reaches a hook body and never allocates a bridge. The one
  *   exception is {@link #groupRaisingConjuncts}, which reads every plan's conjuncts once because it decides on the
  *   expression, not the session (review R6), and changes nothing in a native plan; {@link #keepInConditionalBranch}
- *   is the same kind of exception for the conditionally referenced common subexpression candidates, and so is
+ *   is the same kind of exception for the conditionally referenced common subexpression candidates,
+ *   {@link #blocksAggregatePushDown} for the aggregate push down candidates (batch 9, L5), and so is
  *   {@link #restorePinnedReturnType} for a CAST of a CAST of a call in a stored definition (batch 7, R3);</li>
  *   <li>the hooks are static (invokestatic) and run at analysis or plan time only, never per row;</li>
  *   <li>the extension points that already exist stay where they are and are not wrapped again:
@@ -586,6 +589,26 @@ public final class SparkDialectHooks {
      */
     public static boolean keepInConditionalBranch(ScalarOperator candidate) {
         return SparkRaisingFunctions.containsRaisingFunction(candidate);
+    }
+
+    // ==================================================== PushDownAggregateCollector.canPushDown (batch 9, L5)
+
+    /**
+     * Whether the aggregate push down below a join of this candidate has to be refused: an aggregate argument or a
+     * grouping key would be evaluated below the join, for the rows the join removes, and it can raise
+     * ({@link SparkAggregatePushDownGuard}). Spark evaluates them after the join only, so with ANSI on
+     * {@code max(cast(s as int))} raised {@code [CAST_INVALID_INPUT]} for a row that the join filters out
+     * (batch9-l2-l5.md section 1). The context holds the calls with the projections down to the push down target
+     * inlined, and for a CASE/IF argument the branches that the rewriter pushes down.
+     *
+     * <p>There is no session gate: the answer is read from the operators (the ANSI eval_mode on a call, the always
+     * raising functions, the raising array accesses), which the StarRocks dialect never produces, so a native plan is
+     * unchanged; the cost is one walk over the arguments and keys of each candidate, at plan time only. The other
+     * caller of the collector's helpers, {@code SemiJoinDeduplicateRule}, only adds a DISTINCT aggregate on the
+     * scan's output columns (no aggregate call, no expression), so it has nothing to evaluate and needs no hook.
+     */
+    public static boolean blocksAggregatePushDown(AggregatePushDownContext context) {
+        return SparkAggregatePushDownGuard.blocks(context.aggregations.values(), context.groupBys.values());
     }
 
     // ======================================================= ExpressionStatisticCalculator.visitCall (audit-plan-impact)

@@ -1,0 +1,29 @@
+-- name: test_spark_b9_agg_pushdown
+-- Phase 2 batch 9, 9a (batch9-l2-l5.md section 1, audit-b9.md): with the aggregate push down forced and the
+-- runtime filters off, an aggregate whose argument can raise stays above the join in ANSI mode, so the 'x' row
+-- that the join removes is never cast. Expected values: Spark 4.2.0 ANSI, research-l2-l5 p1 (1, 5), p2 (1, 6);
+-- p3 (a raising WHERE conjunct) raises in Spark as well.
+set sql_dialect = 'starrocks';
+CREATE TABLE b9f (k INT, s VARCHAR(10)) ENGINE=OLAP DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 3 PROPERTIES("replication_num"="1");
+CREATE TABLE b9d (k INT) ENGINE=OLAP DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 3 PROPERTIES("replication_num"="1");
+INSERT INTO b9f VALUES (1, '5'), (2, 'x');
+INSERT INTO b9d VALUES (1);
+set cbo_push_down_aggregate_mode = 1;
+set runtime_join_filter_push_down_limit = 0;
+set enable_global_runtime_filter = false;
+set sql_dialect = 'spark';
+set spark_version = '4.2';
+set spark_ansi_enabled = true;
+select d.k, max(cast(f.s as int)) from b9f f join b9d d on f.k = d.k group by d.k;
+select d.k, max(f.k + cast(f.s as int)) from b9f f join b9d d on f.k = d.k group by d.k;
+select d.k, max(f.s) from b9f f join b9d d on f.k = d.k where cast(f.s as int) > 0 group by d.k;
+-- spark-expected.md section 4 T2 (raw-t t2-t5): a WHERE on the grouping side, min, and a raising branch of
+-- CASE/IF keep the cast above the join as well
+select d.k, max(cast(f.s as int)) from b9f f join b9d d on f.k = d.k where d.k > 0 group by d.k;
+select d.k, min(cast(f.s as int)) from b9f f join b9d d on f.k = d.k group by d.k;
+select d.k, max(case when f.k > 0 then cast(f.s as int) else f.k end) from b9f f join b9d d on f.k = d.k group by d.k;
+select d.k, max(if(f.k > 0, cast(f.s as int), f.k)) from b9f f join b9d d on f.k = d.k group by d.k;
+set sql_dialect = 'starrocks';
+set cbo_push_down_aggregate_mode = 0;
+drop table b9d;
+drop table b9f;

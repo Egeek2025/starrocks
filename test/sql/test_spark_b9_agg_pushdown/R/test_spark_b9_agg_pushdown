@@ -1,0 +1,74 @@
+-- name: test_spark_b9_agg_pushdown
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+CREATE TABLE b9f (k INT, s VARCHAR(10)) ENGINE=OLAP DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 3 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+CREATE TABLE b9d (k INT) ENGINE=OLAP DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 3 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO b9f VALUES (1, '5'), (2, 'x');
+-- result:
+-- !result
+INSERT INTO b9d VALUES (1);
+-- result:
+-- !result
+set cbo_push_down_aggregate_mode = 1;
+-- result:
+-- !result
+set runtime_join_filter_push_down_limit = 0;
+-- result:
+-- !result
+set enable_global_runtime_filter = false;
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select d.k, max(cast(f.s as int)) from b9f f join b9d d on f.k = d.k group by d.k;
+-- result:
+1	5
+-- !result
+select d.k, max(f.k + cast(f.s as int)) from b9f f join b9d d on f.k = d.k group by d.k;
+-- result:
+1	6
+-- !result
+select d.k, max(f.s) from b9f f join b9d d on f.k = d.k where cast(f.s as int) > 0 group by d.k;
+-- result:
+[REGEX].*CAST_INVALID_INPUT.*
+-- !result
+select d.k, max(cast(f.s as int)) from b9f f join b9d d on f.k = d.k where d.k > 0 group by d.k;
+-- result:
+1	5
+-- !result
+select d.k, min(cast(f.s as int)) from b9f f join b9d d on f.k = d.k group by d.k;
+-- result:
+1	5
+-- !result
+select d.k, max(case when f.k > 0 then cast(f.s as int) else f.k end) from b9f f join b9d d on f.k = d.k group by d.k;
+-- result:
+1	5
+-- !result
+select d.k, max(if(f.k > 0, cast(f.s as int), f.k)) from b9f f join b9d d on f.k = d.k group by d.k;
+-- result:
+1	5
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+set cbo_push_down_aggregate_mode = 0;
+-- result:
+-- !result
+drop table b9d;
+-- result:
+-- !result
+drop table b9f;
+-- result:
+-- !result
