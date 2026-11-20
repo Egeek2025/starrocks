@@ -1138,10 +1138,7 @@ public class StmtExecutor {
                             }
 
                             if (context.getState().isError()) {
-                                RuntimeProfile plannerProfile = new RuntimeProfile("Planner");
-                                Tracers.toRuntimeProfile(plannerProfile);
-                                LOG.warn("Query {} failed. Planner profile : {}",
-                                        context.getQueryId().toString(), plannerProfile);
+                                logPlannerProfileOfFailedQuery(context);
                             }
                         } finally {
                             if (isAsync) {
@@ -1554,6 +1551,23 @@ public class StmtExecutor {
             leaderOpExecutor.execute();
         } finally {
             context.decPendingForwardRequest();
+        }
+    }
+
+    /**
+     * Logs the planner profile of a failed query. The profile is a diagnostic: a failure while it is built, such as the
+     * TimeWatcher race with the query-deploy thread that threw ConcurrentModificationException (batch 9 L9), is
+     * logged and must not replace the error of the query, which the client gets from the query state.
+     */
+    @VisibleForTesting
+    static void logPlannerProfileOfFailedQuery(ConnectContext context) {
+        try {
+            RuntimeProfile plannerProfile = new RuntimeProfile("Planner");
+            Tracers.toRuntimeProfile(plannerProfile);
+            LOG.warn("Query {} failed. Planner profile : {}",
+                    context.getQueryId().toString(), plannerProfile);
+        } catch (Exception e) {
+            LOG.warn("Query {} failed. Building its planner profile failed as well", context.getQueryId(), e);
         }
     }
 

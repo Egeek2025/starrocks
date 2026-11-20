@@ -47,7 +47,10 @@ public class TimeWatcher {
         return t;
     }
 
-    public Optional<Timer> getTimer(String name) {
+    // The readers take the lock of the writers (scope, mergeFrom): the query-deploy thread merges the timers of its
+    // fork while the error branch of StmtExecutor builds the planner profile, and an unlocked read of the table threw
+    // ConcurrentModificationException or ArrayIndexOutOfBoundsException (batch 9 L9).
+    public synchronized Optional<Timer> getTimer(String name) {
         if (!scopedTimers.containsRow(name)) {
             return Optional.empty();
         }
@@ -61,7 +64,7 @@ public class TimeWatcher {
                 .orElse(null));
     }
 
-    public List<Timer> getAllTimerWithOrder() {
+    public synchronized List<Timer> getAllTimerWithOrder() {
         return scopedTimers.values().stream().sorted(Comparator.comparingLong(o -> o.firstTimePointNanoSecond))
                 .collect(Collectors.toList());
     }
