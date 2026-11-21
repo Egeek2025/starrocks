@@ -159,7 +159,7 @@ statement
     | ALTER TABLE identifierReference
         (partitionSpec)? SET locationSpec                              #setTableLocation
     | ALTER TABLE identifierReference RECOVER PARTITIONS                 #recoverPartitions
-    | DROP TABLE (IF EXISTS)? identifierReference PURGE?               #dropTable
+    | DROP TEMPORARY? TABLE (IF EXISTS)? identifierReference PURGE?    #dropTable
     | DROP VIEW (IF EXISTS)? identifierReference                       #dropView
     | CREATE (OR REPLACE)? (GLOBAL? TEMPORARY)?
         VIEW (IF NOT EXISTS)? identifierReference
@@ -303,7 +303,13 @@ createTableHeader
     ;
 
 replaceTableHeader
-    : (CREATE OR)? REPLACE TABLE identifierReference
+    : (CREATE OR)? REPLACE TEMPORARY? TABLE (IF NOT EXISTS)? identifierReference
+    ;
+
+// Databricks CREATE TABLE ... CLUSTER BY (liquid clustering, Spark 4.0 clusterBySpec); parsed so that a temporary
+// table can reject it by name (batch 11, D1166) and a permanent one keeps the former fallback
+clusterBySpec
+    : CLUSTER BY LEFT_PAREN multipartIdentifierList RIGHT_PAREN
     ;
 
 bucketSpec
@@ -392,6 +398,7 @@ createTableClauses
      (PARTITIONED BY partitioning=partitionFieldList) |
      skewSpec |
      bucketSpec |
+     clusterBySpec |
      rowFormat |
      createFileFormat |
      locationSpec |

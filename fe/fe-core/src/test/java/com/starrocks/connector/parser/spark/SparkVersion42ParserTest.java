@@ -377,8 +377,9 @@ public class SparkVersion42ParserTest {
     @Test
     public void testStatementsOfStarRocksStillFallBackInV42() {
         // the recognition runs only for what the Spark parser could not parse, and only names Spark 4.2 syntax
-        StatementBase temporary = parse("create temporary table tmp_fallback (a int)", V42, true);
-        Assertions.assertEquals(ParsedDialect.STARROCKS, temporary.getParsedDialect());
+        // (batch 11: a temporary table is translated by the Spark dialect now, SparkTemporaryTableTest)
+        StatementBase setGlobal = parse("set global query_timeout = 100", V42, true);
+        Assertions.assertEquals(ParsedDialect.STARROCKS, setGlobal.getParsedDialect());
         // BEGIN [WORK] is the StarRocks transaction statement, not a Spark 4.2 compound statement
         Assertions.assertEquals(ParsedDialect.STARROCKS, parse("begin", V42, true).getParsedDialect());
         Assertions.assertEquals(ParsedDialect.STARROCKS, parse("begin work", V42, true).getParsedDialect());

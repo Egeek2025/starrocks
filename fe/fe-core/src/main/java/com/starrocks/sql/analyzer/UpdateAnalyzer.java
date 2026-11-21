@@ -22,6 +22,7 @@ import com.starrocks.catalog.MaterializedView;
 import com.starrocks.catalog.OlapTable;
 import com.starrocks.catalog.Table;
 import com.starrocks.catalog.TableName;
+import com.starrocks.connector.parser.spark.SparkDialectHooks;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.analyzer.SelectAnalyzer.RewriteAliasVisitor;
 import com.starrocks.sql.ast.ColumnAssignment;
@@ -74,6 +75,7 @@ public class UpdateAnalyzer {
         updateStmt.setTableRef(tableRef);
         TableName tableName = TableName.fromTableRef(tableRef);
         Table table = AnalyzerUtils.resolveWriteTarget(session, tableName);
+        SparkDialectHooks.checkTemporaryTableWrite(updateStmt, table, "UPDATE"); // Spark: D1168, no UPDATE
 
         if (table instanceof MaterializedView) {
             throw new SemanticException("The data of '%s' cannot be modified because '%s' is a materialized view,"

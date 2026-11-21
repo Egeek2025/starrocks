@@ -34,6 +34,7 @@ import com.starrocks.common.FeConstants;
 import com.starrocks.common.util.DebugUtil;
 import com.starrocks.common.util.concurrent.lock.LockType;
 import com.starrocks.common.util.concurrent.lock.Locker;
+import com.starrocks.connector.parser.spark.SparkDialectHooks;
 import com.starrocks.external.starrocks.TableMetaSyncer;
 import com.starrocks.persist.OriginStatementInfo;
 import com.starrocks.qe.ConnectContext;
@@ -136,7 +137,9 @@ public class MetaUtils {
             }
         }
 
-        Table table = session.getGlobalStateMgr().getMetadataMgr().getTemporaryTable(
+        // Spark: a reference written with a database is a permanent table (D1171, SparkTemporaryTables)
+        Table table = SparkDialectHooks.skipsTemporaryTable(tableName) ? null
+                : session.getGlobalStateMgr().getMetadataMgr().getTemporaryTable(
                 session.getSessionId(), tableName.getCatalog(), database.getId(), tableName.getTbl());
         if (table != null) {
             return table;

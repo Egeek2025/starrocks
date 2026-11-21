@@ -994,9 +994,11 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
                 }
             }
         }
+        // a reference written with a database never resolves to a temporary table (batch 11, D1171)
+        NodePosition namePos = SparkTemporaryTables.referencePosition(parts.size(), pos(ctx));
         // spark_catalog is the catalog of the session, it is not a StarRocks catalog name
         parts = catalogs.qualify(parts);
-        TableRelation relation = new TableRelation(toTableName(parts, pos(ctx)), null, new ArrayList<>(),
+        TableRelation relation = new TableRelation(toTableName(parts, namePos), null, new ArrayList<>(),
                 new ArrayList<>(), pos(ctx));
         if (ctx.temporalClause() != null) {
             // the analyzer decides whether the table can time travel and rejects native tables with its own message

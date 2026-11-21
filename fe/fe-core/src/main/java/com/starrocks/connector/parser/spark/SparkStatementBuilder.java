@@ -18,6 +18,7 @@ import com.google.common.collect.Lists;
 import com.starrocks.qe.SessionVariable;
 import com.starrocks.qe.SparkConfMapper;
 import com.starrocks.server.CatalogMgr;
+import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.AddColumnClause;
 import com.starrocks.sql.ast.AddColumnsClause;
 import com.starrocks.sql.ast.AlterClause;
@@ -32,6 +33,8 @@ import com.starrocks.sql.ast.CreateDbStmt;
 import com.starrocks.sql.ast.CreateTableAsSelectStmt;
 import com.starrocks.sql.ast.CreateTableLikeStmt;
 import com.starrocks.sql.ast.CreateTableStmt;
+import com.starrocks.sql.ast.CreateTemporaryTableAsSelectStmt;
+import com.starrocks.sql.ast.CreateTemporaryTableStmt;
 import com.starrocks.sql.ast.CreateViewStmt;
 import com.starrocks.sql.ast.DeleteStmt;
 import com.starrocks.sql.ast.DescribeStmt;
@@ -203,7 +206,8 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
                 }
             }
         }
-        TableRef tableRef = new TableRef(qualifiedName(target), partitionRef, pos);
+        TableRef tableRef = new TableRef(qualifiedName(target), partitionRef,
+                SparkTemporaryTables.referencePosition(identifierParts(target).size(), pos));
         InsertStmt stmt = new InsertStmt(tableRef, partitionRef, null, targetColumns, query, overwrite,
                 new HashMap<>(), pos);
         if (byName) {
@@ -282,7 +286,10 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
     public ParseNode visitCreateTable(SparkSqlBaseParser.CreateTableContext ctx) {
         SparkSqlBaseParser.CreateTableHeaderContext header = ctx.createTableHeader();
         if (header.TEMPORARY() != null) {
-            throw unsupported("CREATE TEMPORARY TABLE");
+            // batch 11 (D1165): the Databricks temporary table, translated here and never downgraded
+            return createTemporaryTable(ctx, header.identifierReference(), header.EXTERNAL() != null,
+                    header.IF() != null, ctx.tableProvider(), ctx.createTableClauses(),
+                    ctx.createOrReplaceTableColTypeList(), ctx.query(), null);
         }
         NodePosition pos = pos(ctx);
         QualifiedName name = qualifiedName(header.identifierReference());
@@ -297,6 +304,10 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
         }
         if (!clauses.skewSpec().isEmpty()) {
             throw unsupported("CREATE TABLE ... SKEWED BY");
+        }
+        if (!clauses.clusterBySpec().isEmpty()) {
+            // parsed for the temporary table (batch 11); a permanent table keeps the fallback it had as a parse error
+            throw unsupported("CREATE TABLE ... CLUSTER BY");
         }
         if (!clauses.rowFormat().isEmpty()) {
             throw unsupported("CREATE TABLE ... ROW FORMAT");
@@ -382,6 +393,76 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
     }
 
     /**
+     * [CREATE OR] REPLACE TABLE. The temporary form is the Databricks temporary table (batch 11, D1165); a permanent
+     * REPLACE TABLE is not translated, as before (the StarRocks parser is tried).
+     */
+    @Override
+    public ParseNode visitReplaceTable(SparkSqlBaseParser.ReplaceTableContext ctx) {
+        SparkSqlBaseParser.ReplaceTableHeaderContext header = ctx.replaceTableHeader();
+        if (header.TEMPORARY() == null) {
+            throw unsupported(ctx);
+        }
+        SparkTemporaryTables.Replace replace = header.CREATE() != null
+                ? SparkTemporaryTables.Replace.CREATE_OR_REPLACE : SparkTemporaryTables.Replace.REPLACE;
+        if (header.IF() != null) {
+            throw SparkTemporaryTables.ifNotExistsWithReplace(temporaryStatementName(replace));
+        }
+        return createTemporaryTable(ctx, header.identifierReference(), false, false, ctx.tableProvider(),
+                ctx.createTableClauses(), ctx.createOrReplaceTableColTypeList(), ctx.query(), replace);
+    }
+
+    private static String temporaryStatementName(SparkTemporaryTables.Replace replace) {
+        if (replace == null) {
+            return "CREATE TEMPORARY TABLE";
+        }
+        return replace == SparkTemporaryTables.Replace.CREATE_OR_REPLACE ? "CREATE OR REPLACE TEMPORARY TABLE"
+                : "REPLACE TEMPORARY TABLE";
+    }
+
+    /**
+     * CREATE [OR REPLACE] TEMP TABLE and REPLACE TEMP TABLE (batch 11, D1165, D1166, D1170): a native session
+     * temporary table, with a column list, or as a temporary CTAS whose query keeps the Spark semantics of the
+     * dialect (the same translation as the CTAS of a permanent table). See {@link SparkTemporaryTables}.
+     */
+    private ParseNode createTemporaryTable(ParserRuleContext ctx, SparkSqlBaseParser.IdentifierReferenceContext name,
+                                           boolean external, boolean ifNotExists,
+                                           SparkSqlBaseParser.TableProviderContext provider,
+                                           SparkSqlBaseParser.CreateTableClausesContext clauses,
+                                           SparkSqlBaseParser.CreateOrReplaceTableColTypeListContext columns,
+                                           SparkSqlBaseParser.QueryContext query,
+                                           SparkTemporaryTables.Replace replace) {
+        String statement = temporaryStatementName(replace);
+        NodePosition pos = pos(ctx);
+        try {
+            SparkTemporaryTables.checkEnabled();
+            SparkTemporaryTables.rejectClauses(statement, identifierParts(name), external, provider != null, clauses);
+            TableRef tableRef = new TableRef(qualifiedName(name), null, pos(name));
+            String comment = comment(clauses.commentSpec());
+            if (query != null) {
+                if (columns != null) {
+                    throw new SemanticException("Schema may not be specified in a Create Table As Select (CTAS) "
+                            + "statement");
+                }
+                QueryStatement queryStatement = new QueryStatement(root.visit(query, QueryRelation.class));
+                CreateTemporaryTableStmt create = SparkTemporaryTables.createStmt(ifNotExists, tableRef, null, comment,
+                        replace, pos);
+                SparkTemporaryTables.attachQuery(create, queryStatement);
+                return new CreateTemporaryTableAsSelectStmt(create, null, queryStatement, pos);
+            }
+            if (columns == null) {
+                throw new SemanticException("%s without a column list or a query", statement);
+            }
+            List<ColumnDef> columnDefs = new ArrayList<>();
+            for (SparkSqlBaseParser.CreateOrReplaceTableColTypeContext col : columns.createOrReplaceTableColType()) {
+                columnDefs.add(columnDef(col));
+            }
+            return SparkTemporaryTables.createStmt(ifNotExists, tableRef, columnDefs, comment, replace, pos);
+        } catch (SparkUnsupportedException | ParsingException e) {
+            throw SparkTemporaryTables.notTranslated(statement, e);
+        }
+    }
+
+    /**
      * CREATE TABLE t LIKE s. The table properties are kept, any other clause is not supported.
      */
     @Override
@@ -399,6 +480,11 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
 
     @Override
     public ParseNode visitDropTable(SparkSqlBaseParser.DropTableContext ctx) {
+        if (ctx.TEMPORARY() != null) {
+            // batch 11 (D1165): DROP TEMP|TEMPORARY TABLE, the session's table only
+            return SparkTemporaryTables.dropStmt(ctx.IF() != null, identifierParts(ctx.identifierReference()),
+                    tableRef(ctx.identifierReference()), ctx.PURGE() != null);
+        }
         TableRef tableRef = tableRef(ctx.identifierReference());
         // PURGE skips the trash, which is what FORCE does
         return new DropTableStmt(ctx.IF() != null, tableRef, false, ctx.PURGE() != null, pos(ctx));
@@ -922,7 +1008,9 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
     }
 
     private TableRef tableRef(SparkSqlBaseParser.IdentifierReferenceContext ctx) {
-        return new TableRef(qualifiedName(ctx), null, pos(ctx));
+        // a reference written with a database never resolves to a temporary table (batch 11, D1171)
+        return new TableRef(qualifiedName(ctx), null,
+                SparkTemporaryTables.referencePosition(identifierParts(ctx).size(), pos(ctx)));
     }
 
     private static List<String> tableIdentifier(SparkSqlBaseParser.TableIdentifierContext ctx) {

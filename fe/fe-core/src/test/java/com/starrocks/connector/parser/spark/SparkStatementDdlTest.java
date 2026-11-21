@@ -114,8 +114,9 @@ public class SparkStatementDdlTest extends SparkTestBase {
 
     @Test
     public void testCreateTableRejected() {
+        // batch 11 (D1166): USING is rejected for the Databricks temporary table, by name and without a downgrade
         SparkStatementTestUtils.assertRejected("create temporary table spark_ddl_t6 (id int) using parquet",
-                "TEMPORARY TABLE");
+                "CREATE TEMPORARY TABLE does not support USING");
         SparkStatementTestUtils.assertRejected("create external table spark_ddl_t6 (id int) using parquet "
                 + "location '/tmp/x'", "EXTERNAL TABLE");
         SparkStatementTestUtils.assertRejected("create table spark_ddl_t6 (id int) using delta", "USING delta");

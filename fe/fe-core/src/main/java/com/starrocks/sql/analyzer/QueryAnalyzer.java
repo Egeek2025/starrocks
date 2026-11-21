@@ -2578,7 +2578,9 @@ public class QueryAnalyzer {
             } else {
                 // treat it as a temporary table first
                 try (Timer ignored = Tracers.watchScope("AnalyzeTemporaryTable")) {
-                    table = metadataMgr.getTemporaryTable(session.getSessionId(), catalogName, db.getId(), tbName);
+                    // Spark: a reference written with a database, or in a view body, is a permanent table (D1171)
+                    table = SparkDialectHooks.skipsTemporaryTableInQuery(tableName, session) ? null
+                            : metadataMgr.getTemporaryTable(session.getSessionId(), catalogName, db.getId(), tbName);
                 }
                 if (table == null) {
                     try (Timer ignored = Tracers.watchScope("AnalyzeTable")) {

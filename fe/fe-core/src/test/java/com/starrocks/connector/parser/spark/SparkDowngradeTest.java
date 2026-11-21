@@ -39,8 +39,9 @@ public class SparkDowngradeTest extends SparkTestBase {
     @Test
     public void testUnsupportedStatementsFallBackToStarRocksParser() {
         // SHOW / USE / SET are translated by the Spark dialect since phase B2, so a statement that is still
-        // explicitly unsupported is used here: SparkStatementBuilder rejects temporary tables.
-        StatementBase stmt = parseOne("create temporary table tmp_fallback (a int)");
+        // explicitly unsupported is used here: SET GLOBAL has no Spark counterpart. (The temporary tables, the
+        // example before batch 11, are translated now: SparkTemporaryTableTest.)
+        StatementBase stmt = parseOne("set global query_timeout = 100");
         Assertions.assertEquals(ParsedDialect.STARROCKS, stmt.getParsedDialect());
     }
 
@@ -63,8 +64,8 @@ public class SparkDowngradeTest extends SparkTestBase {
     public void testDowngradeDisabledReportsSparkError() {
         connectContext.getSessionVariable().setEnableDialectDowngrade(false);
         try {
-            parseOne("create temporary table tmp_fallback (a int)");
-            Assertions.fail("create temporary table is not supported by the Spark dialect yet");
+            parseOne("set global query_timeout = 100");
+            Assertions.fail("SET GLOBAL is not supported by the Spark dialect yet");
         } catch (StarRocksPlannerException e) {
             Assertions.assertTrue(e instanceof SparkUnsupportedException, e.getMessage());
             Assertions.assertTrue(e.getMessage().contains("not supported yet"), e.getMessage());

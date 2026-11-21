@@ -25,6 +25,7 @@ import com.starrocks.catalog.TableName;
 import com.starrocks.catalog.TableOperation;
 import com.starrocks.common.Config;
 import com.starrocks.common.FeConstants;
+import com.starrocks.connector.parser.spark.SparkDialectHooks;
 import com.starrocks.load.Load;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.ast.DeleteStmt;
@@ -264,6 +265,7 @@ public class DeleteAnalyzer {
         TableRef tableRef = deleteStatement.getTableRef();
         TableName tableName = TableName.fromTableRef(tableRef);
         Table table = AnalyzerUtils.resolveWriteTarget(session, tableName);
+        SparkDialectHooks.checkTemporaryTableWrite(deleteStatement, table, "DELETE"); // Spark: D1167, no DELETE
         MetaUtils.checkNotSupportCatalog(table, TableOperation.DELETE);
 
         // Handle Iceberg table delete

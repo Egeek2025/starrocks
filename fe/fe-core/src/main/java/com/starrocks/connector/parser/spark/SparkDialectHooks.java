@@ -593,6 +593,48 @@ public final class SparkDialectHooks {
 
     // ==================================================== PushDownAggregateCollector.canPushDown (batch 9, L5)
 
+    // ================================================== temporary tables (batch 11, D1165-D1174)
+
+    /**
+     * Whether a lookup of the session's temporary tables skips this table name (D1171): the Spark dialect resolves a
+     * reference written with a database name ({@code db.t}) to the permanent table only. Called by the two native
+     * lookups of the temporary tables, {@code QueryAnalyzer.resolveTable} and {@code MetaUtils.getSessionAwareTable}
+     * (which the INSERT/UPDATE/DELETE targets and the DDL/SHOW statements use). Gate: only a Spark builder gives a
+     * name the qualified position ({@link SparkTemporaryTables#referencePosition}), so a native name returns false.
+     */
+    public static boolean skipsTemporaryTable(com.starrocks.catalog.TableName tableName) {
+        return SparkTemporaryTables.skipsTemporaryTable(tableName);
+    }
+
+    /**
+     * The lookup of the session's temporary tables in {@code QueryAnalyzer.resolveTable}: as
+     * {@link #skipsTemporaryTable}, and in addition a table reference in the body of a view that a Spark statement
+     * expands never resolves to a temporary table, with or without a database name (Q6 of batch 11). Gate: the
+     * session's dialect is Spark and a view is being expanded; a native session returns false.
+     */
+    public static boolean skipsTemporaryTableInQuery(com.starrocks.catalog.TableName tableName,
+                                                     ConnectContext session) {
+        return SparkTemporaryTables.skipsTemporaryTableInQuery(tableName, session);
+    }
+
+    /**
+     * D1167/D1168: a Spark DELETE or UPDATE of a temporary table is rejected. Called by DeleteAnalyzer and
+     * UpdateAnalyzer once the target is resolved; a statement the StarRocks parser built returns at once.
+     */
+    public static void checkTemporaryTableWrite(com.starrocks.sql.ast.StatementBase statement,
+                                                com.starrocks.catalog.Table table, String operation) {
+        SparkTemporaryTables.checkWrite(statement, table, operation);
+    }
+
+    /**
+     * REPLACE TEMP TABLE: drops the session's table that the statement replaces, right before the native creation
+     * (DDLStmtExecutor for the column list form, StmtExecutor.createTableCreatedByCTAS for AS query). Any other
+     * statement, a native one included, returns at once.
+     */
+    public static void dropReplacedTemporaryTable(com.starrocks.sql.ast.CreateTableStmt stmt, ConnectContext context) {
+        SparkTemporaryTables.dropReplacedTable(stmt, context);
+    }
+
     /**
      * Whether the aggregate push down below a join of this candidate has to be refused: an aggregate argument or a
      * grouping key would be evaluated below the join, for the rows the join removes, and it can raise

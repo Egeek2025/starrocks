@@ -1,0 +1,501 @@
+-- name: test_spark_b11_temp_table
+-- Databricks temporary tables in the Spark dialect (batch11-temp-table.md, D1165-D1174). The expectations follow
+-- the Databricks documentation (D1172) until the fork is in the harness. Session isolation is covered by the native
+-- temporary table cases. Each part runs under spark_version 3.5 and 4.2 (D1174).
+-- The test cluster has a single BE and a Spark temporary table takes no TBLPROPERTIES (D1166), so its replica
+-- count is the FE default: default_replication_num is set to 1 for the case and restored to 3 after the last Spark
+-- temporary table. A case that stops in between leaves 1: set it back to 3 by hand.
+ADMIN SET FRONTEND CONFIG ("default_replication_num" = "1");
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+
+CREATE TABLE b11_same (p_only INT) ENGINE=OLAP
+DUPLICATE KEY(p_only)
+DISTRIBUTED BY HASH(p_only) BUCKETS 1
+PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO b11_same VALUES (100);
+-- result:
+-- !result
+CREATE TABLE b11_src (id INT, s STRING NULL) ENGINE=OLAP
+DUPLICATE KEY(id)
+DISTRIBUTED BY HASH(id) BUCKETS 1
+PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO b11_src VALUES (1, '1'), (2, 'abc');
+-- result:
+-- !result
+create view b11_v_same as select p_only from b11_same;
+-- result:
+-- !result
+create view b11_v_qsame as select p_only from ${db[0]}.b11_same;
+-- result:
+-- !result
+
+-- spark_version 3.5
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+create temp table b11_t (a int, b string comment 'x');
+-- result:
+-- !result
+insert into b11_t values (1, 'x'), (2, 'y');
+-- result:
+-- !result
+select a, b from b11_t order by a;
+-- result:
+1	x
+2	y
+-- !result
+create temporary table if not exists b11_t (z int);
+-- result:
+-- !result
+create temp table b11_t (z int);
+-- result:
+[REGEX].*already exists.*
+-- !result
+create temp table b11_q as select id, s from b11_src where id = 1;
+-- result:
+-- !result
+select id, s from b11_q;
+-- result:
+1	1
+-- !result
+create temp table b11_v as values (1, 'a'), (2, 'b') as v(k, s);
+-- result:
+-- !result
+select k, s from b11_v order by k;
+-- result:
+1	a
+2	b
+-- !result
+create temp table b11_same (t_only int);
+-- result:
+-- !result
+insert into b11_same values (7);
+-- result:
+-- !result
+insert into ${db[0]}.b11_same values (101);
+-- result:
+-- !result
+select * from b11_same;
+-- result:
+7
+-- !result
+select * from ${db[0]}.b11_same order by p_only;
+-- result:
+100
+101
+-- !result
+select * from spark_catalog.${db[0]}.b11_same order by p_only;
+-- result:
+100
+101
+-- !result
+select * from b11_v_same order by p_only;
+-- result:
+100
+101
+-- !result
+select * from b11_v_qsame order by p_only;
+-- result:
+100
+101
+-- !result
+drop temp table b11_same;
+-- result:
+-- !result
+select * from b11_same order by p_only;
+-- result:
+100
+101
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+create temp table b11_bad as select cast(s as int) i from b11_src;
+-- result:
+[REGEX].*CAST_INVALID_INPUT.*
+-- !result
+create temp table b11_ok as select cast(s as int) i from b11_src where id = 1;
+-- result:
+-- !result
+select i from b11_ok;
+-- result:
+1
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+create or replace temp table b11_ok as select cast(s as int) i from b11_src order by id;
+-- result:
+-- !result
+select i from b11_ok order by i;
+-- result:
+None
+1
+-- !result
+create or replace temp table b11_t (c string);
+-- result:
+-- !result
+select count(*) from b11_t;
+-- result:
+0
+-- !result
+insert into b11_t values ('r');
+-- result:
+-- !result
+replace temp table b11_t as select 'n' d;
+-- result:
+-- !result
+select d from b11_t;
+-- result:
+n
+-- !result
+replace temp table b11_missing (a int);
+-- result:
+[REGEX].*doesn't exist.*
+-- !result
+create temp table b11_self as select 1 a;
+-- result:
+-- !result
+create or replace temp table b11_self as select a + 1 a from b11_self;
+-- result:
+[REGEX].*cannot read the temporary table it replaces: b11_self.*
+-- !result
+replace temp table b11_self as select id a from b11_src where id in (select a from b11_self);
+-- result:
+[REGEX].*cannot read the temporary table it replaces: b11_self.*
+-- !result
+select count(*), max(a) from b11_self;
+-- result:
+1	1
+-- !result
+drop temporary table if exists b11_self;
+-- result:
+-- !result
+create or replace temp table if not exists b11_t (a int);
+-- result:
+[REGEX].*cannot be used with IF NOT EXISTS.*
+-- !result
+delete from b11_t where d = 'n';
+-- result:
+[REGEX].*DELETE is not supported for the temporary table.*
+-- !result
+update b11_t set d = 'm';
+-- result:
+[REGEX].*UPDATE is not supported for the temporary table.*
+-- !result
+create temp table b11_x (a int) using parquet;
+-- result:
+[REGEX].*does not support USING.*
+-- !result
+create temp table b11_x (a int) location '/tmp/b11';
+-- result:
+[REGEX].*does not support LOCATION.*
+-- !result
+create temp table b11_x (a int) partitioned by (a);
+-- result:
+[REGEX].*does not support PARTITIONED BY.*
+-- !result
+create temp table b11_x (a int) cluster by (a);
+-- result:
+[REGEX].*does not support CLUSTER BY.*
+-- !result
+create temp table b11_x (a int) options (k = 'v');
+-- result:
+[REGEX].*does not support OPTIONS.*
+-- !result
+create temp table b11_x (a int) tblproperties ('k' = 'v');
+-- result:
+[REGEX].*does not support TBLPROPERTIES.*
+-- !result
+create temp table ${db[0]}.b11_x (a int);
+-- result:
+[REGEX].*does not take a database name.*
+-- !result
+create temp table b11_x using parquet as select 1 a;
+-- result:
+[REGEX].*does not support USING.*
+-- !result
+drop temp table b11_t;
+-- result:
+-- !result
+drop temporary table if exists b11_t;
+-- result:
+-- !result
+drop temp table b11_t;
+-- result:
+[REGEX].*(doesn't exist|Unknown table).*
+-- !result
+drop temporary table b11_q;
+-- result:
+-- !result
+drop temporary table b11_v;
+-- result:
+-- !result
+drop temporary table b11_ok;
+-- result:
+-- !result
+select * from b11_q;
+-- result:
+[REGEX].*b11_q.*
+-- !result
+
+-- spark_version 4.2
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+create temp table b11_t (a int, b string comment 'x');
+-- result:
+-- !result
+insert into b11_t values (1, 'x'), (2, 'y');
+-- result:
+-- !result
+select a, b from b11_t order by a;
+-- result:
+1	x
+2	y
+-- !result
+create temporary table if not exists b11_t (z int);
+-- result:
+-- !result
+create temp table b11_t (z int);
+-- result:
+[REGEX].*already exists.*
+-- !result
+create temp table b11_q as select id, s from b11_src where id = 1;
+-- result:
+-- !result
+select id, s from b11_q;
+-- result:
+1	1
+-- !result
+create temp table b11_v as values (1, 'a'), (2, 'b') as v(k, s);
+-- result:
+-- !result
+select k, s from b11_v order by k;
+-- result:
+1	a
+2	b
+-- !result
+create temp table b11_same (t_only int);
+-- result:
+-- !result
+insert into b11_same values (7);
+-- result:
+-- !result
+insert into ${db[0]}.b11_same values (102);
+-- result:
+-- !result
+select * from b11_same;
+-- result:
+7
+-- !result
+select * from ${db[0]}.b11_same order by p_only;
+-- result:
+100
+101
+102
+-- !result
+select * from spark_catalog.${db[0]}.b11_same order by p_only;
+-- result:
+100
+101
+102
+-- !result
+select * from b11_v_same order by p_only;
+-- result:
+100
+101
+102
+-- !result
+select * from b11_v_qsame order by p_only;
+-- result:
+100
+101
+102
+-- !result
+drop temp table b11_same;
+-- result:
+-- !result
+select * from b11_same order by p_only;
+-- result:
+100
+101
+102
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+create temp table b11_bad as select cast(s as int) i from b11_src;
+-- result:
+[REGEX].*CAST_INVALID_INPUT.*
+-- !result
+create temp table b11_ok as select cast(s as int) i from b11_src where id = 1;
+-- result:
+-- !result
+select i from b11_ok;
+-- result:
+1
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+create or replace temp table b11_ok as select cast(s as int) i from b11_src order by id;
+-- result:
+-- !result
+select i from b11_ok order by i;
+-- result:
+None
+1
+-- !result
+create or replace temp table b11_t (c string);
+-- result:
+-- !result
+select count(*) from b11_t;
+-- result:
+0
+-- !result
+insert into b11_t values ('r');
+-- result:
+-- !result
+replace temp table b11_t as select 'n' d;
+-- result:
+-- !result
+select d from b11_t;
+-- result:
+n
+-- !result
+replace temp table b11_missing (a int);
+-- result:
+[REGEX].*doesn't exist.*
+-- !result
+create temp table b11_self as select 1 a;
+-- result:
+-- !result
+create or replace temp table b11_self as select a + 1 a from b11_self;
+-- result:
+[REGEX].*cannot read the temporary table it replaces: b11_self.*
+-- !result
+replace temp table b11_self as select id a from b11_src where id in (select a from b11_self);
+-- result:
+[REGEX].*cannot read the temporary table it replaces: b11_self.*
+-- !result
+select count(*), max(a) from b11_self;
+-- result:
+1	1
+-- !result
+drop temporary table if exists b11_self;
+-- result:
+-- !result
+create or replace temp table if not exists b11_t (a int);
+-- result:
+[REGEX].*cannot be used with IF NOT EXISTS.*
+-- !result
+delete from b11_t where d = 'n';
+-- result:
+[REGEX].*DELETE is not supported for the temporary table.*
+-- !result
+update b11_t set d = 'm';
+-- result:
+[REGEX].*UPDATE is not supported for the temporary table.*
+-- !result
+create temp table b11_x (a int) using parquet;
+-- result:
+[REGEX].*does not support USING.*
+-- !result
+create temp table b11_x (a int) location '/tmp/b11';
+-- result:
+[REGEX].*does not support LOCATION.*
+-- !result
+create temp table b11_x (a int) partitioned by (a);
+-- result:
+[REGEX].*does not support PARTITIONED BY.*
+-- !result
+create temp table b11_x (a int) cluster by (a);
+-- result:
+[REGEX].*does not support CLUSTER BY.*
+-- !result
+create temp table b11_x (a int) options (k = 'v');
+-- result:
+[REGEX].*does not support OPTIONS.*
+-- !result
+create temp table b11_x (a int) tblproperties ('k' = 'v');
+-- result:
+[REGEX].*does not support TBLPROPERTIES.*
+-- !result
+create temp table ${db[0]}.b11_x (a int);
+-- result:
+[REGEX].*does not take a database name.*
+-- !result
+create temp table b11_x using parquet as select 1 a;
+-- result:
+[REGEX].*does not support USING.*
+-- !result
+drop temp table b11_t;
+-- result:
+-- !result
+drop temporary table if exists b11_t;
+-- result:
+-- !result
+drop temp table b11_t;
+-- result:
+[REGEX].*(doesn't exist|Unknown table).*
+-- !result
+drop temporary table b11_q;
+-- result:
+-- !result
+drop temporary table b11_v;
+-- result:
+-- !result
+drop temporary table b11_ok;
+-- result:
+-- !result
+select * from b11_q;
+-- result:
+[REGEX].*b11_q.*
+-- !result
+
+-- the native dialect is unchanged: the temporary table first, qualified or not
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+-- no Spark temporary table follows: restore the FE default (the native one below has its own)
+ADMIN SET FRONTEND CONFIG ("default_replication_num" = "3");
+-- result:
+-- !result
+create temporary table b11_same (t_only int) properties('replication_num' = '1');
+-- result:
+-- !result
+insert into b11_same values (8);
+-- result:
+-- !result
+select * from ${db[0]}.b11_same;
+-- result:
+8
+-- !result
+select * from b11_v_same;
+-- result:
+[REGEX].*b11_v_same.*
+-- !result
+drop temporary table b11_same;
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
