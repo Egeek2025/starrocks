@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  od-runtime-collector: the OneData runtime collector FE plugin (od execution entry, runtime sampling, Kafka events).
+  Standalone module: the FE build does not know it and fe-core is not changed (D1191). It compiles against the jars of
+  the FE it is installed into (starrocks.fe.lib, default the port41 tree's output/fe/lib), and bundles gRPC, protobuf,
+  Guava and kafka-clients relocated under com.onedata.sr.collector.shaded (D1180): the plugin class loader delegates to
+  the FE class loader first, and the FE ships its own versions of all of them.
+  Build: cycle.sh plugin-build <name>; tests: cycle.sh plugin-ut. See PORT-NOTES.md "od runtime collector".
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.onedata</groupId>
+    <artifactId>od-runtime-collector</artifactId>
+    <version>1.0.0</version>
+    <name>OneData runtime collector (StarRocks FE plugin)</name>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.compiler.release>17</maven.compiler.release>
+        <!-- the FE the plugin is built for: its lib directory (fe-core-4.1.jar, fe-spi-4.1.jar) -->
+        <starrocks.fe.lib>${project.basedir}/../../output/fe/lib</starrocks.fe.lib>
+        <starrocks.fe.version>4.1</starrocks.fe.version>
+        <!-- the xnio-api jar in starrocks.fe.lib (output/fe/lib/xnio-api-<version>.jar) -->
+        <fe.xnio.version>3.8.16.Final</fe.xnio.version>
+        <!-- the versions the FE itself uses (fe/pom.xml), so that the hpdev local repository already has them -->
+        <grpc.version>1.76.0</grpc.version>
+        <protobuf.version>3.25.5</protobuf.version>
+        <kafka-clients.version>3.9.1</kafka-clients.version>
+        <log4j.version>2.19.0</log4j.version>
+        <junit.version>5.10.2</junit.version>
+        <shade.prefix>com.onedata.sr.collector.shaded</shade.prefix>
+    </properties>
+
+    <dependencies>
+        <!-- the FE: provided by the FE that loads the plugin -->
+        <dependency>
+            <groupId>com.starrocks</groupId>
+            <artifactId>fe-core</artifactId>
+            <version>${starrocks.fe.version}</version>
+            <scope>system</scope>
+            <systemPath>${starrocks.fe.lib}/fe-core-${starrocks.fe.version}.jar</systemPath>
+        </dependency>
+        <dependency>
+            <groupId>com.starrocks</groupId>
+            <artifactId>fe-spi</artifactId>
+            <version>${starrocks.fe.version}</version>
+            <scope>system</scope>
+            <systemPath>${starrocks.fe.lib}/fe-spi-${starrocks.fe.version}.jar</systemPath>
+        </dependency>
+        <dependency>
+            <groupId>com.starrocks</groupId>
+            <artifactId>fe-parser</artifactId>
+            <version>${starrocks.fe.version}</version>
+            <scope>system</scope>
+            <systemPath>${starrocks.fe.lib}/fe-parser-${starrocks.fe.version}.jar</systemPath>
+        </dependency>
+        <dependency>
+            <groupId>com.starrocks</groupId>
+            <artifactId>fe-type</artifactId>
+            <version>${starrocks.fe.version}</version>
+            <scope>system</scope>
+            <systemPath>${starrocks.fe.lib}/fe-type-${starrocks.fe.version}.jar</systemPath>
+        </dependency>
+        <dependency>
+            <!-- MysqlChannel(StreamConnection): the constructor's parameter type, for the capturing channel -->
+            <groupId>org.jboss.xnio</groupId>
+            <artifactId>xnio-api</artifactId>
+            <version>${fe.xnio.version}</version>
+            <scope>system</scope>
+            <systemPath>${starrocks.fe.lib}/xnio-api-${fe.xnio.version}.jar</systemPath>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-api</artifactId>
+            <version>${log4j.version}</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- bundled and relocated (D1180) -->
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-netty-shaded</artifactId>
+            <version>${grpc.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-protobuf</artifactId>
+            <version>${grpc.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-stub</artifactId>
+            <version>${grpc.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+            <version>${protobuf.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.kafka</groupId>
+            <artifactId>kafka-clients</artifactId>
+            <version>${kafka-clients.version}</version>
+            <exclusions>
+                <!-- JNI libraries cannot be relocated; the FE's own copies are used (parent-first class loader) -->
+                <exclusion>
+                    <groupId>com.github.luben</groupId>
+                    <artifactId>zstd-jni</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.xerial.snappy</groupId>
+                    <artifactId>snappy-java</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.lz4</groupId>
+                    <artifactId>lz4-java</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.slf4j</groupId>
+                    <artifactId>slf4j-api</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <finalName>od-runtime-collector</finalName>
+        <extensions>
+            <extension>
+                <groupId>kr.motd.maven</groupId>
+                <artifactId>os-maven-plugin</artifactId>
+                <version>1.7.1</version>
+            </extension>
+        </extensions>
+        <plugins>
+            <plugin>
+                <groupId>org.xolstice.maven.plugins</groupId>
+                <artifactId>protobuf-maven-plugin</artifactId>
+                <version>0.6.1</version>
+                <configuration>
+                    <!-- the single source of the od execution protocol (D1190) -->
+                    <protoSourceRoot>${project.basedir}/proto</protoSourceRoot>
+                    <protocArtifact>com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}</protocArtifact>
+                    <pluginId>grpc-java</pluginId>
+                    <pluginArtifact>io.grpc:protoc-gen-grpc-java:${grpc.version}:exe:${os.detected.classifier}</pluginArtifact>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>compile</goal>
+                            <goal>compile-custom</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.13.0</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.2.5</version>
+                <configuration>
+                    <systemPropertyVariables>
+                        <od.proto.dir>${project.basedir}/proto</od.proto.dir>
+                        <od.plugin.dir>${project.basedir}/src/main/plugin</od.plugin.dir>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <version>3.5.1</version>
+                <executions>
+                    <execution>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>shade</goal>
+                        </goals>
+                        <configuration>
+                            <createDependencyReducedPom>false</createDependencyReducedPom>
+                            <relocations>
+                                <relocation>
+                                    <pattern>io.grpc</pattern>
+                                    <shadedPattern>${shade.prefix}.io.grpc</shadedPattern>
+                                </relocation>
+                                <relocation>
+                                    <!-- protobuf, Guava, Gson, the common protos, errorprone and j2objc annotations -->
+                                    <pattern>com.google</pattern>
+                                    <shadedPattern>${shade.prefix}.com.google</shadedPattern>
+                                </relocation>
+                                <relocation>
+                                    <pattern>io.perfmark</pattern>
+                                    <shadedPattern>${shade.prefix}.io.perfmark</shadedPattern>
+                                </relocation>
+                                <relocation>
+                                    <pattern>org.apache.kafka</pattern>
+                                    <shadedPattern>${shade.prefix}.org.apache.kafka</shadedPattern>
+                                </relocation>
+                                <relocation>
+                                    <pattern>org.codehaus.mojo.animal_sniffer</pattern>
+                                    <shadedPattern>${shade.prefix}.org.codehaus.mojo.animal_sniffer</shadedPattern>
+                                </relocation>
+                            </relocations>
+                            <transformers>
+                                <!-- gRPC finds its transport, name resolvers and load balancers with ServiceLoader -->
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                            </transformers>
+                            <filters>
+                                <filter>
+                                    <artifact>*:*</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/*.SF</exclude>
+                                        <exclude>META-INF/*.DSA</exclude>
+                                        <exclude>META-INF/*.RSA</exclude>
+                                        <exclude>META-INF/versions/*/module-info.class</exclude>
+                                        <exclude>module-info.class</exclude>
+                                    </excludes>
+                                </filter>
+                            </filters>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-assembly-plugin</artifactId>
+                <version>3.6.0</version>
+                <executions>
+                    <execution>
+                        <!-- after shade (same phase, declared later): the zip carries the shaded jar -->
+                        <phase>package</phase>
+                        <goals>
+                            <goal>single</goal>
+                        </goals>
+                        <configuration>
+                            <appendAssemblyId>false</appendAssemblyId>
+                            <descriptors>
+                                <descriptor>src/main/assembly/plugin-zip.xml</descriptor>
+                            </descriptors>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

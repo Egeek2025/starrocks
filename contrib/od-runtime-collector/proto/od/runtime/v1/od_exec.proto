@@ -1,0 +1,110 @@
+syntax = "proto3";
+package od.runtime.v1;
+option java_package = "com.onedata.runtime.v1";
+option java_multiple_files = true;
+
+// 协议版本:每次追加字段时 +1,只追加,不改已有字段号
+// 服务端在 response header `od-exec-version` 返回自身版本
+
+service OdExec {
+  rpc OpenSession(OpenSessionRequest) returns (OpenSessionResponse);
+  rpc Execute(ExecuteRequest) returns (stream ExecuteEvent);   // 一条语句一条流
+  rpc Cancel(CancelRequest) returns (CancelResponse);
+  rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse);
+  rpc GetProfile(GetProfileRequest) returns (ProfileSummary);
+}
+
+message OpenSessionRequest {
+  string user = 1;                       // Kyuubi 会话用户(被模拟用户);engine 与插件两端都按整串规则校验,见下文"身份"
+  map<string, string> session_vars = 2;  // Engine 定义给的 StarRocks 会话变量(enable_profile 等,D1206)
+  string catalog = 3;                    // 可空
+  string database = 4;                   // 可空
+  string kyuubi_session_id = 5;          // 只用于日志与审计关联
+  int32 client_version = 6;
+}
+message OpenSessionResponse {
+  string session_id = 1;
+  int32 server_version = 2;
+  string fe_host = 3;
+  int64 idle_timeout_ms = 4;             // 比 Kyuubi 会话空闲超时略长(D1202)
+  string server_name = 5;                // 供 Kyuubi GetInfo,如 "StarRocks"
+  string server_version_text = 6;        // 供 Kyuubi GetInfo
+}
+
+message ExecuteRequest {
+  string session_id = 1;
+  string sql = 2;
+  string query_id = 3;                   // = Kyuubi statementId;插件写进 custom_query_id,结束后清掉(D1193)
+  optional int32 query_timeout_s = 4;    // 不填用会话的 query_timeout
+  int32 max_batch_rows = 5;              // 默认 1024(D1204)
+  int64 max_batch_bytes = 6;             // 默认 1 MiB(D1204)
+}
+
+message ExecuteEvent {
+  uint64 seq = 1;
+  int64 fe_ts_ms = 2;
+  oneof body {
+    Registered registered = 10;          // 首条
+    Progress progress = 11;              // 值有变化才发,约 2 s 一次(D1180)
+    ResultMeta result_meta = 12;         // 有结果集的语句才有,在第一个 RowBatch 之前
+    RowBatch row_batch = 13;
+    Terminal terminal = 14;              // 最后一条,之后服务端关闭流
+  }
+}
+
+message Registered { string sr_query_id = 1; string authorized_user = 2; int64 start_ms = 3; }
+
+message Progress {
+  optional double percent = 1;           // 已完成算子 / 总算子 × 100;profile 未开或 short-circuit 时不填
+  int64 finished_operators = 2;
+  int64 total_operators = 3;
+  EngineMetrics metrics = 4;
+  int64 elapsed_ms = 5;
+}
+
+message EngineMetrics {                  // 与 C3 的 EngineMetrics 字段一一对应
+  optional int64 scan_rows = 1;
+  optional int64 scan_bytes = 2;
+  optional int64 cpu_nanos = 3;
+  optional int64 peak_memory_bytes = 4;
+  optional int64 spill_bytes = 5;
+}
+
+message ResultMeta { repeated Column columns = 1; }
+message Column {
+  string name = 1;
+  int32 mysql_type = 2;                  // MySQL 协议列定义包里的类型码,原样
+  string type_name = 3;                  // 必填:插件从 FE 内部 Type 取的 StarRocks 类型名(区分 BOOLEAN/TINYINT、LARGEINT 等)
+  int32 precision = 4;                   // 取自内部 Type,不是列定义包里的显示宽度
+  int32 scale = 5;                       // 同上
+  bool nullable = 6;
+  uint32 flags = 7;                      // 列定义包的 flags(UNSIGNED、BINARY 等),原样
+}
+message RowBatch { repeated Row rows = 1; }
+message Row { repeated Cell cells = 1; }
+message Cell { oneof v { bytes text = 1; bool is_null = 2; } }   // MySQL 文本协议原文,字符集固定 utf8mb4;BINARY 列为原始字节;按 Column 转型由 engine 做(D1201)
+
+message Terminal {
+  State state = 1;
+  optional string error_code = 2;
+  optional string error_message = 3;     // StarRocks 原文;engine 不脱敏,平台按现有规则处理
+  optional int64 affected_rows = 4;      // DML/DDL
+  EngineMetrics metrics = 5;
+  Progress final_progress = 6;           // 成功时 percent 收尾到 100
+  optional string current_catalog = 7;   // 语句执行后会话的当前 catalog/库(USE 之后 engine 据此更新)
+  optional string current_database = 8;
+}
+enum State { STATE_UNSPECIFIED = 0; SUCCEEDED = 1; FAILED = 2; CANCELED = 3; TIMEOUT = 4; }
+
+message CancelRequest { string session_id = 1; string query_id = 2; }
+message CancelResponse { bool found = 1; }
+message CloseSessionRequest { string session_id = 1; }
+message CloseSessionResponse {}
+
+message GetProfileRequest { string session_id = 1; string query_id = 2; }
+message ProfileSummary {
+  repeated OperatorCost top_operators = 1;   // 耗时前 20
+  bool profile_available = 2;
+  int64 total_operators = 3;
+}
+message OperatorCost { string name = 1; int64 plan_node_id = 2; int64 time_ns = 3; int64 output_rows = 4; }

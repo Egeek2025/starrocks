@@ -1,0 +1,4 @@
+# od execution protocol registration (D1190, D1192). The Kyuubi copy registers the same two values.
+# Change both together, and only after the platform requirement lead approved the C1 change.
+version=1
+sha256=d7f4662c14535d2389d2a96bf494730b1371c1d4055810b54287deb6e0b9b1e4
