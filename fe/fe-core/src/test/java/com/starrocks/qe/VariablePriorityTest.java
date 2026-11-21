@@ -15,8 +15,12 @@
 package com.starrocks.qe;
 
 import com.starrocks.authentication.AuthenticationMgr;
+import com.starrocks.authentication.LDAPAuthProvider;
+import com.starrocks.authentication.SecurityIntegration;
+import com.starrocks.authentication.SimpleLDAPSecurityIntegration;
 import com.starrocks.authentication.UserProperty;
 import com.starrocks.catalog.UserIdentity;
+import com.starrocks.common.Config;
 import com.starrocks.common.util.UUIDUtil;
 import com.starrocks.proto.PQueryStatistics;
 import com.starrocks.server.GlobalStateMgr;
@@ -257,23 +261,54 @@ public class VariablePriorityTest {
 
     @Test
     public void testExecuteAsWithEphemeralUser() throws Exception {
-        // Create context with ephemeral user
-        ConnectContext context = new ConnectContext();
-        context.setGlobalStateMgr(globalStateMgr);
-        UserIdentity ephemeralUser = UserIdentity.createEphemeralUserIdent("external_user", "%");
-        context.setCurrentUserIdentity(ephemeralUser);
+        // EXECUTE AS EXTERNAL USER is only allowed for a name that an LDAP security integration in
+        // authentication_chain holds. What this test checks is how session variables are treated, not
+        // the directory, so the chain gets one LDAP integration whose directory lookup finds the user.
+        String[] savedChain = Config.authentication_chain;
+        try {
+            Config.authentication_chain = new String[] {"ext_ldap", "native"};
+            Map<String, String> integrationProperties = new HashMap<>();
+            integrationProperties.put(SecurityIntegration.SECURITY_INTEGRATION_PROPERTY_TYPE_KEY,
+                    "authentication_ldap_simple");
+            // `group_provider` reads no memberOf, so resolving the groups of the target sends nothing to a directory.
+            integrationProperties.put(SimpleLDAPSecurityIntegration.AUTHENTICATION_LDAP_SIMPLE_GROUP_SOURCE,
+                    "group_provider");
+            SimpleLDAPSecurityIntegration integration =
+                    new SimpleLDAPSecurityIntegration("ext_ldap", integrationProperties);
+            new MockUp<AuthenticationMgr>() {
+                @Mock
+                public SecurityIntegration getSecurityIntegration(String name) {
+                    return "ext_ldap".equals(name) ? integration : null;
+                }
+            };
+            new MockUp<LDAPAuthProvider>() {
+                @Mock
+                public LDAPAuthProvider.DirectoryLookup lookupInDirectory(String user) {
+                    return LDAPAuthProvider.DirectoryLookup.found(Set.of(user));
+                }
+            };
 
-        // Set some session variables
-        SystemVariable var = new SystemVariable("query_timeout", new StringLiteral("120"));
-        context.modifySystemVariable(var, true);
+            // Create context with ephemeral user
+            ConnectContext context = new ConnectContext();
+            context.setGlobalStateMgr(globalStateMgr);
+            UserIdentity ephemeralUser = UserIdentity.createEphemeralUserIdent("external_user", "%");
+            context.setCurrentUserIdentity(ephemeralUser);
 
-        // Execute AS with ephemeral user (should not apply user properties)
-        ExecuteAsStmt executeAsStmt = new ExecuteAsStmt(new UserRef("external_user", "%", false, true, NodePosition.ZERO), false);
-        ExecuteAsExecutor.execute(executeAsStmt, context);
+            // Set some session variables
+            SystemVariable var = new SystemVariable("query_timeout", new StringLiteral("120"));
+            context.modifySystemVariable(var, true);
 
-        // Verify that session variables are not modified by user properties
-        // (ephemeral users don't have user properties)
-        Assertions.assertEquals(120, context.getSessionVariable().getQueryTimeoutS());
+            // Execute AS with ephemeral user (should not apply user properties)
+            ExecuteAsStmt executeAsStmt =
+                    new ExecuteAsStmt(new UserRef("external_user", "%", false, true, NodePosition.ZERO), false);
+            ExecuteAsExecutor.execute(executeAsStmt, context);
+
+            // Verify that session variables are not modified by user properties
+            // (ephemeral users don't have user properties)
+            Assertions.assertEquals(120, context.getSessionVariable().getQueryTimeoutS());
+        } finally {
+            Config.authentication_chain = savedChain;
+        }
     }
 
     @Test
