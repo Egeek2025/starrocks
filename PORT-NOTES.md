@@ -300,3 +300,76 @@ Points that cost time when extending this set:
   `CAST('NaN' AS DOUBLE)` and `CAST('Infinity' AS DOUBLE)` are NULL in StarRocks, and the client
   prints the values as `nan` / `inf` where Spark prints `NaN` / `Infinity`. Still open: the `NaN`
   comparison/ordering/grouping semantics (D1 level 2).
+
+## od runtime collector plugin (added 2026-11-21)
+
+`contrib/od-runtime-collector/` is a StarRocks FE plugin for OneData (spec: onedata-platform
+`.scratch/engine-run-metrics/spec.md` C1/C2, decisions D1177-D1206). It will carry the od execution entry
+(a gRPC service, `proto/od/runtime/v1/od_exec.proto`, the single source of that protocol), runtime sampling and the
+Kafka runtime events. Stage 12.0 is the skeleton: an `AuditPlugin` that loads and checks its configuration
+(`od-runtime-collector.conf`, or the file named by `OD_RUNTIME_COLLECTOR_CONF`) and logs that it started; it takes no
+event and opens no port yet.
+
+- **The plugin does not change fe-core** (D1191). The EXECUTE AS EXTERNAL USER statement it uses comes from separate
+  FE patches (next section), applied as their own commits. The module is not part of the FE reactor: its own `pom.xml` compiles against the
+  jars of the FE it is installed into (`starrocks.fe.lib`, default `output/fe/lib` of this tree), as system-scope
+  dependencies that are not packaged.
+- gRPC (`grpc-netty-shaded`), protobuf, Guava and kafka-clients are bundled and relocated under
+  `com.onedata.sr.collector.shaded` (D1180), because the plugin class loader asks the FE class loader first and the
+  FE has its own versions of all of them. The JNI compression libraries of kafka-clients are not bundled (they cannot be
+  relocated); the FE's copies are used.
+- FE internals are read only through `FeInternals` (D1179), so that differences between 4.1.7 and this line stay in
+  one class.
+- Build, tests and installation go through the fixed entry `cycle.sh`: `plugin-deps`, `plugin-ut`, `plugin-revert`,
+  `plugin-build <name>` (zip with `plugin.properties`, the default configuration and the shaded jar), and
+  `plugin-install <name>` / `plugin-uninstall` (only after "同意安装 <name>"). The plugin is not installed while TPC-DS runs.
+- The protocol registration `proto/od/runtime/v1/PROTOCOL` (version and sha256) must match the proto file and
+  `OdExecProtocol`; a contract test checks it, and the Kyuubi copy registers the same values (D1190, D1192).
+
+## EXECUTE AS EXTERNAL USER patches (added 2026-11-21)
+
+The od execution entry impersonates with `EXECUTE AS EXTERNAL USER `u` WITH NO REVERT` only (C1, D1208); this line
+carries the four FE patches that add that statement for directory users, so the plugin does not switch forms by FE
+version. What the patches do is documented with them; this section records only where they come from and how they
+are kept in step.
+
+- **Source.** onedata-platform `deploy/dev/starrocks/patches/` (its `README.md` is authoritative, decisions D1151,
+  D1152). The patches are the raw `git format-patch` output of the branch `feature/execute-as-external-4.1` in
+  `~/workspaces/starrocks/sr-worktrees/exec-as-external`. They are applied here unchanged with `git am`, one commit
+  each; nothing is edited by hand on this line.
+
+  | Patch | sha256 |
+  |---|---|
+  | `0001-Enhancement-Support-EXECUTE-AS-EXTERNAL-USER-for-dir.patch` | `8f0ce9c081ff6c3c51185282f76ac059ccedd05663353724c8355e872c135ad7` |
+  | `0002-Enhancement-EXECUTE-AS-EXTERNAL-USER-must-be-vouched.patch` | `18553f095da8cb6cf6d87a98fef39db55358b28f5d136c52c32261153d6c9b47` |
+  | `0003-Enhancement-existsInDirectory-an-empty-reply-is-not-.patch` | `de86a521da0f6fa019e925e76b14792b71fbb701f60cb5ffe995676ca0fa950b` |
+  | `0004-Enhancement-EXECUTE-AS-EXTERNAL-USER-exact-directory.patch` | `e6f79cf5aec8be2b1d31b99316a828677952299751b110e125a7eb9a28d99680` |
+
+- **Relation to 4.1.7.** The patches are based on the StarRocks tag 4.1.7, the version of the development cluster
+  images (where they are built into `fe-core`, `fe-parser` and `fe-grammar`). This line is not 4.1.7: the same four
+  files are replayed onto it with `git am --3way`; they applied cleanly on `0dc9fc8bdf5`. The 4.1.7 set stays the
+  single source: a change to a patch is made on the source branch, re-exported there and then replayed here, never
+  edited in the commits of this line.
+- **Replay** (when this line is rebased onto a new upstream, or when the 4.1.7 set changes):
+  1. Check the four files against the sha256 above (or against the updated table of the platform `README.md`, then
+     update this table too).
+  2. `git am --3way 0001-*.patch 0002-*.patch 0003-*.patch 0004-*.patch` on top of this line; resolve conflicts with
+     `git am --continue` only. If upstream already has an equivalent, drop that patch instead of forcing it, and note
+     it here.
+  3. Build and run the six test classes below through the fixed entry `cycle.sh`; all must pass. The counts are the
+     4.1.7 baseline: a new upstream may add or remove cases, but no case may fail.
+
+     | Test class | 4.1.7 baseline |
+     |---|---|
+     | `ExecuteAsStmtTest` | 10 |
+     | `ExecuteAsExecutorTest` | 16 |
+     | `LDAPMemberOfDirectoryTest` | 25 |
+     | `LDAPAuthProviderTest` | 25 |
+     | `PrivilegeCheckerTest` | 73 |
+     | `SecurityIntegrationPermissionTest` | 17 |
+
+  4. Then the plugin: `plugin-ut` and `plugin-build`, because the plugin compiles against `output/fe/lib` of this tree.
+- **Clusters without a directory.** Patch 0002 is a directory guard: without an LDAP security integration every
+  `EXECUTE AS EXTERNAL USER` is rejected and the session keeps its identity. The hpdev cluster has none, so there the
+  od entry can only show the rejection; the K0 probe has a K0-only switch for the identity-independent samples
+  (`od.k0.probe.run_as_service_user_for`, see the plugin configuration), which SR1 removes.
