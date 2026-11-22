@@ -221,6 +221,19 @@ public class ProfileDigestRealSamplesTest {
     }
 
     @Test
+    public void testARealRunningProfile() throws Exception {
+        // 10.12: a running profile as captured (running/A-t20-profile.txt, query A of 10.12.2 at 20 s, sha256 in
+        // RuntimeProgressSamplesTest): the FE writes Query State Running into it, so the walk reads Running; it has
+        // its 5 plan nodes (7 operator lines) and is not ready
+        String t = text(RuntimeProgressSamplesTest.DIR + "A-t20-profile.txt");
+        Assertions.assertEquals(7, operatorLines(t));
+        ProfileDigest d = ProfileDigest.walk(parse(t));
+        Assertions.assertEquals("Running", d.queryState);
+        Assertions.assertEquals(5, d.totalOperators());
+        Assertions.assertFalse(ProfileDigest.ready(d));
+    }
+
+    @Test
     public void testTheV1LongQuery() throws Exception {
         // 01a201aa: 7 operator lines, 5 plan nodes
         String t = text(V1);

@@ -470,7 +470,8 @@ public final class FeInternals {
      *   QueryStatisticsInfo; one RPC to the BEs of this query only);</li>
      *   <li>operators and percent: ExplainAnalyzer.analyze(plan, profile), the FE's own count of finished and all
      *   plan nodes of the runtime profile (needs enable_profile; without a profile, or for a short-circuit query, the
-     *   counts are 0 and percent is not set);</li>
+     *   counts are 0 and percent is not set); while the profile is not Finished the finished count is kept below the
+     *   total ({@link RuntimeSample#clampRunning}, audit-b12 10.12): 100 comes only with the terminal;</li>
      *   <li>peakMemoryBytes: QueryPeakMemoryUsagePerNode of the runtime profile, when it has one.</li>
      * </ul>
      * Null when the FE has no such query (not started yet, or done).
@@ -515,7 +516,8 @@ public final class FeInternals {
                 peak = ProfileDigest.peakMemory(node(executionOf(profile)));
                 if (element.plan != null) {
                     try {
-                        long[] counts = ProfileDigest.operatorCounts(ExplainAnalyzer.analyze(element.plan, profile));
+                        // 10.12: finished stays below the total until the profile is Finished (TC-282)
+                        long[] counts = RuntimeSample.progressOf(ExplainAnalyzer.analyze(element.plan, profile));
                         if (counts != null) {
                             finished = counts[0];
                             total = counts[1];
