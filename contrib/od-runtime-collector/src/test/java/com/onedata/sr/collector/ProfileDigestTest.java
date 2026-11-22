@@ -112,6 +112,23 @@ public class ProfileDigestTest {
     }
 
     @Test
+    public void testWithoutAQueryStateTheOperatorsDecide() {
+        // K64 (Q-V1-2): a Summary without "Query State" (an FE that does not write it), or no Summary at all, is
+        // final once it has operators, so it is not waited for in vain; Error is final like Finished
+        N p = new N("Pipeline (id=0)").add(op("CONNECTOR_SCAN", 0, 5_000, 3));
+        ProfileDigest d = ProfileDigest.walk(query(p));
+        Assertions.assertNull(d.queryState);
+        Assertions.assertTrue(ProfileDigest.ready(d), "no Query State, operators: final");
+        N noSummary = new N("Query").add(new N("Execution").add(new N("Fragment 0").add(
+                new N("Pipeline (id=0)").add(op("CONNECTOR_SCAN", 0, 5_000, 3)))));
+        Assertions.assertTrue(ProfileDigest.ready(ProfileDigest.walk(noSummary)), "no Summary, operators: final");
+        Assertions.assertFalse(ProfileDigest.ready(new ProfileDigest(List.of(), 1L)), "no state, no operators");
+        Assertions.assertTrue(ProfileDigest.ready(new ProfileDigest(d.operators, 1L, "Error")), "Error is final");
+        Assertions.assertFalse(ProfileDigest.ready(new ProfileDigest(d.operators, 1L, "Running")));
+        Assertions.assertFalse(ProfileDigest.ready(null));
+    }
+
+    @Test
     public void testThePeakMemoryWithoutAProfileCounter() {
         N e = new N("Execution");
         Assertions.assertNull(ProfileDigest.walk(new N("Query").add(e)).peakMemoryBytes);

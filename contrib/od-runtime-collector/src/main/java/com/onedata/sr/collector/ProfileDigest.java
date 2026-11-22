@@ -37,6 +37,11 @@ final class ProfileDigest {
         Long counter(String name);
 
         List<Node> children();
+
+        /** An info string of this node (Summary: "Query State"), null when it has none. */
+        default String info(String key) {
+            return null;
+        }
     }
 
     static final class Operator {
@@ -56,10 +61,17 @@ final class ProfileDigest {
     /** All plan nodes, most time first (ties: smaller node id first). */
     final List<Operator> operators;
     final Long peakMemoryBytes;
+    /** Summary "Query State" of the profile (Running, Finished, Error, ...); null when the profile has none. */
+    final String queryState;
 
     ProfileDigest(List<Operator> operators, Long peakMemoryBytes) {
+        this(operators, peakMemoryBytes, null);
+    }
+
+    ProfileDigest(List<Operator> operators, Long peakMemoryBytes, String queryState) {
         this.operators = Collections.unmodifiableList(operators);
         this.peakMemoryBytes = peakMemoryBytes;
+        this.queryState = queryState;
     }
 
     int totalOperators() {
@@ -78,6 +90,41 @@ final class ProfileDigest {
                     .setOutputRows(o.outputRows));
         }
         return b.build();
+    }
+
+    /**
+     * V1 (10.11, D1216 item 4): a digest is a profile only with operators. ProfileManager can hold an element whose
+     * tree has no operator yet (or none the walk recognizes); that is "not ready": looked up again, and in the end
+     * sent and answered as profile_available=false, never as available with no operators. Q-V1-2: nor while its
+     * Query State is Running ({@link #ready}). Null for null.
+     */
+    static ProfileDigest usable(ProfileDigest d) {
+        return ready(d) ? d : null;
+    }
+
+    /** ProfileManager.QUERY_STATE, and the value the FE writes while the query runs (QueryState.toProfileString). */
+    static final String QUERY_STATE = "Query State";
+    static final String RUNNING = "Running";
+
+    /**
+     * The final profile of a query (10.11, Q-V1-2): it has operators, and its Summary "Query State" is not Running.
+     * The FE writes that line in StmtExecutor.buildTopLevelProfile from QueryState.toProfileString: "Error", "Finished"
+     * or "Running" for a query (loads write Running, Finished, Aborted or their task state); the running profile that
+     * saveRunningProfile pushes every report interval says Running, the final one Finished or Error. Without the line
+     * (an FE that does not write it, a profile of another kind) the operators alone decide, so such a profile is not
+     * waited for in vain.
+     */
+    static boolean ready(ProfileDigest d) {
+        if (d == null) {
+            return false;
+        }
+        if (d.totalOperators() == 0) {
+            return false;
+        }
+        if (d.queryState == null) {
+            return true;
+        }
+        return !RUNNING.equals(d.queryState);
     }
 
     static ProfileSummary unavailable() {
@@ -126,7 +173,9 @@ final class ProfileDigest {
             ops.add(new Operator(e.getKey(), names.get(e.getKey()), e.getValue()[0], e.getValue()[1]));
         }
         ops.sort((a, b) -> a.timeNs != b.timeNs ? Long.compare(b.timeNs, a.timeNs) : Long.compare(a.nodeId, b.nodeId));
-        return new ProfileDigest(ops, peakMemory(execution));
+        Node summary = child(query, "Summary");
+        String state = summary == null ? null : summary.info(QUERY_STATE);
+        return new ProfileDigest(ops, peakMemory(execution), state == null ? null : state.trim());
     }
 
     /** QueryPeakMemoryUsagePerNode (the merged query-level peak, QueryRuntimeProfile:599), else the C2 name. */

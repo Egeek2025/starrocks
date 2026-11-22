@@ -378,7 +378,8 @@ final class OdExecService extends OdExecGrpc.OdExecImplBase {
         if (e == null || !e.odSessionId.equals(sessionId) || e.terminal == null || e.srQueryId.isEmpty()) {
             return ProfileDigest.unavailable();
         }
-        ProfileDigest d = fe.profile(e.srQueryId);
+        // 10.11: no operators or Running = not ready, the same as no profile (the engine asks again)
+        ProfileDigest d = ProfileDigest.usable(fe.profile(e.srQueryId));
         return d == null ? ProfileDigest.unavailable() : d.summary();
     }
 

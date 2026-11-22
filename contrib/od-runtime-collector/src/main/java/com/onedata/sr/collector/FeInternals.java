@@ -560,6 +560,11 @@ public final class FeInternals {
             }
 
             @Override
+            public String info(String key) {
+                return p.getInfoString(key);
+            }
+
+            @Override
             public List<ProfileDigest.Node> children() {
                 List<ProfileDigest.Node> out = new ArrayList<>();
                 for (Pair<RuntimeProfile, Boolean> c : p.getChildList()) {

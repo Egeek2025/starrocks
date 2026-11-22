@@ -45,7 +45,11 @@ import java.util.function.LongSupplier;
 final class RuntimeCollector {
     private static final Logger LOG = LogManager.getLogger(RuntimeCollector.class);
 
-    static final int PROFILE_RETRIES = 5;
+    /**
+     * 10.11 (Q-V1-2): 12 x 1 s covers profile_timeout (default 10 s), the longest the FE waits for the BEs' final
+     * reports before it writes the final profile (StmtExecutor.tryProcessProfileAsync), with 2 s to spare.
+     */
+    static final int PROFILE_RETRIES = 12;
     static final long PROFILE_RETRY_MS = 1000;
     static final int MAX_PENDING = 10_000;
     /** How long after its Terminal an od statement waits for its AFTER_QUERY event (R2-1). */
@@ -81,6 +85,8 @@ final class RuntimeCollector {
     final AtomicLong endsAfterAudit = new AtomicLong();
     final AtomicLong noQueryId = new AtomicLong();
     final AtomicLong profileFailed = new AtomicLong();
+    /** 10.11: the profile was there, but not final (no operators, Query State Running) after the last retry. */
+    final AtomicLong profileEmpty = new AtomicLong();
     final AtomicLong buildFailed = new AtomicLong();
     /** {@value #PROFILE_RETRY_MS} ms; the unit tests shorten it. */
     volatile long profileRetryMs = PROFILE_RETRY_MS;
@@ -108,7 +114,15 @@ final class RuntimeCollector {
         return redactor.redact(text);
     }
 
+    /** The WARN of od_events_profile_empty: the retries and what the last lookup found (10.11, Q-V1-2). */
+    static String notFinal(ProfileDigest found) {
+        return "profile not final after " + PROFILE_RETRIES + " retries " + PROFILE_RETRY_MS + " ms apart (operators "
+                + found.totalOperators() + ", Query State " + found.queryState
+                + "), QUERY_TERMINAL with profileAvailable false";
+    }
+
     /** Counts; WARN the first time and every {@value #WARN_EVERY}th, with the count. */
+
     private static void warn(AtomicLong counter, String what, Object detail) {
         long n = counter.incrementAndGet();
         if (n == 1 || n % WARN_EVERY == 0) {
@@ -206,22 +220,30 @@ final class RuntimeCollector {
     }
 
     private void attempt(AuditFacts a, OdStatements.Entry st, int n) {
-        ProfileDigest profile = null;
+        ProfileDigest found = null;
         boolean giveUp = false;
         try {
-            profile = fe.profile(a.queryId);
+            found = fe.profile(a.queryId);
         } catch (Throwable e) {
             // a profile that cannot be read or digested: the event goes without topOperators (R2-1)
             warn(profileFailed, "profile not read, QUERY_TERMINAL without topOperators", a.queryId + ": " + e);
             giveUp = true;
         }
-        if (profile == null && n < PROFILE_RETRIES && !giveUp) {
+        // 10.11: a profile without operators or still Running is not ready either (looked up again like a missing one)
+        boolean ready = ProfileDigest.ready(found);
+        if (!ready && n < PROFILE_RETRIES && !giveUp) {
             try {
                 timer.schedule(() -> attempt(a, st, n + 1), profileRetryMs, TimeUnit.MILLISECONDS);
                 return;
             } catch (RejectedExecutionException e) {
                 // stopping: send what there is
             }
+        }
+        // 10.11: still not final after the retries: not available (D1216 item 4), not "available, empty" nor the
+        // incomplete times of a running profile
+        ProfileDigest profile = ProfileDigest.usable(found);
+        if (found != null && profile == null) {
+            warn(profileEmpty, notFinal(found), a.queryId);
         }
         pending.decrementAndGet();
         try {
@@ -284,6 +306,7 @@ final class RuntimeCollector {
         m.put("od_events_end_after_audit", String.valueOf(endsAfterAudit.get()));
         m.put("od_events_no_query_id", String.valueOf(noQueryId.get()));
         m.put("od_events_profile_failed", String.valueOf(profileFailed.get()));
+        m.put("od_events_profile_empty", String.valueOf(profileEmpty.get()));
         m.put("od_events_build_failed", String.valueOf(buildFailed.get()));
         if (sender != null) {
             m.putAll(sender.status());

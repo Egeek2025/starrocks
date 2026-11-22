@@ -47,7 +47,8 @@ import java.util.function.Supplier;
  * timeout, K24 od.exec.max_running_statements, K25 D1213 refusal = PERMISSION_DENIED, K27 one statement at a time,
  * K28 EXECUTE AS refusal = PERMISSION_DENIED, K29 unknown session = NOT_FOUND, K30 best-effort Cancel with the real
  * result (R1-1); SR2: K46 a Progress only when the sample changed, K47 Registered before any Progress, K48 GetProfile
- * only after the Terminal; SR2 r1: K55 the end of the stream does not reach the collector (R2-1). The fake's samples
+ * only after the Terminal; SR2 r1: K55 the end of the stream does not reach the collector (R2-1); V1: K60 GetProfile
+ * answers available with no operators (10.11). The fake's samples
  * and profile are stand-ins (no running profile was captured in K0); the
  * field list (audit-b12 10.5) checks them on the FE.
  */
@@ -906,5 +907,40 @@ public class OdExecServiceTest {
         } finally {
             out.close();
         }
+    }
+
+    // ------------------------------------------------------------------------------ V1: a profile without operators
+
+    @Test
+    public void testGetProfileWithoutOperatorsIsNotAvailable() throws InterruptedException {
+        // K60 (10.11): ProfileManager has the element, its tree has no operator: not ready, as without a profile
+        OdExecService s = service();
+        String id = open(s, "od_ops_user");
+        Assertions.assertEquals(State.SUCCEEDED, execute(s, id, SELECT, "q-empty-profile").awaitTerminal().getState());
+        fe.anyProfile = new ProfileDigest(List.of(), 1024L);
+        ProfileSummary p = profile(s, id, "q-empty-profile").await();
+        Assertions.assertFalse(p.getProfileAvailable());
+        Assertions.assertEquals(0, p.getTopOperatorsCount());
+        fe.anyProfile = new ProfileDigest(List.of(new ProfileDigest.Operator(0, "UNION_CONST_SOURCE", 3_060, 1)), null);
+        Assertions.assertTrue(profile(s, id, "q-empty-profile").await().getProfileAvailable(), "once it has operators");
+    }
+
+    @Test
+    public void testGetProfileOfARunningProfileIsNotAvailable() throws Exception {
+        // K60, K62 (Q-V1-2): GetProfile comes after the terminal, the FE may still hold the running profile (Query
+        // State Running): not available; the engine asks again (1 s apart, at most 5 times). The Running one is the
+        // real t0 with that one field changed (ProfileDigestRealSamplesTest.running), not a captured profile.
+        OdExecService s = service();
+        String id = open(s, "od_ops_user");
+        Assertions.assertEquals(State.SUCCEEDED,
+                execute(s, id, SELECT, "q-running-profile").awaitTerminal().getState());
+        fe.anyProfile = ProfileDigestRealSamplesTest.runningDigest();
+        ProfileSummary p = profile(s, id, "q-running-profile").await();
+        Assertions.assertFalse(p.getProfileAvailable(), "Running is not final");
+        Assertions.assertEquals(0, p.getTopOperatorsCount());
+        fe.anyProfile = ProfileDigestRealSamplesTest.finalDigest();
+        p = profile(s, id, "q-running-profile").await();
+        Assertions.assertTrue(p.getProfileAvailable(), "Finished");
+        Assertions.assertEquals(6, p.getTotalOperators());
     }
 }

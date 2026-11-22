@@ -26,7 +26,8 @@ import java.util.function.Consumer;
  * K44 a snapshot for every sample, K45 the od QUERY_TERMINAL ignores the state its Terminal reported; SR2 r1 R2-1:
  * K51 an od statement without AFTER_QUERY is not sent, K52 the audit does not claim the statement (sent twice), K53 a
  * profile that throws an Error loses the event; R2-2: K54 the counters are logged every minute, changed or not;
- * sr2c addendum: K56 the QUERY_TERMINAL from the end has no errorMessage, K57 the two paths take two sequences.
+ * sr2c addendum: K56 the QUERY_TERMINAL from the end has no errorMessage, K57 the two paths take two sequences;
+ * V1 (10.11): K58 a profile without operators is taken as ready, K59 it is sent as available.
  */
 public class RuntimeCollectorTest {
     static final String K0B = "audit-k0b.jsonl";
@@ -55,12 +56,23 @@ public class RuntimeCollectorTest {
         volatile int profileAtLookup;
         /** Thrown by every lookup when set (R2-1: a profile that cannot be read or digested). */
         volatile Error profileError;
+        /** 10.11: lookups before this one (1-based) find the profile without operators; 0: no such phase. */
+        volatile int emptyBeforeLookup;
+        /** Q-V1-2: lookups before this one (1-based) find {@link #runningProfile}; 0: no such phase. */
+        volatile int runningBeforeLookup;
+        volatile ProfileDigest runningProfile;
 
         @Override
         public ProfileDigest profile(String srQueryId) {
             int n = lookups.incrementAndGet();
             if (profileError != null) {
                 throw profileError;
+            }
+            if (emptyBeforeLookup > 0 && n < emptyBeforeLookup) {
+                return new ProfileDigest(List.of(), 1024L);     // in ProfileManager, no operator in its tree
+            }
+            if (runningBeforeLookup > 0 && n < runningBeforeLookup) {
+                return runningProfile;
             }
             return profileAtLookup > 0 && n >= profileAtLookup ? profiles.get(srQueryId) : null;
         }
@@ -211,14 +223,14 @@ public class RuntimeCollectorTest {
     }
 
     @Test
-    public void testWithoutAProfileOnlyTheMetricsGoAfterFiveRetries() throws Exception {
+    public void testWithoutAProfileOnlyTheMetricsGoAfterTheRetries() throws Exception {
         RuntimeCollector c = collector(sender);
         fe.profileAtLookup = 0;
         c.afterQuery(TestJson.audit(K0B, "01a1fece-3ceb-7f6c-bae4-2e4aa8357cb5"));   // root, select sleep(10)
         Map<String, Object> sr0 = starrocks(events(1).get(0));
         Assertions.assertEquals(Boolean.FALSE, sr0.get("profileAvailable"));
         Assertions.assertEquals(10_024L, sr0.get("queryTimeMs"));
-        Assertions.assertEquals(1 + RuntimeCollector.PROFILE_RETRIES, fe.lookups.get(), "D1180: 5 retries");
+        Assertions.assertEquals(1 + RuntimeCollector.PROFILE_RETRIES, fe.lookups.get(), "D1180, Q-V1-2: 12 retries");
     }
 
     @Test
@@ -408,5 +420,112 @@ public class RuntimeCollectorTest {
         audit.queryId = "01a200e8-4d52-7c79-999a-2e95a46d2457";
         Assertions.assertEquals(fromEnd.get("eventId"), TestJson.object(c.terminalEvent(audit, e, null).json)
                 .get("eventId"));
+    }
+
+    // ------------------------------------------------------------------------------ V1: a profile without operators
+
+    /**
+     * V1 (audit-b12 10.11): a long query had profileAvailable=true and topOperators=[]: ProfileManager held its
+     * element, but the digest had no operator. The stand-in here is such a digest (no profile text was captured yet).
+     */
+    private RuntimeCollector withAnEmptyProfile(int emptyBeforeLookup) throws Exception {
+        RuntimeCollector c = collector(sender);
+        String sr = "01a1fecd-dc9e-7421-a09e-980a717927c2";
+        fe.profiles.put(sr, new ProfileDigest(List.of(
+                new ProfileDigest.Operator(4, "AGGREGATE_BLOCKING", 11_246_051_450L, 1)), 76_143L));
+        fe.profileAtLookup = 1;
+        fe.emptyBeforeLookup = emptyBeforeLookup;
+        od(c, "cb497c72-bc70-473e-b02d-7921b24a145b", sr).terminal = State.SUCCEEDED;
+        c.afterQuery(TestJson.audit(K0B, sr));
+        return c;
+    }
+
+    @Test
+    public void testAnEmptyProfileIsLookedUpAgain() throws Exception {
+        // K58
+        withAnEmptyProfile(Integer.MAX_VALUE);
+        events(1);
+        Assertions.assertEquals(1 + RuntimeCollector.PROFILE_RETRIES, fe.lookups.get(), "retried like a missing one");
+    }
+
+    @Test
+    public void testAProfileThatStaysEmptyIsNotAvailable() throws Exception {
+        // K59
+        RuntimeCollector c = withAnEmptyProfile(Integer.MAX_VALUE);
+        Map<String, Object> sr = starrocks(events(1).get(0));
+        Assertions.assertEquals(Boolean.FALSE, sr.get("profileAvailable"));
+        Assertions.assertEquals(0L, sr.get("totalOperators"));
+        Assertions.assertEquals(List.of(), sr.get("topOperators"));
+        Assertions.assertEquals(1, c.profileEmpty.get());
+        Assertions.assertEquals(0, c.pending());
+    }
+
+    @Test
+    public void testOperatorsThatComeDuringTheRetriesAreSent() throws Exception {
+        // K58: empty at the first two lookups, the operators at the third
+        RuntimeCollector c = withAnEmptyProfile(3);
+        Map<String, Object> sr = starrocks(events(1).get(0));
+        Assertions.assertEquals(Boolean.TRUE, sr.get("profileAvailable"));
+        Assertions.assertEquals(1L, sr.get("totalOperators"));
+        List<?> top = (List<?>) sr.get("topOperators");
+        Assertions.assertEquals("AGGREGATE_BLOCKING", TestJson.obj(top.get(0)).get("name"));
+        Assertions.assertEquals(3, fe.lookups.get());
+        Assertions.assertEquals(0, c.profileEmpty.get());
+    }
+
+    // ------------------------------------------- Q-V1-2: Query State Running is not final, 12 retries 1 s apart
+
+    /**
+     * The t0 profile (real sample) at the lookups from runningBeforeLookup on, its Running variant before (t0 with one
+     * field changed, not captured). Two independent real samples put together, NOT the same query: the audit line is
+     * audit-k0b.jsonl line 9 (od statement cb497c72, srQueryId 01a1fecd-dc9e-..., state EOF, queryTime 79, K0b), the
+     * profile is 01a201c2's (2026-11-22). The fake FE hands the profile out under the audit's srQueryId; nothing here
+     * relies on the two ids, or on any time or count of the audit and the profile, being the same.
+     */
+    private RuntimeCollector withARunningProfile(int runningBeforeLookup) throws Exception {
+        RuntimeCollector c = collector(sender);
+        String sr = "01a1fecd-dc9e-7421-a09e-980a717927c2";     // audit-k0b.jsonl line 9
+        fe.profiles.put(sr, ProfileDigestRealSamplesTest.finalDigest());
+        fe.runningProfile = ProfileDigestRealSamplesTest.runningDigest();    // t0 with one field changed
+        fe.profileAtLookup = 1;
+        fe.runningBeforeLookup = runningBeforeLookup;
+        od(c, "cb497c72-bc70-473e-b02d-7921b24a145b", sr).terminal = State.SUCCEEDED;
+        c.afterQuery(TestJson.audit(K0B, sr));
+        return c;
+    }
+
+    @Test
+    public void testARunningProfileIsWaitedForTheFinishedOne() throws Exception {
+        // K62: Running at the first two lookups, Finished at the third; the Finished one is sent
+        RuntimeCollector c = withARunningProfile(3);
+        Map<String, Object> sr = starrocks(events(1).get(0));
+        Assertions.assertEquals(3, fe.lookups.get(), "looked up again while Running");
+        Assertions.assertEquals(Boolean.TRUE, sr.get("profileAvailable"));
+        Assertions.assertEquals(6L, sr.get("totalOperators"));
+        Map<String, Object> top = TestJson.obj(((List<?>) sr.get("topOperators")).get(0));
+        Assertions.assertEquals("AGGREGATE_BLOCKING", top.get("name"));
+        Assertions.assertEquals(0, c.profileEmpty.get());
+        Assertions.assertEquals(0, c.pending());
+    }
+
+    @Test
+    public void testAProfileThatStaysRunningIsNotAvailable() throws Exception {
+        // K62, K63: Running at every lookup; after 12 retries profileAvailable=false, counted
+        RuntimeCollector c = withARunningProfile(Integer.MAX_VALUE);
+        Map<String, Object> sr = starrocks(events(1).get(0));
+        Assertions.assertEquals(13, fe.lookups.get(), "the first lookup and 12 retries");
+        Assertions.assertEquals(Boolean.FALSE, sr.get("profileAvailable"));
+        Assertions.assertEquals(0L, sr.get("totalOperators"));
+        Assertions.assertEquals(List.of(), sr.get("topOperators"));
+        Assertions.assertEquals(1, c.profileEmpty.get());
+        Assertions.assertEquals(0, c.pending());
+    }
+
+    @Test
+    public void testTheWarnNamesTheRetriesAndTheState() throws Exception {
+        // K63: the WARN of od_events_profile_empty says how often it was looked up
+        String w = RuntimeCollector.notFinal(ProfileDigestRealSamplesTest.runningDigest());
+        Assertions.assertTrue(w.contains("after 12 retries 1000 ms apart"), w);
+        Assertions.assertTrue(w.contains("operators 6, Query State Running"), w);
     }
 }
