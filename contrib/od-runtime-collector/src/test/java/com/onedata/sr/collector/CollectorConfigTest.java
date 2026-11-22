@@ -62,10 +62,26 @@ public class CollectorConfigTest {
         Assertions.assertEquals(1024, c.maxBatchRows());            // D1204
         Assertions.assertEquals(1_048_576L, c.maxBatchBytes());     // D1204
         Assertions.assertEquals(2000L, c.progressIntervalMs());     // D1180
+        Assertions.assertEquals(60L, c.permitKeepAliveS());         // D1216
+        Assertions.assertTrue(c.permitKeepAliveWithoutCalls());     // D1216
         Assertions.assertEquals("onedata-dev", c.clusterId());
         Assertions.assertFalse(c.kafkaEnabled());
         Assertions.assertEquals("etlmeta_runtime_events", c.kafkaTopic());   // D1181
         Assertions.assertEquals(10_000L, c.kafkaSnapshotIntervalMs());       // C2: 10 s
+    }
+
+    @Test
+    public void testTheKeepAlivePolicy() {
+        // K50 (D1216): the keys and their values reach the server builder (OdExecServer.start)
+        Map<String, String> m = minimal();
+        m.put(CollectorConfig.PERMIT_KEEPALIVE_S, "30");
+        m.put(CollectorConfig.PERMIT_KEEPALIVE_WITHOUT_CALLS, "FALSE");
+        CollectorConfig c = CollectorConfig.parse(m);
+        Assertions.assertEquals(30L, c.permitKeepAliveS());
+        Assertions.assertFalse(c.permitKeepAliveWithoutCalls());
+        assertRejected(with(CollectorConfig.PERMIT_KEEPALIVE_WITHOUT_CALLS, "yes"),
+                CollectorConfig.PERMIT_KEEPALIVE_WITHOUT_CALLS + " must be true or false");
+        assertRejected(with(CollectorConfig.PERMIT_KEEPALIVE_S, "0"), CollectorConfig.PERMIT_KEEPALIVE_S + " must be");
     }
 
     @Test

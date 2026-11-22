@@ -9,8 +9,11 @@ import com.onedata.runtime.v1.CloseSessionResponse;
 import com.onedata.runtime.v1.Column;
 import com.onedata.runtime.v1.ExecuteEvent;
 import com.onedata.runtime.v1.ExecuteRequest;
+import com.onedata.runtime.v1.GetProfileRequest;
 import com.onedata.runtime.v1.OpenSessionRequest;
 import com.onedata.runtime.v1.OpenSessionResponse;
+import com.onedata.runtime.v1.ProfileSummary;
+import com.onedata.runtime.v1.Progress;
 import com.onedata.runtime.v1.State;
 import com.onedata.runtime.v1.Terminal;
 import io.grpc.Status;
@@ -25,6 +28,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -42,7 +46,10 @@ import java.util.function.Supplier;
  * K19 Cancel, K20 the type_name fallback, K21 (BatchLimits) the batch limits, K22 od.exec.max_sessions, K23 the idle
  * timeout, K24 od.exec.max_running_statements, K25 D1213 refusal = PERMISSION_DENIED, K27 one statement at a time,
  * K28 EXECUTE AS refusal = PERMISSION_DENIED, K29 unknown session = NOT_FOUND, K30 best-effort Cancel with the real
- * result (R1-1).
+ * result (R1-1); SR2: K46 a Progress only when the sample changed, K47 Registered before any Progress, K48 GetProfile
+ * only after the Terminal; SR2 r1: K55 the end of the stream does not reach the collector (R2-1). The fake's samples
+ * and profile are stand-ins (no running profile was captured in K0); the
+ * field list (audit-b12 10.5) checks them on the FE.
  */
 public class OdExecServiceTest {
 
@@ -74,6 +81,8 @@ public class OdExecServiceTest {
         volatile String killMessage;
         /** Whether a kill(false) now reaches an executor: false until the fake has "planned" the statement. */
         volatile boolean executorReady = true;
+        /** ctx.getQueryId(): the FE gives every statement a new one when it starts it. */
+        volatile String queryId = "01a1fe6c-8c5e-72f0-aa49-4a603537e2f0";
 
         FakeSession(int id) {
             this.id = id;
@@ -93,6 +102,11 @@ public class OdExecServiceTest {
         public void setOnChannelClose(Runnable r) {
             onChannelClose = r;
         }
+
+        @Override
+        public String feSessionId() {
+            return "fe-session-" + id;
+        }
     }
 
     static final class FakeFe implements FeBackend {
@@ -108,6 +122,12 @@ public class OdExecServiceTest {
         /** Released by the test: the late executor appears, or the uncancellable statement ends. */
         final CountDownLatch planned = new CountDownLatch(1);
         final AtomicInteger cancelAttempts = new AtomicInteger();
+        final AtomicInteger statementIds = new AtomicInteger();
+        /** SR2: the samples the fake gives one after the other (the last one again when they run out). */
+        final ConcurrentLinkedQueue<RuntimeSample> samples = new ConcurrentLinkedQueue<>();
+        volatile RuntimeSample lastSample;
+        final AtomicInteger sampleCalls = new AtomicInteger();
+        volatile ProfileDigest anyProfile;
 
         @Override
         public FeBackend.Session open(String serviceUser, String remoteHost) {
@@ -123,8 +143,17 @@ public class OdExecServiceTest {
         @Override
         public FeInternals.StatementState run(FeBackend.Session session, String sql, String customQueryId,
                                               int queryTimeoutS, FeInternals.PacketSink sink) throws Exception {
-            statements.add(sql);
             FakeSession s = (FakeSession) session;
+            s.queryId = String.format("01a1fe6c-8c5e-72f0-aa49-%012d", statementIds.incrementAndGet());
+            FeInternals.StatementState st = runAs(s, sql, sink);
+            // as FeInternals.run: the StarRocks query id of the statement
+            return new FeInternals.StatementState(st.error, st.timeout, st.killed, st.errorCode, st.errorMessage,
+                    st.affectedRows, s.queryId, st.catalog, st.database);
+        }
+
+        private FeInternals.StatementState runAs(FakeSession s, String sql, FeInternals.PacketSink sink)
+                throws Exception {
+            statements.add(sql);
             String error = errors.get(sql);
             if (error != null) {
                 return state(true, false, null, error);
@@ -172,7 +201,27 @@ public class OdExecServiceTest {
 
         @Override
         public String currentQueryId(FeBackend.Session session) {
-            return "01a1fe6c-8c5e-72f0-aa49-4a603537e2f0";
+            return ((FakeSession) session).queryId;
+        }
+
+        @Override
+        public RuntimeSample sample(String odQueryId) {
+            sampleCalls.incrementAndGet();
+            RuntimeSample next = samples.poll();
+            if (next != null) {
+                lastSample = next;
+            }
+            return lastSample;
+        }
+
+        @Override
+        public ProfileDigest profile(String srQueryId) {
+            return anyProfile;
+        }
+
+        @Override
+        public String redactCredentials(String text) {
+            return text;
         }
 
         @Override
@@ -333,6 +382,7 @@ public class OdExecServiceTest {
 
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private final ScheduledExecutorService canceller = Executors.newSingleThreadScheduledExecutor();
+    private final ScheduledExecutorService sampler = Executors.newScheduledThreadPool(2);
     private final FakeFe fe = new FakeFe();
     private final AtomicLong now = new AtomicLong(1_000_000L);
 
@@ -340,6 +390,7 @@ public class OdExecServiceTest {
     public void tearDown() {
         pool.shutdownNow();
         canceller.shutdownNow();
+        sampler.shutdownNow();
     }
 
     private static CollectorConfig config(String... kv) {
@@ -355,8 +406,10 @@ public class OdExecServiceTest {
     }
 
     private OdExecService service(String... kv) {
-        // opens run on the calling thread (deterministic), statements on real threads
-        return new OdExecService(config(kv), fe, pool, Runnable::run, now::get, canceller);
+        // opens run on the calling thread (deterministic), statements on real threads; Kafka off
+        CollectorConfig c = config(kv);
+        return new OdExecService(c, fe, pool, Runnable::run, now::get, canceller, sampler,
+                new RuntimeCollector(c, fe.feHost(), fe, null, canceller, now::get));
     }
 
     private static OpenSessionRequest openRequest(String user) {
@@ -715,5 +768,143 @@ public class OdExecServiceTest {
         Assertions.assertEquals(0, fe.closes.get(), "the FE closed it itself");
         Assertions.assertEquals(Status.Code.NOT_FOUND, execute(s, id, SELECT, "q").awaitError());
         open(s, "od_ops_user");
+    }
+
+    // ------------------------------------------------------------------------------------------ SR2 Progress
+
+    static RuntimeSample sample(Double percent, long finished, long total, long scanRows) {
+        return new RuntimeSample(percent, finished, total, scanRows, scanRows * 64, 1_000_000L * finished, null, 0L);
+    }
+
+    @Test
+    public void testRunningSamplesBecomeProgressEvents() throws InterruptedException {
+        // K46, K47
+        OdExecService s = service(CollectorConfig.PROGRESS_INTERVAL_MS, "100");
+        fe.samples.add(sample(20.0, 1, 5, 1000));
+        fe.samples.add(sample(20.0, 1, 5, 1000));       // unchanged: not sent again
+        fe.samples.add(sample(60.0, 3, 5, 3000));
+        String id = open(s, "od_ops_user");
+        Events e = execute(s, id, SLOW, "q-progress");
+        Assertions.assertTrue(fe.slowStarted.await(20, TimeUnit.SECONDS));
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (fe.sampleCalls.get() < 5 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+        }
+        Assertions.assertTrue(fe.sampleCalls.get() >= 5, "sampled every 100 ms");
+        fe.last.release.countDown();        // the statement ends normally
+        Terminal t = e.awaitTerminal();
+        Assertions.assertEquals(State.SUCCEEDED, t.getState());
+
+        Assertions.assertTrue(e.events.get(0).hasRegistered(), "Registered first (C1)");
+        Assertions.assertEquals(fe.last.queryId, e.events.get(0).getRegistered().getSrQueryId());
+        List<Progress> progress = new java.util.ArrayList<>();
+        for (ExecuteEvent ev : e.events) {
+            if (ev.hasProgress()) {
+                progress.add(ev.getProgress());
+            }
+        }
+        Assertions.assertEquals(2, progress.size(), () -> "only the changes: " + progress);
+        Assertions.assertEquals(20.0, progress.get(0).getPercent());
+        Assertions.assertEquals(60.0, progress.get(1).getPercent());
+        Assertions.assertEquals(3, progress.get(1).getFinishedOperators());
+        Assertions.assertEquals(5, progress.get(1).getTotalOperators());
+        Assertions.assertEquals(3000, progress.get(1).getMetrics().getScanRows());
+        Assertions.assertFalse(progress.get(1).getMetrics().hasPeakMemoryBytes(), "no profile counter: not set");
+        for (int i = 1; i < e.events.size(); i++) {
+            Assertions.assertEquals(e.events.get(i - 1).getSeq() + 1, e.events.get(i).getSeq(), "seq in order");
+        }
+        // the end: percent closed at 100, the metrics of the last sample
+        Assertions.assertEquals(100.0, t.getFinalProgress().getPercent());
+        Assertions.assertEquals(5, t.getFinalProgress().getFinishedOperators());
+        Assertions.assertEquals(5, t.getFinalProgress().getTotalOperators());
+        Assertions.assertEquals(3000, t.getMetrics().getScanRows());
+    }
+
+    @Test
+    public void testNoSampleNoProgress() throws InterruptedException {
+        OdExecService s = service(CollectorConfig.PROGRESS_INTERVAL_MS, "100");
+        String id = open(s, "od_ops_user");
+        Events e = execute(s, id, SLOW, "q-quiet");
+        Assertions.assertTrue(fe.slowStarted.await(20, TimeUnit.SECONDS));
+        Thread.sleep(400);                  // the FE has no such query: sample() is null
+        fe.last.release.countDown();
+        Terminal t = e.awaitTerminal();
+        Assertions.assertTrue(e.events.stream().noneMatch(ExecuteEvent::hasProgress));
+        Assertions.assertFalse(t.hasMetrics());
+        Assertions.assertEquals(100.0, t.getFinalProgress().getPercent());
+    }
+
+    // ---------------------------------------------------------------------------------------- SR2 GetProfile
+
+    private static Unary<ProfileSummary> profile(OdExecService s, String session, String queryId) {
+        Unary<ProfileSummary> r = new Unary<>();
+        s.getProfile(GetProfileRequest.newBuilder().setSessionId(session).setQueryId(queryId).build(), r);
+        return r;
+    }
+
+    @Test
+    public void testGetProfileAfterTheTerminal() throws InterruptedException {
+        // K48
+        fe.anyProfile = new ProfileDigest(List.of(new ProfileDigest.Operator(0, "CONNECTOR_SCAN", 9_000, 3_000_000),
+                new ProfileDigest.Operator(2, "AGGREGATE_BLOCKING", 1_000, 1)), 8_388_608L);
+        OdExecService s = service(CollectorConfig.PROGRESS_INTERVAL_MS, "100");
+        fe.samples.add(sample(20.0, 1, 5, 1000));     // the sampler registers the running statement
+        String id = open(s, "od_ops_user");
+        Events e = execute(s, id, SLOW, "q-profile");
+        Assertions.assertTrue(fe.slowStarted.await(20, TimeUnit.SECONDS));
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (e.events.stream().noneMatch(ExecuteEvent::hasRegistered) && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+        }
+        Assertions.assertTrue(e.events.get(0).hasRegistered(), "the StarRocks query id is known while it runs");
+        Assertions.assertFalse(profile(s, id, "q-profile").await().getProfileAvailable(), "still running");
+        fe.last.release.countDown();
+        Assertions.assertEquals(State.SUCCEEDED, e.awaitTerminal().getState());
+        String other = open(s, "od_ops_user");
+
+        ProfileSummary p = profile(s, id, "q-profile").await();
+        Assertions.assertTrue(p.getProfileAvailable());
+        Assertions.assertEquals(2, p.getTotalOperators());
+        Assertions.assertEquals("CONNECTOR_SCAN", p.getTopOperators(0).getName());
+        Assertions.assertEquals(0, p.getTopOperators(0).getPlanNodeId());
+        Assertions.assertEquals(9_000, p.getTopOperators(0).getTimeNs());
+        Assertions.assertEquals(3_000_000, p.getTopOperators(0).getOutputRows());
+
+        Assertions.assertFalse(profile(s, id, "no-such-query").await().getProfileAvailable());
+        Assertions.assertFalse(profile(s, other, "q-profile").await().getProfileAvailable(), "another session's");
+        Assertions.assertEquals(Status.Code.NOT_FOUND, profile(s, "no-such-session", "q-profile").awaitError());
+        fe.anyProfile = null;
+        Assertions.assertFalse(profile(s, id, "q-profile").await().getProfileAvailable(), "the FE has none (yet)");
+    }
+
+    // ---------------------------------------------------------------------------------------- SR2 r1 R2-1
+
+    @Test
+    public void testAnOdStatementWhoseAuditNeverComesIsStillSent() throws Exception {
+        // K55. The fake FE writes no audit at all, like the FE in the first minute after INSTALL PLUGIN (F1).
+        CollectorConfig c = config(CollectorConfig.KAFKA_BOOTSTRAP_SERVERS, "od-kafka.ws.com:9092");
+        RuntimeCollectorTest.Recorder recorder = new RuntimeCollectorTest.Recorder();
+        EventSender out = new EventSender(recorder, 100);
+        out.start();
+        RuntimeCollector collector = new RuntimeCollector(c, fe.feHost(), fe, out, canceller, now::get);
+        collector.auditWaitMs = 50;
+        collector.profileRetryMs = 10;
+        OdExecService s = new OdExecService(c, fe, pool, Runnable::run, now::get, canceller, sampler, collector);
+        try {
+            String id = open(s, "od_ops_user");
+            Assertions.assertEquals(State.SUCCEEDED, execute(s, id, SELECT, "q-no-audit").awaitTerminal().getState());
+            long deadline = System.currentTimeMillis() + 10_000;
+            while (recorder.values.isEmpty() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10);
+            }
+            Assertions.assertEquals(1, recorder.values.size(), "one QUERY_TERMINAL");
+            Assertions.assertEquals("q-no-audit", recorder.keys.get(0));
+            java.util.Map<String, Object> e = TestJson.object(recorder.values.get(0));
+            Assertions.assertEquals("QUERY_TERMINAL", e.get("eventType"));
+            Assertions.assertEquals("SUCCEEDED", TestJson.obj(e.get("payload")).get("normalizedState"));
+            Assertions.assertEquals(fe.last.queryId, e.get("engineExecutionId"));
+        } finally {
+            out.close();
+        }
     }
 }

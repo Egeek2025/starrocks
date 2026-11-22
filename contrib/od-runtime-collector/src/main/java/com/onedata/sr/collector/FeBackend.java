@@ -7,9 +7,10 @@ import java.util.List;
 /**
  * What the od execution entry needs from the FE, as an interface: {@link FeInternals#BACKEND} is the real FE (D1179,
  * the only class that touches FE internals), the unit tests drive {@link OdExecService} with a fake that replays the
- * packets captured in K0a/K0b. Nothing here is part of C1.
+ * packets captured in K0a/K0b. Nothing here is part of C1. SR2 adds the running sample, the profile digest and the
+ * credential redactor (the last two through {@link RuntimeCollector.Fe}).
  */
-interface FeBackend {
+interface FeBackend extends RuntimeCollector.Fe {
 
     /** One FE session (a ConnectContext logged in as the service account). */
     interface Session {
@@ -20,6 +21,9 @@ interface FeBackend {
 
         /** Called when the FE closes the channel (KILL CONNECTION, wait_timeout). */
         void setOnChannelClose(Runnable r);
+
+        /** ConnectContext.getSessionId, as AuditEvent.sessionId has it (SR2: its setup statements are not events). */
+        String feSessionId();
     }
 
     /**
@@ -44,6 +48,12 @@ interface FeBackend {
 
     /** The output column types of the running statement; empty when it is not an analyzed query (SHOW, DDL). */
     List<FeInternals.ColumnType> outputTypes(Session session);
+
+    /**
+     * SR2: a sample of the running statement that carries this od query id (custom_query_id), from QeProcessorImpl,
+     * QueryStatisticsInfo and its runtime profile; null when the FE does not run it (not yet, or no longer).
+     */
+    RuntimeSample sample(String odQueryId);
 
     String feHost();
 

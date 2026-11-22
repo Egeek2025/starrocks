@@ -40,6 +40,10 @@ public final class CollectorConfig {
     public static final String MAX_BATCH_ROWS = "od.exec.max_batch_rows";
     public static final String MAX_BATCH_BYTES = "od.exec.max_batch_bytes";
     public static final String PROGRESS_INTERVAL_MS = "od.exec.progress_interval_ms";
+    /** gRPC server keepalive policy (D1216): the shortest client ping interval allowed, in seconds. */
+    public static final String PERMIT_KEEPALIVE_S = "od.exec.permit_keepalive_s";
+    /** gRPC server keepalive policy (D1216): whether a client may ping while it has no call open. */
+    public static final String PERMIT_KEEPALIVE_WITHOUT_CALLS = "od.exec.permit_keepalive_without_calls";
     public static final String CLUSTER_ID = "od.cluster_id";
     public static final String KAFKA_BOOTSTRAP_SERVERS = "od.kafka.bootstrap_servers";
     public static final String KAFKA_TOPIC = "od.kafka.topic";
@@ -54,7 +58,8 @@ public final class CollectorConfig {
     /** Every key the plugin reads; another key under {@code od.} is a misspelling. */
     static final Set<String> KNOWN_KEYS = Collections.unmodifiableSet(new TreeSet<>(List.of(PORT, BIND_HOST,
             TOKEN_FILE, SERVICE_USER, TLS_ENABLED, MAX_SESSIONS, MAX_RUNNING_STATEMENTS, IDLE_TIMEOUT_MS,
-            MAX_BATCH_ROWS, MAX_BATCH_BYTES, PROGRESS_INTERVAL_MS, CLUSTER_ID, KAFKA_BOOTSTRAP_SERVERS, KAFKA_TOPIC,
+            MAX_BATCH_ROWS, MAX_BATCH_BYTES, PROGRESS_INTERVAL_MS, PERMIT_KEEPALIVE_S, PERMIT_KEEPALIVE_WITHOUT_CALLS,
+            CLUSTER_ID, KAFKA_BOOTSTRAP_SERVERS, KAFKA_TOPIC,
             KAFKA_SNAPSHOT_INTERVAL_MS)));
 
     private static final Pattern CLUSTER_ID_RULE = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
@@ -69,6 +74,8 @@ public final class CollectorConfig {
     private final int maxBatchRows;
     private final long maxBatchBytes;
     private final long progressIntervalMs;
+    private final long permitKeepAliveS;
+    private final boolean permitKeepAliveWithoutCalls;
     private final String clusterId;
     private final String kafkaBootstrapServers;
     private final String kafkaTopic;
@@ -87,6 +94,10 @@ public final class CollectorConfig {
         maxBatchRows = (int) r.integer(MAX_BATCH_ROWS, 1024L, 1, 1_000_000);
         maxBatchBytes = r.integer(MAX_BATCH_BYTES, 1_048_576L, 1024, 64L * 1024 * 1024);
         progressIntervalMs = r.integer(PROGRESS_INTERVAL_MS, 2000L, 100, 60_000);
+        // grpc-java's defaults are 5 min and false: a client that pings more often, or with no call open, gets
+        // GOAWAY too_many_pings; the Kyuubi engine pings every 6 min (D1216)
+        permitKeepAliveS = r.integer(PERMIT_KEEPALIVE_S, 60L, 1, 3600);
+        permitKeepAliveWithoutCalls = r.bool(PERMIT_KEEPALIVE_WITHOUT_CALLS, true);
         clusterId = r.clusterId(CLUSTER_ID);
         kafkaBootstrapServers = r.text(KAFKA_BOOTSTRAP_SERVERS, "");
         kafkaTopic = r.text(KAFKA_TOPIC, "etlmeta_runtime_events");
@@ -154,6 +165,14 @@ public final class CollectorConfig {
 
     public long progressIntervalMs() {
         return progressIntervalMs;
+    }
+
+    public long permitKeepAliveS() {
+        return permitKeepAliveS;
+    }
+
+    public boolean permitKeepAliveWithoutCalls() {
+        return permitKeepAliveWithoutCalls;
     }
 
     public String clusterId() {
@@ -275,6 +294,23 @@ public final class CollectorConfig {
                 errors.add(key + " must be 1 to 64 letters, digits or _ . -: " + v);
             }
             return v;
+        }
+
+        /** true or false (any case); empty means the default. */
+        boolean bool(String key, boolean def) {
+            String v = raw(key);
+            if (v == null || v.isEmpty()) {
+                return def;
+            }
+            switch (v.toLowerCase(Locale.ROOT)) {
+                case "true":
+                    return true;
+                case "false":
+                    return false;
+                default:
+                    errors.add(key + " must be true or false: " + v);
+                    return def;
+            }
         }
 
         /** D1200: the switch is part of the configuration already, but phase 1 has no TLS. */

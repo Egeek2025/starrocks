@@ -16,12 +16,17 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
- * The runtime collector FE plugin. Stage 12.1 (SR1): {@link #init} loads and checks the configuration and starts the
- * od execution entry (C1, {@link OdExecServer}) on od.exec.port; {@link #close} stops it and closes its sessions. It
- * takes no audit event yet ({@link #eventFilter} is false for every type): sampling, GetProfile and the runtime
- * events (C2) come in stage 12.2.
+ * The runtime collector FE plugin. {@link #init} loads and checks the configuration and starts the od execution
+ * entry (C1, {@link OdExecServer}) on od.exec.port; {@link #close} stops it and closes its sessions (SR1). SR2: the
+ * plugin takes the AFTER_QUERY events ({@link #eventFilter}) and hands them to the {@link RuntimeCollector}, which
+ * sends the C2 runtime events to Kafka when od.kafka.bootstrap_servers is set (QUERY_TERMINAL for od and direct
+ * queries, PROGRESS_SNAPSHOT for od statements). {@link #exec} runs on the FE's single audit thread and never
+ * blocks: it copies the event's fields and returns.
  *
  * <p>The K0 probe switches (od.k0.*) are gone: the entry always impersonates with EXECUTE AS EXTERNAL USER, and a
  * configuration that still names an od.k0.* key is refused (SR1 item 1).
@@ -39,6 +44,9 @@ public class OdRuntimeCollectorPlugin extends Plugin implements AuditPlugin {
     private volatile CollectorConfig config;
     private volatile Path configFile;
     private volatile OdExecServer server;
+    private volatile RuntimeCollector collector;
+    private volatile EventSender sender;
+    private volatile ScheduledExecutorService eventTimer;
 
     @Override
     public void init(PluginInfo info, PluginContext ctx) throws PluginException {
@@ -60,10 +68,29 @@ public class OdRuntimeCollectorPlugin extends Plugin implements AuditPlugin {
 
     private void startEntry() throws PluginException {
         try {
-            OdExecServer s = new OdExecServer(config);
+            String feHost = FeInternals.feHost();
+            EventSender out = null;
+            if (config.kafkaEnabled()) {
+                out = new EventSender(new KafkaTransport(config, feHost), EventSender.CAPACITY);
+                out.start();
+            }
+            ScheduledExecutorService t = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread th = new Thread(r, "od-collector-events");
+                th.setDaemon(true);
+                return th;
+            });
+            RuntimeCollector c = new RuntimeCollector(config, feHost, FeInternals.BACKEND, out, t,
+                    System::currentTimeMillis);
+            // R2-2: the counters in fe.log once a minute when they changed (SHOW PLUGINS does not show status())
+            t.scheduleAtFixedRate(c::logCountersIfChanged, 60, 60, TimeUnit.SECONDS);
+            sender = out;
+            eventTimer = t;
+            collector = c;
+            OdExecServer s = new OdExecServer(config, c);
             s.start();
             server = s;
         } catch (IOException | RuntimeException e) {
+            stopEvents();
             throw new PluginException("od-runtime-collector cannot start the od execution entry on "
                     + config.bindHost() + ":" + config.port() + ": " + e.getMessage(), e);
         }
@@ -84,17 +111,42 @@ public class OdRuntimeCollectorPlugin extends Plugin implements AuditPlugin {
             s.stop();
             server = null;
         }
+        stopEvents();
         LOG.info("od-runtime-collector stopped");
     }
 
-    /** Stage 12.2 takes the AFTER_QUERY events (C2); SR1 takes none. */
+    /** Stops the collector: what waits for a profile is not sent; the queue is not drained (best effort, C2). */
+    private void stopEvents() {
+        collector = null;
+        ScheduledExecutorService t = eventTimer;
+        if (t != null) {
+            t.shutdownNow();
+            eventTimer = null;
+        }
+        EventSender out = sender;
+        if (out != null) {
+            out.close();
+            sender = null;
+        }
+    }
+
+    /** SR2: the AFTER_QUERY events, for QUERY_TERMINAL (C2); BEFORE_QUERY is not needed (D1195). */
     @Override
     public boolean eventFilter(AuditEvent.EventType type) {
-        return false;
+        return type == AuditEvent.EventType.AFTER_QUERY;
     }
 
     @Override
     public void exec(AuditEvent event) {
+        RuntimeCollector c = collector;
+        if (c == null || event == null || event.type != AuditEvent.EventType.AFTER_QUERY) {
+            return;
+        }
+        try {
+            c.afterQuery(FeInternals.auditFacts(event, System.currentTimeMillis()));
+        } catch (RuntimeException e) {
+            LOG.warn("od-runtime-collector skipped an audit event: {}", e.toString());
+        }
     }
 
     @Override
@@ -105,6 +157,10 @@ public class OdRuntimeCollectorPlugin extends Plugin implements AuditPlugin {
         status.put("config_file", String.valueOf(configFile));
         OdExecServer s = server;
         status.put("od_exec", s == null ? "stopped" : "listening, sessions " + s.sessionCount());
+        RuntimeCollector rc = collector;
+        if (rc != null) {
+            status.putAll(rc.status());
+        }
         CollectorConfig c = config;
         if (c != null) {
             status.putAll(c.summary());

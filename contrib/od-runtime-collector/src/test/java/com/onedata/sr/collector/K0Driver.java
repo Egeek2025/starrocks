@@ -59,6 +59,12 @@ import java.util.concurrent.atomic.AtomicReference;
  * current_catalog() (K0a), SHOW type names, server_version_text), sr1-denied (D1214: od.k0.denied_user defaults to
  * onedata-ops, an IPA account outside the IMPERSONATE policy user=od_*), sr1-ghost (directory guard), sr1-cancel
  * (Cancel RPC), sr1-batch-limit (max_batch_rows above the server cap), busy and reserved as in K0.
+ *
+ * <p>SR2 scenarios (audit-b12 section 10.5): sr2-progress (a long query with enable_profile: Progress events, then
+ * GetProfile after the Terminal, tried 5 times 1 s apart), sr2-ends (FAILED and TIMEOUT), sr2-secret (errors of
+ * statements that carry a password literal; nothing is created: the statements do not parse or name no table),
+ * sr2c-first (one SUCCEEDED and one FAILED statement, run right after INSTALL PLUGIN). Each
+ * prints the od query ids, so the Kafka events of the same statements can be found.
  */
 @EnabledIfSystemProperty(named = "od.k0.scenario", matches = ".+")
 public class K0Driver {
@@ -72,6 +78,7 @@ public class K0Driver {
     private final String db = System.getProperty("od.k0.db", "k0db");
     private PrintWriter out;
     private int batchRows = 1024;
+    private int queryTimeoutS;
 
     /** K0b runs the driver with plain java inside the FE container (no maven there): same properties as the test. */
     public static void main(String[] args) throws Exception {
@@ -252,6 +259,42 @@ public class K0Driver {
                     exec(id, "select 1 as within_the_cap", 0, 5);
                 });
                 break;
+            case "sr2-progress":
+                withSession(Map.of("enable_profile", "true"), id -> {
+                    String q = UUID.randomUUID().toString();
+                    exec(id, "select count(*), sum(generate_series % 7) from TABLE(generate_series(1, 2000000000))",
+                            q, 0, 5);
+                    profile(id, q);
+                    String q2 = UUID.randomUUID().toString();
+                    exec(id, "select sleep(15)", q2, 0, 5);
+                    profile(id, q2);
+                });
+                break;
+            case "sr2c-first":
+                // sr2c (audit-b12 10.9.5): one SUCCEEDED and one FAILED statement right after INSTALL PLUGIN
+                withSession(Map.of(), id -> {
+                    exec(id, "select 1 as sr2c_first", UUID.randomUUID().toString(), 0, 5);
+                    exec(id, "select * from no_such_db_zz.no_such_table", UUID.randomUUID().toString(), 0, 5);
+                });
+                break;
+            case "sr2-ends":
+                withSession(Map.of("enable_profile", "true"), id -> {
+                    exec(id, "select * from no_such_db_zz.no_such_table", UUID.randomUUID().toString(), 0, 5);
+                    queryTimeoutS = 1;
+                    try {
+                        exec(id, "select sleep(5)", UUID.randomUUID().toString(), 0, 5);
+                    } finally {
+                        queryTimeoutS = 0;
+                    }
+                });
+                break;
+            case "sr2-secret":
+                withSession(Map.of(), id -> {
+                    exec(id, "select 'password=''K0secret''' as p from no_such_db_zz.t", UUID.randomUUID().toString(),
+                            0, 5);
+                    exec(id, "selec password='K0secret'", UUID.randomUUID().toString(), 0, 5);
+                });
+                break;
             case "busy":
                 withSession(Map.of(), id -> {
                     Thread t = new Thread(() -> {
@@ -413,6 +456,23 @@ public class K0Driver {
         }
     }
 
+    /** GetProfile after the Terminal (K0b: the profile comes after the audit), at most 5 tries 1 s apart. */
+    private void profile(String sessionId, String queryId) throws Exception {
+        try (Client c = new Client(token())) {
+            for (int i = 1; i <= 5; i++) {
+                com.onedata.runtime.v1.ProfileSummary p = c.stub().getProfile(com.onedata.runtime.v1.GetProfileRequest
+                        .newBuilder().setSessionId(sessionId).setQueryId(queryId).build());
+                line("  PROFILE " + queryId + " try=" + i + " " + p.toString().replace('\n', ' '));
+                if (p.getProfileAvailable()) {
+                    return;
+                }
+                Thread.sleep(1000);
+            }
+        } catch (StatusRuntimeException e) {
+            line("  PROFILE " + queryId + " GRPC " + e.getStatus().getCode() + " " + e.getStatus().getDescription());
+        }
+    }
+
     private void exec(String sessionId, String sql, long slowMs, int printRows) throws Exception {
         exec(sessionId, sql, UUID.randomUUID().toString(), slowMs, printRows);
     }
@@ -429,8 +489,12 @@ public class K0Driver {
         List<String> rows = new ArrayList<>();
         long t0 = System.currentTimeMillis();
         try (Client c = new Client(token())) {
-            ExecuteRequest req = ExecuteRequest.newBuilder().setSessionId(sessionId).setSql(sql).setQueryId(queryId)
-                    .setMaxBatchRows(batchRows).setMaxBatchBytes(1 << 20).build();
+            ExecuteRequest.Builder rb = ExecuteRequest.newBuilder().setSessionId(sessionId).setSql(sql)
+                    .setQueryId(queryId).setMaxBatchRows(batchRows).setMaxBatchBytes(1 << 20);
+            if (queryTimeoutS > 0) {
+                rb.setQueryTimeoutS(queryTimeoutS);
+            }
+            ExecuteRequest req = rb.build();
             c.async().execute(req, new ClientResponseObserver<ExecuteRequest, ExecuteEvent>() {
                 private ClientCallStreamObserver<ExecuteRequest> call;
                 private long received;
@@ -463,6 +527,9 @@ public class K0Driver {
                                 }
                             }
                             counts.merge("ROWS", (long) e.getRowBatch().getRowsCount(), Long::sum);
+                            break;
+                        case PROGRESS:
+                            line("  PROGRESS seq=" + e.getSeq() + " " + e.getProgress().toString().replace('\n', ' '));
                             break;
                         case TERMINAL:
                             Terminal t = e.getTerminal();

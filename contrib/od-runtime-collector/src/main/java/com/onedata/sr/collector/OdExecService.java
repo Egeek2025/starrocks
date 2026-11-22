@@ -11,9 +11,11 @@ import com.onedata.runtime.v1.CloseSessionResponse;
 import com.onedata.runtime.v1.Column;
 import com.onedata.runtime.v1.ExecuteEvent;
 import com.onedata.runtime.v1.ExecuteRequest;
+import com.onedata.runtime.v1.GetProfileRequest;
 import com.onedata.runtime.v1.OdExecGrpc;
 import com.onedata.runtime.v1.OpenSessionRequest;
 import com.onedata.runtime.v1.OpenSessionResponse;
+import com.onedata.runtime.v1.ProfileSummary;
 import com.onedata.runtime.v1.Progress;
 import com.onedata.runtime.v1.Registered;
 import com.onedata.runtime.v1.ResultMeta;
@@ -37,16 +39,18 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 
 /**
- * The od execution entry (C1, SR1): OpenSession, Execute, Cancel and CloseSession. GetProfile and Progress come with
- * SR2 (GetProfile is UNIMPLEMENTED until then). The FE is reached only through {@link FeBackend}
+ * The od execution entry (C1): OpenSession, Execute, Cancel and CloseSession (SR1); Progress in the Execute stream and
+ * GetProfile (SR2). The FE is reached only through {@link FeBackend}
  * ({@link FeInternals#BACKEND} in the plugin), so every rule below is unit-tested with a fake FE.
  *
  * <ul>
@@ -65,6 +69,15 @@ import java.util.function.LongSupplier;
  *   ({@code found}); best effort (D1215 ②, R1-1): applied again until the statement leaves the FE, and the Terminal
  *   is the real result: CANCELED only when the statement never reached the FE or the FE did cancel it, otherwise
  *   SUCCEEDED or FAILED as it ended. NOT_FOUND for an unknown session.</li>
+ *   <li>Progress (SR2, D1195): while an od statement is in the FE it is sampled every od.exec.progress_interval_ms
+ *   ({@link FeBackend#sample}); a sample that differs from the last one sent (elapsed time aside) goes into the
+ *   stream as Progress, after Registered and never after the Terminal; a sample that would have to wait for a slow
+ *   client is skipped (the next one is newer). The sample also feeds the PROGRESS_SNAPSHOT of Kafka
+ *   ({@link RuntimeCollector#sampled}). The Terminal carries the metrics of the last sample; a SUCCEEDED one has
+ *   final_progress with percent 100.</li>
+ *   <li>GetProfile (SR2): after the Terminal, the digest of the statement's profile from ProfileManager (top 20 plan
+ *   nodes by time, the number of all of them); profile_available=false when the statement is unknown, still
+ *   running, or has no profile (yet: the FE writes it after the audit, K0b). NOT_FOUND for an unknown session.</li>
  *   <li>CloseSession: cancels a running statement and closes the FE session; closing an unknown session is not an
  *   error (idempotent).</li>
  *   <li>Sessions idle longer than od.exec.idle_timeout_ms are closed by {@link #closeIdleSessions} (D1202); a session
@@ -86,6 +99,9 @@ final class OdExecService extends OdExecGrpc.OdExecImplBase {
     private final LongSupplier clock;
     /** Runs the Cancel retries while the FE has no executor to cancel yet (R1-1). */
     private final ScheduledExecutorService canceller;
+    /** Runs the samples of the running statements (SR2); its size is the limit of concurrent samples (D1180). */
+    private final ScheduledExecutorService sampler;
+    private final RuntimeCollector collector;
     private final Map<String, OdSession> sessions = new ConcurrentHashMap<>();
     /** Open or opening sessions, against od.exec.max_sessions. */
     private final AtomicInteger sessionSlots = new AtomicInteger();
@@ -95,13 +111,15 @@ final class OdExecService extends OdExecGrpc.OdExecImplBase {
     static final long CANCEL_RETRY_MS = 50;
 
     OdExecService(CollectorConfig config, FeBackend fe, Executor statementPool, Executor openPool, LongSupplier clock,
-                  ScheduledExecutorService canceller) {
+                  ScheduledExecutorService canceller, ScheduledExecutorService sampler, RuntimeCollector collector) {
         this.config = config;
         this.fe = fe;
         this.statementPool = statementPool;
         this.openPool = openPool;
         this.clock = clock;
         this.canceller = canceller;
+        this.sampler = sampler;
+        this.collector = collector;
         this.runningSlots = new Semaphore(config.maxRunningStatements());
     }
 
@@ -191,6 +209,8 @@ final class OdExecService extends OdExecGrpc.OdExecImplBase {
                     .asException();
         }
         boolean ok = false;
+        // SR2: before the first setup statement, so their (asynchronous) audit events are known as od ones
+        collector.statements.addSession(session.feSessionId());
         try {
             // C1 "身份": through the FE's statement path (IMPERSONATE check, then the directory guard); the FE's text
             FeInternals.StatementState s = runQuiet(session, OdSql.executeAs(request.getUser()));
@@ -235,7 +255,20 @@ final class OdExecService extends OdExecGrpc.OdExecImplBase {
         } finally {
             if (!ok) {
                 fe.close(session);
+                forgetFeSessionLater(session.feSessionId());
             }
+        }
+    }
+
+    /** How long the FE session id of a closed od session stays known (its last audit events may still come). */
+    static final long FORGET_FE_SESSION_MS = 60_000;
+
+    private void forgetFeSessionLater(String feSessionId) {
+        try {
+            canceller.schedule(() -> collector.statements.removeSession(feSessionId), FORGET_FE_SESSION_MS,
+                    TimeUnit.MILLISECONDS);
+        } catch (RuntimeException e) {
+            collector.statements.removeSession(feSessionId);
         }
     }
 
@@ -269,6 +302,7 @@ final class OdExecService extends OdExecGrpc.OdExecImplBase {
             return;
         }
         sessionSlots.decrementAndGet();
+        forgetFeSessionLater(s.fe.feSessionId());
         StatementStream st = s.current;
         if (st != null) {
             st.cancelRequested("od session " + why);
@@ -312,6 +346,40 @@ final class OdExecService extends OdExecGrpc.OdExecImplBase {
         }
         response.onNext(CancelResponse.newBuilder().setFound(found).build());
         response.onCompleted();
+    }
+
+    // ---------------------------------------------------------------------------------------------- GetProfile
+
+    @Override
+    public void getProfile(GetProfileRequest request, StreamObserver<ProfileSummary> response) {
+        if (!sessions.containsKey(request.getSessionId())) {
+            response.onError(notFound(request.getSessionId()));
+            return;
+        }
+        try {
+            openPool.execute(() -> {
+                try {
+                    response.onNext(profileSummary(request.getSessionId(), request.getQueryId()));
+                    response.onCompleted();
+                } catch (RuntimeException e) {
+                    LOG.warn("od profile of {} not read: {}", request.getQueryId(), e.toString());
+                    response.onNext(ProfileDigest.unavailable());
+                    response.onCompleted();
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            response.onError(Status.RESOURCE_EXHAUSTED.withDescription("od session threads busy").asException());
+        }
+    }
+
+    /** Only a statement of this session that has ended (its Terminal is out) and whose profile the FE has. */
+    ProfileSummary profileSummary(String sessionId, String queryId) {
+        OdStatements.Entry e = collector.statements.get(queryId);
+        if (e == null || !e.odSessionId.equals(sessionId) || e.terminal == null || e.srQueryId.isEmpty()) {
+            return ProfileDigest.unavailable();
+        }
+        ProfileDigest d = fe.profile(e.srQueryId);
+        return d == null ? ProfileDigest.unavailable() : d.summary();
     }
 
     private static StatusException notFound(String sessionId) {
@@ -387,9 +455,19 @@ final class OdExecService extends OdExecGrpc.OdExecImplBase {
          */
         private final String cancelMessage = "od statement cancelled by the client (od cancel "
                 + UUID.randomUUID().toString().substring(0, 8) + ")";
-        private boolean registered;
+        private volatile boolean registered;
+        private final ReentrantLock registerLock = new ReentrantLock();
+        /** Guards the calls of out.onNext (the executing thread and the sampler both send) and terminalSent. */
+        private final Object outLock = new Object();
+        private boolean terminalSent;
         private boolean notStarted;
         private final long startMs = System.currentTimeMillis();
+        /** The od statement for the collector and GetProfile (SR2). */
+        final OdStatements.Entry entry;
+        /** The FE query id of the session before this statement: until it changes, the FE runs nothing new. */
+        private volatile String queryIdBefore = "";
+        private volatile ScheduledFuture<?> sampling;
+        private volatile RuntimeSample lastSent;
 
         StatementStream(OdSession session, ExecuteRequest request, ServerCallStreamObserver<ExecuteEvent> out,
                         BatchLimits limits) {
@@ -397,6 +475,7 @@ final class OdExecService extends OdExecGrpc.OdExecImplBase {
             this.request = request;
             this.out = out;
             this.batcher = new RowBatcher(limits.rows, limits.bytes, this::sendBatch);
+            this.entry = new OdStatements.Entry(request.getQueryId(), session.id, cancelMessage, clock.getAsLong());
         }
 
         void signal() {
@@ -437,11 +516,6 @@ final class OdExecService extends OdExecGrpc.OdExecImplBase {
             }
         }
 
-        /** The FE really cancelled the statement: it says killed, or its error carries this statement's kill text. */
-        private boolean cancelledByTheFe(FeInternals.StatementState s) {
-            return s.error && (s.killed || (s.errorMessage != null && s.errorMessage.contains(cancelMessage)));
-        }
-
         void clientGone() {
             clientGone = true;
             cancelRequested("the client cancelled or dropped the stream");
@@ -465,6 +539,8 @@ final class OdExecService extends OdExecGrpc.OdExecImplBase {
                     return;
                 }
                 int timeout = request.hasQueryTimeoutS() ? request.getQueryTimeoutS() : 0;
+                collector.statements.put(entry);
+                queryIdBefore = String.valueOf(fe.currentQueryId(session.fe));
                 synchronized (cancelLock) {
                     if (cancelRequested) {
                         // cancelled before the FE started it: not run at all, so CANCELED is the real result
@@ -474,30 +550,39 @@ final class OdExecService extends OdExecGrpc.OdExecImplBase {
                     }
                 }
                 if (notStarted) {
+                    entry.terminal = State.CANCELED;
                     terminal(Terminal.newBuilder().setState(State.CANCELED).setErrorMessage(cancelMessage));
                     return;
                 }
                 FeInternals.StatementState s;
+                startSampling();
                 try {
                     s = fe.run(session.fe, request.getSql(), request.getQueryId(), timeout, this::onPacket);
                 } finally {
+                    stopSampling();
                     synchronized (cancelLock) {
                         fePhase = false;
                     }
                 }
                 batcher.flush();
-                registerOnce(s.srQueryId);
-                Terminal.Builder t = Terminal.newBuilder();
-                // D1215 ②: the real result; CANCELED only when the FE did cancel it (a late cancel changes nothing)
-                if (cancelledByTheFe(s)) {
-                    t.setState(State.CANCELED);
-                } else if (s.timeout) {
-                    t.setState(State.TIMEOUT);
-                } else if (s.error) {
-                    t.setState(State.FAILED);
-                } else {
-                    t.setState(State.SUCCEEDED).setFinalProgress(Progress.newBuilder().setPercent(100)
-                            .setElapsedMs(System.currentTimeMillis() - startMs));
+                registerOnce(s.srQueryId, true);
+                // D1215 ②: the real result; CANCELED only when the FE did cancel it (a late cancel changes nothing).
+                // The same rule gives the state of the Kafka QUERY_TERMINAL and of the audit (Outcomes).
+                State real = Outcomes.ofStatement(s, cancelMessage);
+                Terminal.Builder t = Terminal.newBuilder().setState(real);
+                RuntimeSample last = entry.lastSample;
+                if (last != null) {
+                    t.setMetrics(last.metrics());
+                }
+                if (real == State.SUCCEEDED) {
+                    // C1: final_progress closes at 100 (the operators all finished)
+                    Progress.Builder fp = Progress.newBuilder().setPercent(100)
+                            .setElapsedMs(System.currentTimeMillis() - startMs);
+                    if (last != null) {
+                        fp.setFinishedOperators(last.totalOperators).setTotalOperators(last.totalOperators)
+                                .setMetrics(last.metrics());
+                    }
+                    t.setFinalProgress(fp);
                 }
                 if (s.errorCode != null) {
                     t.setErrorCode(s.errorCode);
@@ -512,28 +597,110 @@ final class OdExecService extends OdExecGrpc.OdExecImplBase {
                 if (s.database != null) {
                     t.setCurrentDatabase(s.database);
                 }
+                entry.terminal = real;
                 terminal(t);
+                // R2-1: the QUERY_TERMINAL also without an AFTER_QUERY event
+                collector.ended(entry, config.serviceUser(), s.errorCode, s.errorMessage, clock.getAsLong());
             } catch (Throwable e) {
                 LOG.warn("od execute failed: {}", request.getQueryId(), e);
                 // the FE may or may not have run it: FAILED, never CANCELED (D1215 ②)
+                entry.terminal = State.FAILED;
                 terminal(Terminal.newBuilder().setState(State.FAILED)
                         .setErrorCode("OD_INTERNAL").setErrorMessage(String.valueOf(e)));
+                collector.ended(entry, config.serviceUser(), "OD_INTERNAL", String.valueOf(e), clock.getAsLong());
             } finally {
                 release();
             }
         }
 
         private void onPacket(ByteBuffer packet) {
-            registerOnce(fe.currentQueryId(session.fe));
+            registerOnce(fe.currentQueryId(session.fe), true);
             decoder.accept(packet);
         }
 
-        private void registerOnce(String srQueryId) {
-            if (!registered) {
+        /**
+         * Registered is the first event (C1), from the executing thread or from the sampler, whichever comes first.
+         * The sampler does not wait: it gives up when the lock is taken or the client is not ready.
+         */
+        private boolean registerOnce(String srQueryId, boolean mayWait) {
+            if (registered) {
+                return true;
+            }
+            if (mayWait) {
+                registerLock.lock();
+            } else if (!registerLock.tryLock()) {
+                return false;
+            }
+            try {
+                if (registered) {
+                    return true;
+                }
+                if (!mayWait && !out.isReady()) {
+                    return false;
+                }
                 registered = true;
+                entry.srQueryId = srQueryId == null ? "" : srQueryId;
+                entry.authorizedUser = fe.authorizedUser(session.fe);
                 emit(ExecuteEvent.newBuilder().setRegistered(Registered.newBuilder()
-                        .setSrQueryId(srQueryId == null ? "" : srQueryId)
-                        .setAuthorizedUser(fe.authorizedUser(session.fe)).setStartMs(startMs)));
+                        .setSrQueryId(entry.srQueryId).setAuthorizedUser(entry.authorizedUser).setStartMs(startMs)));
+                return true;
+            } finally {
+                registerLock.unlock();
+            }
+        }
+
+        // ------------------------------------------------------------------------------------- sampling (SR2)
+
+        private void startSampling() {
+            if (sampler == null) {
+                return;
+            }
+            long every = config.progressIntervalMs();
+            try {
+                sampling = sampler.scheduleWithFixedDelay(this::sampleOnce, every, every, TimeUnit.MILLISECONDS);
+            } catch (RejectedExecutionException e) {
+                LOG.debug("od statement {} not sampled: {}", request.getQueryId(), e.toString());
+            }
+        }
+
+        private void stopSampling() {
+            ScheduledFuture<?> f = sampling;
+            if (f != null) {
+                f.cancel(false);
+            }
+        }
+
+        /** One sample (sampler thread): only while the FE runs this statement; never blocks on the client. */
+        void sampleOnce() {
+            try {
+                if (clientGone) {
+                    return;
+                }
+                String id = fe.currentQueryId(session.fe);
+                if (id == null || id.isEmpty() || id.equals(queryIdBefore)) {
+                    return;     // the FE has not started this statement yet
+                }
+                RuntimeSample s = fe.sample(request.getQueryId());
+                if (s == null || !registerOnce(id, false)) {
+                    return;
+                }
+                collector.sampled(entry, s);
+                if (!s.equals(lastSent) && offerProgress(s.progress(System.currentTimeMillis() - startMs))) {
+                    lastSent = s;
+                }
+            } catch (RuntimeException e) {
+                LOG.debug("od statement {} sample failed: {}", request.getQueryId(), e.toString());
+            }
+        }
+
+        /** Sends a Progress unless the client is not ready, gone, or has the Terminal already. */
+        private boolean offerProgress(Progress p) {
+            synchronized (outLock) {
+                if (terminalSent || clientGone || !out.isReady()) {
+                    return false;
+                }
+                send(ExecuteEvent.newBuilder().setProgress(p));
+                return true;
             }
         }
 
@@ -614,6 +781,18 @@ final class OdExecService extends OdExecGrpc.OdExecImplBase {
                     return;
                 }
             }
+            synchronized (outLock) {
+                if (terminalSent) {
+                    return;
+                }
+                if (event.hasTerminal()) {
+                    terminalSent = true;
+                }
+                send(event);
+            }
+        }
+
+        private void send(ExecuteEvent.Builder event) {
             out.onNext(event.setSeq(seq.incrementAndGet()).setFeTsMs(System.currentTimeMillis()).build());
         }
     }

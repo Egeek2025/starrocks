@@ -51,10 +51,13 @@ final class OdExecServer {
     static final int OPEN_THREADS = 4;
 
     private final ThreadPoolExecutor openPool;
+    /** SR2: the samples of the running statements; {@value #SAMPLER_THREADS} threads bound the concurrent samples. */
+    private final ScheduledExecutorService sampler;
+    static final int SAMPLER_THREADS = 2;
     private final OdExecService service;
     private Server server;
 
-    OdExecServer(CollectorConfig config) {
+    OdExecServer(CollectorConfig config, RuntimeCollector collector) {
         this.config = config;
         AtomicInteger n = new AtomicInteger();
         this.pool = new ThreadPoolExecutor(config.maxRunningStatements(), config.maxRunningStatements(), 60,
@@ -75,12 +78,21 @@ final class OdExecServer {
                     t.setDaemon(true);
                     return t;
                 });
+        AtomicInteger k = new AtomicInteger();
+        this.sampler = Executors.newScheduledThreadPool(SAMPLER_THREADS, r -> {
+            Thread t = new Thread(r, "od-exec-sampler-" + k.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        });
         this.service = new OdExecService(config, FeInternals.BACKEND, pool, openPool, System::currentTimeMillis,
-                timer);
+                timer, sampler, collector);
     }
 
     void start() throws IOException {
         server = NettyServerBuilder.forAddress(new InetSocketAddress(config.bindHost(), config.port()))
+                // D1216: explicit keepalive policy (grpc-java's default 5 min / false refuses idle pings)
+                .permitKeepAliveTime(config.permitKeepAliveS(), TimeUnit.SECONDS)
+                .permitKeepAliveWithoutCalls(config.permitKeepAliveWithoutCalls())
                 .addService(ServerInterceptors.intercept(service, new TokenInterceptor()))
                 .build()
                 .start();
@@ -90,6 +102,7 @@ final class OdExecServer {
 
     void stop() {
         timer.shutdownNow();
+        sampler.shutdownNow();
         if (server != null) {
             server.shutdownNow();
         }

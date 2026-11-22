@@ -14,18 +14,26 @@ import com.starrocks.authentication.UserProperty;
 import com.starrocks.catalog.UserIdentity;
 import com.starrocks.common.Config;
 import com.starrocks.common.Pair;
+import com.starrocks.common.proc.CurrentQueryInfoProvider;
+import com.starrocks.common.util.Counter;
 import com.starrocks.common.util.ProfileManager;
+import com.starrocks.common.util.RuntimeProfile;
+import com.starrocks.common.util.SqlCredentialRedactor;
 import com.starrocks.mysql.MysqlChannel;
 import com.starrocks.mysql.RequestPackage;
 import com.starrocks.mysql.privilege.AuthPlugin;
+import com.starrocks.plugin.AuditEvent;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.qe.ConnectProcessor;
 import com.starrocks.qe.ConnectScheduler;
+import com.starrocks.qe.QeProcessorImpl;
 import com.starrocks.qe.QueryState;
+import com.starrocks.qe.QueryStatisticsItem;
 import com.starrocks.qe.StmtExecutor;
 import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.service.ExecuteEnv;
 import com.starrocks.service.FrontendOptions;
+import com.starrocks.sql.ExplainAnalyzer;
 import com.starrocks.sql.ast.QueryStatement;
 import com.starrocks.sql.ast.StatementBase;
 import com.starrocks.sql.ast.expression.Expr;
@@ -36,13 +44,16 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
  * The only place that reads or drives FE internals (D1179; spec-sr.md 0 item 5): ConnectContext, ConnectProcessor,
- * StmtExecutor, MysqlChannel, ConnectScheduler, the authentication manager and ProfileManager. A difference between
+ * StmtExecutor, MysqlChannel, ConnectScheduler, the authentication manager, ProfileManager, and since SR2
+ * QeProcessorImpl, CurrentQueryInfoProvider, ExplainAnalyzer, RuntimeProfile, SqlCredentialRedactor and AuditEvent
+ * (D1179: a reading failure only degrades the sample or the event, never the query). A difference between
  * FE versions (4.1.7, port41) is met here; the rest of the plugin sees the plain types of this class.
  *
  * <p>Rules (C1, SR review v2): never call ExecuteAsExecutor directly (it skips the IMPERSONATE check); every statement
@@ -165,6 +176,11 @@ public final class FeInternals {
         @Override
         public void setOnChannelClose(Runnable r) {
             ctx.channel().setOnClose(r);
+        }
+
+        @Override
+        public String feSessionId() {
+            return ctx.getSessionId() == null ? "" : ctx.getSessionId().toString();
         }
     }
 
@@ -443,6 +459,149 @@ public final class FeInternals {
         return types;
     }
 
+    // ------------------------------------------------------------------------------------------- SR2 sampling
+
+    /**
+     * A sample of the running statement whose custom_query_id is {@code odQueryId} (C2 field sources):
+     * <ul>
+     *   <li>the query: QeProcessorImpl.getQueryStatistics, found by its custom_query_id (the key of that map is the
+     *   execution id, which is the query id unless the FE retried it);</li>
+     *   <li>scanRows, scanBytes, cpuNanos, spillBytes: CurrentQueryInfoProvider (the numbers of
+     *   QueryStatisticsInfo; one RPC to the BEs of this query only);</li>
+     *   <li>operators and percent: ExplainAnalyzer.analyze(plan, profile), the FE's own count of finished and all
+     *   plan nodes of the runtime profile (needs enable_profile; without a profile, or for a short-circuit query, the
+     *   counts are 0 and percent is not set);</li>
+     *   <li>peakMemoryBytes: QueryPeakMemoryUsagePerNode of the runtime profile, when it has one.</li>
+     * </ul>
+     * Null when the FE has no such query (not started yet, or done).
+     */
+    public static RuntimeSample sample(String odQueryId) {
+        if (odQueryId == null || odQueryId.isEmpty()) {
+            return null;
+        }
+        QueryStatisticsItem item = null;
+        for (QueryStatisticsItem i : QeProcessorImpl.INSTANCE.getQueryStatistics().values()) {
+            if (odQueryId.equals(i.getCustomQueryId())) {
+                item = i;
+                break;
+            }
+        }
+        if (item == null) {
+            return null;
+        }
+        Long scanRows = null;
+        Long scanBytes = null;
+        Long cpuNanos = null;
+        Long spillBytes = null;
+        try {
+            CurrentQueryInfoProvider.QueryStatistics q = new CurrentQueryInfoProvider()
+                    .getQueryStatistics(Collections.singletonList(item)).get(item.getQueryId());
+            if (q != null) {
+                scanRows = q.getScanRows();
+                scanBytes = q.getScanBytes();
+                cpuNanos = q.getCpuCostNs();
+                spillBytes = q.getSpillBytes();
+            }
+        } catch (Exception e) {
+            // the BEs did not answer: a sample without statistics (D1179)
+        }
+        long finished = 0;
+        long total = 0;
+        Long peak = null;
+        ProfileManager.ProfileElement element = ProfileManager.getInstance().getProfileElement(item.getQueryId());
+        if (element != null) {
+            RuntimeProfile profile = element.getRuntimeProfile();
+            if (profile != null) {
+                peak = ProfileDigest.peakMemory(node(executionOf(profile)));
+                if (element.plan != null) {
+                    try {
+                        long[] counts = ProfileDigest.operatorCounts(ExplainAnalyzer.analyze(element.plan, profile));
+                        if (counts != null) {
+                            finished = counts[0];
+                            total = counts[1];
+                        }
+                    } catch (Exception e) {
+                        // pipeline_profile_level is not 1, or the profile is incomplete: no counts
+                    }
+                }
+            }
+        }
+        return new RuntimeSample(RuntimeSample.percentOf(finished, total), finished, total, scanRows, scanBytes,
+                cpuNanos, peak, spillBytes);
+    }
+
+    /** The digest of the finished query's profile (GetProfile, QUERY_TERMINAL); null when ProfileManager has none. */
+    public static ProfileDigest profile(String srQueryId) {
+        if (srQueryId == null || srQueryId.isEmpty()) {
+            return null;
+        }
+        ProfileManager.ProfileElement element = ProfileManager.getInstance().getProfileElement(srQueryId);
+        RuntimeProfile profile = element == null ? null : element.getRuntimeProfile();
+        return profile == null ? null : ProfileDigest.walk(node(profile));
+    }
+
+    private static RuntimeProfile executionOf(RuntimeProfile query) {
+        RuntimeProfile e = query.getChild("Execution");
+        return e == null ? query : e;
+    }
+
+    /** RuntimeProfile as the FE-free tree of {@link ProfileDigest}. */
+    static ProfileDigest.Node node(RuntimeProfile p) {
+        return new ProfileDigest.Node() {
+            @Override
+            public String name() {
+                return p.getName();
+            }
+
+            @Override
+            public Long counter(String name) {
+                Counter c = p.getCounter(name);
+                return c == null ? null : c.getValue();
+            }
+
+            @Override
+            public List<ProfileDigest.Node> children() {
+                List<ProfileDigest.Node> out = new ArrayList<>();
+                for (Pair<RuntimeProfile, Boolean> c : p.getChildList()) {
+                    out.add(node(c.first));
+                }
+                return out;
+            }
+        };
+    }
+
+    public static String redactCredentials(String text) {
+        return SqlCredentialRedactor.redact(text);
+    }
+
+    /** The fields of an AFTER_QUERY event the collector uses, copied on the audit thread (C2 field sources). */
+    public static AuditFacts auditFacts(AuditEvent e, long receivedMs) {
+        AuditFacts a = new AuditFacts();
+        a.queryId = nonNull(e.queryId);
+        a.customQueryId = nonNull(e.customQueryId);
+        a.sessionId = nonNull(e.sessionId);
+        a.user = nonNull(e.user);
+        a.authorizedUser = nonNull(e.authorizedUser);
+        a.state = nonNull(e.state);
+        a.errorCode = nonNull(e.errorCode);
+        a.errorMessage = nonNull(e.errorMessage);
+        a.querySource = nonNull(e.querySource);
+        a.queryTimeMs = e.queryTime;
+        a.pendingTimeMs = e.pendingTimeMs;
+        a.returnRows = e.returnRows;
+        a.scanRows = e.scanRows;
+        a.scanBytes = e.scanBytes;
+        a.cpuCostNs = e.cpuCostNs;
+        a.memCostBytes = e.memCostBytes;
+        a.spilledBytes = e.spilledBytes;
+        a.receivedMs = receivedMs;
+        return a;
+    }
+
+    private static String nonNull(String s) {
+        return s == null ? "" : s;
+    }
+
     // ---------------------------------------------------------------------------------------------------- other
 
     public static boolean hasProfile(String queryId) {
@@ -505,6 +664,21 @@ public final class FeInternals {
         @Override
         public List<ColumnType> outputTypes(FeBackend.Session session) {
             return FeInternals.outputTypes((FeInternals.Session) session);
+        }
+
+        @Override
+        public RuntimeSample sample(String odQueryId) {
+            return FeInternals.sample(odQueryId);
+        }
+
+        @Override
+        public ProfileDigest profile(String srQueryId) {
+            return FeInternals.profile(srQueryId);
+        }
+
+        @Override
+        public String redactCredentials(String text) {
+            return FeInternals.redactCredentials(text);
         }
 
         @Override
