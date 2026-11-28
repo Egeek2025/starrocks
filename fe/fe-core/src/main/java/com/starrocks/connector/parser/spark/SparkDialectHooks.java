@@ -317,8 +317,13 @@ public final class SparkDialectHooks {
                 node.setSparkArrayAccess(sparkElementAtTry || !ansi
                         ? CollectionElementExpr.SPARK_ARRAY_ACCESS_ELEMENT_AT_LEGACY
                         : CollectionElementExpr.SPARK_ARRAY_ACCESS_ELEMENT_AT_ANSI);
-            } else if (!sparkElt && !sparkSubscript) {
-                // get(): 0-based like Spark, but with the StarRocks out of bounds semantics
+            } else if (!sparkElt && !sparkSubscript && !isElementAtOrEltKind(sparkArrayAccess)) {
+                // get(): 0-based like Spark, but with the StarRocks out of bounds semantics. An element_at or elt
+                // kind that is already set stays: the node is analyzed again (the CTAS insert and the INSERT
+                // OVERWRITE planning analyze the analyzed query a second time, and a stored view or materialized
+                // view definition restores its kind, restoreStoredArrayAccess) after its element_at flag was
+                // cleared, and resetting it made element_at(arr, -1) the 1-based StarRocks access, NULL
+                // (sr-fork-review B P0-2)
                 node.setSparkArrayAccess(CollectionElementExpr.SPARK_ARRAY_ACCESS_NONE);
             }
             if (zeroBased && !sparkSubscript) {
@@ -391,6 +396,66 @@ public final class SparkDialectHooks {
             throw new SemanticException("cannot subscript type " + expr.getType()
                     + " because it is not an array or a map or a struct", expr.getPos());
         }
+    }
+
+    private static boolean isElementAtOrEltKind(int kind) {
+        return kind == CollectionElementExpr.SPARK_ARRAY_ACCESS_ELEMENT_AT_ANSI
+                || kind == CollectionElementExpr.SPARK_ARRAY_ACCESS_ELEMENT_AT_LEGACY
+                || kind == CollectionElementExpr.SPARK_ARRAY_ACCESS_ELT_ANSI
+                || kind == CollectionElementExpr.SPARK_ARRAY_ACCESS_ELT_LEGACY;
+    }
+
+    // ================================================== stored array access kind (sr-fork-review B P0-2)
+
+    /**
+     * The marker of a Spark array access in the StarRocks SQL of a view or a materialized view definition:
+     * {@code base[__spark_array_access(index, kind)]}. The kind ({@code spark_array_access} of TExprNode: a 0-based
+     * subscript, element_at or elt, ANSI or LEGACY) decides the index base and the error class in the backend, and
+     * a plain {@code base[index]} is read back by the StarRocks parser as the 1-based StarRocks access: {@code arr[0]}
+     * of {@code [10, 20, 30]} was NULL through a view, 10 directly. The name is not a function: outside a subscript
+     * the call is rejected as an unknown function.
+     */
+    public static final String ARRAY_ACCESS_MARKER = "__spark_array_access";
+
+    /**
+     * The StarRocks SQL of an access that carries a Spark kind, for a stored definition. Precondition (call site gate
+     * in {@code AST2SQLVisitor.visitCollectionElementExpr}): {@code node.getSparkArrayAccess() != 0}; the native
+     * parsers never set a kind, so a native access prints as before.
+     */
+    public static String printArrayAccess(CollectionElementExpr node, java.util.function.Function<Expr, String> visit) {
+        return visit.apply(node.getChild(0)) + "[" + ARRAY_ACCESS_MARKER + "(" + visit.apply(node.getChild(1)) + ", "
+                + node.getSparkArrayAccess() + ")]";
+    }
+
+    /**
+     * Restores the kind of a stored access ({@link #printArrayAccess}) before its children are analyzed: the index
+     * becomes the subscript again and the kind is set, with every Spark parser flag cleared, so the analysis
+     * ({@link #analyzeCollectionElement}) keeps the index as it is and the kind decides the access. Call site:
+     * {@code ExpressionAnalyzer.bottomUpAnalyze} for a CollectionElementExpr; it changes nothing unless the subscript
+     * is the marker call. A marker that is not {@code (index, kind)} with a literal kind of the Spark kinds is
+     * rejected, so no other value reaches the backend.
+     */
+    public static void restoreStoredArrayAccess(CollectionElementExpr node) {
+        if (!(node.getChild(1) instanceof FunctionCallExpr call)
+                || !ARRAY_ACCESS_MARKER.equalsIgnoreCase(call.getFunctionName())) {
+            return;
+        }
+        if (call.getChildren().size() != 2 || call.getParams().isStar() || call.getParams().isDistinct()
+                || !(call.getChild(1) instanceof IntLiteral kindLiteral)) {
+            throw new SemanticException(ARRAY_ACCESS_MARKER + " expects an index and a literal access kind",
+                    call.getPos());
+        }
+        long kind = kindLiteral.getValue();
+        if (kind < CollectionElementExpr.SPARK_ARRAY_ACCESS_SUBSCRIPT_ANSI
+                || kind > CollectionElementExpr.SPARK_ARRAY_ACCESS_ELT_LEGACY) {
+            throw new SemanticException("invalid " + ARRAY_ACCESS_MARKER + " kind " + kind, call.getPos());
+        }
+        node.setChild(1, call.getChild(0));
+        node.setSparkArrayAccess((int) kind);
+        node.setZeroBasedSubscript(false);
+        node.setSparkElementAt(false);
+        node.setSparkElementAtTry(false);
+        node.setSparkElt(false);
     }
 
     // ================================================== ExpressionAnalyzer.Visitor (F13g, F13j, F13k, F13m, F13n)

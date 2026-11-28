@@ -429,6 +429,9 @@ public class ExpressionAnalyzer {
     }
 
     private Expr bottomUpAnalyze(Visitor visitor, Expr expression, Scope scope) {
+        if (expression instanceof CollectionElementExpr element) {   // Spark stored access, see SparkDialectHooks
+            SparkDialectHooks.restoreStoredArrayAccess(element);
+        }
         boolean hasLambdaFunc = false;
         try {
             hasLambdaFunc = ExprUtils.hasLambdaFunction(expression);

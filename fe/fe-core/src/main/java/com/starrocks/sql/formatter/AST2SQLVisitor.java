@@ -17,6 +17,7 @@ package com.starrocks.sql.formatter;
 import com.google.common.base.Joiner;
 import com.starrocks.catalog.TableName;
 import com.starrocks.common.util.ParseUtil;
+import com.starrocks.connector.parser.spark.SparkDialectHooks;
 import com.starrocks.sql.analyzer.AnalyzerUtils;
 import com.starrocks.sql.analyzer.Field;
 import com.starrocks.sql.ast.CTERelation;
@@ -35,6 +36,7 @@ import com.starrocks.sql.ast.ValuesRelation;
 import com.starrocks.sql.ast.ViewRelation;
 import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.CaseExpr;
+import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.CompoundPredicate;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.ExprToSql;
@@ -716,5 +718,13 @@ public class AST2SQLVisitor extends AST2StringVisitor {
             return super.visitParameterExpr(node, context);
         }
         return visit(node.getExpr(), context);
+    }
+
+    @Override
+    public String visitCollectionElementExpr(CollectionElementExpr node, Void context) {
+        if (node.getSparkArrayAccess() != CollectionElementExpr.SPARK_ARRAY_ACCESS_NONE) {   // Spark, see SparkDialectHooks
+            return SparkDialectHooks.printArrayAccess(node, this::visit);
+        }
+        return super.visitCollectionElementExpr(node, context);
     }
 }
