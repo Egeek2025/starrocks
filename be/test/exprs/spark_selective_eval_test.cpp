@@ -13,19 +13,28 @@
 // limitations under the License.
 
 #include <gtest/gtest.h>
+#include <malloc.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include "column/binary_column.h"
 #include "column/chunk.h"
 #include "column/column_helper.h"
 #include "column/const_column.h"
+#include "column/decimalv3_column.h"
 #include "column/fixed_length_column.h"
 #include "column/nullable_column.h"
 #include "column/vectorized_fwd.h"
@@ -43,6 +52,8 @@
 #include "exprs/spark_errors.h"
 #include "gen_cpp/Exprs_types.h"
 #include "gutil/casts.h"
+#include "runtime/memory/allocator.h"
+#include "runtime/memory/column_allocator.h"
 #include "runtime/types.h"
 #include "types/logical_type.h"
 
@@ -2456,5 +2467,446 @@ TEST(SparkSelectiveEvalTest, evaluateOnRowsWithoutAProviderKeepsTheFormerContrac
     EXPECT_EQ(0, empty.value()->size());
     EXPECT_EQ(0, provider.provided());
 }
+
+
+// The FILTER of an aggregate in the Spark dialect: `sum(cast(s as int)) FILTER (WHERE cond)` aggregates
+// `case when cond then cast(s as int) end` (sr-fork-review C-01). A row the condition rejects (FALSE or NULL) must
+// not raise, and it is NULL there, which the aggregate skips; the eager attempt raises on 'abc', the lazy CASE
+// (no ELSE) evaluates the value on the accepted rows only.
+TEST(SparkSelectiveEvalTest, searchedCaseWithoutElseSkipsTheRaisingValueOnRejectedRows) {
+    TExprNode bool_node = make_node(TYPE_BOOLEAN);
+    TExprNode int_node = make_node(TYPE_INT);
+    MockColumnExpr when0(bool_node, nullable_bool_column({true, false, std::nullopt, true}));
+    MockAnsiRaisingExpr then0(int_node, MockAnsiRaisingExpr::Kind::CAST_INT, kStringSlot);
+    auto expr = make_searched_case({&when0}, {&then0}, nullptr);
+
+    Chunk chunk;
+    chunk.append_column(varchar_column({"12", "abc", "xyz", "7"}), kStringSlot);
+    auto result = evaluate(expr.get(), &chunk);
+    ASSERT_TRUE(result.ok()) << result.status();
+    ColumnPtr column = materialize(result.value(), 4);
+    expect_int(column, 0, 12);
+    expect_int(column, 1, std::nullopt);
+    expect_int(column, 2, std::nullopt);
+    expect_int(column, 3, 7);
+}
+
+// The same CASE raises when an accepted row is invalid.
+TEST(SparkSelectiveEvalTest, searchedCaseWithoutElseRaisesOnAnAcceptedInvalidRow) {
+    TExprNode bool_node = make_node(TYPE_BOOLEAN);
+    TExprNode int_node = make_node(TYPE_INT);
+    MockColumnExpr when0(bool_node, bool_column({true, true}));
+    MockAnsiRaisingExpr then0(int_node, MockAnsiRaisingExpr::Kind::CAST_INT, kStringSlot);
+    auto expr = make_searched_case({&when0}, {&then0}, nullptr);
+
+    Chunk chunk;
+    chunk.append_column(varchar_column({"12", "abc"}), kStringSlot);
+    expect_error(evaluate(expr.get(), &chunk), "CAST_INVALID_INPUT");
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// A NULL branch of a lazily assembled conditional (sr-fork-review d-be.md D-1)
+// ---------------------------------------------------------------------------------------------------------
+//
+// The NULL literal of the frontend is a VectorizedLiteral whose value is ColumnHelper::create_const_null_column,
+// a constant over Nullable(Int8Column) whatever the type of the expression. The lazy assembly of IF / CASE /
+// IFNULL unpacks a branch to its data column and appends it to a result of the expression type, so a NULL branch
+// appends an Int8Column to the data column of an INT, VARCHAR or DECIMAL128 result: a read past the Int8 buffer
+// for a fixed length type (the value lands under the NULL flag and looks right), and a BinaryColumn read of an
+// Int8Column object for VARCHAR (the SIGSEGV of `if(x = 0, null, cast(100 / x as string))` on hpdev,
+// sr-fork-review README.md).
+//
+// The value of such a read is not observable in a Release build, so each case runs in a death test child in
+// which every column buffer ends at a PROT_NONE page: a read past the end of the Int8 buffer faults there and the
+// child dies with SIGSEGV instead of the expected exit code 0. A VARCHAR result reads the offsets of the BinaryColumn
+// from the memory after the Int8Column object, which the allocator does not control; the child then dies, or it
+// returns the garbage bytes, which the check of the NULL rows (no bytes under a NULL row) rejects. A crash stays in
+// the child, so the other tests of the binary keep their results.
+namespace {
+
+constexpr SlotId kValueSlot = 3;
+// 16 rows: a NULL literal branch is unpacked to exactly 16 Int8 values, so an INT result reads past them from
+// row 4 on and a DECIMAL128 result from row 1 on. The zero rows of x (0, 4, 8, 12) select the NULL branch.
+constexpr size_t kLazyRows = 16;
+
+// Every allocation ends exactly at a PROT_NONE page. Only the column buffers go through it
+// (ThreadLocalColumnAllocatorSetter); a pointer it did not allocate is released with ::free.
+class GuardPageColumnAllocator final : public AllocatorFactory<Allocator, GuardPageColumnAllocator> {
+public:
+    void* alloc(size_t size) override {
+        const size_t page = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
+        const size_t bytes = std::max<size_t>(size, 1);
+        const size_t data_pages = (bytes + page - 1) / page;
+        const size_t length = (data_pages + 1) * page;
+        void* base = ::mmap(nullptr, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (base == MAP_FAILED) {
+            return nullptr;
+        }
+        uint8_t* guard = static_cast<uint8_t*>(base) + data_pages * page;
+        if (::mprotect(guard, page, PROT_NONE) != 0) {
+            ::munmap(base, length);
+            return nullptr;
+        }
+        // The buffer ends at the guard page, so it is aligned to the largest power of two that divides its size:
+        // a buffer of T values (n * sizeof(T) bytes) keeps the alignment of T.
+        uint8_t* ptr = guard - bytes;
+        _mappings[ptr] = Mapping{base, length, size};
+        return ptr;
+    }
+
+    void free(void* ptr) override {
+        if (ptr == nullptr) {
+            return;
+        }
+        auto it = _mappings.find(ptr);
+        if (it == _mappings.end()) {
+            ::free(ptr);
+            return;
+        }
+        ::munmap(it->second.base, it->second.length);
+        _mappings.erase(it);
+    }
+
+    void* realloc(void* ptr, size_t size) override {
+        if (ptr == nullptr) {
+            return alloc(size);
+        }
+        auto it = _mappings.find(ptr);
+        if (it == _mappings.end()) {
+            return ::realloc(ptr, size);
+        }
+        void* moved = alloc(size);
+        if (moved != nullptr) {
+            std::memcpy(moved, ptr, std::min(size, it->second.size));
+            free(ptr);
+        }
+        return moved;
+    }
+
+    // mmap memory is zero filled
+    void* calloc(size_t n, size_t size) override { return alloc(n * size); }
+    void cfree(void* ptr) override { free(ptr); }
+    void* memalign(size_t align, size_t size) override { return ::memalign(align, size); }
+    void* aligned_alloc(size_t align, size_t size) override { return ::aligned_alloc(align, size); }
+    void* valloc(size_t size) override { return ::valloc(size); }
+    void* pvalloc(size_t size) override { return ::pvalloc(size); }
+    int posix_memalign(void** ptr, size_t align, size_t size) override { return ::posix_memalign(ptr, align, size); }
+
+private:
+    struct Mapping {
+        void* base;
+        size_t length;
+        size_t size;
+    };
+    std::unordered_map<void*, Mapping> _mappings;
+};
+
+// Runs |body| in a death test child whose column buffers come from GuardPageColumnAllocator. The body returns ""
+// when the result is right, otherwise the reason, which the child prints before it exits with 1.
+void expect_correct_in_guarded_child(const std::function<std::string()>& body) {
+    EXPECT_EXIT(
+            {
+                GuardPageColumnAllocator allocator;
+                ThreadLocalColumnAllocatorSetter scope(&allocator);
+                const std::string failure = body();
+                if (!failure.empty()) {
+                    std::fprintf(stderr, "%s\n", failure.c_str());
+                    std::fflush(stderr);
+                    ::_exit(1);
+                }
+                ::_exit(0);
+            },
+            ::testing::ExitedWithCode(0), "");
+}
+
+// A result type of the conditional and the non-NULL value of each row.
+struct LazyResultType {
+    std::string name;
+    TypeDescriptor type;
+    std::function<ColumnPtr()> values;
+};
+
+std::vector<LazyResultType> lazy_result_types() {
+    return {
+            {"INT", TypeDescriptor(TYPE_INT),
+             [] {
+                 auto column = Int32Column::create();
+                 for (size_t row = 0; row < kLazyRows; ++row) {
+                     column->append(static_cast<int32_t>(100 + row));
+                 }
+                 return ColumnPtr(std::move(column));
+             }},
+            {"VARCHAR", TypeDescriptor::create_varchar_type(64),
+             [] {
+                 auto column = BinaryColumn::create();
+                 for (size_t row = 0; row < kLazyRows; ++row) {
+                     const std::string value = "value-" + std::to_string(row);
+                     column->append(Slice(value));
+                 }
+                 return ColumnPtr(std::move(column));
+             }},
+            {"DECIMAL128", TypeDescriptor::create_decimalv3_type(TYPE_DECIMAL128, 38, 2),
+             [] {
+                 auto column = Decimal128Column::create(38, 2);
+                 for (size_t row = 0; row < kLazyRows; ++row) {
+                     column->append(static_cast<int128_t>(1234567) * static_cast<int128_t>(row + 1));
+                 }
+                 return ColumnPtr(std::move(column));
+             }},
+    };
+}
+
+TExprNode typed_node(const TypeDescriptor& type) {
+    TExprNode node = make_node(type.type);
+    node.type = type.to_thrift();
+    return node;
+}
+
+TExprNode typed_case_node(const TypeDescriptor& type, LogicalType when_type, bool has_case, bool has_else) {
+    TExprNode node = make_case_node(type.type, when_type, has_case, has_else);
+    node.type = type.to_thrift();
+    return node;
+}
+
+// The node the frontend sends for a NULL literal of |type| (an IF / CASE branch typed by the expression).
+TExprNode null_literal_node(const TypeDescriptor& type) {
+    TExprNode node;
+    node.node_type = TExprNodeType::NULL_LITERAL;
+    node.type = type.to_thrift();
+    node.num_children = 0;
+    node.is_nullable = true;
+    node.__isset.is_nullable = true;
+    return node;
+}
+
+// f(x) of any result type in the Spark ANSI dialect: raises DIVIDE_BY_ZERO when a row it is evaluated on has
+// x = 0. Otherwise it returns the rows of the value slot, or, with |all_null|, the constant NULL column a function
+// returns when every row it was given is NULL (ColumnHelper::create_const_null_column).
+class MockRaisingValueExpr final : public Expr {
+public:
+    MockRaisingValueExpr(const TExprNode& node, bool all_null) : Expr(node), _all_null(all_null) {
+        _is_nullable = all_null;
+    }
+
+    StatusOr<ColumnPtr> evaluate_checked(ExprContext*, Chunk* chunk) override {
+        if (chunk == nullptr) {
+            return Status::InternalError("MockRaisingValueExpr needs a chunk");
+        }
+        const ColumnPtr& x = chunk->get_column_by_slot_id(kIntSlot);
+        const auto* ints = down_cast<const Int32Column*>(ColumnHelper::get_data_column(x.get()));
+        for (size_t row = 0; row < chunk->num_rows(); ++row) {
+            if (ints->get_data()[row] == 0) {
+                return spark_error("DIVIDE_BY_ZERO", "Division by zero.");
+            }
+        }
+        if (_all_null) {
+            return ColumnPtr(ColumnHelper::create_const_null_column(chunk->num_rows()));
+        }
+        return ColumnPtr(chunk->get_column_by_slot_id(kValueSlot)->clone());
+    }
+
+    Expr* clone(ObjectPool* pool) const override { return pool->add(new MockRaisingValueExpr(*this)); }
+
+    bool is_constant() const override { return false; }
+
+    bool may_raise_error() const override { return true; }
+
+    int get_slot_ids(std::vector<SlotId>* slot_ids) const override {
+        slot_ids->push_back(kIntSlot);
+        slot_ids->push_back(kValueSlot);
+        return 2;
+    }
+
+private:
+    bool _all_null;
+};
+
+// x = row % 4: the rows 0, 4, 8 and 12 are zero.
+std::vector<int32_t> lazy_x() {
+    std::vector<int32_t> x;
+    for (size_t row = 0; row < kLazyRows; ++row) {
+        x.push_back(static_cast<int32_t>(row % 4));
+    }
+    return x;
+}
+
+std::vector<bool> x_is_zero() {
+    std::vector<bool> zero;
+    for (int32_t value : lazy_x()) {
+        zero.push_back(value == 0);
+    }
+    return zero;
+}
+
+std::vector<bool> negate(const std::vector<bool>& values) {
+    std::vector<bool> result;
+    for (bool value : values) {
+        result.push_back(!value);
+    }
+    return result;
+}
+
+void add_lazy_slots(Chunk* chunk, const ColumnPtr& values) {
+    chunk->append_column(int_column(lazy_x()), kIntSlot);
+    chunk->append_column(values, kValueSlot);
+}
+
+// "" when |result| is NULL exactly on the |expected_null| rows and holds row `row` of |values| elsewhere; a VARCHAR
+// result must also hold no bytes under its NULL rows. Otherwise the first difference.
+std::string check_lazy_result(const std::string& label, const StatusOr<ColumnPtr>& result,
+                              const std::vector<bool>& expected_null, const ColumnPtr& values) {
+    if (!result.ok()) {
+        return label + ": the expression failed: " + std::string(result.status().message());
+    }
+    const size_t num_rows = expected_null.size();
+    ColumnPtr column = ColumnHelper::unpack_and_duplicate_const_column(num_rows, result.value());
+    if (column->size() != num_rows) {
+        return label + ": " + std::to_string(column->size()) + " rows instead of " + std::to_string(num_rows);
+    }
+    const Column* data = ColumnHelper::get_data_column(column.get());
+    size_t expected_bytes = 0;
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (expected_null[row]) {
+            if (!column->is_null(row)) {
+                return label + ": row " + std::to_string(row) + " is not NULL";
+            }
+            continue;
+        }
+        if (column->is_null(row)) {
+            return label + ": row " + std::to_string(row) + " is NULL";
+        }
+        if (data->compare_at(row, row, *values, -1) != 0) {
+            return label + ": row " + std::to_string(row) + " holds " + column->debug_item(row) + " instead of " +
+                   values->debug_item(row);
+        }
+        if (values->is_binary()) {
+            expected_bytes += down_cast<const BinaryColumn*>(values.get())->get_slice(row).size;
+        }
+    }
+    if (data->is_binary()) {
+        const size_t bytes = down_cast<const BinaryColumn*>(data)->get_immutable_bytes().size();
+        if (bytes != expected_bytes) {
+            return label + ": the VARCHAR result holds " + std::to_string(bytes) + " bytes instead of " +
+                   std::to_string(expected_bytes) + " (bytes under a NULL row)";
+        }
+    }
+    return "";
+}
+
+} // namespace
+
+// Thread-Sanitizer cannot fork a multi-threaded process for death tests (see crash_watchdog_test.cpp).
+#ifndef THREAD_SANITIZER
+
+// t4.sql #18 and repro-d1-varchar.sql: `if(x = 0, null, f(x))` and `if(x <> 0, f(x), null)`, where f raises on
+// x = 0, so the eager attempt fails and the IF is assembled from the selected rows.
+TEST(SparkLazyNullBranchDeathTest, ifWithANullLiteralBranchKeepsTheResultType) {
+    for (const LazyResultType& result_type : lazy_result_types()) {
+        for (bool null_then : {true, false}) {
+            const std::string label = "IF " + result_type.name + (null_then ? " THEN NULL" : " ELSE NULL");
+            expect_correct_in_guarded_child([&]() -> std::string {
+                TExprNode bool_node = make_node(TYPE_BOOLEAN);
+                const std::vector<bool> zero = x_is_zero();
+                MockColumnExpr condition(bool_node, bool_column(null_then ? zero : negate(zero)));
+                VectorizedLiteral null_branch(null_literal_node(result_type.type));
+                MockRaisingValueExpr value_branch(typed_node(result_type.type), false);
+                std::unique_ptr<Expr> expr(
+                        VectorizedConditionExprFactory::create_if_expr(typed_node(result_type.type)));
+                expr->add_child(&condition);
+                expr->add_child(null_then ? static_cast<Expr*>(&null_branch) : &value_branch);
+                expr->add_child(null_then ? static_cast<Expr*>(&value_branch) : &null_branch);
+
+                ColumnPtr values = result_type.values();
+                Chunk chunk;
+                add_lazy_slots(&chunk, values);
+                return check_lazy_result(label, evaluate(expr.get(), &chunk), zero, values);
+            });
+        }
+    }
+}
+
+// repro-d1-int.sql #3 in the searched form: `case when x = 0 then null else f(x) end` and
+// `case when x <> 0 then f(x) else null end`.
+TEST(SparkLazyNullBranchDeathTest, searchedCaseWithANullLiteralArmKeepsTheResultType) {
+    for (const LazyResultType& result_type : lazy_result_types()) {
+        for (bool null_then : {true, false}) {
+            const std::string label = "searched CASE " + result_type.name + (null_then ? " THEN NULL" : " ELSE NULL");
+            expect_correct_in_guarded_child([&]() -> std::string {
+                TExprNode bool_node = make_node(TYPE_BOOLEAN);
+                const std::vector<bool> zero = x_is_zero();
+                MockColumnExpr when(bool_node, bool_column(null_then ? zero : negate(zero)));
+                VectorizedLiteral null_arm(null_literal_node(result_type.type));
+                MockRaisingValueExpr value_arm(typed_node(result_type.type), false);
+                std::unique_ptr<Expr> expr(VectorizedCaseExprFactory::from_thrift(
+                        typed_case_node(result_type.type, TYPE_BOOLEAN, false, true)));
+                expr->add_child(&when);
+                expr->add_child(null_then ? static_cast<Expr*>(&null_arm) : &value_arm);
+                expr->add_child(null_then ? static_cast<Expr*>(&value_arm) : &null_arm);
+
+                ColumnPtr values = result_type.values();
+                Chunk chunk;
+                add_lazy_slots(&chunk, values);
+                return check_lazy_result(label, evaluate(expr.get(), &chunk), zero, values);
+            });
+        }
+    }
+}
+
+// repro-d1-int.sql #3 in the simple form: `case x when 0 then null else f(x) end` (evaluate_case_lazy).
+TEST(SparkLazyNullBranchDeathTest, simpleCaseWithANullLiteralThenKeepsTheResultType) {
+    for (const LazyResultType& result_type : lazy_result_types()) {
+        const std::string label = "simple CASE " + result_type.name + " THEN NULL";
+        expect_correct_in_guarded_child([&]() -> std::string {
+            TExprNode int_node = make_node(TYPE_INT);
+            MockColumnExpr operand(int_node, int_column(lazy_x()));
+            MockColumnExpr when_zero(int_node, int_column(std::vector<int32_t>(kLazyRows, 0)));
+            VectorizedLiteral null_arm(null_literal_node(result_type.type));
+            MockRaisingValueExpr else_arm(typed_node(result_type.type), false);
+            std::unique_ptr<Expr> expr(
+                    VectorizedCaseExprFactory::from_thrift(typed_case_node(result_type.type, TYPE_INT, true, true)));
+            expr->add_child(&operand);
+            expr->add_child(&when_zero);
+            expr->add_child(&null_arm);
+            expr->add_child(&else_arm);
+
+            ColumnPtr values = result_type.values();
+            Chunk chunk;
+            add_lazy_slots(&chunk, values);
+            return check_lazy_result(label, evaluate(expr.get(), &chunk), x_is_zero(), values);
+        });
+    }
+}
+
+// The same assembly in IFNULL: `ifnull(a, g(x))` where g raises on x = 0 and returns the constant NULL column on
+// the rows the left side leaves NULL (every odd row; x is 1 or 3 there). The eager attempt raises on the even rows,
+// whose left side is set.
+TEST(SparkLazyNullBranchDeathTest, ifNullWithAConstantNullRightSideKeepsTheResultType) {
+    for (const LazyResultType& result_type : lazy_result_types()) {
+        const std::string label = "IFNULL " + result_type.name;
+        expect_correct_in_guarded_child([&]() -> std::string {
+            ColumnPtr values = result_type.values();
+            std::vector<bool> left_null;
+            auto nulls = NullColumn::create();
+            for (size_t row = 0; row < kLazyRows; ++row) {
+                left_null.push_back(row % 2 == 1);
+                nulls->append(static_cast<uint8_t>(row % 2 == 1));
+            }
+            auto left = NullableColumn::create(values->clone(), std::move(nulls));
+            left->update_has_null();
+            MockColumnExpr lhs(typed_node(result_type.type), std::move(left));
+            MockRaisingValueExpr rhs(typed_node(result_type.type), true);
+            std::unique_ptr<Expr> expr(
+                    VectorizedConditionExprFactory::create_if_null_expr(typed_node(result_type.type)));
+            expr->add_child(&lhs);
+            expr->add_child(&rhs);
+
+            Chunk chunk;
+            add_lazy_slots(&chunk, values);
+            return check_lazy_result(label, evaluate(expr.get(), &chunk), left_null, values);
+        });
+    }
+}
+
+#endif // THREAD_SANITIZER
 
 } // namespace starrocks

@@ -158,6 +158,20 @@ DEFINE_BINARY_FUNCTION_WITH_IMPL(OrImpl, l_value, r_value) {
     return l_value | r_value;
 }
 
+// The values of one branch, |length| rows of the expression type. A branch that is NULL on every row (a NULL
+// literal, or a function that returned ColumnHelper::create_const_null_column) holds a Nullable(Int8Column)
+// whatever the expression type, so it is not unpacked but replaced by |length| NULL of the expression type: the
+// assembly appends a branch to a result of node->type(), and NullableColumn::append reads the data column of a
+// nullable source as that type (sr-fork-review d-be.md D-1, an out of bounds read or a crash on VARCHAR).
+ColumnPtr branch_values(const Expr* node, size_t length, const ColumnPtr& column) {
+    if (column->only_null()) {
+        MutableColumnPtr nulls = ColumnHelper::create_column(node->type(), true);
+        nulls->append_nulls(length);
+        return std::move(nulls);
+    }
+    return ColumnHelper::unpack_and_duplicate_const_column(length, column);
+}
+
 // Evaluate one branch on |rows| when it can raise, so the rows the operator did not select never reach the
 // raising function. An empty |rows| yields an empty column and never evaluates the branch. Otherwise, a
 // branch that reads no slot is evaluated on the whole chunk as before: a row did select it.
@@ -213,7 +227,7 @@ ColumnPtr assemble_case_lazy(const Expr* node, std::vector<LazyBranch>& branches
         if (branch.column->is_nullable() || branch.column->only_null()) {
             result_nullable = true;
         }
-        branch.column = ColumnHelper::unpack_and_duplicate_const_column(branch.length, branch.column);
+        branch.column = branch_values(node, branch.length, branch.column);
     }
 
     MutableColumnPtr result = ColumnHelper::create_column(node->type(), result_nullable);
@@ -393,8 +407,8 @@ StatusOr<ColumnPtr> evaluate_ifnull_lazy(const Expr* node, ExprContext* context,
     ColumnPtr rhs;
     ASSIGN_OR_RETURN(rhs, evaluate_condition_branch(context, chunk, children[1], rows, &compacted));
     const size_t rhs_length = compacted ? rows.size() : num_rows;
-    ColumnPtr rhs_column = ColumnHelper::unpack_and_duplicate_const_column(rhs_length, rhs);
-    ColumnPtr lhs_column = ColumnHelper::unpack_and_duplicate_const_column(num_rows, lhs);
+    ColumnPtr rhs_column = branch_values(node, rhs_length, rhs);
+    ColumnPtr lhs_column = branch_values(node, num_rows, lhs);
 
     // A NON-NULL left side keeps its own row; NULL is mine only through the right side.
     MutableColumnPtr result = ColumnHelper::create_column(node->type(), true);
@@ -449,12 +463,8 @@ StatusOr<ColumnPtr> evaluate_if_lazy(const Expr* node, ExprContext* context, Chu
 
     const bool result_nullable = then_column->is_nullable() || then_column->only_null() ||
                                  else_column->is_nullable() || else_column->only_null();
-    ColumnPtr then_values =
-            ColumnHelper::unpack_and_duplicate_const_column(then_compacted ? then_rows.size() : num_rows,
-                                                            then_column);
-    ColumnPtr else_values =
-            ColumnHelper::unpack_and_duplicate_const_column(else_compacted ? else_rows.size() : num_rows,
-                                                            else_column);
+    ColumnPtr then_values = branch_values(node, then_compacted ? then_rows.size() : num_rows, then_column);
+    ColumnPtr else_values = branch_values(node, else_compacted ? else_rows.size() : num_rows, else_column);
 
     MutableColumnPtr result = ColumnHelper::create_column(node->type(), result_nullable);
     result->reserve(num_rows);
@@ -594,7 +604,7 @@ StatusOr<ColumnPtr> lazy_coalesce(const Expr* node, ExprContext* context, Chunk*
         if (argument_columns[i]->is_nullable() || argument_columns[i]->only_null()) {
             result_nullable = true;
         }
-        values[i] = ColumnHelper::unpack_and_duplicate_const_column(argument_lengths[i], argument_columns[i]);
+        values[i] = branch_values(node, argument_lengths[i], argument_columns[i]);
     }
 
     MutableColumnPtr result = ColumnHelper::create_column(node->type(), result_nullable);
