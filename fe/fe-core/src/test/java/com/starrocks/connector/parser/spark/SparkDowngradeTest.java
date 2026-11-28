@@ -79,15 +79,19 @@ public class SparkDowngradeTest extends SparkTestBase {
         }
     }
 
+    /**
+     * A text neither parser reads is not classified, so it fails closed with the Spark parser error, the one of
+     * enable_dialect_downgrade off; before sr-dialect-downgrade the message named both parsers.
+     */
     @Test
-    public void testSyntaxErrorMentionsBothParsers() {
+    public void testSyntaxErrorReportsTheSparkErrorWithTheDowngrade() {
         connectContext.getSessionVariable().setEnableDialectDowngrade(true);
         try {
             parseOne("select 1 from t0 where v1 = =");
             Assertions.fail("syntax error expected");
-        } catch (StarRocksPlannerException e) {
-            Assertions.assertTrue(e.getMessage().contains("Spark parser parse sql error"), e.getMessage());
-            Assertions.assertTrue(e.getMessage().contains("StarRocks parser also can not parse"), e.getMessage());
+        } catch (ParsingException e) {
+            Assertions.assertTrue(e.getMessage().contains("Syntax error at or near"), e.getMessage());
+            Assertions.assertFalse(e.getMessage().contains("StarRocks parser also can not parse"), e.getMessage());
         }
     }
 

@@ -47,7 +47,11 @@ public class SqlTaskRunProcessor extends BaseTaskRunProcessor {
             Tracers.register(ctx);
             Tracers.init(ctx, "TIMER", null);
 
-            StatementBase sqlStmt = SqlParser.parse(context.getDefinition(), ctx.getSessionVariable()).get(0);
+            // the definition is StarRocks SQL: the inner statement of a SUBMIT TASK (parsed by the StarRocks parser,
+            // a Spark session does not accept SUBMIT TASK), or the INSERT an optimize job or a pipe writes. A task run
+            // session takes the global sql_dialect, so it is parsed as internal SQL (sr-dialect-downgrade); for any
+            // other dialect parseInternal is parse
+            StatementBase sqlStmt = SqlParser.parseInternal(context.getDefinition(), ctx.getSessionVariable()).get(0);
             sqlStmt.setOrigStmt(new OriginStatement(context.getDefinition(), 0));
             //Build View SQL without Policy Rewrite
             new AstTraverser<Void, Void>() {

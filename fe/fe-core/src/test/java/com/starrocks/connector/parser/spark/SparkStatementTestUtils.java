@@ -14,9 +14,13 @@
 
 package com.starrocks.connector.parser.spark;
 
+import com.starrocks.qe.SessionVariable;
+import com.starrocks.sql.ast.ParsedDialect;
 import com.starrocks.sql.ast.StatementBase;
 import com.starrocks.sql.parser.SqlParser;
 import org.junit.jupiter.api.Assertions;
+
+import java.util.List;
 
 /**
  * Helpers of the tests of the statements of the Spark dialect.
@@ -45,7 +49,60 @@ final class SparkStatementTestUtils {
      */
     static StatementBase parseDowngraded(String sql) {
         StatementBase stmt = SparkTestBase.parseOne(sql);
-        Assertions.assertEquals(com.starrocks.sql.ast.ParsedDialect.STARROCKS, stmt.getParsedDialect(), sql);
+        Assertions.assertEquals(ParsedDialect.STARROCKS, stmt.getParsedDialect(), sql);
         return stmt;
+    }
+
+    /**
+     * A query or a write that the Spark parser cannot read (or a request that holds one) is not handed to the
+     * StarRocks parser: with {@code enable_dialect_downgrade} on it fails with the error of the Spark parser, the same
+     * class and message as with the downgrade off (sr-dialect-downgrade: the StarRocks parser would run it with the
+     * StarRocks semantics, {@code ||} as OR, 1-based subscripts, byte lengths).
+     */
+    static RuntimeException assertNotDowngraded(String sql) {
+        SessionVariable sessionVariable = SparkTestBase.connectContext.getSessionVariable();
+        boolean downgrade = sessionVariable.isEnableDialectDowngrade();
+        try {
+            sessionVariable.setEnableDialectDowngrade(false);
+            RuntimeException sparkError = Assertions.assertThrows(RuntimeException.class,
+                    () -> SqlParser.parse(sql, sessionVariable),
+                    "precondition: the Spark parser cannot read " + sql);
+            sessionVariable.setEnableDialectDowngrade(true);
+            RuntimeException error = Assertions.assertThrows(RuntimeException.class,
+                    () -> SqlParser.parse(sql, sessionVariable),
+                    "a query or write was downgraded to the StarRocks parser: " + sql);
+            Assertions.assertEquals(sparkError.getClass(), error.getClass(),
+                    sql + ": expected the Spark parser error [" + sparkError.getMessage() + "], got ["
+                            + error.getMessage() + "]");
+            Assertions.assertEquals(sparkError.getMessage(), error.getMessage(),
+                    sql + ": the error must be the one of the Spark parser");
+            return error;
+        } finally {
+            sessionVariable.setEnableDialectDowngrade(downgrade);
+        }
+    }
+
+    /**
+     * A request of management statements that the Spark parser cannot read still falls back to the StarRocks parser
+     * with {@code enable_dialect_downgrade} on (and, as before, fails without it).
+     */
+    static List<StatementBase> assertStillDowngraded(String sql) {
+        SessionVariable sessionVariable = SparkTestBase.connectContext.getSessionVariable();
+        boolean downgrade = sessionVariable.isEnableDialectDowngrade();
+        try {
+            sessionVariable.setEnableDialectDowngrade(false);
+            Assertions.assertThrows(RuntimeException.class, () -> SqlParser.parse(sql, sessionVariable),
+                    "precondition: the Spark parser cannot read " + sql);
+            sessionVariable.setEnableDialectDowngrade(true);
+            List<StatementBase> statements = SqlParser.parse(sql, sessionVariable);
+            Assertions.assertFalse(statements.isEmpty(), sql);
+            for (StatementBase statement : statements) {
+                Assertions.assertEquals(ParsedDialect.STARROCKS, statement.getParsedDialect(),
+                        sql + ": " + statement.getClass().getSimpleName());
+            }
+            return statements;
+        } finally {
+            sessionVariable.setEnableDialectDowngrade(downgrade);
+        }
     }
 }

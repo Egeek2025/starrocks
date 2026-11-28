@@ -24,13 +24,15 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.util.List;
+import java.util.function.Predicate;
 
 import static com.starrocks.sql.common.UnsupportedException.unsupportedException;
 
 /**
  * What a non-StarRocks dialect does when it cannot parse a statement: with {@code enable_dialect_downgrade}
  * the statement is handed to the StarRocks parser, and only if that fails as well an error mentioning both
- * parsers is raised. Without it the dialect's own error is rethrown.
+ * parsers is raised. Without it the dialect's own error is rethrown. A dialect can limit the downgrade to some
+ * statements ({@link #rollback(SqlDialect, String, SessionVariable, RuntimeException, Predicate)}).
  */
 public final class DialectDowngradePolicy {
     private static final Logger LOG = LogManager.getLogger(DialectDowngradePolicy.class);
@@ -44,6 +46,37 @@ public final class DialectDowngradePolicy {
             return tryParseWithStarRocksDialect(dialect, sql, sessionVariable, dialectException);
         }
         throw dialectException;
+    }
+
+    /**
+     * The downgrade limited to the statements {@code mayDowngrade} accepts (fail closed): the statement text is
+     * handed to the StarRocks parser only to learn which statements it holds, and it is kept only if every one of
+     * them is accepted. Otherwise, and when the StarRocks parser cannot read the text either, the dialect's own
+     * error is thrown, the one {@code enable_dialect_downgrade = false} gives, and none of the statements runs.
+     * Used by the Spark dialect (sr-dialect-downgrade: queries and writes are not downgraded).
+     */
+    public static List<StatementBase> rollback(SqlDialect dialect, String sql, SessionVariable sessionVariable,
+                                               RuntimeException dialectException,
+                                               Predicate<StatementBase> mayDowngrade) {
+        if (!sessionVariable.isEnableDialectDowngrade()) {
+            throw dialectException;
+        }
+        List<StatementBase> statements;
+        try {
+            statements = SqlParser.parseWithStarRocksDialect(sql, sessionVariable);
+        } catch (Exception starRocksException) {
+            LOG.debug("StarRocks parse sql [{}] error, cause by {}", sql, starRocksException.getMessage());
+            throw dialectException;
+        }
+        // an empty list (a text of comments only) runs nothing and is returned as before
+        for (StatementBase statement : statements) {
+            if (!mayDowngrade.test(statement)) {
+                LOG.debug("{} statement {} is not downgraded to the StarRocks parser", dialect.displayName(),
+                        statement.getClass().getSimpleName());
+                throw dialectException;
+            }
+        }
+        return statements;
     }
 
     private static List<StatementBase> tryParseWithStarRocksDialect(SqlDialect dialect, String sql,

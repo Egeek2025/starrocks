@@ -31,9 +31,10 @@ import java.util.List;
 
 /**
  * The Spark SQL dialect ({@code set sql_dialect = 'spark'}). Statements are parsed by the Spark grammar and
- * translated to StarRocks AST by {@link SparkAstBuilder}. A statement that cannot be handled falls back to the
- * StarRocks parser through {@link DialectDowngradePolicy}; such a statement keeps
- * {@link ParsedDialect#STARROCKS}. The session is not modified while parsing.
+ * translated to StarRocks AST by {@link SparkAstBuilder}. A request that cannot be handled falls back to the
+ * StarRocks parser through {@link DialectDowngradePolicy} only if it holds management statements alone
+ * ({@link SparkDowngradeScope}); such a statement keeps {@link ParsedDialect#STARROCKS}. A query or a write is never
+ * parsed by the StarRocks parser. The session is not modified while parsing.
  */
 public class SparkDialect implements SqlDialect {
     private static final Logger LOG = LogManager.getLogger(SparkDialect.class);
@@ -68,7 +69,10 @@ public class SparkDialect implements SqlDialect {
             // Spark 4.2 syntax that is known and not translated is named, instead of being tried on the StarRocks
             // parser, which reads some of it (QUALIFY, SELECT * EXCEPT) with another meaning
             Spark42UnsupportedSyntax.rejectIfUsed(semantics, sql);
-            List<StatementBase> statements = DialectDowngradePolicy.rollback(this, sql, sessionVariable, e);
+            // only a request of management statements falls back (SparkDowngradeScope): a query or a write, alone or
+            // with other statements, raises the Spark error, as with enable_dialect_downgrade off
+            List<StatementBase> statements = DialectDowngradePolicy.rollback(this, sql, sessionVariable, e,
+                    SparkDowngradeScope::mayDowngrade);
             // the Spark grammar has no CREATE MATERIALIZED VIEW: the StarRocks parser reads its options, and its
             // query is parsed again here in the Spark dialect (batch 7, R2)
             return SparkMaterializedViews.adoptSparkQueries(sql, statements, semantics, sessionVariable);

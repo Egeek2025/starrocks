@@ -44,7 +44,6 @@ import com.starrocks.sql.plan.ExecPlan;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -212,23 +211,18 @@ public class SparkStoredArrayAccessTest extends SparkTestBase {
     /**
      * The CTAS of the measurement used the StarRocks {@code PROPERTIES (...)} clause, which the Spark grammar does not
      * have ({@code TBLPROPERTIES}): the whole statement fell back to the StarRocks parser (DialectDowngradePolicy), so
-     * its query was a StarRocks query. Its accesses must be the Spark ones, as for a materialized view, whose DDL
-     * options also keep the StarRocks syntax (SparkMaterializedViews#adoptSparkQueries).
+     * its query was a StarRocks query and the table got the values of the 1-based StarRocks accesses. A CTAS is a write
+     * and is not downgraded any more (sr-dialect-downgrade, 2026-11-28): it fails with the Spark parser error, as with
+     * {@code enable_dialect_downgrade} off, and the Spark spelling ({@code TBLPROPERTIES}) is the way to write it
+     * (testCtasInTheSparkSyntaxKeepsTheSparkArrayAccesses).
      */
-    @Disabled("the silent downgrade of a Spark statement to the StarRocks parser is sr-fork-review B P1-1, "
-            + "not fixed with B P0-2: the CTAS with a StarRocks PROPERTIES clause is parsed as StarRocks SQL")
     @Test
-    public void testCtasWithStarRocksPropertiesKeepsTheSparkArrayAccesses() {
+    public void testCtasWithStarRocksPropertiesIsRejectedWithTheSparkError() {
         for (boolean ansi : new boolean[] {false, true}) {
-            List<Access> direct = directAccesses(ansi);
             useSpark(ansi);
             String sql = "create table ctas_p02_props_" + (ansi ? "ansi" : "legacy")
                     + " properties (\"replication_num\" = \"1\") as " + QUERY;
-            StatementBase statement = SqlParser.parse(sql, connectContext.getSessionVariable()).get(0);
-            Assertions.assertTrue(statement instanceof CreateTableAsSelectStmt, statement.getClass().getName());
-            Analyzer.analyze(statement, connectContext);
-            QueryStatement query = ((CreateTableAsSelectStmt) statement).getQueryStatement();
-            assertSameAccesses(direct, accesses(outputs(query)), "CTAS with PROPERTIES, ansi=" + ansi);
+            SparkStatementTestUtils.assertNotDowngraded(sql);
         }
     }
 

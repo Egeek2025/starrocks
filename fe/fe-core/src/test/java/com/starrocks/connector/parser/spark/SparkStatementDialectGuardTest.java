@@ -42,8 +42,6 @@ public class SparkStatementDialectGuardTest {
             "ConnectProcessor.java", "ExecuteSqlAction.java", "ArrowFlightSqlConnectProcessor.java",
             "ArrowFlightSqlServiceImpl.java", "ExecuteExceptionHandler.java", "QueryDumper.java",
             "TranslateExecutor.java",
-            // the task definition is the text of its creator, which dialect is a product decision (P0-05 #11)
-            "SqlTaskRunProcessor.java",
             // the view definition is parsed in the dialect of the type of the view, see ConnectorView
             "ConnectorView.java", "HiveView.java",
             // parse with a default session variable

@@ -177,10 +177,18 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
         assertDecimal(38, 20, output("select pmod(cast(-1.23456789012345678901 as decimal(38,20)), "
                 + "cast(10000000000000000000000000000000000000 as decimal(38,0))) from t0").getType());
         Assertions.assertNull(((FunctionCallExpr) rebuilt).getDbName());
-        // LARGEINT has no Spark type and keeps the native function, like the two NULL arguments
-        Expr largeint = output("select pmod(tj, cast(5 as largeint)) from tall");
-        Assertions.assertTrue(largeint instanceof FunctionCallExpr, largeint.getClass().getSimpleName());
-        Assertions.assertEquals("pmod", ((FunctionCallExpr) largeint).getFunctionName());
+        // LARGEINT has no Spark type and keeps the native function, like the two NULL arguments. The Spark dialect
+        // cannot spell LARGEINT (such a query is rejected, it is not handed to the StarRocks parser), so it is a column.
+        starRocksAssert.withTable("CREATE TABLE `tpmod_largeint` (\n  `d` decimal(9, 3) NULL,\n  `l` largeint NULL\n"
+                + ") ENGINE=OLAP\nDUPLICATE KEY(`d`)\nDISTRIBUTED BY HASH(`d`) BUCKETS 1\n"
+                + "PROPERTIES (\"replication_num\" = \"1\");");
+        try {
+            Expr largeint = output("select pmod(d, l) from tpmod_largeint");
+            Assertions.assertTrue(largeint instanceof FunctionCallExpr, largeint.getClass().getSimpleName());
+            Assertions.assertEquals("pmod", ((FunctionCallExpr) largeint).getFunctionName());
+        } finally {
+            starRocksAssert.dropTable("tpmod_largeint");
+        }
     }
 
     @Test
