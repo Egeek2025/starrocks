@@ -131,6 +131,15 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
     private static final BigInteger INT_MAX = BigInteger.valueOf(Integer.MAX_VALUE);
     private static final BigInteger LONG_MIN = BigInteger.valueOf(Long.MIN_VALUE);
     private static final BigInteger LONG_MAX = BigInteger.valueOf(Long.MAX_VALUE);
+
+    // The aggregates whose FILTER (WHERE cond) becomes CASE WHEN cond THEN value END around the first argument
+    // (sr-fork-review C-01): each ignores a NULL value, so the rows the condition rejects do not count, and its Spark
+    // rule reads that argument once (no copy that would evaluate the CASE twice). count only with one argument;
+    // count(*) keeps count_if(cond). percentile_approx: the percentage and the accuracy are constants.
+    private static final Set<String> FILTER_AS_CASE_AGGREGATES = Set.of(
+            "avg", "mean", "sum", "try_sum", "try_avg", "count", "min", "max",
+            "stddev", "std", "stddev_samp", "stddev_pop", "variance", "var_samp", "var_pop",
+            "bool_or", "any", "some", "percentile_approx");
     // Spark's maximum DECIMAL precision (DecimalType.MAX_PRECISION)
     private static final int MAX_DECIMAL_PRECISION = 38;
 
@@ -1218,18 +1227,32 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
 
         FunctionCallExpr call;
         if (ctx.where != null) {
-            // an aggregate filter becomes the combinator "<agg>_if(args..., condition)"
             if (distinct) {
                 throw unsupported("DISTINCT aggregate with FILTER");
             }
             Expr condition = expr(ctx.where);
-            if (star) {
+            if (!star && ctx.windowSpec() == null && FILTER_AS_CASE_AGGREGATES.contains(name) && args.size() >= 1
+                    && !(args.get(0) instanceof NamedArgument)
+                    && (!name.equals(FunctionSet.COUNT) || args.size() == 1)) {
+                // An aggregate that ignores a NULL input reads FILTER (WHERE cond) as its value argument
+                // CASE WHEN cond THEN value END: the call keeps its name, so the Spark rules of the name apply
+                // (sr-fork-review C-01: stddev_if was the native population stddev). The value and the condition stay
+                // one expression each, evaluated once per row, and the backend evaluates the value lazily, only on the
+                // rows the condition accepts, when it can raise.
+                List<Expr> filtered = new ArrayList<>(args);
+                filtered.set(0, SparkExprs.sparkSnapshot(new CaseExpr(null,
+                        Lists.newArrayList(new CaseWhenClause(condition, args.get(0))), null, pos)));
+                call = new FunctionCallExpr(name, new FunctionParams(false, filtered), pos);
+            } else if (star) {
                 if (!name.equals(FunctionSet.COUNT)) {
                     throw unsupported(ctx);
                 }
                 call = new FunctionCallExpr(FunctionSet.COUNT + FunctionSet.AGG_STATE_IF_SUFFIX,
                         new FunctionParams(false, Lists.newArrayList(condition), null, false, null), pos);
             } else {
+                // any other aggregate keeps the combinator "<agg>_if(args..., condition)": a NULL sensitive one
+                // (first/last/any_value, max_by/min_by, ...) would change its result with a CASE argument, and
+                // collect_list/collect_set have their own _if rules
                 args.add(condition);
                 call = new FunctionCallExpr(name + FunctionSet.AGG_STATE_IF_SUFFIX, new FunctionParams(false, args),
                         pos);

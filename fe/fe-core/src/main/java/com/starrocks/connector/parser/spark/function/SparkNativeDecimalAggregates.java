@@ -200,6 +200,14 @@ public final class SparkNativeDecimalAggregates {
         if (!subqueries.isEmpty()) {
             return null;
         }
+        // nor a nondeterministic argument: the sum and the count would read two evaluations of it, which can differ
+        // (a FILTER condition that calls rand() is in the argument as well, sr-fork-review C-01)
+        List<Expr> nondeterministic = new ArrayList<>();
+        value.collect(e -> e instanceof FunctionCallExpr && ((FunctionCallExpr) e).isNondeterministicBuiltinFnName(),
+                nondeterministic);
+        if (!nondeterministic.isEmpty()) {
+            return null;
+        }
         // An argument that can fail the statement keeps the Spark aggregate (audit-b6-sum.md P4): the native sum can
         // be pushed down below a join, and the pushed down projection evaluates the argument for the rows the join
         // removes, which Spark never evaluates. See mayRaise.
