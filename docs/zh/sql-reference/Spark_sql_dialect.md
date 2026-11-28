@@ -27,7 +27,27 @@ SET sql_dialect = 'spark';
 - `CACHE TABLE`、`UNCACHE TABLE` 和 `CLEAR CACHE` 会被接受但被忽略，因为 StarRocks 没有需要通过这些命令填充或清理的表缓存。
 - 结果集列名：未起别名的表达式使用 Spark 3.5 的命名，例如 `(tc + 1)`、`count(1)` 或 `CASE WHEN (tc > 0) THEN 1 ELSE 0 END`。CTAS 和视图的列名也使用同一个名字。
 
-方言不转换的语句会回退到 StarRocks 解析器（方言降级）。`spark_*` 变量仅在 `sql_dialect` 为 `spark` 时生效。走回退的语句按 StarRocks SQL 解析，因此不适用 Spark 函数转换。例如 `[1, 2, 3]` 是 StarRocks 的数组字面量而非 Spark 语法，在 Spark 方言中请使用 `array(1, 2, 3)`。
+`spark_*` 变量仅在 `sql_dialect` 为 `spark` 时生效。在 Spark 方言中请写 Spark 语法：例如用 `array(1, 2, 3)` 代替 StarRocks 的数组字面量 `[1, 2, 3]`，类型名使用 Spark 的，如 `CAST(x AS TIMESTAMP)`；`DATETIME`、`LARGEINT` 是 StarRocks 类型名，`CAST(x AS DATETIME)` 会让语句报错。
+
+## 方言降级
+
+`enable_dialect_downgrade` 开启时（默认开启），Spark 解析器读不了的**管理语句**会交给 StarRocks 解析器执行，包括：设置系统变量的 `SET`（值中不含子查询）、把用户变量设为字面量的 `SET`、`SHOW`、`DESC`、`USE`、`ADMIN`、`KILL`、事务语句、用户与权限语句，以及不含查询的 DDL（如 StarRocks 语法的 `CREATE TABLE`、`ALTER TABLE`）。
+
+**查询和写入永远不会交给 StarRocks 解析器**，因为同样的文本在那里含义可能不同（`||` 是逻辑或，数组下标从 1 开始，`length` 按字节计算）。Spark 解析器读不了时直接报 Spark 解析器的错误，与 `enable_dialect_downgrade = false` 时一致。这包括：
+
+- `SELECT`、`WITH`、`VALUES`，以及对查询或写入的 `EXPLAIN`
+- `INSERT`、`UPDATE`、`DELETE`、`MERGE`、各类导入、Routine Load、Pipe 和 `EXPORT`
+- `CREATE TABLE ... AS SELECT`（包括带 `PROPERTIES` 等 StarRocks 子句的写法）、`CREATE VIEW`、`ALTER VIEW`
+- `SUBMIT TASK`、`PREPARE`、`EXECUTE`、`DEALLOCATE PREPARE`
+- 把用户变量设为计算值或子查询的 `SET`，以及把系统变量设为子查询的 `SET`
+- 其他带表达式或会处理数据的语句，如 `CALL`、`TRANSLATE`、`CREATE FUNCTION ... RETURNS <表达式>`、`ALTER MATERIALIZED VIEW ... ADD COLUMN`
+- 读取 `FILES(...)`、`TABLE(generate_series(...))` 等表函数的语句。请执行 `SET sql_dialect = 'StarRocks'` 后运行
+
+一个请求包含多条语句时，只有当每一条都是管理语句才会降级；否则整个请求报错，一条也不执行。把 StarRocks 语法的管理语句和查询放在一个请求里发送同样会报错，请分开发送。
+
+`CREATE MATERIALIZED VIEW` 的选项按 StarRocks 语法读取，查询部分按 Spark SQL 解析。它依赖降级，因此 `enable_dialect_downgrade = false` 时不可用；`SHOW VARIABLES` 等其他依赖降级的管理语句同样不可用。
+
+使用 JDBC 服务端预编译（`useServerPrepStmts=true`）时，Spark 方言中带 `?` 参数的语句会报错。驱动默认的客户端预编译不受影响。
 
 ## 不支持的语句和功能
 

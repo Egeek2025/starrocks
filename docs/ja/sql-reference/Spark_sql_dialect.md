@@ -27,7 +27,27 @@ SET sql_dialect = 'spark';
 - `CACHE TABLE`、`UNCACHE TABLE`、`CLEAR CACHE` は受け付けられますが無視されます。StarRocks には、これらのコマンドで埋めたり消したりするテーブルキャッシュがないためです。
 - 結果セットの列名: 別名のない式は Spark 3.5 と同じ名前になります（例: `(tc + 1)`、`count(1)`、`CASE WHEN (tc > 0) THEN 1 ELSE 0 END`）。CTAS とビューの列名にも同じ名前が使われます。
 
-方言が変換しない文は StarRocks パーサーにフォールバックします（方言のダウングレード）。`spark_*` セッション変数は `sql_dialect` が `spark` の間だけ有効です。フォールバックした文は StarRocks SQL として解析されるため、Spark の関数変換は適用されません。たとえば `[1, 2, 3]` は Spark の構文ではなく StarRocks の配列リテラルです。Spark 方言では `array(1, 2, 3)` を使用してください。
+`spark_*` セッション変数は `sql_dialect` が `spark` の間だけ有効です。Spark 方言では Spark の構文を使用してください。たとえば StarRocks の配列リテラル `[1, 2, 3]` ではなく `array(1, 2, 3)` を使い、型名は `CAST(x AS TIMESTAMP)` のように Spark のものを使います。`DATETIME` と `LARGEINT` は StarRocks の型名で、`CAST(x AS DATETIME)` はエラーになります。
+
+## 方言のダウングレード
+
+`enable_dialect_downgrade` が有効な場合（デフォルトで有効）、Spark パーサーが読めない**管理文**は StarRocks パーサーに渡されます。対象は、システム変数の `SET`（値にサブクエリを含まないもの）、ユーザー変数をリテラルに設定する `SET`、`SHOW`、`DESC`、`USE`、`ADMIN`、`KILL`、トランザクション文、ユーザーと権限の文、およびクエリを含まない DDL（StarRocks 構文の `CREATE TABLE`、`ALTER TABLE` など）です。
+
+**クエリと書き込みが StarRocks パーサーに渡されることはありません。** 同じテキストでも意味が異なる場合があるためです（`||` は論理 OR、配列の添字は 1 始まり、`length` はバイト数）。Spark パーサーが読めない場合は、`enable_dialect_downgrade = false` のときと同じく Spark パーサーのエラーになります。対象は次のとおりです。
+
+- `SELECT`、`WITH`、`VALUES`、およびクエリや書き込みに対する `EXPLAIN`
+- `INSERT`、`UPDATE`、`DELETE`、`MERGE`、各種ロード、Routine Load、Pipe、`EXPORT`
+- `CREATE TABLE ... AS SELECT`（`PROPERTIES` などの StarRocks の句を含む場合も）、`CREATE VIEW`、`ALTER VIEW`
+- `SUBMIT TASK`、`PREPARE`、`EXECUTE`、`DEALLOCATE PREPARE`
+- ユーザー変数を計算値やサブクエリに設定する `SET`、およびシステム変数をサブクエリに設定する `SET`
+- 式を持つ、またはデータを処理するその他の文（`CALL`、`TRANSLATE`、`CREATE FUNCTION ... RETURNS <式>`、`ALTER MATERIALIZED VIEW ... ADD COLUMN` など）
+- `FILES(...)` や `TABLE(generate_series(...))` などのテーブル関数を読む文。`SET sql_dialect = 'StarRocks'` を実行してから実行してください
+
+複数の文を含むリクエストは、すべての文が管理文の場合にのみダウングレードされます。それ以外の場合はリクエスト全体がエラーになり、どの文も実行されません。StarRocks 構文の管理文とクエリを 1 つのリクエストで送った場合もエラーになるため、分けて送ってください。
+
+`CREATE MATERIALIZED VIEW` のオプションは StarRocks 構文として読まれ、クエリ部分は Spark SQL として解析されます。ダウングレードに依存するため、`enable_dialect_downgrade = false` では使用できません。`SHOW VARIABLES` など、ダウングレードが必要な他の管理文も同様です。
+
+JDBC のサーバーサイドプリペアドステートメント（`useServerPrepStmts=true`）では、Spark 方言で `?` パラメータを含む文はエラーになります。ドライバーのデフォルトであるクライアントサイドのプリペアドステートメントには影響しません。
 
 ## サポートされない機能
 

@@ -93,7 +93,7 @@ The following boundaries are known and accepted (phase 2 continues):
 - A `NULL` guard on a nullable column is evaluated by the storage layer first, so rows whose guard is `NULL` are removed before the guarded expression runs; Spark continues and can raise for a later term that depends on another column. The direction is lenient: StarRocks may return a row where Spark raises.
 - A raising term that is the last conjunct of a `WHERE` clause can be skipped for rows that an earlier term already removed: `10 div a > 1 AND b > 3` does not raise for a row with `a = 0` and `b <= 3`.
 - **Parquet dictionary filter on external tables**: with ANSI mode on, a condition on one string column of an external Parquet table that contains a function that can raise, such as `cast(s as int) > 1`, is evaluated on the whole dictionary of the column when a row group is opened, if the column is dictionary-encoded. The query raises when any value in that dictionary is invalid, including a value on a row that a condition on another column removes, or on a page that Spark skips. Whether Spark raises depends on the file layout (row groups, pages, and the column index), because Spark skips row groups and pages by the statistics of the other condition before it reads the values. For example, over a Parquet file of 7 pages with a column index in which `'abc'` appears only on rows with `k = 2`, `select count(*) from t where cast(s as int) > 1 and k = 1` returns `200` in Spark 4.2 and in Spark 3.5 with ANSI mode on, and raises `[CAST_INVALID_INPUT]` in StarRocks; `k <= 1` instead of `k = 1` gives the same result. The direction is strict: StarRocks may raise where Spark returns rows. Without ANSI mode the results are the same as in Spark.
-- **Table functions in `FROM`**: a statement that reads a table function, such as `FILES(...)` or `TABLE(generate_series(...))`, is not translated by the Spark dialect. The whole statement text, together with the other statements sent in the same request, falls back to the StarRocks parser (`enable_dialect_downgrade`, on by default) and runs with the StarRocks semantics, so ANSI mode does not apply to any part of it: `select count(*) from FILES(...) where cast(s as int) > 1` does not raise for an invalid value. With `enable_dialect_downgrade = false` such a statement is rejected.
+- **Table functions in `FROM`**: a statement that reads a table function, such as `FILES(...)` or `TABLE(generate_series(...))`, is not translated by the Spark dialect. It is a query, so it is not handed to the StarRocks parser: it is rejected with the Spark parser error, whatever `enable_dialect_downgrade` is. Run it with `SET sql_dialect = 'StarRocks'`.
 
 ## Supported
 
@@ -107,7 +107,26 @@ The following statements are translated and executed:
 - `CACHE TABLE`, `UNCACHE TABLE`, and `CLEAR CACHE` are accepted and ignored, because StarRocks has no table cache to fill or clear with these commands.
 - Result-set column names: an unaliased expression is named the way Spark 3.5 names it, for example `(tc + 1)`, `count(1)`, or `CASE WHEN (tc > 0) THEN 1 ELSE 0 END`. The same name is used for the columns of a CTAS or a view.
 
-Statements that the dialect does not translate fall back to the StarRocks parser (dialect downgrade). The `spark_*` session variables apply only while `sql_dialect` is `spark`. A statement that takes the fallback is parsed as StarRocks SQL, so the Spark function translations do not apply to it. For example `[1, 2, 3]` is a StarRocks array literal rather than Spark syntax, so inside the Spark dialect use `array(1, 2, 3)`. For the same reason write Spark type names: `CAST(x AS TIMESTAMP)` keeps the Spark function rules, while `CAST(x AS DATETIME)` is a StarRocks type name and makes the whole statement fall back.
+The `spark_*` session variables apply only while `sql_dialect` is `spark`. Write Spark syntax inside the Spark dialect: for example `array(1, 2, 3)` instead of the StarRocks array literal `[1, 2, 3]`, and Spark type names such as `CAST(x AS TIMESTAMP)`; `DATETIME` and `LARGEINT` are StarRocks type names, and `CAST(x AS DATETIME)` makes the statement fail.
+
+### Dialect downgrade
+
+With `enable_dialect_downgrade` on (the default), a **management statement** that the Spark parser cannot read is handed to the StarRocks parser. This covers `SET` of system variables (without a subquery), `SET` of a user variable to a literal, `SHOW`, `DESC`, `USE`, `ADMIN`, `KILL`, transaction statements, user and privilege statements, and DDL that holds no query, such as `CREATE TABLE` and `ALTER TABLE` in StarRocks syntax.
+
+A **query or a write is never handed to the StarRocks parser**, because the same text can have another meaning there (`||` is a logical OR, array subscripts start at 1, `length` counts bytes). A statement that the Spark parser cannot read is rejected with the Spark parser error, as with `enable_dialect_downgrade = false`. This covers:
+
+- `SELECT`, `WITH`, `VALUES`, and `EXPLAIN` of a query or a write
+- `INSERT`, `UPDATE`, `DELETE`, `MERGE`, loads, routine loads, pipes, and `EXPORT`
+- `CREATE TABLE ... AS SELECT` (also with StarRocks clauses such as `PROPERTIES`), `CREATE VIEW`, and `ALTER VIEW`
+- `SUBMIT TASK`, `PREPARE`, `EXECUTE`, and `DEALLOCATE PREPARE`
+- `SET` of a user variable to a computed value or a subquery, and `SET` of a system variable to a subquery
+- other statements that carry expressions or run data processing, such as `CALL`, `TRANSLATE`, `CREATE FUNCTION ... RETURNS <expression>`, and `ALTER MATERIALIZED VIEW ... ADD COLUMN`
+
+A request of several statements is downgraded only when every statement in it is a management statement; otherwise the whole request is rejected and none of it runs. This also applies when a management statement in StarRocks syntax is sent together with a query: send them separately.
+
+`CREATE MATERIALIZED VIEW` keeps the StarRocks syntax for its options, and its query is analyzed as Spark SQL. It relies on the downgrade, so it is not available with `enable_dialect_downgrade = false`; neither are the other management statements that need the downgrade, such as `SHOW VARIABLES`.
+
+With JDBC server-side prepared statements (`useServerPrepStmts=true`), a statement with `?` parameters is rejected in the Spark dialect. Client-side prepared statements, the default of the driver, are not affected.
 
 ### Temporary tables
 
@@ -124,7 +143,6 @@ Known differences from Databricks:
 - `DELETE` on a temporary table is rejected, as in Databricks. Re-create the table with the rows to keep instead, for example `CREATE OR REPLACE TEMP TABLE t AS SELECT ...`.
 - `UPDATE` on a temporary table is rejected, while Databricks supports it, and `MERGE INTO` is not supported by the dialect at all. Re-create the table with `CREATE OR REPLACE TEMP TABLE ... AS SELECT` instead.
 - `CREATE OR REPLACE TEMP TABLE t AS SELECT ... FROM t` and `REPLACE TEMP TABLE t AS ...`, a replacement whose query reads the temporary table it replaces (also in a subquery, a CTE body, or a join), is rejected with `cannot read the temporary table it replaces: t` before anything is dropped, so the old table and its rows stay as they were. Databricks supports this statement. Copy the rows to another temporary table first. A CTE of the same name, a reference written with a database, and a view body do not refer to the temporary table, so they are not affected.
-- The rule for view bodies goes by the session: in a session whose `sql_dialect` is `spark`, a statement that falls back to the StarRocks parser also skips the temporary tables when it expands a view.
 - Databricks drops a temporary table 7 days after its creation at the latest. StarRocks has no such limit: the table is dropped when the session ends.
 - Errors are StarRocks messages, not the Databricks error classes.
 
