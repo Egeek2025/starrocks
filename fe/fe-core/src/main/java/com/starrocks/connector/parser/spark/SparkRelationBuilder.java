@@ -109,6 +109,9 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
     // nesting depth of the query being built: only the outermost query keeps its SORT BY / CLUSTER BY
     private int queryDepth = 0;
 
+    /** The limit of an OFFSET without LIMIT, see {@link #buildLimit}. */
+    static final long OFFSET_ONLY_LIMIT = Long.MAX_VALUE / 4;
+
     private static final Set<String> GENERATORS = Set.of("explode", "explode_outer", "posexplode",
             "posexplode_outer", "json_tuple", "stack");
     private static final Pattern JSON_KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
@@ -322,6 +325,15 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
         if (org.offset != null) {
             offset = constantLong(org.offset, "OFFSET");
             present = true;
+        }
+        if (offset > 0 && limit == LimitElement.NO_LIMIT.getLimit()) {
+            // OFFSET without LIMIT (Spark 3.4 and later) keeps every row after the first n. The StarRocks plan has no
+            // "no limit" with an offset: LIMIT -1 marks no limit, so the offset was dropped and every row returned
+            // (sr-fork-review B P0-3). A finite limit that no table reaches keeps the offset in the plan. It is far
+            // below Long.MAX_VALUE because the optimizer adds limits and offsets (SplitLimitRule, SplitTopNRule,
+            // MergeLimitWithLimitRule add a nested limit to the offsets of the outer queries); no step of the
+            // backend reserves memory by the limit (the TopN keeps min(limit, rows) rows).
+            limit = OFFSET_ONLY_LIMIT;
         }
         return present ? new LimitElement(offset, limit, pos(org)) : null;
     }
