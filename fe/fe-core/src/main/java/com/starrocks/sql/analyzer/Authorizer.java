@@ -519,7 +519,9 @@ public class Authorizer {
      * authenticated identity's name. For a SQL session both are the canonical name; on HTTP the login name may
      * keep the header's spelling while the identity is canonical; under EXECUTE AS the login name is the
      * impersonator's while the identity is the impersonated user's, whose own profiles the impersonator may read
-     * since it is exercising that user's privileges. Accounts that share a name on different hosts read each
+     * since it is exercising that user's privileges. EXECUTE AS EXTERNAL USER is the exception: one login account
+     * acts for many directory users, so a profile records the impersonated user and only that name matches (see
+     * {@link ConnectContext#getQueryOwnerName()}). Accounts that share a name on different hosts read each
      * other's profiles, as they do in SHOW PROCESSLIST.
      */
     public static boolean canReadQueryProfile(ConnectContext context, ProfileManager.ProfileElement element,
@@ -591,7 +593,8 @@ public class Authorizer {
         if (context == null || Strings.isNullOrEmpty(owner)) {
             return false;
         }
-        if (owner.equals(context.getQualifiedUser())) {
+        // Under EXECUTE AS EXTERNAL USER the login name is shared by every impersonated user.
+        if (!context.isImpersonatingExternalUser() && owner.equals(context.getQualifiedUser())) {
             return true;
         }
         UserIdentity identity = context.getCurrentUserIdentity();

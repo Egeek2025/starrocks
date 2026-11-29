@@ -309,7 +309,6 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
@@ -431,7 +430,7 @@ public class StmtExecutor {
         summaryProfile.addInfoString(ProfileManager.QUERY_STATE, context.getState().toProfileString());
         summaryProfile.addInfoString("StarRocks Version",
                 String.format("%s-%s", Version.STARROCKS_VERSION, Version.STARROCKS_COMMIT_HASH));
-        summaryProfile.addInfoString(ProfileManager.USER, context.getQualifiedUser());
+        summaryProfile.addInfoString(ProfileManager.USER, context.getQueryOwnerName());
         summaryProfile.addInfoString(ProfileManager.DEFAULT_DB, context.getDatabase());
         // only print the sepecific sql in multi statement
         String sql = context.isSingleStmt() ? originStmt.originStmt :
@@ -1797,7 +1796,7 @@ public class StmtExecutor {
             // Suicide
             context.setKilled();
         } else {
-            if (!Objects.equals(killCtx.getQualifiedUser(), context.getQualifiedUser())) {
+            if (!context.isSameUserAs(killCtx)) {
                 try {
                     Authorizer.checkSystemAction(context, PrivilegeType.OPERATE);
                 } catch (AccessDeniedException e) {
@@ -4049,7 +4048,7 @@ public class StmtExecutor {
                     QueryDetail.QueryMemState.RUNNING,
                     context.getDatabase(),
                     sql,
-                    context.getQualifiedUser(),
+                    context.getQueryOwnerName(),
                     Optional.ofNullable(context.getResourceGroup()).map(TWorkGroup::getName).orElse(""),
                     context.getCurrentWarehouseName(),
                     context.getCurrentCatalog(),

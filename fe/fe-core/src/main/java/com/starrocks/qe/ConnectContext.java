@@ -111,6 +111,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -511,6 +512,33 @@ public class ConnectContext {
 
     public void setQualifiedUser(String qualifiedUser) {
         accessControlContext.setQualifiedUser(qualifiedUser);
+    }
+
+    /**
+     * Whether this session runs as a directory user other than the one that logged in
+     * (EXECUTE AS EXTERNAL USER). One login account then acts for many users, so its name says nothing
+     * about who a statement belongs to.
+     */
+    public boolean isImpersonatingExternalUser() {
+        UserIdentity identity = getCurrentUserIdentity();
+        return identity != null && identity.isEphemeral() && getQualifiedUser() != null
+                && !identity.getUser().equalsIgnoreCase(getQualifiedUser());
+    }
+
+    /** The user name recorded as the owner of this session's query profiles and query-detail records. */
+    public String getQueryOwnerName() {
+        return isImpersonatingExternalUser() ? getCurrentUserIdentity().getUser() : getQualifiedUser();
+    }
+
+    /**
+     * Whether {@code other} belongs to the same user as this session: the same login account running as the
+     * same user. The login account alone is not enough, since EXECUTE AS changes only the current identity.
+     */
+    public boolean isSameUserAs(ConnectContext other) {
+        UserIdentity mine = getCurrentUserIdentity();
+        UserIdentity theirs = other.getCurrentUserIdentity();
+        return mine != null && theirs != null && mine.getUser().equals(theirs.getUser())
+                && Objects.equals(getQualifiedUser(), other.getQualifiedUser());
     }
 
     public UserIdentity getCurrentUserIdentity() {

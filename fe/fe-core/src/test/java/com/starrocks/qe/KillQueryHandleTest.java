@@ -37,6 +37,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.xnio.StreamConnection;
 
+import java.util.HashSet;
+
 public class KillQueryHandleTest {
 
     private static StarRocksAssert starRocksAssert;
@@ -213,6 +215,107 @@ public class KillQueryHandleTest {
         Assertions.assertEquals(QueryState.MysqlStateType.OK, ctx.getState().getStateType());
 
         ExecuteEnv.getInstance().getScheduler().unregisterConnection(ctx1);
+    }
+
+    // One login account impersonating many users (EXECUTE AS EXTERNAL USER): the login name is shared by all of
+    // them, so it must not by itself make one user the owner of another's query.
+    @Test
+    public void testImpersonatedUserCannotKillAnotherImpersonatedUsersQuery(@Mocked StreamConnection connection)
+            throws Exception {
+        ConnectContext victim = prepareImpersonatingContext(connection, 101, "alice");
+        ConnectContext attacker = newImpersonatingContext("bob");
+
+        execute(attacker, "kill query '" + victim.getQueryId().toString() + "'");
+
+        Assertions.assertFalse(victim.isKilled());
+        Assertions.assertEquals(QueryState.MysqlStateType.ERR, attacker.getState().getStateType());
+        Assertions.assertTrue(attacker.getState().getErrorMessage().contains("OPERATE"),
+                attacker.getState().getErrorMessage());
+
+        ExecuteEnv.getInstance().getScheduler().unregisterConnection(victim);
+    }
+
+    @Test
+    public void testImpersonatedUserCannotKillAnotherImpersonatedUsersConnection(@Mocked StreamConnection connection)
+            throws Exception {
+        ConnectContext victim = prepareImpersonatingContext(connection, 102, "alice");
+        ConnectContext attacker = newImpersonatingContext("bob");
+
+        execute(attacker, "kill 102");
+
+        Assertions.assertFalse(victim.isKilled());
+        Assertions.assertEquals(QueryState.MysqlStateType.ERR, attacker.getState().getStateType());
+        Assertions.assertTrue(attacker.getState().getErrorMessage().contains("OPERATE"),
+                attacker.getState().getErrorMessage());
+
+        ExecuteEnv.getInstance().getScheduler().unregisterConnection(victim);
+    }
+
+    @Test
+    public void testLoginAccountCannotKillImpersonatedQueryWithoutOperate(@Mocked StreamConnection connection)
+            throws Exception {
+        ConnectContext victim = prepareImpersonatingContext(connection, 103, "alice");
+        ConnectContext attacker = newImpersonatingContext("svc");
+
+        execute(attacker, "kill query '" + victim.getQueryId().toString() + "'");
+
+        Assertions.assertFalse(victim.isKilled());
+
+        ExecuteEnv.getInstance().getScheduler().unregisterConnection(victim);
+    }
+
+    @Test
+    public void testImpersonatedUserKillsOwnQueryInAnotherSession(@Mocked StreamConnection connection)
+            throws Exception {
+        ConnectContext victim = prepareImpersonatingContext(connection, 104, "alice");
+        ConnectContext sameUser = newImpersonatingContext("alice");
+
+        execute(sameUser, "kill query '" + victim.getQueryId().toString() + "'");
+
+        Assertions.assertTrue(victim.isKilled());
+        Assertions.assertEquals(QueryState.MysqlStateType.OK, sameUser.getState().getStateType());
+
+        ExecuteEnv.getInstance().getScheduler().unregisterConnection(victim);
+    }
+
+    private ConnectContext prepareImpersonatingContext(StreamConnection connection, int connectionId, String user) {
+        ConnectContext victim = new ConnectContext(connection) {
+            @Override
+            public void kill(boolean killConnection, String cancelledMessage) {
+                super.isKilled = true;
+            }
+        };
+        impersonate(victim, user);
+        victim.setConnectionId(connectionId);
+        victim.setQueryId(UUIDUtil.genUUID());
+        ExecuteEnv.getInstance().getScheduler().registerConnection(victim);
+        return victim;
+    }
+
+    private ConnectContext newImpersonatingContext(String user) {
+        ConnectContext ctx = new ConnectContext();
+        impersonate(ctx, user);
+        ctx.setQueryId(UUIDUtil.genUUID());
+        return ctx;
+    }
+
+    private void impersonate(ConnectContext ctx, String user) {
+        UserIdentity identity = UserIdentity.createEphemeralUserIdent(user, "%");
+        ctx.setGlobalStateMgr(GlobalStateMgr.getCurrentState());
+        ctx.setQualifiedUser("svc");
+        ctx.setCurrentUserIdentity(identity);
+        ctx.setCurrentRoleIds(new HashSet<>());
+    }
+
+    private void execute(ConnectContext ctx, String sql) throws Exception {
+        ctx.setForwardTimes(1);
+        ctx.setThreadLocalInfo();
+        try {
+            StatementBase statement = UtFrameUtils.parseStmtWithNewParser(sql, ctx);
+            new StmtExecutor(ctx, statement).execute();
+        } finally {
+            connectContext.setThreadLocalInfo();
+        }
     }
 
     private ConnectContext prepareConnectContext(StreamConnection connection) {
