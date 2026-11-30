@@ -197,9 +197,12 @@ public class TemporaryTablePrivilegeTest {
     }
 
     @Test
-    public void testDeleteHandledByTheDeleteHandlerKeepsItsCheck() {
-        // DeleteMgr removes rows from the permanent table of that name, also while a temporary table shadows it
-        Assertions.assertAll(all(noGrant, false, "delete from tp.victim where k = 1"));
+    public void testShadowingGivesNoDeleteOnThePermanentTable() {
+        // DeleteMgr would remove rows from the permanent table of that name: the delete does not get that far
+        Exception e = Assertions.assertThrows(SemanticException.class,
+                () -> check(noGrant, "delete from tp.victim where k = 1"));
+        Assertions.assertTrue(e.getMessage().contains("temporary table that is not a primary key table"),
+                e.getMessage());
     }
 
     @Test

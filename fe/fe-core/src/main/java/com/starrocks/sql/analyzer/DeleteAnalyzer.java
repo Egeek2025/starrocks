@@ -281,6 +281,12 @@ public class DeleteAnalyzer {
         }
 
         if (!(table instanceof OlapTable && ((OlapTable) table).getKeysType() == KeysType.PRIMARY_KEYS)) {
+            // DeleteMgr runs these deletes and finds the table by name, which never finds a temporary table:
+            // it would work on the permanent table of that name.
+            if (table.isTemporaryTable()) {
+                throw new SemanticException("DELETE is not supported for a temporary table that is not a primary key "
+                        + "table: " + tableName.getTbl(), tableName.getPos());
+            }
             analyzeNonPrimaryKey(deleteStatement);
             return;
         }

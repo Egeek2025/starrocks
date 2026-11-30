@@ -10,7 +10,7 @@ Create a new table in StarRocks.
 :::tip
 This operation requires the CREATE TABLE privilege on the destination database.
 
-A temporary table is visible only to the session that creates it. Creating one, including with CREATE TEMPORARY TABLE ... AS SELECT or ... LIKE, requires no privilege on the destination database, and the session needs no privilege to work on its own temporary tables. Reading the source of AS SELECT or LIKE still requires SELECT on it. A DELETE on a table without a primary key always acts on the permanent table of that name and requires DELETE on it. Partitions are not created automatically for a temporary table: automatic partitioning on load, `INSERT OVERWRITE` of a partition that does not exist, and dynamic partitioning do not add partitions to it. A row access or column masking policy always reads permanent tables: a temporary table never replaces a table that a policy refers to.
+A temporary table is visible only to the session that creates it. Creating one, including with CREATE TEMPORARY TABLE ... AS SELECT or ... LIKE, requires no privilege on the destination database, and the session needs no privilege to work on its own temporary tables. Reading the source of AS SELECT or LIKE still requires SELECT on it. DELETE is not supported on a temporary table that is not a Primary Key table; the statement returns an error. Partitions are not created automatically for a temporary table: automatic partitioning on load, `INSERT OVERWRITE` of a partition that does not exist, and dynamic partitioning do not add partitions to it. A row access or column masking policy always reads permanent tables: a temporary table never replaces a table that a policy refers to.
 :::
 
 ## Syntax
