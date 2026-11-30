@@ -4,12 +4,15 @@
 set sql_dialect = 'spark';
 set spark_ansi_enabled = false;
 
+-- decision of 2026-11-29: a table in the StarRocks syntax is created with the default dialect
+set sql_dialect = 'starrocks';
 CREATE TABLE sp (
   id INT,
   s STRING NULL,
   n INT NULL
 ) ENGINE=OLAP
 PROPERTIES("replication_num"="1");
+set sql_dialect = 'spark';
 INSERT INTO sp VALUES (1, 'a,b,c', 2), (2, 'a,b,c', -1), (3, 'a,b,c', 5), (4, 'a,b,c', 0), (5, NULL, 1), (6, 'x', NULL);
 
 select id, concat('<', split_part(s, ',', n), '>') from sp where id <> 4 order by id;

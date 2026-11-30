@@ -24,10 +24,25 @@ public class ParsingException extends RuntimeException {
 
     private final NodePosition pos;
 
+    // text appended after the message, e.g. the hint of a dialect; empty for the parsers' own errors
+    private final String appendedHint;
+
     public ParsingException(String detailMsg, NodePosition pos) {
+        this(detailMsg, pos, "");
+    }
+
+    private ParsingException(String detailMsg, NodePosition pos, String appendedHint) {
         super(detailMsg);
         this.detailMsg = detailMsg;
         this.pos = pos;
+        this.appendedHint = appendedHint;
+    }
+
+    /** The same error with {@code hint} appended after its message. */
+    public ParsingException withAppendedHint(String hint) {
+        ParsingException e = new ParsingException(detailMsg, pos, appendedHint + hint);
+        e.setStackTrace(getStackTrace());
+        return e;
     }
 
     // error message should contain position info. This method will be removed in the future.
@@ -59,6 +74,7 @@ public class ParsingException extends RuntimeException {
             builder.append(detailMsg);
             builder.append(".");
         }
+        builder.append(appendedHint);
         return builder.toString();
     }
 }

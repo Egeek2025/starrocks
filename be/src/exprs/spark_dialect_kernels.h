@@ -18,6 +18,7 @@
 // dependency on purpose: the column plumbing lives in the callers, the arithmetic lives here, so the same bytes
 // can be compiled by a plain g++ and compared with Spark itself (drafts-p1/be/harness).
 
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -157,6 +158,20 @@ inline T normalize_floating(T value) {
     return value;
 }
 
+// The hash of the bit pattern of a FLOAT/DOUBLE set element: the finalizer of MurmurHash3 (fmix64). An integral
+// value has all low bits of its IEEE pattern zero; phmap's hash of uint64_t is the identity and takes the probe
+// position from those low bits, so such values all fell into one probe chain (sr-fork-review du-N1).
+struct FloatingBitsHash {
+    size_t operator()(uint64_t bits) const {
+        bits ^= bits >> 33;
+        bits *= 0xff51afd7ed558ccdULL;
+        bits ^= bits >> 33;
+        bits *= 0xc4ceb9fe1a85ec53ULL;
+        bits ^= bits >> 33;
+        return static_cast<size_t>(bits);
+    }
+};
+
 // Marks the duplicates of collect_set over FLOAT/DOUBLE: duplicated[i] = true when row i repeats an earlier row.
 //   * -0.0 and 0.0 are the same element in both Spark versions (the first one in a Spark 3.5 set, the
 //     normalized 0.0 in Spark 4.2).
@@ -164,12 +179,18 @@ inline T normalize_floating(T value) {
 //     collects into a scala mutable.HashSet[Any] of boxed Double and boxed NaN != NaN.
 //   * dedup_nan = true (Spark 4.2): CollectSet keys float/double by the bits of the normalized value, so all NaNs
 //     are one element.
-// `Set` is std::unordered_set<uint64_t> or any set with insert().second.
+// `Set` is std::unordered_set<uint64_t> or any set with insert().second; spark_collect_set uses FloatingBitsSet.
+// Returns false when `cancelled` is set before the rows are all marked (checked every kCancelCheckRows rows).
 template <typename T, typename Set = std::unordered_set<uint64_t>>
-inline void mark_floating_duplicates(const T* data, size_t count, bool dedup_nan, uint8_t* duplicated) {
+inline bool mark_floating_duplicates(const T* data, size_t count, bool dedup_nan, uint8_t* duplicated,
+                                     const std::atomic<bool>* cancelled = nullptr) {
+    constexpr size_t kCancelCheckRows = 4096;
     Set seen;
     seen.reserve(count);
     for (size_t i = 0; i < count; ++i) {
+        if (cancelled != nullptr && i % kCancelCheckRows == 0 && cancelled->load(std::memory_order_relaxed)) {
+            return false;
+        }
         const T value = data[i];
         if (std::isnan(value)) {
             if (!dedup_nan) {
@@ -179,6 +200,7 @@ inline void mark_floating_duplicates(const T* data, size_t count, bool dedup_nan
         }
         duplicated[i] = !seen.insert(floating_bits(normalize_floating(value))).second;
     }
+    return true;
 }
 
 } // namespace starrocks::spark_kernels

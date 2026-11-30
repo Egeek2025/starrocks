@@ -38,7 +38,7 @@ public class SparkDowngradeScopeCompletenessTest {
     private static final String[] PACKAGES = {"com.starrocks.sql.ast", "com.starrocks.connector.parser.spark"};
 
     private static List<Set<String>> sets() {
-        return List.of(SparkDowngradeScope.MANAGEMENT, SparkDowngradeScope.MATERIALIZED_VIEWS,
+        return List.of(SparkDowngradeScope.MANAGEMENT, SparkDowngradeScope.DEFINITIONS,
                 SparkDowngradeScope.CHECKED, SparkDowngradeScope.QUERIES_AND_WRITES);
     }
 
@@ -97,7 +97,7 @@ public class SparkDowngradeScopeCompletenessTest {
             }
         }
         Assertions.assertTrue(unclassified.isEmpty(), "statement classes without a downgrade decision, add each "
-                + "to SparkDowngradeScope.MANAGEMENT or QUERIES_AND_WRITES: " + unclassified);
+                + "to SparkDowngradeScope.MANAGEMENT, DEFINITIONS or QUERIES_AND_WRITES: " + unclassified);
         Assertions.assertTrue(twice.isEmpty(), "statement classes in more than one set: " + twice);
     }
 

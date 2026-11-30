@@ -24,6 +24,8 @@ import com.starrocks.sql.ast.QueryStatement;
 import com.starrocks.sql.ast.SelectRelation;
 import com.starrocks.sql.ast.StatementBase;
 import com.starrocks.sql.ast.expression.AnalyticExpr;
+import com.starrocks.sql.ast.expression.AnalyticWindow;
+import com.starrocks.sql.ast.expression.AnalyticWindowBoundary;
 import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.BinaryPredicate;
 import com.starrocks.sql.ast.expression.CastExpr;
@@ -334,11 +336,41 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
 
     @Test
     public void testLagLeadOffsetZeroAndNegative() throws Exception {
-        // offset 0 is the current row: lag(x, 0, d) is x, and the old form was rejected by the analyzer
-        Assertions.assertTrue(output("select lag(v1, 0, v2) from t0") instanceof SlotRef);
-        Assertions.assertEquals("v1", ((SlotRef) output("select lag(v1, 0, v2) from t0")).getColumnName());
-        Assertions.assertTrue(output("select lead(v1, 0, v2) from t0") instanceof SlotRef);
-        assertPlanNotContains("select lag(v1, 0, v2) from t0", "LAG");
+        // offset 0 is the current row of the window: lag(x, 0, d) OVER (w) is first_value(x) over a frame of the
+        // current row only, so the window is still analyzed (its columns, its ordering) while the value is x
+        Assertions.assertAll(
+                () -> assertCurrentRow("select lag(v1, 0, v2) over (order by v2) from t0"),
+                () -> assertCurrentRow("select lead(v1, 0) over (partition by v3 order by v2) from t0"),
+                // an aggregate argument stays the aggregate of the group (Spark: lag(count(*), 0) over (order by
+                // k) is count(*) of k), it is not turned into a window aggregate of its own
+                () -> assertPlanContains("select v1, lag(count(*), 0) over (order by v1) c from t0 group by v1",
+                        "AGGREGATE", "first_value"),
+                () -> assertPlanContains("select v1, lead(sum(v2), 0) over (order by v1) c from t0 group by v1",
+                        "AGGREGATE", "first_value"),
+                // control: a positive offset over an aggregate is a window function of the aggregate
+                () -> assertPlanContains("select v1, lag(count(*), 1, -1) over (order by v1) c from t0 group by v1",
+                        "ANALYTIC", "lag("),
+                // a literal in the ORDER BY of a window is a constant, not the ordinal of an output column (Spark
+                // replaces ordinals in the ORDER BY of a query only); the analyzer refuses a constant window ordering
+                // for every window function alike, lag(x, 1) as lag(x, 0)
+                () -> assertRejected("select lag(v1, 0) over (order by 1) from t0", "must not be constant: 1"),
+                () -> assertRejected("select lag(v1, 1) over (order by 1) from t0", "must not be constant: 1"),
+                // the window is analyzed: an unknown column is an error
+                () -> Assertions.assertThrows(RuntimeException.class,
+                        () -> analyzeSuccess("select lag(v1, 0) over (order by no_such_column) from t0")),
+                // Spark: lag/lead require the OVER clause (WINDOW_FUNCTION_WITHOUT_OVER_CLAUSE), an ordered window
+                // (WINDOW_FUNCTION_AND_FRAME_MISMATCH), no frame (_LEGACY_ERROR_TEMP_1035) and no FILTER
+                // (FUNCTION_WITH_UNSUPPORTED_SYNTAX), whatever the offset
+                () -> assertRejected("select lag(v1, 0) from t0", "WINDOW_FUNCTION_WITHOUT_OVER_CLAUSE"),
+                () -> assertRejected("select lead(v1, 0, v2) from t0", "WINDOW_FUNCTION_WITHOUT_OVER_CLAUSE"),
+                () -> assertRejected("select lag(v1, 0) over (partition by v3) from t0",
+                        "WINDOW_FUNCTION_AND_FRAME_MISMATCH"),
+                () -> assertRejected("select lag(v1, 0) over (order by v2 rows between unbounded preceding and "
+                        + "current row) from t0", "Cannot specify window frame for lag function"),
+                () -> assertRejected("select lag(v1, 0) filter (where v1 > 0) over (order by v2) from t0",
+                        "FUNCTION_WITH_UNSUPPORTED_SYNTAX"),
+                () -> assertRejected("select lead(v1, 1) filter (where v1 > 0) over (order by v2) from t0",
+                        "FUNCTION_WITH_UNSUPPORTED_SYNTAX"));
         // a negative offset reverses the function; -1 is parsed as the multiplication -1 * 1. The default is
         // a literal because StarRocks rejects a nullable non-literal default even when its type matches: the
         // analyzer wraps it in a cast. The test focuses on the adapter, not on that limitation.
@@ -351,6 +383,26 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
         AnalyticExpr ignoreNulls = (AnalyticExpr) output(
                 "select lag(v1, -1, 0) ignore nulls over (partition by v3 order by v2) from t0");
         Assertions.assertTrue(ignoreNulls.getFnCall().getIgnoreNulls());
+    }
+
+    private static void assertCurrentRow(String sql) {
+        AnalyticExpr analytic = (AnalyticExpr) output(sql);
+        Assertions.assertEquals("first_value", analytic.getFnCall().getFunctionName(), sql);
+        Assertions.assertTrue(analytic.getFnCall().getChild(0) instanceof SlotRef, sql);
+        Assertions.assertEquals("v1", ((SlotRef) analytic.getFnCall().getChild(0)).getColumnName(), sql);
+        Assertions.assertFalse(analytic.getOrderByElements().isEmpty(), sql);
+        AnalyticWindow window = analytic.getWindow();
+        Assertions.assertNotNull(window, sql);
+        Assertions.assertEquals(AnalyticWindow.Type.ROWS, window.getType(), sql);
+        Assertions.assertEquals(AnalyticWindowBoundary.BoundaryType.CURRENT_ROW,
+                window.getLeftBoundary().getBoundaryType(), sql);
+        Assertions.assertEquals(AnalyticWindowBoundary.BoundaryType.CURRENT_ROW,
+                window.getRightBoundary().getBoundaryType(), sql);
+    }
+
+    private static void assertRejected(String sql, String expected) {
+        RuntimeException e = Assertions.assertThrows(RuntimeException.class, () -> analyzeSuccess(sql), sql);
+        Assertions.assertTrue(e.getMessage().contains(expected), sql + " -> " + e.getMessage());
     }
 
     @Test

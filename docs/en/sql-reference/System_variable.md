@@ -1748,7 +1748,7 @@ Used for compatibility with JDBC connection pool C3P0. No practical use.
 
 ### spark_partition_overwrite_mode
 
-* **Description**: The partition overwrite mode recorded for `INSERT OVERWRITE` on a partitioned table when `sql_dialect` is `spark`, matching `spark.sql.sources.partitionOverwriteMode`. Valid values: `static` and `dynamic`. The value is recorded only; the current implementation uses StarRocks semantics and overwrites only the partitions written by the query, so Spark's `static` mode (overwrite the whole table) is not applied yet.
+* **Description**: The partition overwrite mode of `INSERT OVERWRITE` without a `PARTITION (...)` value when `sql_dialect` is `spark`, matching `spark.sql.sources.partitionOverwriteMode` (`SET spark.sql.sources.partitionOverwriteMode = ...` sets this variable). Valid values (case-insensitive): `static` and `dynamic`. For a native table, `static` overwrites all partitions of the table, unless `dynamic_overwrite` is `true` and the table uses automatic (expression) partitioning, in which case only the partitions the query writes are replaced, as in the default dialect. `dynamic` replaces only the partitions the query writes; it requires a table with automatic (expression) partitioning, and on any other partitioned table the statement fails instead of overwriting the whole table. In both modes, a `PARTITION (...)` column given without a value must be a partition column of the table. A table without partitions is overwritten as a whole in both modes. Hive and Iceberg tables always replace only the partitions that are written, whatever the mode. Statements parsed by other dialects ignore this variable (see `dynamic_overwrite`).
 * **Scope**: Session
 * **Default**: `static`
 * **Data Type**: String

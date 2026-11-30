@@ -370,6 +370,10 @@ public class DynamicPartitionScheduler extends FrontendDaemon {
                         "tableId: {}", tableId);
             return true;
         }
+        if (olapTable.isTemporaryTable()) {
+            // partitions are added by table name, which finds the permanent table of that name only
+            return true;
+        }
         // Only OlapTable has DynamicPartitionProperty
         try (AutoCloseableLock ignore =
                     new AutoCloseableLock(new Locker(), db.getId(), Lists.newArrayList(olapTable.getId()), LockType.READ)) {
@@ -481,6 +485,9 @@ public class DynamicPartitionScheduler extends FrontendDaemon {
             locker.lockDatabase(db.getId(), LockType.READ);
             try {
                 for (Table table : GlobalStateMgr.getCurrentState().getLocalMetastore().getTables(dbId)) {
+                    if (table.isTemporaryTable()) {
+                        continue;
+                    }
                     // register dynamic partition table
                     if (DynamicPartitionUtil.isDynamicPartitionTable(table)) {
                         registerDynamicPartitionTable(db.getId(), table.getId());

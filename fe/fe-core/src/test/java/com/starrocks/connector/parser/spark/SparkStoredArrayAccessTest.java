@@ -18,6 +18,7 @@ import com.starrocks.catalog.MaterializedView;
 import com.starrocks.catalog.View;
 import com.starrocks.common.Pair;
 import com.starrocks.common.util.UUIDUtil;
+import com.starrocks.qe.SessionVariable;
 import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.StatementPlanner;
 import com.starrocks.sql.analyzer.Analyzer;
@@ -179,6 +180,7 @@ public class SparkStoredArrayAccessTest extends SparkTestBase {
         }
     }
 
+    /** A materialized view created in a Spark session by an earlier build keeps its Spark accesses. */
     @Test
     public void testMaterializedViewRefreshKeepsTheSparkArrayAccesses() throws Exception {
         for (boolean ansi : new boolean[] {false, true}) {
@@ -187,8 +189,8 @@ public class SparkStoredArrayAccessTest extends SparkTestBase {
             useSpark(ansi);
             String sql = "create materialized view " + name + " distributed by hash(c0) buckets 1 "
                     + "refresh deferred manual properties (\"replication_num\" = \"1\") as " + QUERY;
-            CreateMaterializedViewStatement statement = (CreateMaterializedViewStatement) SqlParser.parse(sql,
-                    connectContext.getSessionVariable()).get(0);
+            // the statement a Spark session built before 2026-11-29 (a Spark session refuses it now)
+            CreateMaterializedViewStatement statement = legacySparkStatement(sql);
             Analyzer.analyze(statement, connectContext);
             GlobalStateMgr.getCurrentState().getLocalMetastore().createMaterializedView(statement);
             MaterializedView mv = (MaterializedView) GlobalStateMgr.getCurrentState().getLocalMetastore()
@@ -205,6 +207,27 @@ public class SparkStoredArrayAccessTest extends SparkTestBase {
                 connectContext.getSessionVariable().setSqlDialect("StarRocks");
                 starRocksAssert.dropMaterializedView(name);
             }
+        }
+    }
+
+    /** The statement a Spark session built before 2026-11-29: StarRocks options, the query parsed as Spark SQL. */
+    private static CreateMaterializedViewStatement legacySparkStatement(String sql) {
+        SessionVariable sessionVariable = connectContext.getSessionVariable();
+        SparkSemantics semantics = SparkSemantics.of(sessionVariable);
+        try (SparkSemantics.Scope ignored = SparkSemantics.enter(semantics)) {
+            List<StatementBase> statements = SqlParser.parseWithStarRocksDialect(sql, sessionVariable);
+            return (CreateMaterializedViewStatement) SparkMaterializedViews.adoptSparkQueries(sql, statements,
+                    semantics, sessionVariable).get(0);
+        }
+    }
+
+    /** A Spark session refuses CREATE MATERIALIZED VIEW since the decision of 2026-11-29. */
+    @Test
+    public void testMaterializedViewInASparkSessionIsRefused() {
+        for (boolean ansi : new boolean[] {false, true}) {
+            useSpark(ansi);
+            SparkStatementTestUtils.assertRefusedWithHint("create materialized view mv_p02_arr distributed by "
+                    + "hash(c0) buckets 1 refresh deferred manual properties (\"replication_num\" = \"1\") as " + QUERY);
         }
     }
 

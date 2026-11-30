@@ -114,26 +114,25 @@ select k, q, c, m from v7a order by k;
 2	0.28571429	8	14.00
 3	None	9	None
 -- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+create materialized view mv_b7 refresh deferred manual as select k, sum(v) s, avg(v) a from b7_t group by k;
+-- result:
+-- !result
 set sql_dialect = 'spark';
 -- result:
 -- !result
 set spark_ansi_enabled = false;
 -- result:
 -- !result
-create materialized view mv_b7 refresh deferred manual as select k, sum(v) s, avg(v) a from b7_t group by k;
--- result:
--- !result
 refresh materialized view mv_b7 with sync mode;
 select * from mv_b7 order by k;
 -- result:
-1	5.00	1.666667
-2	-5.00	-1.666667
+1	5.00	1.66666667
+2	-5.00	-1.66666667
 3	None	None
-4	0.05	0.025000
--- !result
-select typeof(s), typeof(a) from mv_b7 limit 1;
--- result:
-decimal(17,2)	decimal(11,6)
+4	0.05	0.02500000
 -- !result
 set spark_ansi_enabled = true;
 -- result:
@@ -141,60 +140,20 @@ set spark_ansi_enabled = true;
 refresh materialized view mv_b7 force with sync mode;
 select * from mv_b7 order by k;
 -- result:
-1	5.00	1.666667
-2	-5.00	-1.666667
+1	5.00	1.66666667
+2	-5.00	-1.66666667
 3	None	None
-4	0.05	0.025000
+4	0.05	0.02500000
 -- !result
 set sql_dialect = 'starrocks';
 -- result:
 -- !result
 select * from mv_b7 order by k;
 -- result:
-1	5.00	1.666667
-2	-5.00	-1.666667
+1	5.00	1.66666667
+2	-5.00	-1.66666667
 3	None	None
-4	0.05	0.025000
--- !result
-set sql_dialect = 'spark';
--- result:
--- !result
-set spark_ansi_enabled = true;
--- result:
--- !result
-create materialized view mv_b7_ansi refresh deferred manual as select k, nvl('1', 1) c from t7;
--- result:
--- !result
-set spark_ansi_enabled = false;
--- result:
--- !result
-refresh materialized view mv_b7_ansi with sync mode;
-select k, c from mv_b7_ansi order by k;
--- result:
-1	1
-2	1
-3	1
--- !result
-select typeof(c) from mv_b7_ansi limit 1;
--- result:
-bigint
--- !result
-create materialized view mv_b7_div refresh deferred manual as select k, v / w as q, cast(i as tinyint) as c, v * w as m from t7;
--- result:
--- !result
-set spark_ansi_enabled = true;
--- result:
--- !result
-refresh materialized view mv_b7_div with sync mode;
-select k, q, c, m from mv_b7_div order by k;
--- result:
-1	0.33333333	7	3.00
-2	0.28571429	8	14.00
-3	None	9	None
--- !result
-select typeof(q), typeof(c), typeof(m) from mv_b7_div limit 1;
--- result:
-decimal(13,8)	tinyint	decimal(13,2)
+4	0.05	0.02500000
 -- !result
 set sql_dialect = 'starrocks';
 -- result:
@@ -206,12 +165,6 @@ select spark_string_to_decimal(cast(k as string), 0) from t7;
 select count(*) from t7;
 -- result:
 3
--- !result
-drop materialized view mv_b7_div;
--- result:
--- !result
-drop materialized view mv_b7_ansi;
--- result:
 -- !result
 drop materialized view mv_b7;
 -- result:

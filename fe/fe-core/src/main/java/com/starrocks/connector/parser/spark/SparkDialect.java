@@ -32,9 +32,10 @@ import java.util.List;
 /**
  * The Spark SQL dialect ({@code set sql_dialect = 'spark'}). Statements are parsed by the Spark grammar and
  * translated to StarRocks AST by {@link SparkAstBuilder}. A request that cannot be handled falls back to the
- * StarRocks parser through {@link DialectDowngradePolicy} only if it holds management statements alone
- * ({@link SparkDowngradeScope}); such a statement keeps {@link ParsedDialect#STARROCKS}. A query or a write is never
- * parsed by the StarRocks parser. The session is not modified while parsing.
+ * StarRocks parser through {@link DialectDowngradePolicy} only if it holds nothing but management statements and
+ * queries that only read variables ({@link SparkDowngradeScope}); such a statement keeps
+ * {@link ParsedDialect#STARROCKS}. No other query and no write is parsed by the StarRocks parser. The session is not
+ * modified while parsing.
  */
 public class SparkDialect implements SqlDialect {
     private static final Logger LOG = LogManager.getLogger(SparkDialect.class);
@@ -69,14 +70,33 @@ public class SparkDialect implements SqlDialect {
             // Spark 4.2 syntax that is known and not translated is named, instead of being tried on the StarRocks
             // parser, which reads some of it (QUALIFY, SELECT * EXCEPT) with another meaning
             Spark42UnsupportedSyntax.rejectIfUsed(semantics, sql);
-            // only a request of management statements falls back (SparkDowngradeScope): a query or a write, alone or
-            // with other statements, raises the Spark error, as with enable_dialect_downgrade off
-            List<StatementBase> statements = DialectDowngradePolicy.rollback(this, sql, sessionVariable, e,
-                    SparkDowngradeScope::mayDowngrade);
-            // the Spark grammar has no CREATE MATERIALIZED VIEW: the StarRocks parser reads its options, and its
-            // query is parsed again here in the Spark dialect (batch 7, R2)
-            return SparkMaterializedViews.adoptSparkQueries(sql, statements, semantics, sessionVariable);
+            // only a request of session and management statements without an expression and of variable reads falls
+            // back (SparkDowngradeScope): any other query, a write or a definition, alone or with other statements, raises the
+            // Spark error, as with enable_dialect_downgrade off
+            return DialectDowngradePolicy.rollback(this, sql, sessionVariable, e, SparkDowngradeScope::mayDowngrade,
+                    SparkDialect::refusal);
         }
+    }
+
+    /**
+     * The error of a request the StarRocks parser reads but the downgrade refuses: the Spark parser error, followed by
+     * {@link SparkDowngradeScope#STARROCKS_DIALECT_HINT} when every statement is a definition or a session or
+     * management statement (never with a query or a write). The class of the error does not change.
+     */
+    private static RuntimeException refusal(List<StatementBase> statements, RuntimeException sparkError) {
+        if (!SparkDowngradeScope.refusalHasHint(statements)) {
+            return sparkError;
+        }
+        String hint = SparkDowngradeScope.STARROCKS_DIALECT_HINT;
+        if (sparkError instanceof ParsingException) {
+            return ((ParsingException) sparkError).withAppendedHint(hint);
+        }
+        if (sparkError.getClass() == SparkUnsupportedException.class) {
+            SparkUnsupportedException e = new SparkUnsupportedException(sparkError.getMessage() + hint);
+            e.setStackTrace(sparkError.getStackTrace());
+            return e;
+        }
+        return sparkError;
     }
 
     private List<StatementBase> parseWithSemantics(String sql, SessionVariable sessionVariable) {

@@ -24,6 +24,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.function.Predicate;
 
 import static com.starrocks.sql.common.UnsupportedException.unsupportedException;
@@ -58,6 +59,19 @@ public final class DialectDowngradePolicy {
     public static List<StatementBase> rollback(SqlDialect dialect, String sql, SessionVariable sessionVariable,
                                                RuntimeException dialectException,
                                                Predicate<StatementBase> mayDowngrade) {
+        return rollback(dialect, sql, sessionVariable, dialectException, mayDowngrade, (statements, e) -> e);
+    }
+
+    /**
+     * As {@link #rollback(SqlDialect, String, SessionVariable, RuntimeException, Predicate)}; when the StarRocks
+     * parser reads the text but a statement is refused, {@code refusal} gives the error to raise from the statements
+     * and the dialect's error (the Spark dialect appends a hint for a definition). Not called with the downgrade off.
+     */
+    public static List<StatementBase> rollback(SqlDialect dialect, String sql, SessionVariable sessionVariable,
+                                               RuntimeException dialectException,
+                                               Predicate<StatementBase> mayDowngrade,
+                                               BiFunction<List<StatementBase>, RuntimeException,
+                                                       RuntimeException> refusal) {
         if (!sessionVariable.isEnableDialectDowngrade()) {
             throw dialectException;
         }
@@ -73,7 +87,7 @@ public final class DialectDowngradePolicy {
             if (!mayDowngrade.test(statement)) {
                 LOG.debug("{} statement {} is not downgraded to the StarRocks parser", dialect.displayName(),
                         statement.getClass().getSimpleName());
-                throw dialectException;
+                throw refusal.apply(statements, dialectException);
             }
         }
         return statements;

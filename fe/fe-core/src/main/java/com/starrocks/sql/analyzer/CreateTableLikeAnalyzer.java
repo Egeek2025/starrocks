@@ -21,6 +21,7 @@ import com.starrocks.catalog.TableName;
 import com.starrocks.catalog.TableOperation;
 import com.starrocks.common.ErrorCode;
 import com.starrocks.common.ErrorReport;
+import com.starrocks.connector.parser.spark.SparkCaseInsensitiveNames;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.ast.CreateTableLikeStmt;
@@ -53,6 +54,9 @@ public class CreateTableLikeAnalyzer {
             throw new SemanticException("Table %s is not found", existedTableName.getTbl());
         }
         MetaUtils.checkNotSupportCatalog(table, TableOperation.CREATE_TABLE_LIKE, existedTableName.getCatalog());
+        // Spark dialect: the source may have been resolved ignoring case; the SELECT check on it must go by the
+        // resolved names, not by their spelling
+        stmt.setExistedTableRef(SparkCaseInsensitiveNames.canonicalTargetRef(context, existedTableRef, table));
 
         List<String> createTableStmt = Lists.newArrayList();
 

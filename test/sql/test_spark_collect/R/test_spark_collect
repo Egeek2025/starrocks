@@ -3,12 +3,19 @@ set sql_dialect = 'spark';
 -- result:
 -- !result
 
+-- decision of 2026-11-29: a table in the StarRocks syntax is created with the default dialect
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
 CREATE TABLE t0 (
   id INT,
   v1 INT NULL,
   v2 INT NULL
 ) ENGINE=OLAP
 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+set sql_dialect = 'spark';
 -- result:
 -- !result
 INSERT INTO t0 VALUES (1, 1, 0), (2, NULL, 0), (3, 2, 0), (4, 2, 1), (5, NULL, 1), (6, 3, 1);
@@ -79,11 +86,17 @@ select array_sort(collect_list(cast(v1 as decimal(10, 2)))) from t0 where v1 is 
 -- !result
 
 -- complex element type
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
 CREATE TABLE t_arr (
   id INT,
   a ARRAY<INT> NULL
 ) ENGINE=OLAP
 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+set sql_dialect = 'spark';
 -- result:
 -- !result
 INSERT INTO t_arr VALUES (1, array(1, 2)), (2, NULL), (3, array(3));

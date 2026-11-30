@@ -32,6 +32,8 @@ public enum SkipReason {
      * reject.
      */
     NOT_CLOUD_NATIVE,
+    /** Target is a temporary table: pre-split creates partitions by table name. */
+    TEMPORARY_TABLE,
     NOT_RANGE_DISTRIBUTION,
     TABLE_NOT_NORMAL,
     HAS_MATERIALIZED_VIEW_OR_ROLLUP,

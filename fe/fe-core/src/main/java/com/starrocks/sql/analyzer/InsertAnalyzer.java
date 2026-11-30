@@ -49,6 +49,7 @@ import com.starrocks.sql.ast.FileTableFunctionRelation;
 import com.starrocks.sql.ast.InsertStmt;
 import com.starrocks.sql.ast.KeysType;
 import com.starrocks.sql.ast.LoadStmt;
+import com.starrocks.sql.ast.ParsedDialect;
 import com.starrocks.sql.ast.PartitionRef;
 import com.starrocks.sql.ast.QualifiedName;
 import com.starrocks.sql.ast.QueryRelation;
@@ -162,6 +163,7 @@ public class InsertAnalyzer {
             throw unsupportedException("INSERT OVERWRITE is not supported on an external OLAP table");
         }
 
+        checkSparkDynamicPartitionColumns(insertStmt, table);
         if (table instanceof OlapTable) {
             OlapTable olapTable = (OlapTable) table;
             List<Long> targetPartitionIds = Lists.newArrayList();
@@ -195,7 +197,17 @@ public class InsertAnalyzer {
             } else if (insertStmt.isStaticKeyPartitionInsert()) {
                 checkStaticKeyPartitionInsert(insertStmt, table, targetPartitionNames);
             } else {
-                if ((insertStmt.isOverwrite() && session.getSessionVariable().isDynamicOverwrite())
+                boolean sparkDynamic = insertStmt.isOverwrite()
+                        && isSparkDynamicPartitionOverwrite(insertStmt, session);
+                if (sparkDynamic && olapTable.isPartitionedTable() && !olapTable.supportedAutomaticPartition()) {
+                    // Spark replaces only the partitions it writes; this table can only be overwritten as a whole,
+                    // which would drop the partitions the statement does not write
+                    throw new SemanticException("spark.sql.sources.partitionOverwriteMode=DYNAMIC replaces only the "
+                            + "partitions that are written, which table '%s' does not support: it needs automatic "
+                            + "(expression) partitioning. Set the mode to STATIC to overwrite the whole table",
+                            olapTable.getName());
+                }
+                if (insertStmt.isOverwrite() && (session.getSessionVariable().isDynamicOverwrite() || sparkDynamic)
                         && olapTable.supportedAutomaticPartition()) {
                     insertStmt.setIsDynamicOverwrite(true);
                 } else {
@@ -934,6 +946,45 @@ public class InsertAnalyzer {
         }
 
         return table;
+    }
+
+    /**
+     * Spark dialect: a name of PARTITION (...) given without a value must be a partition column of the target,
+     * compared ignoring case (Spark PartitioningUtils.normalizePartitionSpec, PARTITIONS_NOT_FOUND). Such names are
+     * otherwise dropped, the partition columns being the last columns of the query.
+     */
+    private static void checkSparkDynamicPartitionColumns(InsertStmt insertStmt, Table table) {
+        List<String> names = insertStmt.getSparkDynamicPartitionColumns();
+        if (names.isEmpty()) {
+            return;
+        }
+        List<String> partitionColumns = table.getPartitionColumnNames();
+        for (String name : names) {
+            if (partitionColumns.stream().noneMatch(column -> column.equalsIgnoreCase(name))) {
+                throw new SemanticException("[PARTITIONS_NOT_FOUND] The partition(s) `%s` cannot be found in table "
+                        + "`%s`. Verify the partition specification and table name.", name, table.getName());
+            }
+        }
+    }
+
+    /**
+     * Whether a Spark statement runs with spark.sql.sources.partitionOverwriteMode=DYNAMIC (session variable
+     * spark_partition_overwrite_mode): an INSERT OVERWRITE without a partition spec replaces only the partitions it
+     * writes. Statements of other dialects keep their rule. STATIC is the default.
+     */
+    private static boolean isSparkDynamicPartitionOverwrite(InsertStmt insertStmt, ConnectContext session) {
+        if (insertStmt.getParsedDialect() != ParsedDialect.SPARK) {
+            return false;
+        }
+        String mode = session.getSessionVariable().getSparkPartitionOverwriteMode();
+        if (mode == null || mode.equalsIgnoreCase("static")) {
+            return false;
+        }
+        if (mode.equalsIgnoreCase("dynamic")) {
+            return true;
+        }
+        throw new SemanticException("Invalid value '%s' of spark.sql.sources.partitionOverwriteMode "
+                + "(spark_partition_overwrite_mode), expect STATIC or DYNAMIC", mode);
     }
 
     public static boolean isUnSupportedPartitionColumnType(Type type) {

@@ -36,12 +36,7 @@ select * from v_b6 order by k;
 select typeof(s), typeof(a) from v_b6 limit 1;
 set sql_dialect = 'starrocks';
 select * from v_b6 order by k;
--- R4: CREATE MATERIALIZED VIEW in a Spark session analyzes its query in the Spark dialect (batch 7 R2: avg has 6 digits), then a native rollup materialized view that a Spark query hits
-set sql_dialect = 'spark';
-create materialized view mv_b6 refresh deferred manual as select k, sum(v) s, avg(v) a from b6_t group by k;
-refresh materialized view mv_b6 with sync mode;
-select * from mv_b6 order by k;
-drop materialized view mv_b6;
+-- R4: a rollup materialized view of the native dialect that a Spark query hits (a Spark session does not create materialized views, sr-dialect-downgrade 2026-11-29)
 set sql_dialect = 'starrocks';
 create materialized view mv_b6_rollup refresh deferred manual as select k, v, sum(v) s, count(v) c from b6_t group by k, v;
 refresh materialized view mv_b6_rollup with sync mode;

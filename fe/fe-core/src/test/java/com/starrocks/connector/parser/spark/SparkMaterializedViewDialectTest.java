@@ -17,10 +17,10 @@ package com.starrocks.connector.parser.spark;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.catalog.MaterializedView;
 import com.starrocks.common.util.UUIDUtil;
+import com.starrocks.qe.SessionVariable;
 import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.StatementPlanner;
 import com.starrocks.sql.analyzer.Analyzer;
-import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.CreateMaterializedViewStatement;
 import com.starrocks.sql.ast.CreateMaterializedViewStmt;
 import com.starrocks.sql.ast.ParsedDialect;
@@ -40,17 +40,20 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Stream;
 
 /**
- * Phase 2 batch 7, R2 (batch7-fixes.md, audit-b7-fixes.md section 2): a materialized view created in a Spark session
- * analyzes its query in the Spark dialect with the ANSI setting of that moment, and stores the StarRocks SQL of the
- * analyzed query, so a refresh in a LEGACY or an ANSI session runs the same frozen definition. The DDL options keep
- * the StarRocks syntax. Before the fix the statement fell back to the StarRocks parser as a whole and the avg of a
- * DECIMAL(7,2) was the native one with 8 fractional digits (audit-b6-sum.md R-11; Spark: decimal(11,6)).
+ * Materialized views created in a Spark session by an earlier build (phase 2 batch 7, R2): the options were read in
+ * the StarRocks syntax and the query was analyzed in the Spark dialect with the ANSI setting of that moment, and the
+ * StarRocks SQL of the analyzed query is stored, so a refresh in a LEGACY or an ANSI session runs the same frozen
+ * definition. Since the decision of 2026-11-29 a Spark session refuses CREATE MATERIALIZED VIEW (a definition in the
+ * StarRocks syntax); the existing views keep running, and these tests build their statements as that build did
+ * ({@link SparkMaterializedViews#adoptSparkQueries}) to keep the refresh of the stored definitions covered.
  */
 public class SparkMaterializedViewDialectTest extends SparkTestBase {
 
@@ -78,11 +81,22 @@ public class SparkMaterializedViewDialectTest extends SparkTestBase {
         connectContext.getSessionVariable().setSparkAnsiEnabled(ansi);
     }
 
+    /** The statement a Spark session built before 2026-11-29: StarRocks options, the query parsed as Spark SQL. */
+    private static StatementBase legacySparkStatement(String sql) {
+        SessionVariable sessionVariable = connectContext.getSessionVariable();
+        SparkSemantics semantics = SparkSemantics.of(sessionVariable);
+        try (SparkSemantics.Scope ignored = SparkSemantics.enter(semantics)) {
+            List<StatementBase> statements = SqlParser.parseWithStarRocksDialect(sql, sessionVariable);
+            return SparkMaterializedViews.adoptSparkQueries(sql, statements, semantics, sessionVariable).get(0);
+        }
+    }
+
     private static MaterializedView createMv(String name, String query) throws Exception {
         String sql = "create materialized view " + name + " distributed by hash(k) buckets 1 "
                 + "refresh deferred manual properties (\"replication_num\" = \"1\") as " + query;
-        CreateMaterializedViewStatement statement = (CreateMaterializedViewStatement) SqlParser.parse(sql,
-                connectContext.getSessionVariable()).get(0);
+        boolean spark = "spark".equalsIgnoreCase(connectContext.getSessionVariable().getSqlDialect());
+        CreateMaterializedViewStatement statement = (CreateMaterializedViewStatement) (spark
+                ? legacySparkStatement(sql) : SqlParser.parse(sql, connectContext.getSessionVariable()).get(0));
         Analyzer.analyze(statement, connectContext);
         GlobalStateMgr.getCurrentState().getLocalMetastore().createMaterializedView(statement);
         return (MaterializedView) GlobalStateMgr.getCurrentState().getLocalMetastore().getTable("test", name);
@@ -197,8 +211,7 @@ public class SparkMaterializedViewDialectTest extends SparkTestBase {
         String sql = "create materialized view mv_b7_options distributed by hash(k) buckets 2 "
                 + "refresh deferred manual properties (\"replication_num\" = \"1\") "
                 + "as select k, avg(v) a from b7_mv_t group by k";
-        CreateMaterializedViewStatement statement = (CreateMaterializedViewStatement) SqlParser.parse(sql,
-                connectContext.getSessionVariable()).get(0);
+        CreateMaterializedViewStatement statement = (CreateMaterializedViewStatement) legacySparkStatement(sql);
         Assertions.assertEquals(ParsedDialect.SPARK, statement.getParsedDialect());
         Assertions.assertEquals("1", statement.getProperties().get("replication_num"));
         Assertions.assertNotNull(statement.getDistributionDesc());
@@ -216,46 +229,19 @@ public class SparkMaterializedViewDialectTest extends SparkTestBase {
             + "buckets 1 refresh deferred manual properties (\"replication_num\" = \"1\") as select t1.k, t1.v "
             + "from b7_mv_t t1 join [broadcast] b7_mv_t t2 on t1.k = t2.k";
 
-    private static SemanticException parseFails(String sql) {
-        return Assertions.assertThrows(SemanticException.class,
-                () -> SqlParser.parse(sql, connectContext.getSessionVariable()));
-    }
+    private static final String ASYNC_MV = "create materialized view mv_b7_refused distributed by hash(k) buckets 1 "
+            + "refresh deferred manual properties (\"replication_num\" = \"1\") as select k, avg(v) a from b7_mv_t "
+            + "group by k";
 
+    /** A Spark session refuses every form now, with the Spark parser error and the hint to the StarRocks dialect. */
     @Test
-    public void testSparkSessionRejectsASynchronousMaterializedView() {
-        for (boolean ansi : new boolean[] {false, true}) {
-            useSpark(ansi);
-            String message = parseFails(SYNC_MV).getMessage();
-            Assertions.assertTrue(message.contains("A synchronous materialized view is not supported in the Spark "
-                    + "dialect"), message);
-            Assertions.assertTrue(message.contains("REFRESH") && message.contains("sql_dialect = 'starrocks'"),
-                    message);
-        }
-    }
-
-    @Test
-    public void testSparkSessionRejectsAnIncrementalRefresh() {
-        for (String mode : new String[] {"incremental", "INCREMENTAL", "auto"}) {
-            useSpark(false);
-            String message = parseFails(INCREMENTAL_MV.replace("incremental", mode)).getMessage();
-            Assertions.assertTrue(message.contains("refresh_mode = '" + mode + "' is not supported in the Spark "
-                    + "dialect"), message);
-            Assertions.assertTrue(message.contains("'pct'") && message.contains("sql_dialect = 'starrocks'"),
-                    message);
-        }
-        // pct keeps the Spark analysis of batch 7
-        StatementBase statement = SqlParser.parse(INCREMENTAL_MV.replace("incremental", "pct"),
-                connectContext.getSessionVariable()).get(0);
-        Assertions.assertEquals(ParsedDialect.SPARK, ((CreateMaterializedViewStatement) statement).getParsedDialect());
-    }
-
-    @Test
-    public void testSparkSessionRejectsAQueryTheSparkParserCannotRead() {
-        useSpark(true);
-        String message = parseFails(UNPARSED_MV).getMessage();
-        Assertions.assertTrue(message.contains("the Spark parser cannot read it"), message);
-        Assertions.assertTrue(message.contains("Write the query in Spark SQL")
-                && message.contains("sql_dialect = 'starrocks'"), message);
+    public void testSparkSessionRefusesEveryForm() {
+        Assertions.assertAll(Stream.of(false, true).flatMap(ansi -> Stream.of(ASYNC_MV, SYNC_MV, INCREMENTAL_MV,
+                        INCREMENTAL_MV.replace("incremental", "pct"), UNPARSED_MV)
+                .map(sql -> (Executable) () -> {
+                    useSpark(ansi);
+                    SparkStatementTestUtils.assertRefusedWithHint(sql);
+                })));
     }
 
     @Test

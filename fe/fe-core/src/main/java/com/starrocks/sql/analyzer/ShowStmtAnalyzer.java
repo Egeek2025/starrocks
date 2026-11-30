@@ -35,6 +35,7 @@ import com.starrocks.common.proc.ExternalTableProcDir;
 import com.starrocks.common.proc.TableProcDir;
 import com.starrocks.common.util.concurrent.lock.LockType;
 import com.starrocks.common.util.concurrent.lock.Locker;
+import com.starrocks.connector.parser.spark.SparkCaseInsensitiveNames;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.qe.ShowResultMetaFactory;
 import com.starrocks.qe.ShowResultSetMetaData;
@@ -45,6 +46,7 @@ import com.starrocks.sql.ast.DescribeStmt;
 import com.starrocks.sql.ast.KeysType;
 import com.starrocks.sql.ast.OrderByElement;
 import com.starrocks.sql.ast.OrderByPair;
+import com.starrocks.sql.ast.QualifiedName;
 import com.starrocks.sql.ast.ShowAlterStmt;
 import com.starrocks.sql.ast.ShowAnalyzeJobStmt;
 import com.starrocks.sql.ast.ShowAnalyzeStatusStmt;
@@ -434,6 +436,12 @@ public class ShowStmtAnalyzer {
                                         node.getTotalRows().add(row);
                                     }
                                     node.setMaterializedView(true);
+                                    // an index of a synchronous materialized view has no privilege object of its
+                                    // own: the privilege check goes by the table it belongs to
+                                    node.setPrivilegeTableRef(new TableRef(QualifiedName.of(Lists.newArrayList(
+                                            node.getTableRef().getCatalogName(), db.getFullName(),
+                                            olapTable.getName()), node.getTableRef().getPos()), null,
+                                            node.getTableRef().getPos()));
                                     return;
                                 }
                             }
@@ -441,6 +449,10 @@ public class ShowStmtAnalyzer {
                     }
                     ErrorReport.reportSemanticException(ErrorCode.ERR_BAD_TABLE_ERROR, node.getTableName());
                 }
+                // Spark dialect: the lookup may have resolved a name that differs by case; the privilege check
+                // must go by the resolved table
+                node.setTableRef(SparkCaseInsensitiveNames.canonicalTargetRef(context, node.getTableRef(), table));
+                node.setTemporaryTableTarget(table.isTemporaryTable());
 
                 if (table.getType() == Table.TableType.HIVE || table.getType() == Table.TableType.HUDI
                         || table.getType() == Table.TableType.ICEBERG) {
@@ -654,6 +666,8 @@ public class ShowStmtAnalyzer {
                 if (!(table instanceof OlapTable) && !(table instanceof PaimonTable)) {
                     throw new SemanticException("Table[" + tableName + "] does not exists or is not OLAP/Paimon table");
                 }
+                // Spark dialect: the privilege check must go by the resolved names, not by their spelling
+                statement.setTableRef(SparkCaseInsensitiveNames.canonicalTargetRef(context, tableRef, table));
                 // build proc path
                 StringBuilder stringBuilder = new StringBuilder();
                 if (table instanceof OlapTable) {

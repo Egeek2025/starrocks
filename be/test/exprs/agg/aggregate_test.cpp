@@ -23,6 +23,8 @@
 #include <vector>
 
 #include "exprs/agg/base_aggregate_test.h"
+#include "exprs/agg/spark_collect_set.h"
+#include "util/time.h"
 
 namespace starrocks {
 // adaptor to TypeDescriptor
@@ -2552,6 +2554,83 @@ void check_spark_collect_set_floating() {
 TEST_F(AggregateTest, test_spark_collect_set_floating_point) {
     check_spark_collect_set_floating<TYPE_DOUBLE>();
     check_spark_collect_set_floating<TYPE_FLOAT>();
+}
+
+namespace {
+
+// sr-fork-review du-N1: integral values stored as DOUBLE have all low bits of their IEEE pattern zero. The set of the
+// dedup used the identity hash of phmap for uint64_t, so every such value probed the same group and the dedup was
+// quadratic (about 27 s for 200 000 values, measured on the cluster as t = 6.8e-10 * N^2). The test uses the
+// production entry and set type.
+template <LogicalType LT>
+void check_integral_floating_dedup_is_linear() {
+    using T = RunTimeCppType<LT>;
+    constexpr size_t kDistinct = 200000;
+    auto value_type = TypeDescriptor::from_logical_type(LT);
+    auto return_type = TypeDescriptor::from_logical_type(TYPE_ARRAY);
+    return_type.children.emplace_back(value_type);
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context({value_type}, return_type));
+    auto column = RunTimeColumnType<LT>::create();
+    for (size_t i = 0; i < kDistinct; ++i) {
+        column->append(static_cast<T>(i));
+    }
+    for (size_t i = 0; i < kDistinct; ++i) {
+        column->append(static_cast<T>(i));
+    }
+    Buffer<uint8_t> duplicated;
+    const int64_t start = MonotonicNanos();
+    spark_kernels::mark_floating_set_duplicates(ctx.get(), *column, column->size(), true, &duplicated);
+    ASSERT_FALSE(ctx->has_error()) << ctx->error_msg();
+    const int64_t elapsed_ms = (MonotonicNanos() - start) / 1000000;
+    EXPECT_LT(elapsed_ms, 1000) << "dedup of " << kDistinct << " integral values took " << elapsed_ms << " ms";
+    ASSERT_EQ(2 * kDistinct, duplicated.size());
+    for (size_t i = 0; i < kDistinct; ++i) {
+        ASSERT_FALSE(duplicated[i]) << i;
+        ASSERT_TRUE(duplicated[kDistinct + i]) << i;
+    }
+}
+
+// A cancelled query stops the dedup of spark_collect_set over DOUBLE instead of finishing it: the aggregate reports
+// the cancellation through the function context.
+void check_floating_dedup_observes_cancel() {
+    auto value_type = TypeDescriptor::from_logical_type(TYPE_DOUBLE);
+    auto return_type = TypeDescriptor::from_logical_type(TYPE_ARRAY);
+    return_type.children.emplace_back(value_type);
+    std::unique_ptr<RuntimeState> runtime_state = std::make_unique<RuntimeState>();
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context({value_type}, return_type));
+    ctx->set_runtime_state(runtime_state.get());
+    const AggregateFunction* func = get_aggregate_function("spark_collect_set", TYPE_DOUBLE, TYPE_ARRAY, false);
+    MutableColumnPtr input = ColumnHelper::create_column(value_type, true);
+    for (size_t i = 0; i < 100000; ++i) {
+        input->append_datum(Datum(static_cast<double>(i) * 0.5));
+    }
+    const Column* raw_columns[1] = {input.get()};
+    auto state = ManagedAggrState::create(ctx.get(), func);
+    func->update_batch_single_state(ctx.get(), input->size(), raw_columns, state->state());
+    runtime_state->set_is_cancelled(true);
+    // a nullable output column, as the aggregate node gives: its null map and its data stay the same length
+    MutableColumnPtr result = ColumnHelper::create_column(return_type, true);
+    auto* nullable = down_cast<NullableColumn*>(result.get());
+    const size_t nulls_before = nullable->null_column()->size();
+    const size_t data_before = nullable->data_column()->size();
+    func->finalize_to_column(ctx.get(), state->state(), result.get());
+    ASSERT_TRUE(ctx->has_error());
+    EXPECT_NE(std::string(ctx->error_msg()).find("cancelled"), std::string::npos) << ctx->error_msg();
+    // one row for the group in both the null map and the data
+    EXPECT_EQ(nulls_before + 1, nullable->null_column()->size());
+    EXPECT_EQ(data_before + 1, nullable->data_column()->size());
+    EXPECT_EQ(nullable->null_column()->size(), nullable->data_column()->size());
+}
+
+} // namespace
+
+TEST_F(AggregateTest, test_spark_collect_set_integral_floating_dedup_is_linear) {
+    check_integral_floating_dedup_is_linear<TYPE_DOUBLE>();
+    check_integral_floating_dedup_is_linear<TYPE_FLOAT>();
+}
+
+TEST_F(AggregateTest, test_spark_collect_set_floating_dedup_observes_cancel) {
+    check_floating_dedup_observes_cancel();
 }
 
 TEST_F(AggregateTest, test_group_concatV2) {

@@ -483,6 +483,12 @@ public:
     void finalize_to_column(FunctionContext* ctx, ConstAggDataPtr __restrict state, Column* to) const override {
         auto defer = DeferOp([&]() {
             if (ctx->has_error() && to != nullptr) {
+                if (to->is_nullable()) {
+                    // an error after the null flag of the row was written: drop that flag, the default row below
+                    // gives both the null map and the data their row
+                    auto* nullable = down_cast<NullableColumn*>(to);
+                    nullable->null_column_data().resize(nullable->data_column()->size());
+                }
                 to->append_default();
             }
         });
@@ -536,8 +542,10 @@ public:
         if (floating_mode.applies) {
             // collect_set over FLOAT/DOUBLE: -0.0 equals 0.0 and the NaN rule of the Spark version, which the
             // byte wise fnv hash and the NaN-as-zero comparison of the generic path below cannot express.
-            spark_kernels::mark_floating_set_duplicates(ctx, *res, elem_size, floating_mode.dedup_nan,
-                                                        &duplicated_flags);
+            if (!spark_kernels::mark_floating_set_duplicates(ctx, *res, elem_size, floating_mode.dedup_nan,
+                                                             &duplicated_flags)) {
+                return;
+            }
         } else if (IsSet || ctx->get_is_distinct()) {
             duplicated_flags.resize(elem_size);
             bool is_duplicated = false;

@@ -563,6 +563,11 @@ public class QueryAnalyzer {
                 session.getSessionVariable().setEnableGroupbyUseOutputAlias(true);
             }
 
+            // after the FROM clause: the guarded table is resolved as the statement names it
+            boolean policyExpressions = selectRelation.isSecurityPolicyRewrite();
+            if (policyExpressions) {
+                session.enterSecurityPolicyExpressions();
+            }
             try {
                 SelectAnalyzer selectAnalyzer = new SelectAnalyzer(session);
                 selectAnalyzer.analyze(
@@ -581,6 +586,9 @@ public class QueryAnalyzer {
                 collector.process(selectRelation, sourceScope);
                 return analyzeState.getOutputScope();
             } finally {
+                if (policyExpressions) {
+                    session.leaveSecurityPolicyExpressions();
+                }
                 // Restore the original session variable value to avoid side effects
                 // on subsequent queries.
                 if (isInformationSchemaTables) {
@@ -2578,8 +2586,10 @@ public class QueryAnalyzer {
             } else {
                 // treat it as a temporary table first
                 try (Timer ignored = Tracers.watchScope("AnalyzeTemporaryTable")) {
-                    // Spark: a reference written with a database, or in a view body, is a permanent table (D1171)
-                    table = SparkDialectHooks.skipsTemporaryTableInQuery(tableName, session) ? null
+                    // Spark: a reference written with a database, or in a view body, is a permanent table (D1171).
+                    // So is every table that a security policy reads, in any dialect
+                    table = session.isInSecurityPolicyExpressions()
+                            || SparkDialectHooks.skipsTemporaryTableInQuery(tableName, session) ? null
                             : metadataMgr.getTemporaryTable(session.getSessionId(), catalogName, db.getId(), tbName);
                 }
                 if (table == null) {

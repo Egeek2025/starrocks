@@ -2377,6 +2377,13 @@ public class FrontendServiceImpl implements FrontendService.Iface {
             return result;
         }
         OlapTable olapTable = (OlapTable) table;
+        if (olapTable.isTemporaryTable()) {
+            // partitions are added by table name, which finds the permanent table of that name only
+            errorStatus.setError_msgs(Lists.newArrayList(String.format(
+                    "automatic partition creation is not supported for a temporary table: %s", olapTable.getName())));
+            result.setStatus(errorStatus);
+            return result;
+        }
 
         if (request.partition_values == null) {
             errorStatus.setError_msgs(Lists.newArrayList("partition_values should not null."));

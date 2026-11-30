@@ -165,10 +165,10 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
         NodePosition pos = pos(ctx);
         PartitionRef partitionRef = null;
         List<String> staticColumns = new ArrayList<>();
+        List<String> dynamicColumns = new ArrayList<>();
         if (spec != null) {
             List<String> names = new ArrayList<>();
             List<Expr> values = new ArrayList<>();
-            int dynamic = 0;
             for (SparkSqlBaseParser.PartitionValContext val : spec.partitionVal()) {
                 String name = SparkParserUtils.identifier(val.identifier());
                 if (val.constant() != null) {
@@ -177,10 +177,10 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
                 } else if (val.DEFAULT() != null) {
                     throw unsupported("PARTITION (" + name + " = DEFAULT)");
                 } else {
-                    dynamic++;
+                    dynamicColumns.add(name);
                 }
             }
-            if (!names.isEmpty() && dynamic > 0) {
+            if (!names.isEmpty() && !dynamicColumns.isEmpty()) {
                 // StarRocks takes either every partition column with a value, or none of them
                 throw unsupported("INSERT with static and dynamic partition columns mixed in PARTITION (...), "
                         + "give a value for every partition column or for none");
@@ -213,8 +213,11 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
         if (byName) {
             stmt.setColumnMatchPolicy(InsertStmt.ColumnMatchPolicy.NAME);
         }
-        // TODO(spark): spark_partition_overwrite_mode. Spark's default (static) overwrites the whole table for a
-        //  dynamic partition INSERT OVERWRITE, StarRocks overwrites the partitions that are written.
+        // the analyzer checks them against the partition columns of the target (Spark PARTITIONS_NOT_FOUND)
+        stmt.setSparkDynamicPartitionColumns(dynamicColumns);
+        // spark.sql.sources.partitionOverwriteMode (spark_partition_overwrite_mode) is applied by InsertAnalyzer:
+        // STATIC overwrites the whole table, DYNAMIC the written partitions of a table with automatic partitioning
+        // and refuses any other partitioned table.
         return stmt;
     }
 

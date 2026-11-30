@@ -15,19 +15,33 @@ set spark_ansi_enabled = false;
 -- result:
 -- !result
 
+-- decision of 2026-11-29: a table in the StarRocks syntax is created with the default dialect
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
 CREATE TABLE b11_same (p_only INT) ENGINE=OLAP
 DUPLICATE KEY(p_only)
 DISTRIBUTED BY HASH(p_only) BUCKETS 1
 PROPERTIES("replication_num"="1");
 -- result:
 -- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
 INSERT INTO b11_same VALUES (100);
+-- result:
+-- !result
+-- decision of 2026-11-29: a table in the StarRocks syntax is created with the default dialect
+set sql_dialect = 'starrocks';
 -- result:
 -- !result
 CREATE TABLE b11_src (id INT, s STRING NULL) ENGINE=OLAP
 DUPLICATE KEY(id)
 DISTRIBUTED BY HASH(id) BUCKETS 1
 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+set sql_dialect = 'spark';
 -- result:
 -- !result
 INSERT INTO b11_src VALUES (1, '1'), (2, 'abc');

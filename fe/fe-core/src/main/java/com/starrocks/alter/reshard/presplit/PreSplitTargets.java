@@ -80,6 +80,10 @@ final class PreSplitTargets {
      * {@code null} when the table is eligible.
      */
     static SkipReason findEligibleTable(Database database, OlapTable table) {
+        // pre-split creates partitions by table name, which finds the permanent table of that name only
+        if (table.isTemporaryTable()) {
+            return SkipReason.TEMPORARY_TABLE;
+        }
         // The reshard substrate (SplitTabletJobFactory.validateTableLevel) only accepts
         // cloud-native tables. Reject here too, before the multi-partition path pre-creates
         // any partition that the factory would then reject — otherwise non-cloud-native

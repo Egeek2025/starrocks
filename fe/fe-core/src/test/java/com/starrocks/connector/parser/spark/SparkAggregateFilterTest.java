@@ -131,6 +131,45 @@ public class SparkAggregateFilterTest extends SparkTestBase {
     }
 
     @Test
+    public void testMaxByMinByFilterGuardsTheOrdering() {
+        // The native combinator max_by_if merges the condition into the null map of the first nullable argument,
+        // the value: a rejected row still competes with its ordering and wins with a NULL value (live/c.md NF-1,
+        // max_by(v, o) FILTER (WHERE o < 4) over o = 1..4 gave NULL, Spark 30). Spark's MaxMinBy skips a row whose
+        // ordering is NULL (MaxByAndMinBy.scala updateExpressions), and so does the native max_by: the filter
+        // becomes CASE WHEN cond THEN ordering END and the value is left as it is.
+        List<org.junit.jupiter.api.function.Executable> checks = new ArrayList<>();
+        for (String name : new String[] {"max_by", "min_by"}) {
+            for (boolean ansi : new boolean[] {false, true}) {
+                checks.add(() -> {
+                    connectContext.getSessionVariable().setSparkAnsiEnabled(ansi);
+                    SelectRelation relation = select(name + "(tc, tb)" + FILTER);
+                    Assertions.assertEquals(List.of(name), names(relation, false), name + " (ansi=" + ansi + ")");
+                    FunctionCallExpr call = relation.getAggregate().get(0);
+                    Assertions.assertEquals(2, call.getChildren().size(), ExprToSql.toSql(call));
+                    String value = ExprToSql.toSql(call.getChild(0)).toLowerCase(Locale.ROOT);
+                    String ordering = ExprToSql.toSql(call.getChild(1)).toLowerCase(Locale.ROOT);
+                    Assertions.assertFalse(value.contains("td"), "the value is not filtered: " + value);
+                    Assertions.assertTrue(ordering.contains("case") && ordering.contains("td")
+                            && ordering.contains("tb"), "the ordering carries the filter: " + ordering);
+                });
+            }
+        }
+        Assertions.assertAll(checks);
+    }
+
+    @Test
+    public void testArrayAggFilterIsCollectListFilter() {
+        // array_agg is Spark's alias of collect_list, which drops NULL; the native array_agg_if keeps a NULL
+        // element for every rejected row (live/c.md N-3: [null,2,3], Spark [2,3])
+        for (boolean ansi : new boolean[] {false, true}) {
+            connectContext.getSessionVariable().setSparkAnsiEnabled(ansi);
+            List<String> arrayAgg = names(select("array_agg(tc)" + FILTER), false);
+            Assertions.assertEquals(names(select("collect_list(tc)" + FILTER), false), arrayAgg);
+            Assertions.assertFalse(arrayAgg.contains("array_agg_if"), arrayAgg.toString());
+        }
+    }
+
+    @Test
     public void testFormsThatWorkTodayAreUnchanged() {
         // guards for the fix: count(*) keeps count_if(cond), the LEGACY integer sum/avg are the native ones, and
         // collect_list already wraps its argument in a CASE

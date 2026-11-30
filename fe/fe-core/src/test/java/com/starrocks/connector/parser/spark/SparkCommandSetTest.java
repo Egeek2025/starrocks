@@ -142,7 +142,8 @@ public class SparkCommandSetTest extends SparkTestBase {
     public void testStarRocksSyntaxFallsBack() {
         SparkStatementTestUtils.parseDowngraded("set global query_timeout = 100");
         SparkStatementTestUtils.parseDowngraded("set @a = 1");
-        SparkStatementTestUtils.parseDowngraded("set query_timeout = 60 * 10");
+        // a value computed by an expression is not downgraded (decision of 2026-11-29)
+        SparkStatementTestUtils.assertRefusedWithHint("set query_timeout = 60 * 10");
     }
 
     @Test

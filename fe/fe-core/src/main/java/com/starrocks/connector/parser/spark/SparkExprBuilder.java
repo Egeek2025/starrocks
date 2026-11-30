@@ -140,6 +140,17 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             "avg", "mean", "sum", "try_sum", "try_avg", "count", "min", "max",
             "stddev", "std", "stddev_samp", "stddev_pop", "variance", "var_samp", "var_pop",
             "bool_or", "any", "some", "percentile_approx");
+    // The aggregates whose FILTER (WHERE cond) becomes CASE WHEN cond THEN ordering END around the second argument
+    private static final Set<String> MAX_MIN_BY = Set.of("max_by", "min_by");
+    // Spark: lag/lead are window functions whatever the offset (error class WINDOW_FUNCTION_WITHOUT_OVER_CLAUSE)
+    private static final String WINDOW_FUNCTION_WITHOUT_OVER =
+            "[WINDOW_FUNCTION_WITHOUT_OVER_CLAUSE] Window function \"%s\" requires an OVER clause.";
+    private static final String FUNCTION_WITH_UNSUPPORTED_SYNTAX =
+            "[INVALID_SQL_SYNTAX.FUNCTION_WITH_UNSUPPORTED_SYNTAX] Invalid SQL syntax: The function `%s` does not "
+                    + "support %s.";
+    private static final String CANNOT_SPECIFY_WINDOW_FRAME = "Cannot specify window frame for %s function.";
+    private static final String WINDOW_FUNCTION_AND_FRAME_MISMATCH = "[WINDOW_FUNCTION_AND_FRAME_MISMATCH] %s "
+            + "function can only be evaluated in an ordered row-based window frame with a single offset.";
     // Spark's maximum DECIMAL precision (DecimalType.MAX_PRECISION)
     private static final int MAX_DECIMAL_PRECISION = 38;
 
@@ -279,18 +290,21 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
     private Expr buildLike(SparkSqlBaseParser.PredicateContext predicate, Expr value, boolean not, NodePosition pos) {
         boolean ilike = predicate.kind.getType() == SparkSqlBaseLexer.ILIKE;
         if (predicate.quantifier != null) {
-            // LIKE ANY (p1, p2) is (value LIKE p1 OR value LIKE p2), LIKE ALL is the conjunction
+            // LIKE ANY (p1, p2) is (value LIKE p1 OR value LIKE p2), LIKE ALL is the conjunction. NOT negates each
+            // LIKE before they are combined (Spark AstBuilder.invertIfNotDefined, NotLikeAny/NotLikeAll): NOT LIKE ANY
+            // holds when some pattern does not match, NOT LIKE ALL when none matches
             if (predicate.expression().isEmpty()) {
                 throw unsupported("LIKE ANY/SOME/ALL without patterns");
             }
             boolean all = predicate.quantifier.getType() == SparkSqlBaseLexer.ALL;
             Expr combined = null;
             for (SparkSqlBaseParser.ExpressionContext patternCtx : predicate.expression()) {
-                Expr like = like(combined == null ? value : value.clone(), expr(patternCtx), ilike, pos);
+                Expr like = negateIf(not,
+                        like(combined == null ? value : value.clone(), expr(patternCtx), ilike, pos), pos);
                 combined = combined == null ? like : new CompoundPredicate(
                         all ? CompoundPredicate.Operator.AND : CompoundPredicate.Operator.OR, combined, like, pos);
             }
-            return negateIf(not, combined, pos);
+            return combined;
         }
         Expr pattern = expr(predicate.pattern);
         if (predicate.escapeChar != null) {
@@ -1243,6 +1257,16 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
                 filtered.set(0, SparkExprs.sparkSnapshot(new CaseExpr(null,
                         Lists.newArrayList(new CaseWhenClause(condition, args.get(0))), null, pos)));
                 call = new FunctionCallExpr(name, new FunctionParams(false, filtered), pos);
+            } else if (!star && ctx.windowSpec() == null && MAX_MIN_BY.contains(name) && args.size() == 2
+                    && !(args.get(1) instanceof NamedArgument)) {
+                // max_by/min_by skip a row whose ordering is NULL (Spark MaxMinBy, and the native max_by), so FILTER
+                // (WHERE cond) becomes CASE WHEN cond THEN ordering END and the value is left as it is. The native
+                // combinator max_by_if merges the condition into the value instead, so a rejected row still competed
+                // with its ordering and won with a NULL value (sr-fork-review NF-1).
+                List<Expr> filtered = new ArrayList<>(args);
+                filtered.set(1, SparkExprs.sparkSnapshot(new CaseExpr(null,
+                        Lists.newArrayList(new CaseWhenClause(condition, args.get(1))), null, pos)));
+                call = new FunctionCallExpr(name, new FunctionParams(false, filtered), pos);
             } else if (star) {
                 if (!name.equals(FunctionSet.COUNT)) {
                     throw unsupported(ctx);
@@ -1266,6 +1290,21 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             call.setIgnoreNulls(true);
         }
 
+        if ((name.equals("lag") || name.equals("lead")) && ctx.where != null) {
+            // Spark FunctionResolution: an offset window function takes no FILTER clause
+            throw new SemanticException(String.format(FUNCTION_WITH_UNSUPPORTED_SYNTAX, name, "FILTER CLAUSE"), pos);
+        }
+        if (isCurrentRowOffset(name, args)) {
+            // lag/lead(x, 0[, default]) is x of the current row: the default and IGNORE NULLS do not change it. It is
+            // first_value(x) over a frame of the current row only, so the window keeps its partitions and ordering and
+            // is analyzed like any other (an aggregate argument stays the aggregate of the group: the translation of
+            // the call returned x, and an x that is a function call was turned into a window function itself,
+            // sr-fork-review C N-1)
+            if (ctx.windowSpec() == null) {
+                throw new SemanticException(String.format(WINDOW_FUNCTION_WITHOUT_OVER, name), pos);
+            }
+            return currentRowValue(name, args.get(0), ctx.windowSpec(), pos);
+        }
         Expr translated = functionTranslator.translate(call);
         if (ctx.windowSpec() == null) {
             return translated;
@@ -1274,6 +1313,43 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             throw unsupported("window function " + name);
         }
         return buildOver((FunctionCallExpr) translated, ctx.windowSpec(), pos);
+    }
+
+    /** lag/lead(x, 0) OVER (spec): Spark WindowResolution requires an ordered window and no frame of its own. */
+    private AnalyticExpr currentRowValue(String name, Expr value, SparkSqlBaseParser.WindowSpecContext spec,
+                                         NodePosition pos) {
+        SparkSqlBaseParser.WindowDefContext def = resolveWindow(spec, new HashSet<>());
+        if (def.windowFrame() != null) {
+            throw new SemanticException(String.format(CANNOT_SPECIFY_WINDOW_FRAME, name), pos);
+        }
+        if (def.sortItem().isEmpty()) {
+            throw new SemanticException(String.format(WINDOW_FUNCTION_AND_FRAME_MISMATCH, name), pos);
+        }
+        if (def.CLUSTER() != null) {
+            throw unsupported("window CLUSTER BY");
+        }
+        FunctionCallExpr firstValue = new FunctionCallExpr(FunctionSet.FIRST_VALUE,
+                new FunctionParams(false, Lists.newArrayList(value)), pos);
+        firstValue.setIsAnalyticFnCall(true);
+        List<OrderByElement> orderBy = new ArrayList<>();
+        for (SparkSqlBaseParser.SortItemContext item : def.sortItem()) {
+            orderBy.add(root.visit(item, OrderByElement.class));
+        }
+        AnalyticWindow currentRow = new AnalyticWindow(AnalyticWindow.Type.ROWS,
+                new AnalyticWindowBoundary(AnalyticWindowBoundary.BoundaryType.CURRENT_ROW, null),
+                new AnalyticWindowBoundary(AnalyticWindowBoundary.BoundaryType.CURRENT_ROW, null), pos);
+        return new AnalyticExpr(firstValue, exprs(def.partition), orderBy, currentRow, List.of(), pos);
+    }
+
+    private static boolean isCurrentRowOffset(String name, List<Expr> args) {
+        if (!name.equals("lag") && !name.equals("lead")) {
+            return false;
+        }
+        if (args.size() < 2 || args.size() > 3 || args.get(1) instanceof NamedArgument) {
+            return false;
+        }
+        Long offset = SparkExprs.constInt(args.get(1));
+        return offset != null && offset == 0;
     }
 
     private static String functionName(SparkSqlBaseParser.FunctionNameContext ctx) {

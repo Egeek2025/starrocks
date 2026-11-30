@@ -1776,12 +1776,14 @@ public class StmtExecutor {
             if (killCtx == null) {
                 ErrorReport.reportDdlException(ErrorCode.ERR_NO_SUCH_THREAD, id);
             }
-            handleKill(killCtx, killStmt.isConnectionKill() && !isProxy);
+            handleKill(killCtx, killStmt.isConnectionKill() && !isProxy, killStmt.isConnectionKill());
         }
     }
 
-    // Handle kill statement.
-    private void handleKill(ConnectContext killCtx, boolean killConnection) {
+    // Handle kill statement. killConnection: what is done to the target (a KILL forwarded by a follower kills the
+    // query of the proxy context); connectionStatement: whether the statement kills a connection, which decides
+    // who owns the target.
+    private void handleKill(ConnectContext killCtx, boolean killConnection, boolean connectionStatement) {
         try {
             if (killCtx.hasPendingForwardRequest()) {
                 forwardToLeader();
@@ -1796,7 +1798,8 @@ public class StmtExecutor {
             // Suicide
             context.setKilled();
         } else {
-            if (!context.isSameUserAs(killCtx)) {
+            boolean owner = connectionStatement ? context.isSameUserAs(killCtx) : context.mayCancelQueryOf(killCtx);
+            if (!owner) {
                 try {
                     Authorizer.checkSystemAction(context, PrivilegeType.OPERATE);
                 } catch (AccessDeniedException e) {
@@ -1829,7 +1832,7 @@ public class StmtExecutor {
         // when the self-connection's source address is not in its frontend host allowlist.
         ConnectContext killCtx = findLocalKillTarget(queryId);
         if (killCtx != null) {
-            handleKill(killCtx, false);
+            handleKill(killCtx, false, false);
             return;
         }
 

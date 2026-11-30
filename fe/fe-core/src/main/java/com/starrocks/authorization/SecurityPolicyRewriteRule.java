@@ -88,6 +88,7 @@ public class SecurityPolicyRewriteRule {
         SelectRelation selectRelation = new SelectRelation(new SelectList(selectListItemList, false),
                 relation, rowAccessExpr, null, null);
         selectRelation.setOrderBy(Collections.emptyList());
+        selectRelation.setSecurityPolicyRewrite(true);
         return new QueryStatement(selectRelation);
     }
 }

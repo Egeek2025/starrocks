@@ -114,6 +114,8 @@ import com.starrocks.sql.ast.CreateStorageVolumeStmt;
 import com.starrocks.sql.ast.CreateTableAsSelectStmt;
 import com.starrocks.sql.ast.CreateTableLikeStmt;
 import com.starrocks.sql.ast.CreateTableStmt;
+import com.starrocks.sql.ast.CreateTemporaryTableAsSelectStmt;
+import com.starrocks.sql.ast.CreateTemporaryTableLikeStmt;
 import com.starrocks.sql.ast.CreateViewStmt;
 import com.starrocks.sql.ast.DataCacheSelectStatement;
 import com.starrocks.sql.ast.DelBackendBlackListStmt;
@@ -136,6 +138,7 @@ import com.starrocks.sql.ast.DropRoleStmt;
 import com.starrocks.sql.ast.DropStatsStmt;
 import com.starrocks.sql.ast.DropStorageVolumeStmt;
 import com.starrocks.sql.ast.DropTableStmt;
+import com.starrocks.sql.ast.DropTemporaryTableStmt;
 import com.starrocks.sql.ast.DropUserStmt;
 import com.starrocks.sql.ast.ExecuteAsStmt;
 import com.starrocks.sql.ast.ExecuteScriptStmt;
@@ -317,7 +320,7 @@ public class AuthorizerStmtVisitor implements AstVisitorExtendInterface<Void, Co
     @Override
     public Void visitInsertStatement(InsertStmt statement, ConnectContext context) {
         // For table just created by CTAS statement, we ignore the check of 'INSERT' privilege on it.
-        if (!statement.isForCTAS()) {
+        if (!statement.isForCTAS() && !isOwnTemporaryTable(statement.getTargetTable(), context)) {
             TableRef tableRef = statement.getTableRef();
             if (tableRef == null) {
                 throw new SemanticException("Table ref is null");
@@ -350,12 +353,16 @@ public class AuthorizerStmtVisitor implements AstVisitorExtendInterface<Void, Co
         }
         TableName tableName = new TableName(tableRef.getCatalogName(), tableRef.getDbName(),
                 tableRef.getTableName(), tableRef.getPos());
-        try {
-            Authorizer.checkTableAction(context, tableName, PrivilegeType.DELETE);
-        } catch (AccessDeniedException e) {
-            AccessDeniedException.reportAccessDenied(tableName.getCatalog(),
-                    context.getCurrentUserIdentity(), context.getCurrentRoleIds(),
-                    PrivilegeType.DELETE.name(), ObjectType.TABLE.name(), tableName.getTbl());
+        // getTable() is set only when the delete runs on the resolved table. DeleteMgr, which runs the other
+        // deletes, takes the permanent table of that name, so those keep the check.
+        if (!isOwnTemporaryTable(statement.getTable(), context)) {
+            try {
+                Authorizer.checkTableAction(context, tableName, PrivilegeType.DELETE);
+            } catch (AccessDeniedException e) {
+                AccessDeniedException.reportAccessDenied(tableName.getCatalog(),
+                        context.getCurrentUserIdentity(), context.getCurrentRoleIds(),
+                        PrivilegeType.DELETE.name(), ObjectType.TABLE.name(), tableName.getTbl());
+            }
         }
         checkSelectTableAction(context, statement.getQueryStatement(), Lists.newArrayList(tableName));
         return null;
@@ -369,16 +376,37 @@ public class AuthorizerStmtVisitor implements AstVisitorExtendInterface<Void, Co
         }
         TableName tableName = new TableName(tableRef.getCatalogName(), tableRef.getDbName(),
                 tableRef.getTableName(), tableRef.getPos());
-        try {
-            Authorizer.checkTableAction(context, tableName, PrivilegeType.UPDATE);
-        } catch (AccessDeniedException e) {
-            AccessDeniedException.reportAccessDenied(tableName.getCatalog(),
-                    context.getCurrentUserIdentity(), context.getCurrentRoleIds(),
-                    PrivilegeType.UPDATE.name(), ObjectType.TABLE.name(), tableName.getTbl());
+        if (!isOwnTemporaryTable(statement.getTable(), context)) {
+            try {
+                Authorizer.checkTableAction(context, tableName, PrivilegeType.UPDATE);
+            } catch (AccessDeniedException e) {
+                AccessDeniedException.reportAccessDenied(tableName.getCatalog(),
+                        context.getCurrentUserIdentity(), context.getCurrentRoleIds(),
+                        PrivilegeType.UPDATE.name(), ObjectType.TABLE.name(), tableName.getTbl());
+            }
         }
         TableName tableNameForSelect = TableName.fromTableRef(tableRef);
         checkSelectTableAction(context, statement.getQueryStatement(), Lists.newArrayList(tableNameForSelect));
         return null;
+    }
+
+    /**
+     * A temporary table is visible to its own session only, so working on it needs no privilege, as in Hive. The
+     * argument has to be the object the statement works on: a name alone may also stand for a permanent table.
+     */
+    private static boolean isOwnTemporaryTable(Table table, ConnectContext context) {
+        return ColumnPrivilege.isOwnTemporaryTable(table, context.getSessionId());
+    }
+
+    /** For statements that keep only the name: resolves it as their execution does, temporary table first. */
+    private static boolean resolvesToOwnTemporaryTable(ConnectContext context, TableName tableName) {
+        if (!CatalogMgr.isInternalCatalog(tableName.getCatalog())) {
+            return false;
+        }
+        Database db = GlobalStateMgr.getCurrentState().getLocalMetastore().getDb(tableName.getDb());
+        return db != null && GlobalStateMgr.getCurrentState().getMetadataMgr().getTemporaryTable(
+                context.getSessionId(), InternalCatalog.DEFAULT_INTERNAL_CATALOG_NAME, db.getId(),
+                tableName.getTbl()) != null;
     }
 
     public void checkSelectTableAction(ConnectContext context, QueryStatement statement, List<TableName> excludeTables) {
@@ -1776,6 +1804,11 @@ public class AuthorizerStmtVisitor implements AstVisitorExtendInterface<Void, Co
                     PrivilegeType.CREATE_TABLE.name(), ObjectType.DATABASE.name(), dbName);
         }
 
+        checkCreateTableUsage(statement, context);
+        return null;
+    }
+
+    private void checkCreateTableUsage(CreateTableStmt statement, ConnectContext context) {
         if (statement.getProperties() != null) {
             Map<String, String> properties = statement.getProperties();
             if (statement.getProperties().containsKey("resource")) {
@@ -1806,8 +1839,6 @@ public class AuthorizerStmtVisitor implements AstVisitorExtendInterface<Void, Co
                 }
             }
         }
-
-        return null;
     }
 
     @Override
@@ -1817,9 +1848,34 @@ public class AuthorizerStmtVisitor implements AstVisitorExtendInterface<Void, Co
         return null;
     }
 
+    /** The temporary target needs no privilege; what the query reads and what the table uses are still checked. */
+    @Override
+    public Void visitCreateTemporaryTableAsSelectStatement(CreateTemporaryTableAsSelectStmt statement,
+                                                           ConnectContext context) {
+        checkCreateTableUsage(statement.getCreateTableStmt(), context);
+        visitQueryStatement(statement.getQueryStatement(), context);
+        return null;
+    }
+
     @Override
     public Void visitCreateTableLikeStatement(CreateTableLikeStmt statement, ConnectContext context) {
         visitCreateTableStatement(statement.getCreateTableStmt(), context);
+        checkCreateTableLikeSource(statement, context);
+        return null;
+    }
+
+    /**
+     * CREATE TEMPORARY TABLE ... LIKE copies the definition of its source as CREATE TABLE LIKE does, so the source
+     * needs the same SELECT privilege. The temporary target needs none.
+     */
+    @Override
+    public Void visitCreateTemporaryTableLikeStatement(CreateTemporaryTableLikeStmt statement,
+                                                       ConnectContext context) {
+        checkCreateTableLikeSource(statement, context);
+        return null;
+    }
+
+    private static void checkCreateTableLikeSource(CreateTableLikeStmt statement, ConnectContext context) {
         try {
             com.starrocks.catalog.TableName existedTableName =
                     com.starrocks.catalog.TableName.fromTableRef(statement.getExistedTableRef());
@@ -1830,11 +1886,15 @@ public class AuthorizerStmtVisitor implements AstVisitorExtendInterface<Void, Co
                     context.getCurrentUserIdentity(), context.getCurrentRoleIds(),
                     PrivilegeType.SELECT.name(), ObjectType.TABLE.name(), statement.getExistedTableName());
         }
-        return null;
     }
 
     @Override
     public Void visitDropTableStatement(DropTableStmt statement, ConnectContext context) {
+        // DROP TEMPORARY TABLE reaches temporary tables only; the analyzer marks a DROP TABLE that resolved to one
+        if (!statement.isView()
+                && (statement instanceof DropTemporaryTableStmt || statement.getTemporaryTableMark())) {
+            return null;
+        }
         com.starrocks.catalog.TableName tableName = com.starrocks.catalog.TableName.fromTableRef(statement.getTableRef());
         if (statement.isView()) {
             try {
@@ -1895,6 +1955,9 @@ public class AuthorizerStmtVisitor implements AstVisitorExtendInterface<Void, Co
         // The analyzer already qualified the ref: taking the catalog from the session instead
         // would check a different table than the one being truncated.
         TableName tableName = TableName.fromTableRef(statement.getTblRef());
+        if (resolvesToOwnTemporaryTable(context, tableName)) {
+            return null;
+        }
         try {
             Authorizer.checkTableAction(context, tableName, PrivilegeType.DELETE);
         } catch (AccessDeniedException e) {
@@ -1988,20 +2051,40 @@ public class AuthorizerStmtVisitor implements AstVisitorExtendInterface<Void, Co
         return null;
     }
 
+    /**
+     * Any privilege on the table-like object whose schema DESCRIBE, SHOW COLUMNS or SHOW PARTITIONS reads, by the
+     * kind of the object: a view and a materialized view of the internal catalog are checked as such, since a check
+     * as a table finds no table object for them. Other objects keep the check as a table.
+     */
+    private static void checkAnyActionOnSchemaOf(ConnectContext context, TableName tableName)
+            throws AccessDeniedException {
+        String catalog = tableName.getCatalog() == null ? context.getCurrentCatalog() : tableName.getCatalog();
+        if ((catalog == null || CatalogMgr.isInternalCatalog(catalog)) && tableName.getDb() != null) {
+            Table table = GlobalStateMgr.getCurrentState().getLocalMetastore()
+                    .getTable(tableName.getDb(), tableName.getTbl());
+            if (table != null && (table.isOlapView() || table.isMaterializedView())) {
+                Authorizer.checkAnyActionOnTableLikeObject(context, tableName.getDb(), table);
+                return;
+            }
+        }
+        Authorizer.checkAnyActionOnTable(context, tableName);
+    }
+
     @Override
     public Void visitDescTableStmt(DescribeStmt statement, ConnectContext context) {
-        if (statement.isTableFunctionTable()) {
+        if (statement.isTableFunctionTable() || statement.isTemporaryTableTarget()) {
             return null;
         }
 
         try {
-            TableRef tableRef = statement.getTableRef();
+            // the table of a synchronous materialized view, or the named object; denials keep the name as written
+            TableRef tableRef = statement.getPrivilegeTableRef();
             if (tableRef == null) {
                 throw new SemanticException("Table ref is null");
             }
             TableName tableName = new TableName(tableRef.getCatalogName(), tableRef.getDbName(),
                     tableRef.getTableName());
-            Authorizer.checkAnyActionOnTable(context, tableName);
+            checkAnyActionOnSchemaOf(context, tableName);
         } catch (AccessDeniedException e) {
             AccessDeniedException.reportAccessDenied(
                     statement.getCatalogName(),
@@ -2060,7 +2143,7 @@ public class AuthorizerStmtVisitor implements AstVisitorExtendInterface<Void, Co
         TableName tableName = new TableName(tableRef.getCatalogName(), tableRef.getDbName(),
                 tableRef.getTableName(), tableRef.getPos());
         try {
-            Authorizer.checkAnyActionOnTable(context, tableName);
+            checkAnyActionOnSchemaOf(context, tableName);
         } catch (AccessDeniedException e) {
             AccessDeniedException.reportAccessDenied(
                     tableName.getCatalog(),
@@ -2107,7 +2190,7 @@ public class AuthorizerStmtVisitor implements AstVisitorExtendInterface<Void, Co
             if (tableRef == null) {
                 throw new SemanticException("Table ref is null");
             }
-            Authorizer.checkAnyActionOnTable(context,
+            checkAnyActionOnSchemaOf(context,
                     new TableName(tableRef.getCatalogName(), tableRef.getDbName(), tableRef.getTableName()));
         } catch (AccessDeniedException e) {
             AccessDeniedException.reportAccessDenied(

@@ -1,6 +1,6 @@
 -- name: test_spark_b7_fixes
--- Phase 2 batch 7 (batch7-fixes.md, audit-b7-fixes.md): R1 typeof of an aggregate without GROUP BY, R2 CREATE
--- MATERIALIZED VIEW in a Spark session, R3 the pinned return types in a stored definition. Every expected value
+-- Phase 2 batch 7 (batch7-fixes.md, audit-b7-fixes.md): R1 typeof of an aggregate without GROUP BY, R2 a materialized
+-- view of the native dialect refreshed from a Spark session, R3 the pinned return types in a stored definition. Every expected value
 -- is a Spark 3.5.2 and 4.2.0 measurement, the same in both ANSI settings: t7 and v7 of b7/spark-expected.md, the
 -- sum/avg of b7_t (the b6_t rows) of sum-pushdown/spark-expected.md, nvl('1', 1) of batch5b-T5.md section 6.
 -- R4 (the backend error for an unresolved DECIMAL result type) runs only on a build with the R4 fix.
@@ -39,38 +39,22 @@ select k, q, c, m from v7 order by k;
 select typeof(q), typeof(c), typeof(m) from v7 limit 1;
 set sql_dialect = 'starrocks';
 select k, q, c, m from v7a order by k;
-set sql_dialect = 'spark';
--- R2: a materialized view created in a Spark session is analyzed in the Spark dialect (avg has 6 digits) and refreshed with the frozen definition from either session
-set spark_ansi_enabled = false;
+-- R2 (sr-dialect-downgrade, 2026-11-29): a Spark session does not create materialized views; one created in the native dialect keeps its StarRocks definition when a Spark session refreshes it, with ANSI off and on
+set sql_dialect = 'starrocks';
 create materialized view mv_b7 refresh deferred manual as select k, sum(v) s, avg(v) a from b7_t group by k;
+set sql_dialect = 'spark';
+set spark_ansi_enabled = false;
 refresh materialized view mv_b7 with sync mode;
 select * from mv_b7 order by k;
-select typeof(s), typeof(a) from mv_b7 limit 1;
 set spark_ansi_enabled = true;
 refresh materialized view mv_b7 force with sync mode;
 select * from mv_b7 order by k;
 set sql_dialect = 'starrocks';
 select * from mv_b7 order by k;
-set sql_dialect = 'spark';
--- R2: an ANSI materialized view keeps the ANSI type inference in a LEGACY refresh (nvl('1', 1) is bigint with ANSI on, string with ANSI off)
-set spark_ansi_enabled = true;
-create materialized view mv_b7_ansi refresh deferred manual as select k, nvl('1', 1) c from t7;
-set spark_ansi_enabled = false;
-refresh materialized view mv_b7_ansi with sync mode;
-select k, c from mv_b7_ansi order by k;
-select typeof(c) from mv_b7_ansi limit 1;
--- R2 and R3: a LEGACY materialized view with pinned return types, refreshed from an ANSI session
-create materialized view mv_b7_div refresh deferred manual as select k, v / w as q, cast(i as tinyint) as c, v * w as m from t7;
-set spark_ansi_enabled = true;
-refresh materialized view mv_b7_div with sync mode;
-select k, q, c, m from mv_b7_div order by k;
-select typeof(q), typeof(c), typeof(m) from mv_b7_div limit 1;
 set sql_dialect = 'starrocks';
 -- R4: the stored form of a view created by an earlier build (spark_string_to_decimal without its pinned type) raises a named error instead of taking the backend down; the backend still answers afterwards
 select spark_string_to_decimal(cast(k as string), 0) from t7;
 select count(*) from t7;
-drop materialized view mv_b7_div;
-drop materialized view mv_b7_ansi;
 drop materialized view mv_b7;
 drop view v7a;
 drop view v7;

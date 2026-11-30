@@ -75,6 +75,9 @@ public class SelectRelation extends QueryRelation {
 
     private Map<Expr, FieldId> columnReferences;
 
+    // the expressions of this select are those of a row access or column masking policy (SecurityPolicyRewriteRule)
+    private boolean securityPolicyRewrite;
+
     public SelectRelation(
             SelectList selectList,
             Relation fromRelation,
@@ -151,6 +154,14 @@ public class SelectRelation extends QueryRelation {
         this.columnReferences = analyzeState.getColumnReferences();
 
         this.setScope(analyzeState.getOutputScope());
+    }
+
+    public void setSecurityPolicyRewrite(boolean securityPolicyRewrite) {
+        this.securityPolicyRewrite = securityPolicyRewrite;
+    }
+
+    public boolean isSecurityPolicyRewrite() {
+        return securityPolicyRewrite;
     }
 
     public Expr getPredicate() {

@@ -17,6 +17,7 @@ package com.starrocks.authorization;
 import com.google.common.collect.Maps;
 import com.starrocks.catalog.Column;
 import com.starrocks.catalog.InternalCatalog;
+import com.starrocks.catalog.OlapTable;
 import com.starrocks.catalog.Table;
 import com.starrocks.catalog.TableName;
 import com.starrocks.catalog.View;
@@ -29,6 +30,7 @@ import com.starrocks.sql.ast.AstTraverser;
 import com.starrocks.sql.ast.DeleteStmt;
 import com.starrocks.sql.ast.InsertStmt;
 import com.starrocks.sql.ast.QueryStatement;
+import com.starrocks.sql.ast.SelectRelation;
 import com.starrocks.sql.ast.TableRelation;
 import com.starrocks.sql.ast.UpdateStmt;
 import com.starrocks.sql.ast.ViewRelation;
@@ -50,11 +52,13 @@ import com.starrocks.sql.optimizer.transformer.TransformerContext;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 public class ColumnPrivilege {
     private static final Logger LOG = LogManager.getLogger(ColumnPrivilege.class);
@@ -66,7 +70,20 @@ public class ColumnPrivilege {
 
         Map<TableName, Table> tableNameTableObj = Maps.newHashMap();
         Map<Table, TableName> tableObjectToTableName = Maps.newHashMap();
-        new TableNameCollector(tableNameTableObj, tableObjectToTableName).visit(stmt);
+        TableNameCollector collector =
+                new TableNameCollector(tableNameTableObj, tableObjectToTableName, context.getSessionId());
+        collector.visit(stmt);
+
+        // A view that a security policy reads was analyzed on permanent tables, so it is checked on them too. It is
+        // listed apart: the statement may name the same view itself, and then reads it by its own rules.
+        for (ViewRelation policyView : collector.policyViews) {
+            context.enterSecurityPolicyExpressions();
+            try {
+                checkViewPrivilege(context, policyView.getName(), policyView.getView());
+            } finally {
+                context.leaveSecurityPolicyExpressions();
+            }
+        }
 
         for (Map.Entry<TableName, Table> entry : tableNameTableObj.entrySet()) {
             TableName tableName = entry.getKey();
@@ -231,8 +248,18 @@ public class ColumnPrivilege {
         // in a catch that re-reports as VIEW.
         if (view.isSecurity()) {
             QueryStatement queryStatement = view.getQueryStatement();
-            Analyzer.analyze(queryStatement, context);
-            Authorizer.check(queryStatement, context);
+            // the body has to resolve to the tables that run: mark the view as being expanded, as the analyzer does,
+            // so that in the Spark dialect a temporary table of the session cannot take the place of a base table
+            String expansionKey = "privilege check of view " + view.getId();
+            boolean added = context.getViewExpansionPath().add(expansionKey);
+            try {
+                Analyzer.analyze(queryStatement, context);
+                Authorizer.check(queryStatement, context);
+            } finally {
+                if (added) {
+                    context.getViewExpansionPath().remove(expansionKey);
+                }
+            }
         }
 
         // Finally check SELECT privilege on the view object itself. Only failures here
@@ -300,13 +327,35 @@ public class ColumnPrivilege {
         }
     }
 
+    /** Whether {@code table} is a temporary table that belongs to the session {@code sessionId}. */
+    public static boolean isOwnTemporaryTable(Table table, UUID sessionId) {
+        return table instanceof OlapTable olapTable && olapTable.isTemporaryTable()
+                && olapTable.getSessionId().equals(sessionId);
+    }
+
     private static class TableNameCollector extends AstTraverser<Void, Void> {
         private final Map<TableName, Table> tableNameToTableObj;
         private final Map<Table, TableName> tableTableNameMap;
 
-        public TableNameCollector(Map<TableName, Table> tableNameToTableObj, Map<Table, TableName> tableTableNameMap) {
+        private final UUID sessionId;
+        private final List<ViewRelation> policyViews = new ArrayList<>();
+        private int policyDepth;
+
+        public TableNameCollector(Map<TableName, Table> tableNameToTableObj, Map<Table, TableName> tableTableNameMap,
+                                  UUID sessionId) {
+            this.sessionId = sessionId;
             this.tableNameToTableObj = tableNameToTableObj;
             this.tableTableNameMap = tableTableNameMap;
+        }
+
+        // A temporary table of this session needs no privilege. It is left out by object: a permanent table of the
+        // same name in the same statement shares the map key and has to stay.
+        private void collect(TableName tableName, Table table) {
+            if (isOwnTemporaryTable(table, sessionId)) {
+                return;
+            }
+            tableNameToTableObj.put(tableName, table);
+            tableTableNameMap.put(table, tableName);
         }
 
         @Override
@@ -318,8 +367,7 @@ public class ColumnPrivilege {
         public Void visitInsertStatement(InsertStmt node, Void context) {
             Table table = node.getTargetTable();
             TableName tableName = TableName.fromTableRef(node.getTableRef());
-            tableNameToTableObj.put(tableName, table);
-            tableTableNameMap.put(table, tableName);
+            collect(tableName, table);
             return super.visitInsertStatement(node, context);
         }
 
@@ -327,8 +375,7 @@ public class ColumnPrivilege {
         public Void visitUpdateStatement(UpdateStmt node, Void context) {
             Table table = node.getTable();
             TableName tableName = TableName.fromTableRef(node.getTableRef());
-            tableNameToTableObj.put(tableName, table);
-            tableTableNameMap.put(table, tableName);
+            collect(tableName, table);
             return super.visitUpdateStatement(node, context);
         }
 
@@ -336,24 +383,41 @@ public class ColumnPrivilege {
         public Void visitDeleteStatement(DeleteStmt node, Void context) {
             Table table = node.getTable();
             TableName tableName = TableName.fromTableRef(node.getTableRef());
-            tableNameToTableObj.put(tableName, table);
-            tableTableNameMap.put(table, tableName);
+            collect(tableName, table);
             return super.visitDeleteStatement(node, context);
         }
 
         @Override
         public Void visitTable(TableRelation node, Void context) {
             Table table = node.getTable();
-            tableNameToTableObj.put(node.getName(), table);
-            tableTableNameMap.put(table, node.getName());
+            collect(node.getName(), table);
             return null;
         }
 
         @Override
+        public Void visitSelect(SelectRelation node, Void context) {
+            if (!node.isSecurityPolicyRewrite()) {
+                return super.visitSelect(node, context);
+            }
+            // the expressions are the policy's, the FROM clause is the statement's
+            policyDepth++;
+            if (node.getOutputExpression() != null) {
+                node.getOutputExpression().forEach(x -> visit(x, context));
+            }
+            if (node.getPredicate() != null) {
+                visit(node.getPredicate(), context);
+            }
+            policyDepth--;
+            return visit(node.getRelation(), context);
+        }
+
+        @Override
         public Void visitView(ViewRelation node, Void context) {
+            if (policyDepth > 0) {
+                policyViews.add(node);
+            }
             Table table = node.getView();
-            tableNameToTableObj.put(node.getName(), table);
-            tableTableNameMap.put(table, node.getName());
+            collect(node.getName(), table);
             return null;
         }
     }

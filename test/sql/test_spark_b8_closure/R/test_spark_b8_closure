@@ -237,34 +237,21 @@ set spark_ansi_enabled = false;
 -- !result
 create materialized view mv_b8_sync as select k, sum(v) from t8 group by k;
 -- result:
-[REGEX].*A synchronous materialized view is not supported in the Spark dialect.*sql_dialect = 'starrocks'.*
+E: (1064, "Getting syntax error at line 1, column 7. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near 'materialized' (no viable alternative at input 'create materialized'). The StarRocks parser can read this statement: to run it, execute SET sql_dialect = 'starrocks' first; it then runs with the StarRocks semantics.")
 -- !result
 create materialized view mv_b8_incr refresh deferred manual properties ("refresh_mode" = "incremental") as select k, sum(v) s from t8 group by k;
 -- result:
-[REGEX].*refresh_mode = 'incremental' is not supported in the Spark dialect.*sql_dialect = 'starrocks'.*
+E: (1064, "Getting syntax error at line 1, column 7. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near 'materialized' (no viable alternative at input 'create materialized'). The StarRocks parser can read this statement: to run it, execute SET sql_dialect = 'starrocks' first; it then runs with the StarRocks semantics.")
 -- !result
 create materialized view mv_b8_unparsed refresh deferred manual as select t1.k from t8 t1 join [broadcast] t8 t2 on t1.k = t2.k;
 -- result:
-[REGEX].*the Spark parser cannot read it.*Write the query in Spark SQL.*sql_dialect = 'starrocks'.*
+E: (1064, "Getting syntax error at line 1, column 7. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near 'materialized' (no viable alternative at input 'create materialized'). The StarRocks parser can read this statement: to run it, execute SET sql_dialect = 'starrocks' first; it then runs with the StarRocks semantics.")
 -- !result
 create materialized view mv_b8 refresh deferred manual as select k, v % w as e1, round(v, 1) as e5, -v as e8, v % s as e17 from t8;
 -- result:
--- !result
-refresh materialized view mv_b8 with sync mode;
-select typeof(e1), typeof(e5), typeof(e8), typeof(e17) from mv_b8 limit 1;
--- result:
-decimal(7,2)	decimal(7,1)	decimal(7,2)	decimal(4,2)
--- !result
-select k, e1, e5, e8, e17 from mv_b8 order by k;
--- result:
-1	1.25	1.3	-1.25	1.25
-2	-2.75	-2.8	2.75	-0.25
-3	None	None	None	None
+E: (1064, "Getting syntax error at line 1, column 7. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near 'materialized' (no viable alternative at input 'create materialized'). The StarRocks parser can read this statement: to run it, execute SET sql_dialect = 'starrocks' first; it then runs with the StarRocks semantics.")
 -- !result
 set sql_dialect = 'starrocks';
--- result:
--- !result
-drop materialized view mv_b8;
 -- result:
 -- !result
 drop view v8ma;

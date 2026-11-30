@@ -409,7 +409,8 @@ public class Database extends MetaObject implements Writable {
     public Pair<Table, MaterializedIndexMeta> getMaterializedViewIndex(String mvName) {
         // TODO: add an index to speed it up.
         for (Table table : idToTable.values()) {
-            if (table instanceof OlapTable) {
+            // a temporary table has no synchronous materialized view, and it belongs to one session only
+            if (table instanceof OlapTable && !table.isTemporaryTable()) {
                 OlapTable olapTable = (OlapTable) table;
                 for (MaterializedIndexMeta mvMeta : olapTable.getVisibleIndexMetas()) {
                     String indexName = olapTable.getIndexNameByMetaId(mvMeta.getIndexMetaId());

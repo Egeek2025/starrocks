@@ -83,6 +83,38 @@ final class SparkStatementTestUtils {
     }
 
     /**
+     * A definition in the StarRocks syntax, or a session or management statement with an expression, that the Spark
+     * parser cannot read is not handed to the StarRocks parser either: with {@code enable_dialect_downgrade} on it
+     * fails with the error of the Spark parser, the same class and the same text followed by the hint to run it with
+     * sql_dialect = 'starrocks' (SparkDowngradeScope#STARROCKS_DIALECT_HINT); with the downgrade off the error is the
+     * Spark parser one, without the hint.
+     */
+    static RuntimeException assertRefusedWithHint(String sql) {
+        SessionVariable sessionVariable = SparkTestBase.connectContext.getSessionVariable();
+        boolean downgrade = sessionVariable.isEnableDialectDowngrade();
+        try {
+            sessionVariable.setEnableDialectDowngrade(false);
+            RuntimeException sparkError = Assertions.assertThrows(RuntimeException.class,
+                    () -> SqlParser.parse(sql, sessionVariable),
+                    "precondition: the Spark parser cannot read " + sql);
+            Assertions.assertFalse(sparkError.getMessage().contains(SparkDowngradeScope.STARROCKS_DIALECT_HINT),
+                    sql + ": the downgrade is off, no hint: " + sparkError.getMessage());
+            sessionVariable.setEnableDialectDowngrade(true);
+            RuntimeException error = Assertions.assertThrows(RuntimeException.class,
+                    () -> SqlParser.parse(sql, sessionVariable),
+                    "a definition was downgraded to the StarRocks parser: " + sql);
+            Assertions.assertEquals(sparkError.getClass(), error.getClass(),
+                    sql + ": expected the Spark parser error [" + sparkError.getMessage() + "], got ["
+                            + error.getMessage() + "]");
+            Assertions.assertEquals(sparkError.getMessage() + SparkDowngradeScope.STARROCKS_DIALECT_HINT,
+                    error.getMessage(), sql + ": the Spark parser error followed by the hint");
+            return error;
+        } finally {
+            sessionVariable.setEnableDialectDowngrade(downgrade);
+        }
+    }
+
+    /**
      * A request of management statements that the Spark parser cannot read still falls back to the StarRocks parser
      * with {@code enable_dialect_downgrade} on (and, as before, fails without it).
      */

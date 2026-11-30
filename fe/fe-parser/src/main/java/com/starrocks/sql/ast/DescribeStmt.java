@@ -40,6 +40,9 @@ public class DescribeStmt extends ShowStmt {
     public static final List<String> EMPTY_ROW = initEmptyRow();
 
     private TableRef tableRef;
+    // the object the privilege check goes by when it is not the one named (the table of a synchronous
+    // materialized view); null when it is the named one
+    private TableRef privilegeTableRef;
     private String procPath;
 
     List<List<String>> totalRows;
@@ -49,6 +52,7 @@ public class DescribeStmt extends ShowStmt {
     private boolean isMaterializedView;
 
     private boolean isTableFunctionTable = false;
+    private boolean temporaryTableTarget = false;
     private Map<String, String> tableFunctionProperties = null;
 
     public DescribeStmt(TableRef tableRef, boolean isAllTables) {
@@ -80,6 +84,23 @@ public class DescribeStmt extends ShowStmt {
 
     public void setTableRef(TableRef tableRef) {
         this.tableRef = tableRef;
+    }
+
+    public TableRef getPrivilegeTableRef() {
+        return privilegeTableRef != null ? privilegeTableRef : tableRef;
+    }
+
+    /** Whether the described object is a temporary table of this session. */
+    public boolean isTemporaryTableTarget() {
+        return temporaryTableTarget;
+    }
+
+    public void setTemporaryTableTarget(boolean temporaryTableTarget) {
+        this.temporaryTableTarget = temporaryTableTarget;
+    }
+
+    public void setPrivilegeTableRef(TableRef privilegeTableRef) {
+        this.privilegeTableRef = privilegeTableRef;
     }
 
     public String getCatalogName() {

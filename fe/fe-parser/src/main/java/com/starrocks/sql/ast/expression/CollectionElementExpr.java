@@ -18,6 +18,8 @@ import com.starrocks.sql.ast.AstVisitor;
 import com.starrocks.sql.parser.NodePosition;
 import com.starrocks.type.Type;
 
+import java.util.Objects;
+
 public class CollectionElementExpr extends Expr {
 
     // For trino and presto, access out of bound in map/array, it will throw error msg
@@ -143,5 +145,30 @@ public class CollectionElementExpr extends Expr {
 
     public void setSparkArrayAccess(int sparkArrayAccess) {
         this.sparkArrayAccess = sparkArrayAccess;
+    }
+
+    /**
+     * The Spark access forms differ in their base (0 or 1) and in their error behavior, which the children do not
+     * show: arr[1], element_at(arr, 1) and get(arr, 0) have the same children after the analysis. Expressions that
+     * differ by the form are different expressions (GROUP BY matching, the expression mapping of the planner).
+     * Native expressions have none of these flags set and compare as before.
+     */
+    @Override
+    public boolean equalsWithoutChild(Object obj) {
+        if (!super.equalsWithoutChild(obj)) {
+            return false;
+        }
+        CollectionElementExpr other = (CollectionElementExpr) obj;
+        return zeroBasedSubscript == other.zeroBasedSubscript
+                && sparkElementAt == other.sparkElementAt
+                && sparkElementAtTry == other.sparkElementAtTry
+                && sparkElt == other.sparkElt
+                && sparkArrayAccess == other.sparkArrayAccess;
+    }
+
+    @Override
+    public int hashCode() {
+        return 31 * super.hashCode() + Objects.hash(zeroBasedSubscript, sparkElementAt, sparkElementAtTry, sparkElt,
+                sparkArrayAccess);
     }
 }

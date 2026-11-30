@@ -27,6 +27,7 @@
 #include "exprs/function_context.h"
 #include "exprs/spark_dialect_kernels.h"
 #include "gutil/casts.h"
+#include "runtime/runtime_state.h"
 #include "types/logical_type.h"
 #include "util/phmap/phmap.h"
 
@@ -59,19 +60,30 @@ FloatingSetMode floating_set_mode(FunctionContext* ctx) {
     return mode;
 }
 
-inline void mark_floating_set_duplicates(FunctionContext* ctx, const Column& values, size_t count, bool dedup_nan,
+// The set of the dedup of spark_collect_set over FLOAT/DOUBLE.
+using FloatingBitsSet = phmap::flat_hash_set<uint64_t, FloatingBitsHash>;
+
+// Marks the duplicates of `values`; returns false, with the error set on `ctx`, when the query is cancelled before
+// they are all marked.
+inline bool mark_floating_set_duplicates(FunctionContext* ctx, const Column& values, size_t count, bool dedup_nan,
                                          Buffer<uint8_t>* duplicated) {
     duplicated->resize(count);
     const Column* data = ColumnHelper::get_data_column(&values);
+    const std::atomic<bool>* cancelled = ctx->state() != nullptr ? &ctx->state()->cancelled_ref() : nullptr;
+    bool done;
     if (ctx->get_arg_type(0)->type == TYPE_DOUBLE) {
-        spark_kernels::mark_floating_duplicates<double, phmap::flat_hash_set<uint64_t>>(
-                down_cast<const DoubleColumn*>(data)->immutable_data().data(), count, dedup_nan,
-                duplicated->data());
+        done = spark_kernels::mark_floating_duplicates<double, FloatingBitsSet>(
+                down_cast<const DoubleColumn*>(data)->immutable_data().data(), count, dedup_nan, duplicated->data(),
+                cancelled);
     } else {
-        spark_kernels::mark_floating_duplicates<float, phmap::flat_hash_set<uint64_t>>(
-                down_cast<const FloatColumn*>(data)->immutable_data().data(), count, dedup_nan,
-                duplicated->data());
+        done = spark_kernels::mark_floating_duplicates<float, FloatingBitsSet>(
+                down_cast<const FloatColumn*>(data)->immutable_data().data(), count, dedup_nan, duplicated->data(),
+                cancelled);
     }
+    if (!done) {
+        ctx->set_error("spark_collect_set detects cancelled.", false);
+    }
+    return done;
 }
 
 inline void normalize_floating_elements(FunctionContext* ctx, Column* elements, size_t from) {

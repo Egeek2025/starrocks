@@ -317,6 +317,9 @@ final class SparkMathAggFunctions {
         // an aggregate FILTER clause arrives as <agg>_if(args..., condition)
         register("collect_list_if", c -> collectIf(c, false));
         register("collect_set_if", c -> collectIf(c, true));
+        // array_agg is Spark's alias of collect_list: its FILTER drops the rejected rows as well (the native
+        // array_agg_if kept a NULL element for each of them, sr-fork-review C-01 / N-3)
+        register("array_agg_if", c -> collectIf(c, false));
     }
 
     private static Expr collect(Call c, boolean distinct) {

@@ -35,9 +35,12 @@ import org.apache.spark.internal.config.R;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.xnio.StreamConnection;
 
 import java.util.HashSet;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 public class KillQueryHandleTest {
 
@@ -251,17 +254,176 @@ public class KillQueryHandleTest {
         ExecuteEnv.getInstance().getScheduler().unregisterConnection(victim);
     }
 
+    // sr-fork-review E N-1 (decided 2026-11-29): a connection of the login account that runs as the login account
+    // itself may cancel the statements of that login account, as a driver's Statement.cancel() does from a fresh
+    // connection without EXECUTE AS. Only KILL QUERY is relaxed; KILL of a connection keeps the stricter owner rule.
     @Test
-    public void testLoginAccountCannotKillImpersonatedQueryWithoutOperate(@Mocked StreamConnection connection)
-            throws Exception {
-        ConnectContext victim = prepareImpersonatingContext(connection, 103, "alice");
-        ConnectContext attacker = newImpersonatingContext("svc");
+    public void testLoginAccountCancelsImpersonatedQuery(@Mocked StreamConnection connection) {
+        Assertions.assertAll(IntStream.range(0, 3).mapToObj(form -> (Executable) () -> {
+            ConnectContext victim = prepareImpersonatingContext(connection, 110 + form, "alice");
+            try {
+                String sql = killQuery(victim, form);
+                ConnectContext canceller = newLoginAccountContext("svc");
+                execute(canceller, sql);
+                Assertions.assertTrue(victim.isKilled(), sql);
+                Assertions.assertEquals(QueryState.MysqlStateType.OK, canceller.getState().getStateType(), sql);
+            } finally {
+                ExecuteEnv.getInstance().getScheduler().unregisterConnection(victim);
+            }
+        }));
+    }
 
-        execute(attacker, "kill query '" + victim.getQueryId().toString() + "'");
-
-        Assertions.assertFalse(victim.isKilled());
-
+    /** KILL QUERY forwarded by a follower runs on the proxy context of the target. */
+    private void executeThroughProxy(ConnectContext canceller, ConnectContext victim, String sql) throws Exception {
         ExecuteEnv.getInstance().getScheduler().unregisterConnection(victim);
+        ProxyContextManager.getInstance().addContext("follower_host", victim.getConnectionId(), victim);
+        canceller.setProxyHostName("follower_host");
+        try {
+            canceller.setForwardTimes(1);
+            canceller.setThreadLocalInfo();
+            StatementBase statement = UtFrameUtils.parseStmtWithNewParser(sql, canceller);
+            StmtExecutor executor = new StmtExecutor(canceller, statement);
+            executor.setProxy();
+            executor.execute();
+        } finally {
+            connectContext.setThreadLocalInfo();
+            ProxyContextManager.getInstance().remove("follower_host", victim.getConnectionId());
+        }
+    }
+
+    @Test
+    public void testKillQueryThroughProxy(@Mocked StreamConnection connection) throws Exception {
+        ConnectContext victim = prepareImpersonatingContext(connection, 150, "alice");
+        ConnectContext canceller = newLoginAccountContext("svc");
+        executeThroughProxy(canceller, victim, "kill query 150");
+        Assertions.assertTrue(victim.isKilled());
+
+        ConnectContext other = prepareImpersonatingContext(connection, 151, "alice");
+        ConnectContext impersonating = newImpersonatingContext("bob");
+        executeThroughProxy(impersonating, other, "kill query 151");
+        assertDenied(other, impersonating);
+    }
+
+    @Test
+    public void testKillOfATargetWithAPendingForwardIsDecidedByTheLeader(@Mocked StreamConnection connection)
+            throws Exception {
+        // the target waits for a statement forwarded to the leader: the KILL is forwarded too, and the owner rule
+        // runs there on the proxy context (see the proxy tests); nothing is killed here
+        boolean[] forwarded = {false};
+        new MockUp<LeaderOpExecutor>() {
+            @Mock
+            public void execute() {
+                forwarded[0] = true;
+            }
+        };
+        ConnectContext victim = prepareImpersonatingContext(connection, 160, "alice");
+        victim.incPendingForwardRequest();
+        try {
+            execute(newImpersonatingContext("bob"), "kill query 160");
+            Assertions.assertTrue(forwarded[0]);
+            Assertions.assertFalse(victim.isKilled());
+        } finally {
+            victim.decPendingForwardRequest();
+            ExecuteEnv.getInstance().getScheduler().unregisterConnection(victim);
+        }
+    }
+
+    /** The KILL QUERY forms: 0 by query id, 1 by connection id, 2 by custom query id (set on the victim). */
+    private static String killQuery(ConnectContext victim, int form) {
+        if (form == 1) {
+            return "kill query " + victim.getConnectionId();
+        }
+        if (form == 2) {
+            String custom = "custom_" + victim.getConnectionId();
+            victim.getSessionVariable().setCustomQueryId(custom);
+            return "kill query '" + custom + "'";
+        }
+        return "kill query '" + victim.getQueryId() + "'";
+    }
+
+    @Test
+    public void testLoginAccountCannotKillImpersonatedConnection(@Mocked StreamConnection connection)
+            throws Exception {
+        ConnectContext victim = prepareImpersonatingContext(connection, 120, "alice");
+        ConnectContext canceller = newLoginAccountContext("svc");
+
+        execute(canceller, "kill 120");
+
+        assertDenied(victim, canceller);
+        ExecuteEnv.getInstance().getScheduler().unregisterConnection(victim);
+    }
+
+    @Test
+    public void testLoginAccountCannotKillImpersonatedConnectionThroughProxy(@Mocked StreamConnection connection)
+            throws Exception {
+        // a KILL forwarded by a follower runs as a query kill on the target (killConnection is false there): the
+        // owner rule still follows the statement, which kills a connection
+        ConnectContext victim = prepareImpersonatingContext(connection, 121, "alice");
+        ConnectContext canceller = newLoginAccountContext("svc");
+        executeThroughProxy(canceller, victim, "kill 121");
+        assertDenied(victim, canceller);
+    }
+
+    @Test
+    public void testImpersonatingSessionCannotCancelThroughTheLoginAccount(@Mocked StreamConnection connection) {
+        // the canceller has the same login account but runs as another user (EXECUTE AS EXTERNAL USER bob, the
+        // plugin's form, or a native EXECUTE AS): it is not the login account, every KILL QUERY form is refused
+        int[] id = {130};
+        Assertions.assertAll(Stream.of(true, false).flatMap(external -> IntStream.range(0, 3)
+                .mapToObj(form -> (Executable) () -> {
+                    ConnectContext canceller = external ? newImpersonatingContext("bob")
+                            : newNativeImpersonatingContext("bob");
+                    ConnectContext victim = prepareImpersonatingContext(connection, id[0]++, "alice");
+                    try {
+                        String sql = killQuery(victim, form);
+                        execute(canceller, sql);
+                        Assertions.assertFalse(victim.isKilled(), sql);
+                        Assertions.assertTrue(canceller.getState().getErrorMessage().contains("OPERATE"),
+                                sql + ": " + canceller.getState().getErrorMessage());
+                    } finally {
+                        ExecuteEnv.getInstance().getScheduler().unregisterConnection(victim);
+                    }
+                })));
+    }
+
+    @Test
+    public void testAnotherLoginAccountCannotCancel(@Mocked StreamConnection connection) throws Exception {
+        ConnectContext victim = prepareImpersonatingContext(connection, 140, "alice");
+        ConnectContext canceller = newLoginAccountContext("svc2");
+
+        execute(canceller, "kill query 140");
+
+        assertDenied(victim, canceller);
+        ExecuteEnv.getInstance().getScheduler().unregisterConnection(victim);
+    }
+
+    private static void assertDenied(ConnectContext victim, ConnectContext canceller) {
+        Assertions.assertFalse(victim.isKilled());
+        Assertions.assertEquals(QueryState.MysqlStateType.ERR, canceller.getState().getStateType());
+        Assertions.assertTrue(canceller.getState().getErrorMessage().contains("OPERATE"),
+                canceller.getState().getErrorMessage());
+    }
+
+    /** A connection of the login account that has not run EXECUTE AS (the identity is the login account). */
+    private ConnectContext newLoginAccountContext(String login) {
+        ConnectContext ctx = new ConnectContext();
+        ctx.setGlobalStateMgr(GlobalStateMgr.getCurrentState());
+        ctx.setQualifiedUser(login);
+        ctx.setCurrentUserIdentity(UserIdentity.createEphemeralUserIdent(login, "%"));
+        ctx.setCurrentRoleIds(new HashSet<>());
+        ctx.setQueryId(UUIDUtil.genUUID());
+        return ctx;
+    }
+
+    /** Login account svc after a native EXECUTE AS: the identity is a catalog user, not ephemeral. */
+    private ConnectContext newNativeImpersonatingContext(String user) {
+        ConnectContext ctx = new ConnectContext();
+        ctx.setGlobalStateMgr(GlobalStateMgr.getCurrentState());
+        ctx.setQualifiedUser("svc");
+        ctx.setCurrentUserIdentity(new UserIdentity(user, "%"));
+        ctx.setCurrentRoleIds(new HashSet<>());
+        ctx.setQueryId(UUIDUtil.genUUID());
+        return ctx;
     }
 
     @Test

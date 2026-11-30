@@ -29,6 +29,7 @@ import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.CompoundPredicate;
 import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.ExprToSql;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.LikePredicate;
@@ -433,11 +434,68 @@ public class SparkQueryExtTest extends SparkTestBase {
         Assertions.assertEquals(CompoundPredicate.Operator.OR, ((CompoundPredicate) predicate).getOp());
         predicate = selectOf("select ta from tall where ta like all ('a%', '%b')").getPredicate();
         Assertions.assertEquals(CompoundPredicate.Operator.AND, ((CompoundPredicate) predicate).getOp());
-        predicate = selectOf("select ta from tall where ta not like any ('a%', 'b%')").getPredicate();
-        Assertions.assertEquals(CompoundPredicate.Operator.NOT, ((CompoundPredicate) predicate).getOp());
+        // Spark negates each LIKE before combining (AstBuilder.invertIfNotDefined, NotLikeAny/NotLikeAll):
+        // NOT LIKE ANY holds when some pattern does not match, NOT LIKE ALL when no pattern matches
+        assertEachNegated(selectOf("select ta from tall where ta not like any ('a%', 'b%')").getPredicate(),
+                CompoundPredicate.Operator.OR);
+        assertEachNegated(selectOf("select ta from tall where ta not like all ('a%', 'b%', 'c%')").getPredicate(),
+                CompoundPredicate.Operator.AND);
+        assertEachNegated(selectOf("select ta from tall where ta not ilike any ('a%', 'b%')").getPredicate(),
+                CompoundPredicate.Operator.OR);
         assertPlanContains("select ta from tall where ta like any ('a%', 'b%')", "LIKE", "OR");
         assertPlanContains("select ta from tall where ta like all ('a%', '%b')", "LIKE");
         assertPlanContains("select ta from tall where ta ilike any ('a%', 'b%')", "lower");
+    }
+
+    @Test
+    public void testArrayAccessKindsAreDistinctExpressions() throws Exception {
+        // arr[1] is the second element (0-based), element_at(arr, 1) and get(arr, 0) the first one, and the kinds
+        // differ in their error behavior: expressions that differ only by the Spark access kind are not the same
+        String base = " from (select array(v1, v1 + 100, v1 + 200) arr from t0) t";
+        String select = "select arr[1], element_at(arr, 1), get(arr, 0), try_element_at(arr, 1)" + base;
+        // LEGACY: element_at and try_element_at are the same LEGACY access and may share a column
+        List<com.starrocks.sql.optimizer.operator.scalar.ColumnRefOperator> outputs =
+                getPlanAndFragment(select).second.getOutputColumns();
+        Assertions.assertEquals(3, outputs.stream().map(c -> c.getId()).distinct().count(), outputs.toString());
+        Assertions.assertEquals(outputs.get(1).getId(), outputs.get(3).getId(), outputs.toString());
+        // ANSI: element_at raises on an invalid index and try_element_at does not (live/ab.md N2: the pair returned
+        // NULL, NULL instead of the error)
+        connectContext.getSessionVariable().setSparkAnsiEnabled(true);
+        try {
+            outputs = getPlanAndFragment(select).second.getOutputColumns();
+            Assertions.assertEquals(4, outputs.stream().map(c -> c.getId()).distinct().count(), outputs.toString());
+        } finally {
+            connectContext.getSessionVariable().setSparkAnsiEnabled(false);
+        }
+        // Spark: MISSING_AGGREGATION, element_at(arr, 1) is not the grouping key arr[1]
+        RuntimeException e = Assertions.assertThrows(RuntimeException.class,
+                () -> getFragmentPlan("select element_at(arr, 1)" + base + " group by arr[1]"));
+        Assertions.assertTrue(e.getMessage().contains("GROUP BY"), e.getMessage());
+        // the grouping key itself is accepted
+        getFragmentPlan("select arr[1]" + base + " group by arr[1]");
+        getFragmentPlan("select element_at(arr, 1)" + base + " group by element_at(arr, 1)");
+    }
+
+    private static void assertEachNegated(Expr predicate, CompoundPredicate.Operator connective) {
+        Assertions.assertTrue(predicate instanceof CompoundPredicate, ExprToSql.toSql(predicate));
+        Assertions.assertEquals(connective, ((CompoundPredicate) predicate).getOp(), ExprToSql.toSql(predicate));
+        List<Expr> leaves = new java.util.ArrayList<>();
+        collectOperands(predicate, connective, leaves);
+        Assertions.assertTrue(leaves.size() >= 2, ExprToSql.toSql(predicate));
+        for (Expr leaf : leaves) {
+            Assertions.assertTrue(leaf instanceof CompoundPredicate
+                    && ((CompoundPredicate) leaf).getOp() == CompoundPredicate.Operator.NOT, ExprToSql.toSql(predicate));
+        }
+    }
+
+    private static void collectOperands(Expr e, CompoundPredicate.Operator connective, List<Expr> out) {
+        if (e instanceof CompoundPredicate && ((CompoundPredicate) e).getOp() == connective) {
+            for (Expr child : e.getChildren()) {
+                collectOperands(child, connective, out);
+            }
+        } else {
+            out.add(e);
+        }
     }
 
     // ----------------------------------------------- constructors ------------------------------------------------

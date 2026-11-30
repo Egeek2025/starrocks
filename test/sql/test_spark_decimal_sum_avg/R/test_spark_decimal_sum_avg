@@ -132,23 +132,6 @@ select * from v_b6 order by k;
 3	None	None
 4	0.05	0.025000
 -- !result
-set sql_dialect = 'spark';
--- result:
--- !result
-create materialized view mv_b6 refresh deferred manual as select k, sum(v) s, avg(v) a from b6_t group by k;
--- result:
--- !result
-refresh materialized view mv_b6 with sync mode;
-select * from mv_b6 order by k;
--- result:
-1	5.00	1.666667
-2	-5.00	-1.666667
-3	None	None
-4	0.05	0.025000
--- !result
-drop materialized view mv_b6;
--- result:
--- !result
 set sql_dialect = 'starrocks';
 -- result:
 -- !result

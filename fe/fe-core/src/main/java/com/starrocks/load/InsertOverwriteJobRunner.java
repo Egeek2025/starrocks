@@ -398,6 +398,12 @@ public class InsertOverwriteJobRunner {
             }
         }
 
+        if (olapTable.isTemporaryTable()) {
+            // partitions are added by table name, which finds the permanent table of that name only
+            throw new SemanticException("automatic partition creation is not supported for a temporary table: "
+                    + olapTable.getName());
+        }
+
         GlobalStateMgr state = GlobalStateMgr.getCurrentState();
         String targetDb = insertStmt.getDbName();
         Database db = state.getLocalMetastore().getDb(targetDb);

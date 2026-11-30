@@ -547,7 +547,7 @@ public final class SparkDialectHooks {
     }
 
     /**
-     * A materialized view created in a Spark session ({@link SparkMaterializedViews}) keeps the StarRocks SQL of its
+     * A materialized view created in a Spark session (possible before 2026-11-29) keeps the StarRocks SQL of its
      * analyzed Spark query as the original definition as well. The original definition is the one
      * {@code MaterializedView#initDefineQueryParseNode} parses again (in the StarRocks dialect) for the text based
      * query rewrite and for ADD/DROP COLUMN; the Spark text it would hold otherwise reads as a native query there

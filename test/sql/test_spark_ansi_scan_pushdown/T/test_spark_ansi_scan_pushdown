@@ -4,12 +4,15 @@
 set sql_dialect = 'spark';
 set spark_ansi_enabled = true;
 
+-- decision of 2026-11-29: a table in the StarRocks syntax is created with the default dialect
+set sql_dialect = 'starrocks';
 CREATE TABLE r5a (
   id INT,
   a INT NULL,
   s STRING NULL
 ) ENGINE=OLAP
 PROPERTIES("replication_num"="1");
+set sql_dialect = 'spark';
 INSERT INTO r5a VALUES (1, 0, 'x'), (2, 5, '7'), (3, 2, 'abc'), (4, NULL, '9');
 
 -- R1-1: guard and divisor on the same column (Spark 3.5.2 and 4.2.0 both return 2, 3)

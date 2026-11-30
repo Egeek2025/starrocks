@@ -247,6 +247,8 @@ public class ConnectContext {
     // SparkCaseInsensitiveNames. Bound for the duration of a statement of the Spark dialect.
     private boolean metadataNameCaseInsensitive = false;
 
+    private int securityPolicyDepth;
+
     // Keys of the views currently being expanded on the analysis path, used to detect cyclic view
     // definitions. It lives on the session (not on a single QueryAnalyzer.Visitor) so the path is
     // shared across the fresh QueryAnalyzer instances spawned for scalar/IN/EXISTS subqueries; a
@@ -539,6 +541,25 @@ public class ConnectContext {
         UserIdentity theirs = other.getCurrentUserIdentity();
         return mine != null && theirs != null && mine.getUser().equals(theirs.getUser())
                 && Objects.equals(getQualifiedUser(), other.getQualifiedUser());
+    }
+
+    /**
+     * Whether this session runs as its login account: no EXECUTE AS switched the current identity to another user.
+     */
+    public boolean isActingAsLoginAccount() {
+        UserIdentity identity = getCurrentUserIdentity();
+        return identity != null && getQualifiedUser() != null && identity.getUser().equals(getQualifiedUser());
+    }
+
+    /**
+     * Whether this session may cancel the running statement of {@code other} without SYSTEM OPERATE (KILL QUERY):
+     * the same user (see {@link #isSameUserAs}), or the login account of {@code other} acting as itself. A driver
+     * cancels a statement from a new connection of the same login account that has not run EXECUTE AS; a session
+     * that runs as another user is not the login account. Killing a connection keeps {@link #isSameUserAs}.
+     */
+    public boolean mayCancelQueryOf(ConnectContext other) {
+        return isSameUserAs(other)
+                || (isActingAsLoginAccount() && Objects.equals(getQualifiedUser(), other.getQualifiedUser()));
     }
 
     public UserIdentity getCurrentUserIdentity() {
@@ -1351,6 +1372,22 @@ public class ConnectContext {
 
     public boolean isMetadataNameCaseInsensitive() {
         return metadataNameCaseInsensitive;
+    }
+
+    /**
+     * While the analyzer is inside the expressions of a row access or column masking policy, whatever they read
+     * (subqueries and views included): the user the policy restricts must not choose those tables.
+     */
+    public void enterSecurityPolicyExpressions() {
+        securityPolicyDepth++;
+    }
+
+    public void leaveSecurityPolicyExpressions() {
+        securityPolicyDepth--;
+    }
+
+    public boolean isInSecurityPolicyExpressions() {
+        return securityPolicyDepth > 0;
     }
 
     public Set<String> getViewExpansionPath() {

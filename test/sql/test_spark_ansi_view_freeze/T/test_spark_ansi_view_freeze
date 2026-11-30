@@ -5,12 +5,15 @@
 set sql_dialect = 'spark';
 set spark_ansi_enabled = true;
 
+-- decision of 2026-11-29: a table in the StarRocks syntax is created with the default dialect
+set sql_dialect = 'starrocks';
 CREATE TABLE r5a (
   id INT,
   a INT NULL,
   s STRING NULL
 ) ENGINE=OLAP
 PROPERTIES("replication_num"="1");
+set sql_dialect = 'spark';
 INSERT INTO r5a VALUES (1, 0, 'x'), (2, 5, '7'), (3, 2, 'abc'), (4, NULL, '9');
 
 -- created under ANSI: the two CASE branches hold spark_int_divide(10, a, 1)
@@ -49,20 +52,6 @@ select typeof(nvl('1', 1)) a, typeof(coalesce('1', 1)) b, typeof('1' + 1) c;
 set spark_ansi_enabled = false;
 select typeof(nvl('1', 1)) a, typeof(coalesce('1', 1)) b, typeof('1' + 1) c, typeof(cast('abc' as int)) d;
 
--- row 5: an ANSI materialized view refreshed from a LEGACY session keeps the ANSI semantics
-set spark_ansi_enabled = true;
-create materialized view mv5b2 refresh deferred manual as
-select id, sum(c1) s1, sum(c2) s2 from (
-    select id,
-           case when a <> 0 then 10 div a + 1 end c1,
-           case when a <> 0 then 10 div a + 1 else 0 end c2
-    from r5a) t
-group by id;
-set spark_ansi_enabled = false;
-refresh materialized view mv5b2 with sync mode;
-select * from mv5b2 order by id;
-
-drop materialized view mv5b2;
 drop view v5b1;
 drop view v5b2;
 drop view v5b3;
