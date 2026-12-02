@@ -14,11 +14,14 @@
 
 package com.starrocks.authorization;
 
+import com.google.common.base.Strings;
 import com.starrocks.catalog.Column;
 import com.starrocks.catalog.TableName;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.analyzer.AnalyzerUtils;
 import com.starrocks.sql.analyzer.Authorizer;
+import com.starrocks.sql.ast.AstTraverser;
+import com.starrocks.sql.ast.CTERelation;
 import com.starrocks.sql.ast.QueryStatement;
 import com.starrocks.sql.ast.Relation;
 import com.starrocks.sql.ast.SelectList;
@@ -32,8 +35,10 @@ import com.starrocks.sql.parser.NodePosition;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 public class SecurityPolicyRewriteRule {
@@ -65,6 +70,7 @@ public class SecurityPolicyRewriteRule {
             String columnName = column.getName();
             if (maskingExprMap != null && maskingExprMap.containsKey(columnName)) {
                 Expr maskingExpr = maskingExprMap.get(columnName);
+                qualifyTablesOfPolicy(maskingExpr, tableName);
                 selectListItemList.add(new SelectListItem(maskingExpr, columnName, NodePosition.ZERO));
                 Map<TableName, Relation> allTablesRelations = AnalyzerUtils.collectAllTableAndViewRelations(maskingExpr);
                 allTablesRelations.values().forEach(r -> r.setCreateByPolicyRewritten(true));
@@ -74,6 +80,7 @@ public class SecurityPolicyRewriteRule {
         }
 
         if (rowAccessExpr != null) {
+            qualifyTablesOfPolicy(rowAccessExpr, tableName);
             Map<TableName, Relation> allTablesRelations = AnalyzerUtils.collectAllTableAndViewRelations(rowAccessExpr);
             allTablesRelations.values().forEach(r -> r.setCreateByPolicyRewritten(true));
         }
@@ -90,5 +97,51 @@ public class SecurityPolicyRewriteRule {
         selectRelation.setOrderBy(Collections.emptyList());
         selectRelation.setSecurityPolicyRewrite(true);
         return new QueryStatement(selectRelation);
+    }
+
+    /**
+     * A table a policy names without a catalog or database is one of the guarded table's catalog and database, not
+     * of the session's current ones: the user the policy restricts must not choose it by switching database. A name
+     * a with clause of the policy itself declares is a CTE reference and stays as written.
+     */
+    private static void qualifyTablesOfPolicy(Expr policyExpr, TableName guarded) {
+        if (policyExpr == null || Strings.isNullOrEmpty(guarded.getCatalog()) || Strings.isNullOrEmpty(guarded.getDb())) {
+            return;
+        }
+        PolicyTableNames names = new PolicyTableNames();
+        names.visit(policyExpr);
+        for (TableRelation relation : names.tables) {
+            TableName name = relation.getName();
+            if (name == null || Strings.isNullOrEmpty(name.getTbl())) {
+                continue;
+            }
+            boolean unqualified = Strings.isNullOrEmpty(name.getDb());
+            if (unqualified && names.cteNames.contains(name.getTbl())) {
+                continue;
+            }
+            if (Strings.isNullOrEmpty(name.getCatalog())) {
+                name.setCatalog(guarded.getCatalog());
+            }
+            if (unqualified) {
+                name.setDb(guarded.getDb());
+            }
+        }
+    }
+
+    private static class PolicyTableNames extends AstTraverser<Void, Void> {
+        private final Set<String> cteNames = new HashSet<>();
+        private final List<TableRelation> tables = new ArrayList<>();
+
+        @Override
+        public Void visitCTE(CTERelation node, Void context) {
+            cteNames.add(node.getName());
+            return super.visitCTE(node, context);
+        }
+
+        @Override
+        public Void visitTable(TableRelation node, Void context) {
+            tables.add(node);
+            return null;
+        }
     }
 }

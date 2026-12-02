@@ -27,6 +27,8 @@ public class CTERelation extends Relation {
     private final boolean isAnchor;
     private int refs = 0; // consume refs
     private boolean isRecursive;
+    // declared by a row access or column masking policy, not by the statement of the user the policy restricts
+    private boolean definedInPolicy;
 
     public CTERelation(int cteMouldId, String name, List<String> columnOutputNames,
                        QueryStatement cteQueryStatement, boolean isRecursive, boolean isAnchor) {
@@ -43,6 +45,14 @@ public class CTERelation extends Relation {
         this.refs = 0;
         this.isRecursive = isRecursive;
         this.isAnchor = isAnchor;
+    }
+
+    public boolean isDefinedInPolicy() {
+        return definedInPolicy;
+    }
+
+    public void setDefinedInPolicy(boolean definedInPolicy) {
+        this.definedInPolicy = definedInPolicy;
     }
 
     public int getCteMouldId() {

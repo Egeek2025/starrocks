@@ -455,6 +455,7 @@ public class QueryAnalyzer {
 
             unionRelation.setScope(new Scope(RelationId.of(unionRelation), new RelationFields(unionOutputs)));
             withQuery.setScope(new Scope(RelationId.of(withQuery), new RelationFields(cteOutputs)));
+            withQuery.setDefinedInPolicy(session.isInSecurityPolicyExpressions());
             cteScope.addCteQueries(cteName, withQuery);
             int outputSize = anchorScope.getRelationFields().size();
             this.recursiveCteStack.push(cteName);
@@ -531,6 +532,7 @@ public class QueryAnalyzer {
              *  So here will save an increasing AnalyzeState to add cte scope
              */
             withQuery.setScope(new Scope(RelationId.of(withQuery), new RelationFields(outputFields.build())));
+            withQuery.setDefinedInPolicy(session.isInSecurityPolicyExpressions());
             cteScope.addCteQueries(cteName, withQuery);
         }
 
@@ -719,6 +721,12 @@ public class QueryAnalyzer {
                 TableName tableName = tableRelation.getName();
                 if (tableName != null && Strings.isNullOrEmpty(tableName.getDb())) {
                     Optional<CTERelation> withQuery = scope.getCteQueries(tableName.getTbl());
+                    if (withQuery.isPresent() && session.isInSecurityPolicyExpressions()
+                            && !withQuery.get().isDefinedInPolicy()) {
+                        // A name inside a policy is the policy's own: the user it restricts cannot declare it by
+                        // writing a CTE of that name in the statement
+                        withQuery = Optional.empty();
+                    }
                     if (withQuery.isPresent()) {
                         checkNoTemporalClauseOnNonTableRelation(tableRelation, "CTE");
                         CTERelation withRelation = withQuery.get();
