@@ -144,6 +144,11 @@ DEFINE_BINARY_FUNCTION_WITH_IMPL(AndImpl, l_value, r_value) {
     return l_value & r_value;
 }
 
+// The value under a NULL row is undefined; see compound_predicate.cpp.
+DEFINE_LOGIC_NULL_BINARY_FUNCTION_WITH_IMPL(AndNullableImpl, l_value, l_null, r_value, r_null) {
+    return l_value & r_value;
+}
+
 /**
  * IS NULL OR IS NULL = IS NULL
  * IS NOT NULL OR IS NOT NULL = IS NOT NULL
@@ -156,6 +161,10 @@ DEFINE_LOGIC_NULL_BINARY_FUNCTION_WITH_IMPL(OrNullImpl, l_value, l_null, r_value
 
 DEFINE_BINARY_FUNCTION_WITH_IMPL(OrImpl, l_value, r_value) {
     return l_value | r_value;
+}
+
+DEFINE_LOGIC_NULL_BINARY_FUNCTION_WITH_IMPL(OrNullableImpl, l_value, l_null, r_value, r_null) {
+    return (l_value & (l_null - 1)) | (r_value & (r_null - 1));
 }
 
 // The values of one branch, |length| rows of the expression type. A branch that is NULL on every row (a NULL
@@ -507,7 +516,8 @@ StatusOr<ColumnPtr> lazy_and(const Expr* node, ExprContext* context, Chunk* ptr)
     }
     // The right branch reads no slot, so it cannot depend on the row; fall back to the eager path.
     ASSIGN_OR_RETURN(auto r, children[1]->evaluate_checked(context, ptr));
-    return VectorizedLogicPredicateBinaryFunction<AndNullImpl, AndImpl>::template evaluate<TYPE_BOOLEAN>(l, r);
+    return VectorizedLogicPredicateBinaryFunction<AndNullImpl, AndImpl,
+                                                  AndNullableImpl>::template evaluate<TYPE_BOOLEAN>(l, r);
 }
 
 // When the right branch can raise, evaluate it only on the rows where the left side is FALSE or NULL, so a
@@ -528,7 +538,8 @@ StatusOr<ColumnPtr> lazy_or(const Expr* node, ExprContext* context, Chunk* ptr) 
         return combine_or(l, compact, num_rows);
     }
     ASSIGN_OR_RETURN(auto r, children[1]->evaluate_checked(context, ptr));
-    return VectorizedLogicPredicateBinaryFunction<OrNullImpl, OrImpl>::template evaluate<TYPE_BOOLEAN>(l, r);
+    return VectorizedLogicPredicateBinaryFunction<OrNullImpl, OrImpl,
+                                                  OrNullableImpl>::template evaluate<TYPE_BOOLEAN>(l, r);
 }
 
 // The lazy path needs the left side: it decides per row whether the right side is read at all.
