@@ -173,6 +173,77 @@ public class DateUtils {
         return localDateTimeWithZone.toLocalDateTime();
     }
 
+    // Mirrors BE DAYS_IN_MONTH, indexed by [leap][month].
+    private static final int[][] DAYS_IN_MONTH = {
+            {0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31},
+            {0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}};
+
+    /**
+     * Whether the BE casts {@code str} to NULL because a valid {@code YYYY-MM-DD} prefix is followed by
+     * something other than {@code 'T'} or spaces, e.g. {@code '2026-11-18X12:00:00'} or {@code '2026-11-18abc'}
+     * ({@code date::from_string_to_datetime} in be/src/runtime/time_types.cpp).
+     */
+    public static boolean isDateWithBadTimeSeparatorLikeBE(String str) {
+        int begin = 0;
+        int end = str.length();
+        while (begin < end && isSpaceLikeBE(str.charAt(begin))) {
+            begin++;
+        }
+        while (begin < end && isSpaceLikeBE(str.charAt(end - 1))) {
+            end--;
+        }
+        if (end - begin <= 10) {
+            return false;
+        }
+        // The BE reads UTF-8 bytes: positions only match when the prefix up to the separator is ASCII.
+        for (int i = begin; i <= begin + 10; i++) {
+            if (str.charAt(i) >= 128) {
+                return false;
+            }
+        }
+        if (!isDateFastPath(str, begin)) {
+            return false;
+        }
+        if (!isValidDate(digitsValue(str, begin, 4), digitsValue(str, begin + 5, 2), digitsValue(str, begin + 8, 2))) {
+            return false;
+        }
+        char sep = str.charAt(begin + 10);
+        return sep != 'T' && !isSpaceLikeBE(sep);
+    }
+
+    // YYYY?MM?DD where '?' is any non-digit.
+    private static boolean isDateFastPath(String str, int p) {
+        for (int i = 0; i < 10; i++) {
+            if (isDigit(str.charAt(p + i)) == (i == 4 || i == 7)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int digitsValue(String str, int p, int n) {
+        int v = 0;
+        for (int i = 0; i < n; i++) {
+            v = v * 10 + (str.charAt(p + i) - '0');
+        }
+        return v;
+    }
+
+    // Like BE date::is_leap: year 0 is not a leap year.
+    private static boolean isValidDate(int year, int month, int day) {
+        boolean leap = year % 4 == 0 && (year % 100 != 0 || (year % 400 == 0 && year != 0));
+        return month >= 1 && month <= 12 && day >= 1 && day <= DAYS_IN_MONTH[leap ? 1 : 0][month];
+    }
+
+    private static boolean isDigit(char c) {
+        return c >= '0' && c <= '9';
+    }
+
+    // C isspace: ' ', \t, \n, \v, \f, \r.
+    private static boolean isSpaceLikeBE(char c) {
+        return c == ' ' || (c >= 9 && c <= 13);
+    }
+
     public static DateTimeFormatter probeFormat(String dateTimeStr) {
         if (dateTimeStr.length() == 8) {
             return DATEKEY_FORMATTER;
@@ -241,10 +312,17 @@ public class DateUtils {
     }
 
     private static DateTimeFormatter unixDatetimeStrictFormatter(String pattern, boolean isOutputFormat) {
-        return unixDatetimeFormatBuilder(pattern, isOutputFormat).toFormatter().withResolverStyle(ResolverStyle.STRICT);
+        // DATETIME literals can carry client nanoseconds; MICRO_OF_SECOND truncates them like the BE.
+        return unixDatetimeFormatBuilder(pattern, isOutputFormat, 9).toFormatter().withResolverStyle(ResolverStyle.STRICT);
     }
 
     public static DateTimeFormatterBuilder unixDatetimeFormatBuilder(String pattern, boolean isOutputFormat) {
+        // Keep custom formats at six digits so %f does not consume a following numeric field.
+        return unixDatetimeFormatBuilder(pattern, isOutputFormat, 6);
+    }
+
+    private static DateTimeFormatterBuilder unixDatetimeFormatBuilder(String pattern, boolean isOutputFormat,
+                                                                     int maxFractionDigits) {
         DateTimeFormatterBuilder builder = new DateTimeFormatterBuilder();
         boolean escaped = false;
         for (int i = 0; i < pattern.length(); i++) {
@@ -271,8 +349,12 @@ public class DateUtils {
                     case 'e': // %e Day of the month, numeric (0..31)
                         builder.appendValue(ChronoField.DAY_OF_MONTH, 1, 2, SignStyle.NORMAL);
                         break;
-                    case 'H': // %H Hour (00..23)
-                        builder.appendValue(ChronoField.HOUR_OF_DAY, 2);
+                    case 'H': // %H Hour (00..23). 
+                        if (isOutputFormat) {
+                            builder.appendValue(ChronoField.HOUR_OF_DAY, 2);
+                        } else {
+                            builder.appendValue(ChronoField.HOUR_OF_DAY, 1, 2, SignStyle.NORMAL);
+                        }
                         break;
                     case 'k': // %k Hour (0..23)
                         builder.appendValue(ChronoField.HOUR_OF_DAY, 1, 2, SignStyle.NORMAL);
@@ -285,19 +367,33 @@ public class DateUtils {
                         builder.appendValue(ChronoField.CLOCK_HOUR_OF_AMPM, 1, 2, SignStyle.NORMAL);
                         break;
                     case 'i': // %i Minutes, numeric (00..59)
-                        builder.appendValue(ChronoField.MINUTE_OF_HOUR, 2);
+                        if (isOutputFormat) {
+                            builder.appendValue(ChronoField.MINUTE_OF_HOUR, 2);
+                        } else {
+                            builder.appendValue(ChronoField.MINUTE_OF_HOUR, 1, 2, SignStyle.NORMAL);
+                        }
                         break;
                     case 'j': // %j Day of year (001..366)
                         builder.appendValue(ChronoField.DAY_OF_YEAR, 3);
                         break;
                     case 'S': // %S Seconds (00..59)
                     case 's': // %s Seconds (00..59)
-                        builder.appendValue(ChronoField.SECOND_OF_MINUTE, 2);
+                        if (isOutputFormat) {
+                            builder.appendValue(ChronoField.SECOND_OF_MINUTE, 2);
+                        } else {
+                            builder.appendValue(ChronoField.SECOND_OF_MINUTE, 1, 2, SignStyle.NORMAL);
+                        }
                         break;
                     case 'T': // %T Time, 24-hour (hh:mm:ss)
-                        builder.appendValue(ChronoField.HOUR_OF_DAY, 2).appendLiteral(':')
-                                .appendValue(ChronoField.MINUTE_OF_HOUR, 2).appendLiteral(':')
-                                .appendValue(ChronoField.SECOND_OF_MINUTE, 2);
+                        if (isOutputFormat) {
+                            builder.appendValue(ChronoField.HOUR_OF_DAY, 2).appendLiteral(':')
+                                    .appendValue(ChronoField.MINUTE_OF_HOUR, 2).appendLiteral(':')
+                                    .appendValue(ChronoField.SECOND_OF_MINUTE, 2);
+                        } else {
+                            builder.appendValue(ChronoField.HOUR_OF_DAY, 1, 2, SignStyle.NORMAL).appendLiteral(':')
+                                    .appendValue(ChronoField.MINUTE_OF_HOUR, 1, 2, SignStyle.NORMAL).appendLiteral(':')
+                                    .appendValue(ChronoField.SECOND_OF_MINUTE, 1, 2, SignStyle.NORMAL);
+                        }
                         break;
                     case 'v': // %v Week (01..53), where Monday is the first day of the week; used with %x
                         final WeekFields weekFields = WeekFields.of(DayOfWeek.MONDAY, 4);
@@ -314,7 +410,7 @@ public class DateUtils {
                         if (isOutputFormat) {
                             builder.appendFraction(ChronoField.MICRO_OF_SECOND, 6, 6, false);
                         } else {
-                            builder.appendFraction(ChronoField.MICRO_OF_SECOND, 1, 6, false);
+                            builder.appendFraction(ChronoField.MICRO_OF_SECOND, 1, maxFractionDigits, false);
                         }
                         break;
                     case 'u': // %u Week (00..53), where Monday is the first day of the week

@@ -28,6 +28,7 @@ set(EXEC_FILES
         ./common/cow_test.cpp
         ./column/schema_test.cpp
         ./column/column_cow_test.cpp
+        ./common/backend_options_test.cpp
         ./common/config_test.cpp
         ./common/greplog_test.cpp
         ./common/crash_watchdog_test.cpp
@@ -102,6 +103,7 @@ set(EXEC_FILES
         ./exec/pipeline/exec_group_test.cpp
         ./exec/pipeline/fragment_executor_test.cpp
         ./exec/pipeline/lookup_operator_test.cpp
+        ./exec/pipeline/scan/logical_split_morsel_queue_test.cpp
         ./exec/pipeline/scan/physical_split_morsel_queue_test.cpp
         ./exec/query_spill_manager_test.cpp
         ./exec/query_cache/query_cache_test.cpp
@@ -124,6 +126,7 @@ set(EXEC_FILES
         ./exec/stream/stream_pipeline_test.cpp
         ./exec/tablet_info_test.cpp
         ./exec/agg_hash_map_test.cpp
+        ./exec/aggregate_spill_selection_test.cpp
         ./exec/compress_serializer_test.cpp
         ./exec/hash_variant_test.cpp
         ./storage/tablet_schema_helper.cpp
@@ -195,6 +198,7 @@ set(EXEC_FILES
         ./exprs/decimal_cast_expr_float_test.cpp
         ./exprs/decimal_cast_expr_time_test.cpp
         ./exprs/decimal_cast_expr_decimalv2_test.cpp
+        ./exprs/decimal_null_row_report_error_test.cpp
         ./exprs/coalesce_expr_test.cpp
         ./exprs/compound_predicate_test.cpp
         ./exprs/condition_expr_test.cpp
@@ -262,6 +266,7 @@ set(EXEC_FILES
         ./exprs/vectorized_literal_test.cpp
         ./exprs/min_max_predicate_test.cpp
         ./exprs/in_const_predicate_test.cpp
+        ./exprs/expr_test.cpp
         ./exprs/table_function/test_list_rowsets.cpp
         ./exprs/dict_expr_test.cpp
         ./formats/csv/array_converter_test.cpp
@@ -319,6 +324,7 @@ set(EXEC_FILES
         ./formats/parquet/parquet_pos_reader_test.cpp
         ./formats/parquet/iceberg_row_id_reader_test.cpp
         ./formats/parquet/page_index_test.cpp
+        ./formats/parquet/page_index_failed_read_test.cpp
         ./formats/parquet/dict_encoding_test.cpp
         ./formats/disk_range_test.cpp
         ./geo/geo_types_test.cpp
@@ -529,6 +535,8 @@ set(EXEC_FILES
         ./udf/java/java_native_method_test.cpp
         ./udf/java/java_data_converter_test.cpp
         ./udf/java/java_udf_test.cpp
+        ./udf/udf_call_stub_test.cpp
+        ./udf/python/env_test.cpp
         ./util/table_metrics_mgr_test.cpp
         ./util/jvm_metrics_test.cpp
         ./util/llm_cache_test.cpp
@@ -704,6 +712,7 @@ SET(DW_TEST_FILES
     ./storage/rowset/page_io_test.cpp
     ./storage/rowset/plain_page_test.cpp
     ./storage/rowset/rle_page_test.cpp
+    ./storage/rowset/rowset_meta_test.cpp
     ./storage/rowset/rowset_test.cpp
     ./storage/rowset/segment_iterator_test.cpp
     ./storage/rowset/segment_rewriter_test.cpp
@@ -724,6 +733,7 @@ SET(DW_TEST_FILES
     ./storage/size_tiered_compaction_policy_test.cpp
     ./storage/snapshot_manager_test.cpp
     ./storage/snapshot_meta_test.cpp
+    ./storage/sort_key_bounds_test.cpp
     ./storage/sort_key_sampler_test.cpp
     ./storage/sstable/concatenating_iterator_test.cpp
     ./storage/storage_engine_compaction_test.cpp
@@ -773,6 +783,10 @@ TARGET_LINK_LIBRARIES(starrocks_dw_test ${TEST_LINK_LIBS})
 
 # =================================================
 # test cases must be compiled as a standalone binary
+# fragment_mgr_test supplies stub PlanFragmentExecutor methods; link the real executor separately.
+ADD_BE_TEST(runtime/stream_load_cancel_test)
+target_sources(stream_load_cancel_test PRIVATE test_main.cpp)
+
 ADD_BE_TEST(storage/task/engine_storage_migration_task_test)
 ADD_BE_TEST(storage/lake/compaction_task_test)
 

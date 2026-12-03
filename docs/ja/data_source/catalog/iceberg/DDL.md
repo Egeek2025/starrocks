@@ -4,6 +4,7 @@ displayed_sidebar: docs
 toc_max_heading_level: 5
 description: "StarRocks Iceberg Catalog のデータベース、テーブル、ビュー作成を含む DDL 操作。"
 keywords: ['iceberg', 'ddl', 'create table', 'alter table', 'create database', 'drop table', 'create view', 'alter view']
+products: [oss, enterprise, cloud, anywhere]
 ---
 
 # Iceberg DDL 操作
@@ -159,7 +160,7 @@ PARTITION BY (partition_expr[, partition_expr...])
 - `transform_expr(column_name)`
 - `transform_expr(column_name, parameter)`
 
-StarRocksは、Apache Iceberg仕様で定義されたパーティション変換式をサポートしています。
+StarRocks は、次のパーティション変換をサポートしています: identity（列名または `identity()`）、`year()`、`month()`、`day()`、`hour()`、`truncate()`、`bucket()`、および `void()`。その他の変換を使用するとエラーが返されます。
 
 :::note
 パーティション列は、FLOAT、DOUBLE、DECIMAL、およびDATETIMEを除くすべてのデータ型をサポートしています。
@@ -180,6 +181,7 @@ ORDER BY (column_name [ASC | DESC] [NULLS FIRST | NULLS LAST], ...)
 - `location`: テーブルのファイルパス。データベースレベルの場所を指定せずにAWS Glueを使用する場合に必要です。
 - `file_format`: ファイル形式。`parquet` のみがサポートされています（デフォルト）。
 - `compression_codec`: 圧縮アルゴリズム。オプション：SNAPPY、GZIP、ZSTD、LZ4（デフォルト：`zstd`）。
+- `identifier-fields`: 行を識別する列名をカンマ区切りで指定します。Iceberg スキーマの identifier fields として保存されます。各列は、FLOAT と DOUBLE 以外のプリミティブ型で、トップレベルの `NOT NULL` 列である必要があります。このプロパティは CREATE TABLE でのみ設定できます。
 
 ### 例
 

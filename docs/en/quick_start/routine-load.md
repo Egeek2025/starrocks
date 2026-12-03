@@ -3,12 +3,14 @@ displayed_sidebar: docs
 sidebar_position: 60
 toc_max_heading_level: 2
 description: "Quick start guide for streaming data from Kafka into StarRocks using Routine Load with shared-data storage."
+products: [oss]
 ---
 
 # Kafka routine load StarRocks using shared-data storage
 
 import Clients from '../_assets/quick-start/_clientsCompose.mdx'
 import SQL from '../_assets/quick-start/_SQL.mdx'
+import AIStorLicense from '../_assets/commonMarkdown/aistor_license.mdx'
 
 ## About Routine Load
 
@@ -41,7 +43,7 @@ There is a lot of information in this document, and it is presented with step-by
 
 - [Docker](https://docs.docker.com/engine/install/)
 - 4 GB RAM assigned to Docker
-- 10 GB free disk space assigned to Docker
+- 20 GB free disk space assigned to Docker
 
 ### SQL client
 
@@ -50,6 +52,10 @@ You can use the SQL client provided in the Docker environment, or use one on you
 ### curl
 
 `curl` is used to download the Compose file and the script to generate the data. Check to see if you have it installed by running `curl` or `curl.exe` at your OS prompt. If curl is not installed, [get curl here](https://curl.se/).
+
+### MinIO AIStor license
+
+This guide uses MinIO AIStor for object storage, which requires a license. A free tier license is sufficient. The instructions for acquiring a license are provided later in this guide.
 
 ### Python
 
@@ -88,7 +94,7 @@ To run StarRocks with shared-data using Object Storage you need:
 - A compute node (CN)
 - Object Storage
 
-This guide uses MinIO, which is S3 compatible Object Storage provider. MinIO is provided under the GNU Affero General Public License.
+This guide uses MinIO AIStor, which is S3 compatible Object Storage. MinIO AIStor requires a license.
 
 ### Download the lab files
 
@@ -107,6 +113,10 @@ curl -O https://raw.githubusercontent.com/StarRocks/demo/master/documentation-sa
 ```bash
 curl -O https://raw.githubusercontent.com/StarRocks/demo/master/documentation-samples/routine-load-shared-data/gen.py
 ```
+
+### Acquire a MinIO AIStor license
+
+<AIStorLicense />
 
 ## Start StarRocks, MinIO, and Redpanda
 
@@ -143,7 +153,7 @@ In order to use MinIO for Object Storage with StarRocks, StarRocks needs a MinIO
 
 ### Open the MinIO web UI
 
-Browse to http://localhost:9001/access-keys The username and password are specified in the Docker compose file, and are `miniouser` and `miniopassword`. You should see that there is one access key. The Key is `AAAAAAAAAAAAAAAAAAAA`, you cannot see the secret in the MinIO Console, but it is in the Docker compose file and is `BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB`:
+Browse to http://localhost:9001/console/identity The username and password are specified in the Docker compose file, and are `miniouser` and `miniopassword`. You should see that there is one access key. The Key is `AAAAAAAAAAAAAAAAAAAA`, you cannot see the secret in the MinIO Console, but it is in the Docker compose file and is `BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB`:
 
 ![View the MinIO access key](../_assets/quick-start/MinIO-view-key.png)
 
@@ -157,7 +167,7 @@ When you create a storage volume in StarRocks you will specify the `LOCATION` fo
     LOCATIONS = ("s3://my-starrocks-bucket/")
 ```
 
-Open [http://localhost:9001/buckets](http://localhost:9001/buckets) and add a bucket for the storage volume. Name the bucket `my-starrocks-bucket`. Accept the defaults for the three listed options.
+Open [http://localhost:9001/console/buckets](http://localhost:9001/console/buckets) and add a bucket for the storage volume. Name the bucket `my-starrocks-bucket`. Accept the defaults for the three listed options.
 
 ---
 
@@ -491,7 +501,7 @@ LatestSourcePosition: {"0":"5"}
 
 ## Verify that data is stored in MinIO
 
-Open MinIO [http://localhost:9001/browser/](http://localhost:9001/browser/) and verify that there are objects stored under `my-starrocks-bucket`.
+Open MinIO [http://localhost:9001/console/browser/](http://localhost:9001/console/browser/) and verify that there are objects stored under `my-starrocks-bucket`.
 
 ---
 

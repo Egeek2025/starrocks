@@ -14,10 +14,21 @@
 
 #include "exec/hdfs_scanner/jni_scanner.h"
 
+#include <bthread/bthread.h>
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <cstdlib>
+#include <string>
+
 #include "runtime/descriptor_helper.h"
+#include "runtime/exec_env.h"
 #include "runtime/runtime_state.h"
+#include "testutil/assert.h"
+#include "testutil/sync_point.h"
+#include "udf/java/java_udf.h"
+#include "util/bthreads/util.h"
+#include "util/defer_op.h"
 #include "util/thrift_util.h"
 
 namespace starrocks {
@@ -424,6 +435,111 @@ TEST_F(JniScannerTest, test_close_without_jni_init) {
 
     // If we reach here, the test passed (no crash occurred)
     ASSERT_TRUE(true);
+}
+
+// close() of the Java scanner may throw. do_close() must clear that exception so it does not stay
+// pending on the scan thread, and must release the scanner global ref.
+TEST_F(JniScannerTest, test_close_clears_pending_java_exception) {
+    if (std::getenv("JAVA_HOME") == nullptr) {
+        GTEST_SKIP() << "JAVA_HOME is not set";
+    }
+    JNIEnv* env = getJNIEnv();
+    if (env == nullptr) {
+        GTEST_SKIP() << "JVM is unavailable";
+    }
+
+    // The iterator of an empty ArrayList has a `remove()V` that throws IllegalStateException, which
+    // matches the `()V` signature JniScanner uses for the scanner's close() method.
+    jclass list_cls = env->FindClass("java/util/ArrayList");
+    ASSERT_NE(list_cls, nullptr);
+    LOCAL_REF_GUARD_ENV(env, list_cls);
+    jmethodID list_constructor = env->GetMethodID(list_cls, "<init>", "()V");
+    ASSERT_NE(list_constructor, nullptr);
+    jobject list = env->NewObject(list_cls, list_constructor);
+    ASSERT_NE(list, nullptr);
+    LOCAL_REF_GUARD_ENV(env, list);
+    jmethodID iterator_method = env->GetMethodID(list_cls, "iterator", "()Ljava/util/Iterator;");
+    ASSERT_NE(iterator_method, nullptr);
+    jobject iterator = env->CallObjectMethod(list, iterator_method);
+    ASSERT_NE(iterator, nullptr);
+    LOCAL_REF_GUARD_ENV(env, iterator);
+    jclass iterator_cls = env->GetObjectClass(iterator);
+    ASSERT_NE(iterator_cls, nullptr);
+    LOCAL_REF_GUARD_ENV(env, iterator_cls);
+    jmethodID remove_method = env->GetMethodID(iterator_cls, "remove", "()V");
+    ASSERT_NE(remove_method, nullptr);
+    ASSERT_FALSE(env->ExceptionCheck());
+
+    std::map<std::string, std::string> params = {{"test_key", "test_value"}};
+    auto scanner = std::make_unique<JniScanner>("com/test/TestFactory", params);
+    scanner->_jni_scanner_obj = env->NewGlobalRef(iterator);
+    scanner->_jni_scanner_cls = (jclass)env->NewGlobalRef(iterator_cls);
+    scanner->_jni_scanner_close = remove_method;
+
+    scanner->do_close(_runtime_state);
+
+    ASSERT_FALSE(env->ExceptionCheck()) << "do_close() left a pending Java exception";
+    ASSERT_EQ(scanner->_jni_scanner_obj, nullptr);
+    ASSERT_EQ(scanner->_jni_scanner_cls, nullptr);
+}
+
+// The last QueryContext reference can be dropped in a brpc callback, so do_close() may run on a bthread,
+// which cannot attach to the JVM. do_close() must move its JNI calls to a pthread and still release the
+// scanner refs.
+TEST_F(JniScannerTest, test_close_from_bthread_runs_jni_on_pthread) {
+    if (std::getenv("JAVA_HOME") == nullptr) {
+        GTEST_SKIP() << "JAVA_HOME is not set";
+    }
+    JNIEnv* env = getJNIEnv();
+    if (env == nullptr) {
+        GTEST_SKIP() << "JVM is unavailable";
+    }
+
+    ASSERT_NE(ExecEnv::GetInstance()->connector_scan_executor(), nullptr);
+
+    std::atomic<int> jni_close_calls = 0;
+    std::atomic<bool> jni_close_on_bthread = false;
+    SyncPoint::GetInstance()->SetCallBack("JniScanner::_close_jni_scanner", [&](void*) {
+        jni_close_calls.fetch_add(1, std::memory_order_relaxed);
+        if (bthread_self() != 0) {
+            jni_close_on_bthread.store(true, std::memory_order_relaxed);
+        }
+    });
+    SyncPoint::GetInstance()->EnableProcessing();
+    DeferOp cleanup_sync_point([]() {
+        SyncPoint::GetInstance()->DisableProcessing();
+        SyncPoint::GetInstance()->ClearCallBack("JniScanner::_close_jni_scanner");
+    });
+
+    jclass list_cls = env->FindClass("java/util/ArrayList");
+    ASSERT_NE(list_cls, nullptr);
+    LOCAL_REF_GUARD_ENV(env, list_cls);
+    jmethodID list_constructor = env->GetMethodID(list_cls, "<init>", "()V");
+    ASSERT_NE(list_constructor, nullptr);
+    jobject list = env->NewObject(list_cls, list_constructor);
+    ASSERT_NE(list, nullptr);
+    LOCAL_REF_GUARD_ENV(env, list);
+    // ArrayList.clear() matches the `()V` signature JniScanner uses for the scanner's close().
+    jmethodID clear_method = env->GetMethodID(list_cls, "clear", "()V");
+    ASSERT_NE(clear_method, nullptr);
+
+    std::map<std::string, std::string> params = {{"test_key", "test_value"}};
+    auto scanner = std::make_unique<JniScanner>("com/test/TestFactory", params);
+    scanner->_jni_scanner_obj = env->NewGlobalRef(list);
+    scanner->_jni_scanner_cls = (jclass)env->NewGlobalRef(list_cls);
+    scanner->_jni_scanner_close = clear_method;
+
+    std::atomic<bool> closed_on_bthread = false;
+    ASSERT_OK(bthreads::start_bthread_and_join([&]() {
+        closed_on_bthread.store(bthread_self() != 0, std::memory_order_relaxed);
+        scanner->do_close(_runtime_state);
+    }));
+
+    ASSERT_TRUE(closed_on_bthread.load(std::memory_order_relaxed));
+    ASSERT_EQ(jni_close_calls.load(std::memory_order_relaxed), 1);
+    ASSERT_FALSE(jni_close_on_bthread.load(std::memory_order_relaxed)) << "JNI close ran on a bthread";
+    ASSERT_EQ(scanner->_jni_scanner_obj, nullptr);
+    ASSERT_EQ(scanner->_jni_scanner_cls, nullptr);
 }
 
 } // namespace starrocks

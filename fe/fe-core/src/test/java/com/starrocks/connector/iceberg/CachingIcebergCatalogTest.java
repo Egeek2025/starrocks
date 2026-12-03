@@ -34,21 +34,29 @@ import mockit.Delegate;
 import mockit.Expectations;
 import mockit.Mocked;
 import mockit.Verifications;
+import org.apache.iceberg.BaseMetastoreTableOperations;
 import org.apache.iceberg.BaseTable;
 import org.apache.iceberg.DataFile;
 import org.apache.iceberg.DataFiles;
+import org.apache.iceberg.DeleteFile;
+import org.apache.iceberg.HasTableOperations;
 import org.apache.iceberg.ManifestFile;
 import org.apache.iceberg.MetadataTableType;
 import org.apache.iceberg.MetadataTableUtils;
 import org.apache.iceberg.PartitionSpec;
 import org.apache.iceberg.PartitionsTable;
+import org.apache.iceberg.Schema;
 import org.apache.iceberg.Snapshot;
 import org.apache.iceberg.SnapshotSummary;
 import org.apache.iceberg.Table;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.TableOperations;
 import org.apache.iceberg.TableScan;
+import org.apache.iceberg.catalog.Namespace;
+import org.apache.iceberg.catalog.TableIdentifier;
+import org.apache.iceberg.inmemory.InMemoryCatalog;
 import org.apache.iceberg.io.CloseableIterable;
+import org.apache.iceberg.types.Types;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -69,6 +77,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static com.starrocks.connector.iceberg.IcebergCatalogProperties.HIVE_METASTORE_URIS;
 import static com.starrocks.connector.iceberg.IcebergCatalogProperties.ICEBERG_CATALOG_TYPE;
@@ -320,6 +329,86 @@ public class CachingIcebergCatalogTest {
     }
 
     @Test
+    public void testReloadCachedTableThatLostItsMetadata(@Mocked IcebergCatalog icebergCatalog) {
+        AtomicReference<String> location = new AtomicReference<>("hdfs://path/to/table/metadata/v1.metadata.json");
+        BaseMetastoreTableOperations ops = Mockito.mock(BaseMetastoreTableOperations.class);
+        Mockito.when(ops.currentMetadataLocation()).thenAnswer(invocation -> location.get());
+        Table cached = new BaseTable(ops, "test.table");
+        Table reloaded = createBaseTableWithManifests(1, 1);
+        new Expectations() {
+            {
+                icebergCatalog.getTable(connectContext, "test", "table");
+                returns(cached, reloaded);
+                times = 2;
+            }
+        };
+        CachingIcebergCatalog cachingIcebergCatalog = new CachingIcebergCatalog(CATALOG_NAME, icebergCatalog,
+                DEFAULT_CATALOG_PROPERTIES, Executors.newSingleThreadExecutor());
+        Assertions.assertSame(cached, cachingIcebergCatalog.getTable(connectContext, "test", "table"));
+        Assertions.assertSame(cached, cachingIcebergCatalog.getTable(connectContext, "test", "table"));
+
+        // A commit racing an external drop refreshes the shared operations into a table that is not found.
+        location.set(null);
+        Assertions.assertSame(reloaded, cachingIcebergCatalog.getTable(connectContext, "test", "table"));
+        Assertions.assertSame(reloaded, cachingIcebergCatalog.getTable(connectContext, "test", "table"));
+    }
+
+    // A table whose metadata loads its snapshot history lazily, as a REST catalog does in snapshot-loading-mode=refs.
+    // Its history load returns a list without the current snapshot.
+    static Table createTableWithBrokenLazySnapshots() {
+        TableOperations ops = Mockito.mock(TableOperations.class);
+        Mockito.when(ops.current()).thenReturn(createBrokenLazyMetadata());
+        return new BaseTable(ops, "db.t");
+    }
+
+    static TableMetadata createBrokenLazyMetadata() {
+        InMemoryCatalog catalog = new InMemoryCatalog();
+        catalog.initialize("lazy", new HashMap<>());
+        catalog.createNamespace(Namespace.of("db"));
+        Table table = catalog.createTable(TableIdentifier.of("db", "t"),
+                new Schema(Types.NestedField.required(1, "c1", Types.IntegerType.get())), PartitionSpec.unpartitioned());
+        for (String path : List.of("/data/a.parquet", "/data/b.parquet")) {
+            table.newFastAppend().appendFile(DataFiles.builder(PartitionSpec.unpartitioned())
+                    .withPath(path).withFileSizeInBytes(10).withRecordCount(1).build()).commit();
+        }
+        TableMetadata full = ((HasTableOperations) table).operations().current();
+        List<Snapshot> stale = List.of(full.snapshots().get(0));
+        return TableMetadata.buildFrom(full)
+                .setSnapshotsSupplier(() -> stale)
+                .discardChanges()
+                .build();
+    }
+
+    @Test
+    public void testReloadCachedTableThatLostItsCurrentSnapshot(@Mocked IcebergCatalog icebergCatalog) {
+        Table cached = createTableWithBrokenLazySnapshots();
+        Table reloaded = createBaseTableWithManifests(1, 1);
+        new Expectations() {
+            {
+                icebergCatalog.getTable(connectContext, "test", "table");
+                returns(cached, reloaded);
+                times = 2;
+            }
+        };
+        CachingIcebergCatalog cachingIcebergCatalog = new CachingIcebergCatalog(CATALOG_NAME, icebergCatalog,
+                DEFAULT_CATALOG_PROPERTIES, Executors.newSingleThreadExecutor());
+        Assertions.assertSame(cached, cachingIcebergCatalog.getTable(connectContext, "test", "table"));
+        Assertions.assertFalse(CachingIcebergCatalog.hasLostCurrentSnapshot(cached));
+
+        // The memory tracker must not trigger the lazy history load.
+        cachingIcebergCatalog.estimateCount();
+        Assertions.assertNotNull(cached.currentSnapshot());
+
+        // A failed history load replaces the snapshot map before its validation throws.
+        Assertions.assertThrows(IllegalArgumentException.class, cached::snapshots);
+        Assertions.assertNull(cached.currentSnapshot());
+        Assertions.assertTrue(CachingIcebergCatalog.hasLostCurrentSnapshot(cached));
+
+        Assertions.assertSame(reloaded, cachingIcebergCatalog.getTable(connectContext, "test", "table"));
+        Assertions.assertSame(reloaded, cachingIcebergCatalog.getTable(connectContext, "test", "table"));
+    }
+
+    @Test
     public void testGetTableIOError(@Mocked IcebergCatalog icebergCatalog) {
         new Expectations() {
             {
@@ -405,6 +494,60 @@ public class CachingIcebergCatalogTest {
 
         Mockito.when(manifest.existingFilesCount()).thenReturn(null);
         Assertions.assertNull(cachingIcebergCatalog.findCachedDataFiles(manifest, wanted));
+    }
+
+    private static DataFile manifestEntryFile(String path, long pos) {
+        DataFile file = Mockito.mock(DataFile.class);
+        Mockito.when(file.path()).thenReturn(path);
+        Mockito.when(file.pos()).thenReturn(pos);
+        Mockito.when(file.specId()).thenReturn(0);
+        return file;
+    }
+
+    // A manifest can list the same data file twice (a file committed twice, then merged into one manifest):
+    // both live entries must stay in the cached set, or it never matches the manifest's live file count.
+    @Test
+    public void testDuplicateLiveEntriesKeptInCachedDataFiles(@Mocked IcebergCatalog icebergCatalog) {
+        Set<DataFile> cached = Sets.newConcurrentHashSet();
+        cached.add(DataFileWrapper.wrap(manifestEntryFile("/data/a.parquet", 0L)));
+        cached.add(DataFileWrapper.wrap(manifestEntryFile("/data/b.parquet", 1L)));
+        cached.add(DataFileWrapper.wrap(manifestEntryFile("/data/a.parquet", 2L)));
+        // the same entry wrapped again is still one element
+        cached.add(DataFileWrapper.wrap(manifestEntryFile("/data/a.parquet", 0L)));
+        Assertions.assertEquals(3, cached.size());
+
+        CachingIcebergCatalog cachingIcebergCatalog = new CachingIcebergCatalog(CATALOG_NAME, icebergCatalog,
+                DEFAULT_CATALOG_PROPERTIES, Executors.newSingleThreadExecutor());
+        Cache<String, Set<DataFile>> dataFileCache = Deencapsulation.getField(cachingIcebergCatalog, "dataFileCache");
+        ManifestFile manifest = Mockito.mock(ManifestFile.class);
+        Mockito.when(manifest.path()).thenReturn("/metadata/m2.avro");
+        Mockito.when(manifest.partitionSpecId()).thenReturn(0);
+        Mockito.when(manifest.addedFilesCount()).thenReturn(1);
+        Mockito.when(manifest.existingFilesCount()).thenReturn(2);
+        dataFileCache.put("/metadata/m2.avro", cached);
+        Map<String, DataFile> found = cachingIcebergCatalog.findCachedDataFiles(manifest, Set.of("/data/a.parquet"));
+        Assertions.assertNotNull(found);
+        Assertions.assertEquals(Set.of("/data/a.parquet"), found.keySet());
+    }
+
+    private static DeleteFile manifestEntryDeleteFile(String path, long pos) {
+        DeleteFile file = Mockito.mock(DeleteFile.class);
+        Mockito.when(file.path()).thenReturn(path);
+        Mockito.when(file.pos()).thenReturn(pos);
+        return file;
+    }
+
+    // A delete manifest can list the same delete file twice (committed twice, then merged into one manifest):
+    // both live entries must stay in the cached set, or it never matches the manifest's live file count.
+    @Test
+    public void testDuplicateLiveEntriesKeptInCachedDeleteFiles() {
+        Set<DeleteFile> cached = Sets.newConcurrentHashSet();
+        cached.add(DeleteFileWrapper.wrap(manifestEntryDeleteFile("/data/d.parquet", 0L)));
+        cached.add(DeleteFileWrapper.wrap(manifestEntryDeleteFile("/data/e.parquet", 1L)));
+        cached.add(DeleteFileWrapper.wrap(manifestEntryDeleteFile("/data/d.parquet", 2L)));
+        // the same entry wrapped again is still one element
+        cached.add(DeleteFileWrapper.wrap(manifestEntryDeleteFile("/data/d.parquet", 0L)));
+        Assertions.assertEquals(3, cached.size());
     }
 
     @Test
@@ -542,12 +685,15 @@ public class CachingIcebergCatalogTest {
     }
 
     @Test
-    public void testGetTableBypassCacheForRestCatalogWhenAuthToken(@Mocked IcebergRESTCatalog restCatalog) {
+    public void testGetTableBypassCacheForRestCatalogForwardingAuthToken(@Mocked IcebergRESTCatalog restCatalog) {
+        // A JWT-security REST catalog loads the table with the session's token, so it must not be cached.
         ConnectContext ctx = new ConnectContext();
         ctx.setAuthToken("token");
         Table nativeTable = createBaseTableWithManifests(1, 1);
         new Expectations() {
             {
+                restCatalog.forwardsSessionToken(ctx);
+                result = true;
                 restCatalog.getTable(ctx, "db3", "tbl3");
                 result = nativeTable;
                 times = 2;
@@ -558,6 +704,29 @@ public class CachingIcebergCatalogTest {
                 DEFAULT_CATALOG_PROPERTIES, Executors.newSingleThreadExecutor());
         Assertions.assertEquals(nativeTable, cachingIcebergCatalog.getTable(ctx, "db3", "tbl3"));
         Assertions.assertEquals(nativeTable, cachingIcebergCatalog.getTable(ctx, "db3", "tbl3"));
+    }
+
+    @Test
+    public void testRestCatalogNotForwardingAuthTokenUsesCache(@Mocked IcebergRESTCatalog restCatalog) {
+        // A REST catalog that authenticates with its own credential (e.g. oauth2) never forwards the session's
+        // JWT, so the table is the same for every user and a JWT session is served from the cache.
+        ConnectContext ctx = new ConnectContext();
+        ctx.setAuthToken("token");
+        Table nativeTable = createBaseTableWithManifests(1, 1);
+        new Expectations() {
+            {
+                restCatalog.forwardsSessionToken(ctx);
+                result = false;
+                restCatalog.getTable(ctx, "db3", "tbl3");
+                result = nativeTable;
+                times = 1;
+            }
+        };
+
+        CachingIcebergCatalog cachingIcebergCatalog = new CachingIcebergCatalog(CATALOG_NAME, restCatalog,
+                DEFAULT_CATALOG_PROPERTIES, Executors.newSingleThreadExecutor());
+        Assertions.assertSame(nativeTable, cachingIcebergCatalog.getTable(ctx, "db3", "tbl3"));
+        Assertions.assertSame(nativeTable, cachingIcebergCatalog.getTable(ctx, "db3", "tbl3"));
     }
 
     @Test

@@ -2,6 +2,7 @@
 displayed_sidebar: docs
 sidebar_label: "Query and Loading"
 description: "BE configuration parameters for query execution and data loading."
+products: [oss, enterprise, cloud, anywhere]
 ---
 
 import BEConfigMethod from '../../../_assets/commonMarkdown/BE_config_method.mdx'
@@ -107,6 +108,24 @@ This topic introduces the following types of BE configurations:
 - Description: Whether to enable compaction for Flat JSON data.
 - Introduced in: v3.3.3
 
+### enable_compaction_flat_json_mixed_inputs
+
+- Default: True
+- Type: Boolean
+- Unit:
+- Is mutable: Yes
+- Description: Whether a compaction whose input segments store a JSON column partly as Flat JSON and partly as whole JSON reads the whole-JSON segments into the Flat JSON layout of the other segments, with every sub-column typed JSON. The output is then written while it is read instead of being held in memory as a whole segment. The JSON-typed sub-columns record the types and ranges of their values, so a later compaction can store them with the type that holds every value exactly. It takes effect only when `enable_compaction_flat_json` is `true` and the table flattens JSON.
+- Introduced in: -
+
+### enable_compaction_flat_json_partial_paths
+
+- Default: True
+- Type: Boolean
+- Unit:
+- Is mutable: Yes
+- Description: Whether a compaction of Flat JSON segments keeps a sub-column that only some input segments have, when enough rows hold it (`json_flat_sparsity_factor`). Segments without the sub-column contribute the values in their remaining JSON, and the sub-column is typed JSON when such a segment may hold values there. When disabled, a compaction keeps only the sub-columns that every input segment has, and a key that any input segment does not flatten is stored in the remaining JSON. It takes effect only when `enable_compaction_flat_json` is `true`.
+- Introduced in: -
+
 ### enable_json_flat
 
 - Default: false
@@ -150,6 +169,15 @@ This topic introduces the following types of BE configurations:
 - Unit: -
 - Is mutable: Yes
 - Description: Whether to enable memory cache for zonemap index. Memory cache is recommended if you want to use zonemap indexes to accelerate scan.
+- Introduced in: -
+
+### exchange_sink_buffer_flush_threshold_bytes
+
+- Default: 67108864
+- Type: Int
+- Unit: Bytes
+- Is mutable: Yes
+- Description: The maximum memory that each exchange sink driver can use to buffer rows for a shuffle before they are sent. During a shuffle, the exchange sink keeps one partial chunk for each destination pipeline driver and sends it only when the chunk is full. When the total size of these partial chunks exceeds this limit, all of them are sent immediately and cleared; if the memory they still hold exceeds half of the limit, partial chunks are released until it no longer does. A value of `0` or less disables the limit.
 - Introduced in: -
 
 ### exchg_node_buffer_size_bytes

@@ -172,7 +172,7 @@ void RssidFileInfoContainer::add_pending_rowset(const MetaFileBuilder& builder, 
 
 StatusOr<IndexEntry*> UpdateManager::prepare_primary_index(
         const TabletMetadataPtr& metadata, MetaFileBuilder* builder, int64_t base_version, int64_t new_version,
-        std::unique_ptr<std::lock_guard<std::shared_timed_mutex>>& guard) {
+        std::unique_ptr<std::lock_guard<std::shared_timed_mutex>>& guard, bool* index_rebuilt) {
     auto index_entry = _index_cache.get_or_create(metadata->id());
     index_entry->update_expire_time(MonotonicMillis() + get_cache_expire_ms());
     auto& index = index_entry->value();
@@ -184,7 +184,7 @@ StatusOr<IndexEntry*> UpdateManager::prepare_primary_index(
         TRACE_COUNTER_SCOPE_LATENCY_US("primary_index_lock_wait_us");
         guard = index.fetch_guard();
     }
-    Status st = index.lake_load(_tablet_mgr, metadata, base_version, builder);
+    Status st = index.lake_load(_tablet_mgr, metadata, base_version, builder, index_rebuilt);
     _index_cache.update_object_size(index_entry, index.memory_usage());
     if (!st.ok()) {
         if (st.is_already_exist()) {
@@ -260,6 +260,12 @@ StatusOr<TabletMetadataPtr> UpdateManager::flush_pk_memtable(const TabletMetadat
     Tablet tablet(_tablet_mgr, tablet_id);
     MetaFileBuilder builder(tablet, mutable_metadata);
 
+    // The flush needs the index of exactly |metadata|, but prepare_primary_index uses a loaded index whatever version
+    // it holds. This node can cache the index at an older version: the tablet was published on another node since
+    // this one loaded it, or a publish that wrote no data moved the version on. Run the check a publish runs first:
+    // an older index is dropped so that it is rebuilt from |metadata|, and a newer one fails the flush.
+    RETURN_IF_ERROR(check_meta_version(tablet, base_version));
+
     std::unique_ptr<std::lock_guard<std::shared_timed_mutex>> write_guard;
     ASSIGN_OR_RETURN(auto* index_entry, prepare_primary_index(metadata, &builder, base_version,
                                                               /*new_version=*/base_version, write_guard));
@@ -298,10 +304,10 @@ StatusOr<TabletMetadataPtr> UpdateManager::flush_pk_memtable(const TabletMetadat
 
 StatusOr<IndexEntry*> UpdateManager::rebuild_primary_index(
         const TabletMetadataPtr& metadata, MetaFileBuilder* builder, int64_t base_version, int64_t new_version,
-        std::unique_ptr<std::lock_guard<std::shared_timed_mutex>>& guard) {
+        std::unique_ptr<std::lock_guard<std::shared_timed_mutex>>& guard, bool* index_rebuilt) {
     LOG(INFO) << "rebuild tablet: " << metadata->id() << " primary index, version: " << base_version;
     unload_and_remove_primary_index(metadata->id());
-    return prepare_primary_index(metadata, builder, base_version, new_version, guard);
+    return prepare_primary_index(metadata, builder, base_version, new_version, guard, index_rebuilt);
 }
 
 // Plan for interleaving del files with segments during a primary-key publish. Per del file:
@@ -1759,7 +1765,10 @@ static StatusOr<std::shared_ptr<Segment>> get_lake_dcg_segment(GetDeltaColumnCon
         std::string column_file = column_file_result.value();
 
         if (ctx.dcg_segments.count(column_file) == 0) {
-            auto dcg_segment_result = ctx.segment->new_dcg_segment(*dcg, idx.first, read_tablet_schema);
+            // A `.cols` segment is opened again by every publish that reads it, so its footer read has to
+            // fill the local data cache, as the column reads that follow do.
+            auto dcg_segment_result = ctx.segment->new_dcg_segment(*dcg, idx.first, read_tablet_schema,
+                                                                   LakeIOOptions{.fill_data_cache = true});
             if (!dcg_segment_result.ok()) {
                 return Status::InternalError(fmt::format("Failed to create DCG segment for column {}: {}", ucid,
                                                          dcg_segment_result.status().to_string()));
@@ -1875,7 +1884,9 @@ Status UpdateManager::get_column_values(const RowsetUpdateStateParams& params, c
         if (segment_info.bundle_file_offset.has_value()) {
             file_info.bundle_file_offset = segment_info.bundle_file_offset;
         }
-        auto segment = Segment::open(fs, file_info, segment_id, tablet_schema);
+        // Column reads may be served from the page cache, so the footer must fill the data cache itself.
+        const LakeIOOptions segment_io_opts{.fill_data_cache = true};
+        auto segment = Segment::open(fs, file_info, segment_id, tablet_schema, nullptr, nullptr, segment_io_opts);
         if (!segment.ok()) {
             LOG(WARNING) << "Fail to open rssid: " << segment_id << " path: " << file_info.path << " : "
                          << segment.status();
@@ -1893,8 +1904,12 @@ Status UpdateManager::get_column_values(const RowsetUpdateStateParams& params, c
         ColumnIteratorOptions iter_opts;
         OlapReaderStatistics stats;
         iter_opts.stats = &stats;
+        // Publishes of a tablet keep reading the same base rows, from the base segment and from its `.cols`
+        // files alike, so keep their pages in the page cache as a scan does.
+        iter_opts.use_page_cache = !config::disable_storage_page_cache;
         ASSIGN_OR_RETURN(auto read_file, fs->new_random_access_file_with_bundling(opts, file_info));
         iter_opts.read_file = read_file.get();
+        TEST_SYNC_POINT_CALLBACK("UpdateManager::get_column_values:iter_opts", &iter_opts);
 
         GetDeltaColumnContext* dcg_ctx = nullptr;
         if (has_any_dcg && dcg_contexts.count(segment_id) > 0 && !dcg_contexts[segment_id].dcgs.empty()) {

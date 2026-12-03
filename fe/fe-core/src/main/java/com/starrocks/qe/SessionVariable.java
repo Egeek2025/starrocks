@@ -527,6 +527,7 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
     public static final String CBO_PUSH_DOWN_GROUPINGSET = "cbo_push_down_groupingset";
     public static final String CBO_PUSH_DOWN_GROUPINGSET_RESHUFFLE = "cbo_push_down_groupingset_reshuffle";
     public static final String CBO_DEBUG_ALIVE_BACKEND_NUMBER = "cbo_debug_alive_backend_number";
+    public static final String ENABLE_CBO_WAREHOUSE_EXEC_NODES = "enable_cbo_warehouse_exec_nodes";
     public static final String CBO_PRUNE_SUBFIELD = "cbo_prune_subfield";
     public static final String CBO_PRUNE_JSON_SUBFIELD = "cbo_prune_json_subfield";
     public static final String CBO_PRUNE_JSON_SUBFIELD_DEPTH = "cbo_prune_json_subfield_depth";
@@ -598,6 +599,8 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
     public static final String ENABLE_COLUMN_EXPR_PREDICATE = "enable_column_expr_predicate";
     public static final String ENABLE_EXCHANGE_PASS_THROUGH = "enable_exchange_pass_through";
     public static final String ENABLE_EXCHANGE_PERF = "enable_exchange_perf";
+    public static final String ENABLE_EXCHANGE_SINK_BUFFER_FLUSH =
+            "enable_exchange_sink_buffer_flush";
 
     public static final String SINGLE_NODE_EXEC_PLAN = "single_node_exec_plan";
 
@@ -1865,6 +1868,13 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
     @VariableMgr.VarAttr(name = CBO_DEBUG_ALIVE_BACKEND_NUMBER, flag = VariableMgr.INVISIBLE)
     private int cboDebugAliveBackendNumber = 0;
 
+    // In shared-data mode, the planner counts the alive execution nodes of the query's warehouse when it costs
+    // broadcast and hash joins and decides runtime filters. Turn it off to go back to the previous counts: the alive
+    // backends for the broadcast cost, the broadcast_row_limit check and runtime filters, and the alive backends plus
+    // every alive compute node of the cluster for the hash join cost. Shared-nothing mode is not affected either way.
+    @VariableMgr.VarAttr(name = ENABLE_CBO_WAREHOUSE_EXEC_NODES, flag = VariableMgr.INVISIBLE)
+    private boolean enableCboWarehouseExecNodes = true;
+
     @VariableMgr.VarAttr(name = TRANSACTION_VISIBLE_WAIT_TIMEOUT)
     private long transactionVisibleWaitTimeout = 10;
 
@@ -2021,6 +2031,11 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
 
     @VariableMgr.VarAttr(name = ENABLE_EXCHANGE_PASS_THROUGH, flag = VariableMgr.INVISIBLE)
     private boolean enableExchangePassThrough = true;
+
+    // Whether an exchange sink bounds the memory of the partial chunks it buffers while shuffling; the
+    // threshold is the BE config exchange_sink_buffer_flush_threshold_bytes.
+    @VariableMgr.VarAttr(name = ENABLE_EXCHANGE_SINK_BUFFER_FLUSH)
+    private boolean enableExchangeSinkBufferFlush = false;
 
     @VariableMgr.VarAttr(name = ENABLE_EXCHANGE_PERF, flag = VariableMgr.INVISIBLE)
     private boolean enableExchangePerf = false;
@@ -4457,6 +4472,18 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
         return cboDebugAliveBackendNumber;
     }
 
+    public void setCboDebugAliveBackendNumber(int cboDebugAliveBackendNumber) {
+        this.cboDebugAliveBackendNumber = cboDebugAliveBackendNumber;
+    }
+
+    public boolean isEnableCboWarehouseExecNodes() {
+        return enableCboWarehouseExecNodes;
+    }
+
+    public void setEnableCboWarehouseExecNodes(boolean enableCboWarehouseExecNodes) {
+        this.enableCboWarehouseExecNodes = enableCboWarehouseExecNodes;
+    }
+
     public long getTransactionVisibleWaitTimeout() {
         return transactionVisibleWaitTimeout;
     }
@@ -4654,7 +4681,10 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
     }
 
     public boolean isEnableRuntimeAdaptiveDop() {
-        return enablePipelineEngine && enableRuntimeAdaptiveDop;
+        // Runtime adaptive DOP is not used together with spill: a spill-process pipeline is its own adaptive
+        // group, instantiated and prepared before the spilling operators it serves, and the BE crashes when the
+        // two disagree on the lifetime of the shared aggregator (#84323).
+        return enablePipelineEngine && enableRuntimeAdaptiveDop && !enableSpill;
     }
 
     public long getAdaptiveDopMaxBlockRowsPerDriverSeq() {
@@ -4937,6 +4967,14 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
 
     public boolean isEnableExchangePassThrough() {
         return enableExchangePassThrough;
+    }
+
+    public boolean isEnableExchangeSinkBufferFlush() {
+        return enableExchangeSinkBufferFlush;
+    }
+
+    public void setEnableExchangeSinkBufferFlush(boolean enable) {
+        this.enableExchangeSinkBufferFlush = enable;
     }
 
     public boolean isEnableExchangePerf() {
@@ -6527,6 +6565,7 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
         tResult.setK_factor(kFactor);
         tResult.setEnable_collect_table_level_scan_stats(enableCollectTableLevelScanStats);
         tResult.setEnable_pipeline_level_shuffle(enablePipelineLevelShuffle);
+        tResult.setEnable_exchange_sink_buffer_flush(enableExchangeSinkBufferFlush);
         tResult.setExchange_hash_function_version(exchangeHashFunctionVersion);
         tResult.setEnable_hyperscan_vec(enableHyperscanVec);
         tResult.setJit_level(jitLevel);

@@ -169,7 +169,14 @@ Status PipelineDriver::prepare(RuntimeState* runtime_state) {
                 if (!desc->skip_wait()) {
                     _global_rf_descriptors.emplace_back(desc);
 #ifdef FIU_ENABLE
-                    FAIL_POINT_TRIGGER_EXECUTE(global_runtime_filter_sync_A, { desc->barrier.arrive_A(); });
+                    // Bounded, so that a filter that never reaches this descriptor cannot hang the fragment prepare.
+                    FAIL_POINT_TRIGGER_EXECUTE(global_runtime_filter_sync_A, {
+                        if (!desc->barrier.arrive_A(std::chrono::seconds(10))) {
+                            LOG(WARNING) << "global_runtime_filter_sync_A: the runtime filter did not arrive in 10s, "
+                                            "filter_id="
+                                         << desc->filter_id();
+                        }
+                    });
 #endif
                     desc->add_observer(_runtime_state, &_observer);
                 }
@@ -260,7 +267,7 @@ Status PipelineDriver::prepare_local_state(RuntimeState* runtime_state) {
         op->set_local_prepare_time(time_spent);
     }
 
-    _local_prepare_is_done = true;
+    _local_prepare_is_done.store(true, std::memory_order_release);
 
     return Status::OK();
 }
@@ -558,7 +565,7 @@ void PipelineDriver::report_exec_state_if_necessary() {
 }
 
 void PipelineDriver::runtime_report_action() {
-    if (is_finished()) {
+    if (is_finished() || !local_prepare_is_done()) {
         return;
     }
 

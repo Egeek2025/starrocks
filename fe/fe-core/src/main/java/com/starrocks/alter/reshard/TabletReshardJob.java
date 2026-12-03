@@ -14,13 +14,17 @@
 
 package com.starrocks.alter.reshard;
 
+import com.google.common.base.Preconditions;
 import com.google.gson.annotations.SerializedName;
 import com.starrocks.catalog.Database;
+import com.starrocks.catalog.MaterializedIndex;
 import com.starrocks.catalog.OlapTable;
 import com.starrocks.catalog.PhysicalPartition;
+import com.starrocks.catalog.Table;
 import com.starrocks.common.Config;
 import com.starrocks.common.StarRocksException;
 import com.starrocks.common.io.Writable;
+import com.starrocks.persist.gson.GsonUtils;
 import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.server.WarehouseManager;
 import com.starrocks.thrift.TTabletReshardJobsItem;
@@ -33,6 +37,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.IntSupplier;
 
 /*
  * TabletReshardJob is for tablet splitting and merging.
@@ -147,6 +157,19 @@ public abstract class TabletReshardJob implements Writable {
     // volatile + concurrent set: written by the submitting session thread, read by the reshard daemon.
     protected volatile Set<Long> cleanupExcludedTransactionIds;
 
+    // The PENDING step's StarOS shard creation, never journaled. StarMgr can take its whole scheduling budget (30 s)
+    // to answer, while one thread runs every reshard job in the cluster, so the request runs on the lake alter
+    // publish pool and later rounds poll it, as AlterJobV2#publishVersion does. createShardsFuture is the request in
+    // flight, createShardsSubmittedMs the time it was submitted, and createShardsRejectedNanos the System.nanoTime()
+    // at which the pool rejected the last submission, or null when it was not rejected. A rejected submission is
+    // retried once SHARD_CREATION_RESUBMIT_DELAY_MS has passed on that monotonic clock, so a wall-clock jump neither
+    // stalls nor hastens the retry.
+    private transient Future<Integer> createShardsFuture;
+    private transient long createShardsSubmittedMs;
+    transient Long createShardsRejectedNanos;
+
+    static final long SHARD_CREATION_RESUBMIT_DELAY_MS = 1000L;
+
     public TabletReshardJob(long jobId, JobType jobType) {
         this.jobId = jobId;
         this.jobType = jobType;
@@ -218,6 +241,12 @@ public abstract class TabletReshardJob implements Writable {
     }
 
     protected void setJobState(JobState jobState) {
+        if (jobState == JobState.CLEANING) {
+            // A job with no layout to install; split and merge install theirs through journalCleaningThenInstall.
+            journalCleaningThenInstall(newCleaningRecord(), () -> {
+            });
+            return;
+        }
         long currentTimeMs = System.currentTimeMillis();
 
         if (jobState.isFinalState()) {
@@ -231,6 +260,73 @@ public abstract class TabletReshardJob implements Writable {
         GlobalStateMgr.getCurrentState().getEditLog().logUpdateTabletReshardJob(this);
 
         LOG.info("Tablet reshard job set job state. {}", this);
+    }
+
+    /**
+     * Moves the job to CLEANING, the state in which its new layout -- the replacement indexes, and the commit version
+     * they make visible -- is in place. The CLEANING record is journaled first; only once it is durable does the
+     * record's applier install the layout and change the state. The caller holds the table WRITE lock across the call
+     * and has checked that the layout can be installed.
+     *
+     * <p>The order matters because a load committed at the version right above the job's finishes, and journals its
+     * VISIBLE record, as soon as it sees the job's version visible, and replaying that record needs the job's version
+     * to be visible already. A load checks the version under the table READ lock and journals VISIBLE under the WRITE
+     * lock, so with the caller holding the WRITE lock, no load can do either before the CLEANING record is in the
+     * journal and the layout is installed.
+     *
+     * <p>If the record cannot be journaled, nothing has changed: the caller changes the job only from
+     * installNewLayout, which runs once the record is durable. The install cannot fail then, because the caller
+     * checked it under the same lock: an install stopping halfway would leave this FE's catalog different from the
+     * one every replay of the record builds.
+     *
+     * @param record the job's CLEANING record, from {@link #newCleaningRecord}
+     */
+    protected void journalCleaningThenInstall(TabletReshardJob record, Runnable installNewLayout) {
+        record.stateStartedTimeMs = System.currentTimeMillis();
+        GlobalStateMgr.getCurrentState().getEditLog().logUpdateTabletReshardJob(record, wal -> {
+            // Set before the install, which stamps the visible version with it, as the replay of the record does.
+            stateStartedTimeMs = record.stateStartedTimeMs;
+            installNewLayout.run();
+            jobState = JobState.CLEANING;
+        });
+        LOG.info("Tablet reshard job set job state. {}", this);
+    }
+
+    /**
+     * A copy of the job as its CLEANING record, for {@link #journalCleaningThenInstall}. The copy carries every new
+     * tablet, so the caller takes it before the table lock it journals under, and adds under that lock only what is
+     * decided there.
+     */
+    protected TabletReshardJob newCleaningRecord() {
+        TabletReshardJob record = GsonUtils.GSON.fromJson(GsonUtils.GSON.toJson(this), getClass());
+        record.jobState = JobState.CLEANING;
+        return record;
+    }
+
+    /**
+     * Checks, under the caller's table WRITE lock, what installing the replacement indexes requires, so that a layout
+     * that cannot be installed is found before anything of it is journaled or changed: every partition still there is
+     * at the version right below the job's, and every replacement index can be added to its partition.
+     */
+    protected static void checkNewIndexesInstallable(OlapTable olapTable,
+            Map<Long, ReshardingPhysicalPartition> reshardingPhysicalPartitions) {
+        for (ReshardingPhysicalPartition reshardingPhysicalPartition : reshardingPhysicalPartitions.values()) {
+            PhysicalPartition physicalPartition = olapTable
+                    .getPhysicalPartition(reshardingPhysicalPartition.getPhysicalPartitionId());
+            if (physicalPartition == null) {
+                continue;
+            }
+            long commitVersion = reshardingPhysicalPartition.getCommitVersion();
+            Preconditions.checkState(commitVersion == physicalPartition.getVisibleVersion() + 1,
+                    "partition: " + physicalPartition.getId() + ", commit version: " + commitVersion
+                            + ", visible version: " + physicalPartition.getVisibleVersion());
+            for (ReshardingMaterializedIndex reshardingIndex : reshardingPhysicalPartition
+                    .getReshardingIndexes().values()) {
+                MaterializedIndex newIndex = reshardingIndex.getMaterializedIndex();
+                physicalPartition.checkMaterializedIndexAddable(newIndex,
+                        newIndex.getMetaId() == olapTable.getBaseIndexMetaId());
+            }
+        }
     }
 
     public long getCreatedTimeMs() {
@@ -267,6 +363,80 @@ public abstract class TabletReshardJob implements Writable {
 
     public String getErrorMessage() {
         return errorMessage;
+    }
+
+    /**
+     * Polls the PENDING step's StarOS shard creation, submitting it to the lake alter publish pool when none is in
+     * flight. Returns true once the shards exist; until then the job stays PENDING and the next round polls again.
+     *
+     * <p>A submission the pool rejects is retried no sooner than {@link #SHARD_CREATION_RESUBMIT_DELAY_MS} later,
+     * and the job is not aborted. A failed creation is rethrown here, on the scheduler thread, so {@code run()}
+     * aborts the still-PENDING job exactly as it did when the scheduler thread made the call itself.
+     *
+     * @param createShards creates the new shards on StarOS and returns how many it sent; runs on a pool thread
+     */
+    protected boolean pollShardCreation(IntSupplier createShards) {
+        if (createShardsFuture == null) {
+            if (createShardsRejectedNanos != null && nowNanos() - createShardsRejectedNanos
+                    < TimeUnit.MILLISECONDS.toNanos(SHARD_CREATION_RESUBMIT_DELAY_MS)) {
+                return false;
+            }
+            ThreadPoolExecutor executor = GlobalStateMgr.getCurrentState().getLakeAlterPublishExecutor();
+            long submittedMs = System.currentTimeMillis();
+            try {
+                createShardsFuture = executor.submit(() -> createShards.getAsInt());
+            } catch (RejectedExecutionException e) {
+                createShardsRejectedNanos = nowNanos();
+                LOG.warn("Failed to submit the shard creation of tablet reshard job {}, retrying in {} ms: "
+                                + "activeCount={}, poolSize={}, maximumPoolSize={}",
+                        jobId, SHARD_CREATION_RESUBMIT_DELAY_MS, executor.getActiveCount(), executor.getPoolSize(),
+                        executor.getMaximumPoolSize());
+                return false;
+            }
+            createShardsRejectedNanos = null;
+            createShardsSubmittedMs = submittedMs;
+        }
+        // Also reached right after submitting, so a request that has already finished is consumed in this round.
+        if (!createShardsFuture.isDone()) {
+            return false;
+        }
+        int shardCount;
+        try {
+            shardCount = createShardsFuture.get();
+        } catch (InterruptedException e) {
+            // Not reachable once isDone() holds; keep the future for the next round.
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (ExecutionException e) {
+            createShardsFuture = null;
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            throw new TabletReshardException("Failed to create new shards on StarOS: " + cause.getMessage(), cause);
+        }
+        createShardsFuture = null;
+        LOG.info("Created {} new shards on StarOS for tablet reshard job in {} ms. {}",
+                shardCount, System.currentTimeMillis() - createShardsSubmittedMs, this);
+        return true;
+    }
+
+    // The monotonic clock the resubmit delay is measured on; a method so tests can drive it.
+    long nowNanos() {
+        return System.nanoTime();
+    }
+
+    // Resolves the job's table for shard creation. Unlike the jobs' getOlapTable(), never changes the job when the
+    // table is gone: shard creation runs on a pool thread and may still be running after the job left PENDING.
+    protected OlapTable findOlapTable(long dbId) {
+        Table table = GlobalStateMgr.getCurrentState().getLocalMetastore().getTable(dbId, getTableId());
+        if (table == null) {
+            throw new TabletReshardException("Table not found. " + this);
+        }
+        return (OlapTable) table;
     }
 
     public void run() {
@@ -385,6 +555,18 @@ public abstract class TabletReshardJob implements Writable {
     protected abstract void replayAbortedJob();
 
     protected abstract void registerReshardingTabletsOnRestart();
+
+    // Puts the job's new tablets into the tablet inverted index when the job reserves its version, or replays that record.
+    protected abstract void addTabletsToInvertedIndex();
+
+    // On image load only. Image load rebuilds the inverted index from the indexes installed on partitions, and the new index is
+    // installed only at CLEANING. Without this, an FE started from an image of a PREPARING or RUNNING job installs it at CLEANING
+    // with tablets that loads write into but commits cannot resolve. From CLEANING on, the rebuild covers the installed index.
+    void addTabletsToInvertedIndexOnRestart() {
+        if (jobState == JobState.PREPARING || jobState == JobState.RUNNING) {
+            addTabletsToInvertedIndex();
+        }
+    }
 
     public abstract TTabletReshardJobsItem getInfo();
 

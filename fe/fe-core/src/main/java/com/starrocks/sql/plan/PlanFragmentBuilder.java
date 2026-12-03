@@ -263,6 +263,7 @@ import java.util.stream.Stream;
 
 import static com.starrocks.catalog.Function.CompareMode.IS_NONSTRICT_SUPERTYPE_OF;
 import static com.starrocks.sql.common.ErrorType.INTERNAL_ERROR;
+import static com.starrocks.sql.common.ErrorType.UNSUPPORTED;
 import static com.starrocks.sql.common.UnsupportedException.unsupportedException;
 import static com.starrocks.sql.optimizer.operator.scalar.ScalarOperator.isColumnEqualConstant;
 
@@ -2664,10 +2665,12 @@ public class PlanFragmentBuilder {
                     replaceExpr.setType(functionCallExpr.getType());
                 } else if (functionName.equals(FunctionSet.ARRAY_AGG)) {
                     replaceExpr = new FunctionCallExpr(FunctionSet.ARRAY_AGG_DISTINCT, functionCallExpr.getParams());
-                    AggregateFunction fn =
-                            (AggregateFunction) ExprUtils.getBuiltinFunction(FunctionSet.ARRAY_AGG_DISTINCT,
-                                    functionCallExpr.getFn().getArgs(),
-                                    IS_NONSTRICT_SUPERTYPE_OF);
+                    AggregateFunction fn = (AggregateFunction) ExprUtils.getArrayAggDistinctFunction(
+                            functionCallExpr.getFn().getArgs());
+                    if (fn == null) {
+                        throw new StarRocksPlannerException(UNSUPPORTED,
+                                "array_agg(distinct) does not support type %s", functionCallExpr.getChild(0).getType());
+                    }
                     fn = DecimalV3FunctionAnalyzer.rectifyAggregationFunction(
                             fn, functionCallExpr.getFn().getArgs()[0], functionCallExpr.getFn().getReturnType());
 
@@ -3312,6 +3315,16 @@ public class PlanFragmentBuilder {
             for (TupleId id : inputFragment.getPlanRoot().getTupleIds()) {
                 context.getDescTbl().getTupleDesc(id).getSlots().forEach(s -> s.setIsNullable(true));
             }
+            // The tuples of the plan root do not always hold the slots the assert passes through (e.g. an exchange
+            // over an aggregation), so also mark the slot behind every input column. Otherwise an operator above is
+            // planned for a non-nullable input and reads the filled NULL row as a value. Use the input columns: the
+            // output columns of the assert may already be those of a projection merged into it.
+            ColumnRefSet inputColumns = optExpression.inputAt(0).getOutputColumns();
+            context.getColRefToExpr().forEach((column, expr) -> {
+                if (inputColumns.contains(column) && expr instanceof SlotRef slotRef && slotRef.getDesc() != null) {
+                    slotRef.getDesc().setIsNullable(true);
+                }
+            });
 
             PhysicalAssertOneRowOperator assertOneRow = (PhysicalAssertOneRowOperator) optExpression.getOp();
             AssertNumRowsNode node =

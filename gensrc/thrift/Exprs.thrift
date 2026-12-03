@@ -262,8 +262,12 @@ struct TExprNode {
   59: optional bool cast_struct_by_name
 
   // Only explicit CAST(x AS CHAR(N)) truncates. Absent/false preserves assignment cast semantics.
-  60: optional bool cast_char_truncate
+  // 60 is reserved: it is ai_provider_id on main / branch-4.2. Do not use it on this branch.
+  // Must keep the same field id as main (61), otherwise mixed-version FE/BE (e.g. during upgrade
+  // to 4.2) decode it as ai_provider_id.
+  61: optional bool cast_char_truncate
 
+  // Fields of this fork start at 1000, away from the ids upstream hands out.
   // Spark dialect array access semantics, set by the FE for the Spark dialect only. Absent/0 keeps the
   // StarRocks behavior (1-based, NULL out of bounds).
   //   1 = arr[i] in ANSI mode: 0-based, out of bounds raises INVALID_ARRAY_INDEX
@@ -272,7 +276,7 @@ struct TExprNode {
   //   4 = element_at in LEGACY mode (also try_element_at): out of bounds returns NULL
   //   5 = elt in ANSI mode: 1-based, out of bounds raises INVALID_ARRAY_INDEX
   //   6 = elt in LEGACY mode: out of bounds returns NULL
-  61: optional i8 spark_array_access
+  1000: optional i8 spark_array_access
 }
 
 struct TPartitionLiteral {

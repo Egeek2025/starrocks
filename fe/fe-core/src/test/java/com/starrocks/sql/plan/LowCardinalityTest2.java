@@ -1031,9 +1031,14 @@ public class LowCardinalityTest2 extends PlanTestBase {
         sql = "select count(*) from supplier where if(S_ADDRESS = 'kks',cast(S_COMMENT as boolean), false) " +
                 "and S_COMMENT not like '%kks%'";
         plan = getFragmentPlan(sql);
-        assertContains(plan, "  1:SELECT\n" +
+        assertContains(plan, "  2:SELECT\n" +
                 "  |  predicates: if(DictDecode(12: S_ADDRESS, [<place-holder> = 'kks']), " +
                 "DictDecode(13: S_COMMENT, [CAST(<place-holder> AS BOOLEAN)]), FALSE)\n" +
+                "  |  \n" +
+                "  1:Project\n" +
+                "  |  <slot 11> : 1\n" +
+                "  |  <slot 12> : 12: S_ADDRESS\n" +
+                "  |  <slot 13> : 13: S_COMMENT\n" +
                 "  |  \n" +
                 "  0:OlapScanNode\n" +
                 "     TABLE: supplier\n" +
@@ -2779,5 +2784,30 @@ public class LowCardinalityTest2 extends PlanTestBase {
         Assertions.assertTrue(d2.getOutputStringColumns().isEmpty());
         Assertions.assertTrue(d2.getInputStringColumns().isEmpty());
         Assertions.assertTrue(d2.getDecodeStringColumns().isEmpty());
+    }
+
+    @Test
+    void testPredicateOnlyDictDecodeWithProjection() throws Exception {
+        // max(c_user) is only used in the HAVING predicate and the aggregate's projection drops it;
+        // its DictDefine must still be propagated to the fragment's global dict exprs.
+        String sql = """
+              SELECT c_dept FROM (SELECT c_dept, max(c_user) m FROM low_card_t1 GROUP BY c_dept) t
+              WHERE m != 'abc'
+                """;
+        String plan = getVerboseExplain(sql);
+        assertContains(plan, "Global Dict Exprs:\n" +
+                "    15: DictDefine(13: c_user, [<place-holder>])\n" +
+                "\n" +
+                "  3:Decode\n" +
+                "  |  <dict id 14> : <string id 3>\n" +
+                "  |  cardinality: 1\n" +
+                "  |  \n" +
+                "  2:Project\n" +
+                "  |  output columns:\n" +
+                "  |  14 <-> [14: c_dept, INT, true]\n" +
+                "  |  cardinality: 1\n" +
+                "  |  \n" +
+                "  1:AGGREGATE (update finalize)", plan);
+        assertContains(plan, "  |  having: DictDecode([15: max, INT, true], [<place-holder> != 'abc'])", plan);
     }
 }

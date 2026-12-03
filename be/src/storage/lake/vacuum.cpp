@@ -581,8 +581,15 @@ static Status collect_files_to_vacuum(TabletManager* tablet_mgr, std::string_vie
     }
     *vacuumed_version = final_retain_version;
     DCHECK_LE(version, final_retain_version);
+    // No tablet metadata exists below |min_version|: the round that reported it as the floor deleted
+    // everything below it. The walk already relies on that and stops reading there, but |version| is
+    // then the floor's prev_garbage_version, somewhere below the floor, and starting the delete range at
+    // |version + 1| deleted the metadata between the two again, every round, for as long as the same
+    // version stayed retained. On a versioned object store bucket each of those deletes of an already
+    // deleted key leaves one more delete marker.
+    const int64_t first_metadata_version = std::max<int64_t>(version + 1, min_version);
     if (vacuum_version_range == nullptr) {
-        for (auto v = version + 1; v < final_retain_version; v++) {
+        for (auto v = first_metadata_version; v < final_retain_version; v++) {
             if (retain_info.contains_version(v)) {
                 continue;
             }
@@ -591,7 +598,7 @@ static Status collect_files_to_vacuum(TabletManager* tablet_mgr, std::string_vie
     } else {
         // The vacuum_version_range is used to collect the version range of the tablet metadata files to be deleted.
         // So we can decide the final version range to be deleted when aggregate partition is enabled.
-        vacuum_version_range->merge(version + 1, final_retain_version);
+        vacuum_version_range->merge(first_metadata_version, final_retain_version);
     }
     tablet_info.set_min_version(final_retain_version);
     *total_datafile_size += prepare_vacuum_file_size;
@@ -1327,7 +1334,59 @@ Status delete_tablets_impl(TabletManager* tablet_mgr, const std::string& root_di
         }
     }
 
+    // A retry that straddled a writer-flag change can leave a damaged version log next to a valid one in the other
+    // format for the same version. Publish reads the valid one and never deletes the other format's file, so the
+    // damaged one stays until the tablet is dropped. Both hold the same statements of one transaction and name the
+    // same data files, so the walk below needs only the valid one. Delete the damaged one first and synchronously:
+    // should this drop fail later, its retry then finds the valid one alone instead of a damaged file it cannot walk.
+    std::vector<std::string> damaged_vlogs;
     for (const auto& log_name : txn_logs) {
+        if (!is_txn_vlog_group_file(log_name)) {
+            continue;
+        }
+        const auto [tablet_id, version] = parse_txn_vlog_filename(log_name);
+        auto legacy_name = txn_vlog_filename(tablet_id, version);
+        if (txn_logs.count(legacy_name) == 0) {
+            continue;
+        }
+        auto group = tablet_mgr->get_txn_vlog_group(join_path(log_dir, log_name), false);
+        auto legacy = tablet_mgr->get_txn_vlog_group(join_path(log_dir, legacy_name), false);
+        if (group.status().is_corruption() && legacy.ok()) {
+            LOG(WARNING) << "Deleting damaged version log " << join_path(log_dir, log_name) << ": the same version's "
+                         << legacy_name << " is valid. error: " << group.status();
+            damaged_vlogs.push_back(log_name);
+        } else if (legacy.status().is_corruption() && group.ok()) {
+            LOG(WARNING) << "Deleting damaged version log " << join_path(log_dir, legacy_name)
+                         << ": the same version's " << log_name << " is valid. error: " << legacy.status();
+            damaged_vlogs.push_back(std::move(legacy_name));
+        }
+    }
+    for (const auto& log_name : damaged_vlogs) {
+        auto [tablet_id, version] = parse_txn_vlog_filename(log_name);
+        tablet_mgr->metacache()->erase(
+                join_path(tablet_mgr->location_provider()->txn_log_root_location(tablet_id), log_name));
+        RETURN_IF_ERROR(ignore_not_found(fs->delete_file(join_path(log_dir, log_name))));
+        txn_logs.erase(log_name);
+    }
+
+    for (const auto& log_name : txn_logs) {
+        if (is_txn_vlog_group_file(log_name)) {
+            // A statement group holds the logs of several statements and is never in the metacache. Every other
+            // txn log is read below as before statement groups existed.
+            auto group = tablet_mgr->get_txn_vlog_group(join_path(log_dir, log_name), false);
+            if (group.status().is_not_found()) {
+                continue;
+            }
+            RETURN_IF_ERROR(group.status());
+            // As below: the data of a range distribution tablet may have been applied to new tablets.
+            if (!is_range_distribution) {
+                for (const auto& log : *group) {
+                    RETURN_IF_ERROR(delete_files_under_txnlog(data_dir, *log, false, false, deleter));
+                }
+            }
+            RETURN_IF_ERROR(deleter.delete_file(join_path(log_dir, log_name)));
+            continue;
+        }
         auto res = tablet_mgr->get_txn_log(join_path(log_dir, log_name), false);
         if (res.status().is_not_found()) {
             continue;
@@ -1842,8 +1901,14 @@ StatusOr<int64_t> garbage_file_check(std::string_view root_location) {
     return datafile_gc(root_location, "", 0, false);
 }
 
-Status drop_tablet_cache(TabletManager* tablet_mgr, int64_t tablet_id, int64_t version) {
+void drop_tablet_cache(TabletManager* tablet_mgr, int64_t tablet_id, int64_t version) {
+    // Only the files whose size is recorded are dropped: for a file of unknown size the file system looks the size up,
+    // which may read the object storage. A size of 0 is unknown too, as for a .cols file written before its size was
+    // recorded.
     auto drop_cache_func = [&](std::string& path, int64_t offset, int64_t size) {
+        if (size <= 0) {
+            return;
+        }
         auto fs_or = FileSystem::CreateSharedFromString(path);
         if (fs_or.ok()) {
             TEST_SYNC_POINT_CALLBACK("drop_tablet_cache:drop_local_cache", &path);
@@ -1856,15 +1921,15 @@ Status drop_tablet_cache(TabletManager* tablet_mgr, int64_t tablet_id, int64_t v
         }
     };
     // Skip version 1 which is the initial empty metadata (no rowsets, no delvecs to drop).
-    while (version > 1) {
-        auto res = tablet_mgr->get_tablet_metadata(tablet_id, version, false /* No need to fill meta cache */,
-                                                   false /* No need to fill data cache */);
-        if (res.status().is_not_found()) {
+    for (int64_t walked_versions = 0; version > 1 && walked_versions < kDropTabletCacheMaxWalkVersions;
+         walked_versions++) {
+        // Only the metadata already in the metadata cache is used, so that dropping the cache reads nothing from
+        // storage. A version that is not there ends the walk, because its prev_garbage_version is unknown.
+        auto metadata = tablet_mgr->metacache()->lookup_tablet_metadata(
+                tablet_mgr->tablet_metadata_location(tablet_id, version));
+        if (metadata == nullptr) {
             break;
-        } else if (!res.ok()) {
-            return res.status();
         }
-        auto metadata = std::move(res).value();
         for (const auto& rowset : metadata->rowsets()) {
             for (const auto& segment_meta : rowset.segment_metas()) {
                 std::string segment_path = tablet_mgr->segment_location(tablet_id, segment_meta.filename());
@@ -1883,9 +1948,11 @@ Status drop_tablet_cache(TabletManager* tablet_mgr, int64_t tablet_id, int64_t v
             drop_cache_func(sst_path, 0 /* offset */, sst.filesize());
         }
         for (const auto& [_, dcg_ver] : metadata->dcg_meta().dcgs()) {
-            for (const auto& filename : dcg_ver.column_files()) {
-                std::string dcg_path = tablet_mgr->segment_location(tablet_id, filename);
-                drop_cache_func(dcg_path, 0 /* offset */, -1 /* unknown size */);
+            for (int i = 0; i < dcg_ver.column_files_size(); i++) {
+                std::string dcg_path = tablet_mgr->segment_location(tablet_id, dcg_ver.column_files(i));
+                // column_file_sizes is empty, or 0 for a file, when the sizes were not recorded.
+                int64_t size = i < dcg_ver.column_file_sizes_size() ? dcg_ver.column_file_sizes(i) : 0;
+                drop_cache_func(dcg_path, 0 /* offset */, size);
             }
         }
 
@@ -1893,7 +1960,6 @@ Status drop_tablet_cache(TabletManager* tablet_mgr, int64_t tablet_id, int64_t v
         CHECK_LT(metadata->prev_garbage_version(), version);
         version = metadata->prev_garbage_version();
     }
-    return Status::OK();
 }
 
 } // namespace starrocks::lake

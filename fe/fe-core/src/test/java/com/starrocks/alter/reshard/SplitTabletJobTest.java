@@ -32,11 +32,14 @@ import com.starrocks.common.Range;
 import com.starrocks.common.StarRocksException;
 import com.starrocks.common.lock.LockTestUtils;
 import com.starrocks.common.util.PropertyAnalyzer;
+import com.starrocks.common.util.concurrent.lock.AutoCloseableLock;
+import com.starrocks.common.util.concurrent.lock.LockType;
 import com.starrocks.lake.LakeTablet;
 import com.starrocks.lake.StarOSAgent;
 import com.starrocks.lake.Utils;
 import com.starrocks.lake.compaction.CompactionMgr;
 import com.starrocks.persist.EditLog;
+import com.starrocks.planner.RangeDistributionPrunerTest;
 import com.starrocks.proto.AggregatePublishVersionRequest;
 import com.starrocks.proto.PublishVersionRequest;
 import com.starrocks.proto.PublishVersionResponse;
@@ -55,6 +58,7 @@ import com.starrocks.transaction.GlobalTransactionMgr;
 import com.starrocks.transaction.TransactionState;
 import com.starrocks.transaction.TransactionStatus;
 import com.starrocks.type.IntegerType;
+import com.starrocks.type.VarcharType;
 import com.starrocks.utframe.MockedBackend.MockLakeService;
 import com.starrocks.utframe.StarRocksAssert;
 import com.starrocks.utframe.UtFrameUtils;
@@ -67,6 +71,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -81,6 +86,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
 
 public class SplitTabletJobTest {
     protected static ConnectContext connectContext;
@@ -215,6 +221,73 @@ public class SplitTabletJobTest {
         ConcurrentLoad.makeVisible(db, load);
         job.run();
         Assertions.assertEquals(TabletReshardJob.JobState.FINISHED, job.getJobState());
+    }
+
+    /**
+     * A load committed right above the split's version finishes as soon as the split makes its version visible, so the
+     * split's CLEANING record, which makes that version visible on replay, has to be journaled first. Otherwise every FE
+     * replaying the journal fails on the load's VISIBLE record.
+     */
+    @Test
+    public void testCleaningJournaledBeforeNextLoadIsVisible() throws Exception {
+        installLakeServiceMock(this::addDataDrivenRanges);
+        starRocksAssert.withTable("create table cleaning_order_split_table (key1 int, key2 varchar(10)) "
+                + "order by(key1) properties('replication_num' = '1')");
+        OlapTable cleaningTable = (OlapTable) GlobalStateMgr.getCurrentState().getLocalMetastore()
+                .getTable(db.getFullName(), "cleaning_order_split_table");
+        long tabletId = cleaningTable.getAllPhysicalPartitions().iterator().next().getLatestBaseIndex().getTablets()
+                .get(0).getId();
+        SplitTabletClause clause = new SplitTabletClause(null, new TabletList(List.of(tabletId)),
+                Map.of(PropertyAnalyzer.PROPERTIES_TABLET_RESHARD_TARGET_SIZE, "-2"));
+        clause.setTabletReshardTargetSize(-2);
+        TabletReshardJob job = new SplitTabletJobFactory(db, cleaningTable, clause).createTabletReshardJob();
+
+        ReshardJournalReplay.checkCleaningJournaledBeforeNextLoadIsVisible(db, cleaningTable, job);
+    }
+
+    /**
+     * Whether the new layout can be installed is checked for every partition before the CLEANING record is journaled.
+     * A partition that cannot take it stops the job before anything is journaled or installed in any partition, the
+     * partitions checked before it included.
+     */
+    @Test
+    public void testUninstallableLayoutJournalsNothing() throws Exception {
+        installLakeServiceMock(this::addDataDrivenRanges);
+        starRocksAssert.withTable("create table uninstallable_split_table (p int, k int, v int) partition by range(p) "
+                + "(partition p1 values [('0'), ('10')), partition p2 values [('10'), ('20'))) "
+                + "order by(k) properties('replication_num' = '1')");
+        OlapTable target = (OlapTable) db.getTable("uninstallable_split_table");
+        List<Long> tabletIds = target.getAllPhysicalPartitions().stream()
+                .map(partition -> partition.getLatestBaseIndex().getTablets().get(0).getId())
+                .collect(Collectors.toList());
+        SplitTabletClause clause = new SplitTabletClause(null, new TabletList(tabletIds),
+                Map.of(PropertyAnalyzer.PROPERTIES_TABLET_RESHARD_TARGET_SIZE, "-2"));
+        clause.setTabletReshardTargetSize(-2);
+        SplitTabletJob job = (SplitTabletJob) new SplitTabletJobFactory(db, target, clause).createTabletReshardJob();
+        List<ReshardingPhysicalPartition> reshardingPartitions =
+                new ArrayList<>(job.getReshardingPhysicalPartitions().values());
+        Assertions.assertEquals(2, reshardingPartitions.size());
+        AtomicInteger cleaningRecords = ReshardJournalReplay.countCleaningRecords();
+        job.init();
+        job.run();
+        Assertions.assertEquals(TabletReshardJob.JobState.RUNNING, job.getJobState());
+
+        PhysicalPartition first = target.getPhysicalPartition(reshardingPartitions.get(0).getPhysicalPartitionId());
+        MaterializedIndex firstOldIndex = first.getLatestBaseIndex();
+        long firstVisibleVersion = first.getVisibleVersion();
+        // The partition the install reaches last cannot take its new index, which is already there. An install
+        // that checked each partition only when it reached it would have changed the first one before failing.
+        ReshardingPhysicalPartition last = reshardingPartitions.get(1);
+        MaterializedIndex lastNewIndex = last.getReshardingIndexes().values().iterator().next().getMaterializedIndex();
+        try (AutoCloseableLock ignored = new AutoCloseableLock(db.getId(), target.getId(), LockType.WRITE)) {
+            target.getPhysicalPartition(last.getPhysicalPartitionId()).addMaterializedIndex(lastNewIndex, true);
+        }
+
+        job.run();
+        Assertions.assertEquals(TabletReshardJob.JobState.RUNNING, job.getJobState());
+        Assertions.assertEquals(0, cleaningRecords.get());
+        Assertions.assertEquals(firstVisibleVersion, first.getVisibleVersion());
+        Assertions.assertSame(firstOldIndex, first.getLatestBaseIndex());
     }
 
     @Test
@@ -823,8 +896,10 @@ public class SplitTabletJobTest {
                 && !oldRange.lowerBound.values.isEmpty();
         boolean hasUpper = oldRange.upperBound != null && oldRange.upperBound.values != null
                 && !oldRange.upperBound.values.isEmpty();
-        int upperIfBounded = hasUpper ? Integer.parseInt(oldRange.upperBound.values.get(0).value) : 0;
-        int lowerValue = hasLower ? Integer.parseInt(oldRange.lowerBound.values.get(0).value)
+        int upperIfBounded = hasUpper
+                ? Integer.parseInt(new String(oldRange.upperBound.values.get(0).value, StandardCharsets.UTF_8)) : 0;
+        int lowerValue = hasLower
+                ? Integer.parseInt(new String(oldRange.lowerBound.values.get(0).value, StandardCharsets.UTF_8))
                 : (hasUpper ? upperIfBounded - step * count : 0);
         int upperValue = hasUpper ? upperIfBounded : lowerValue + step * count;
         int width = Math.max(1, (upperValue - lowerValue) / count);
@@ -1316,6 +1391,95 @@ public class SplitTabletJobTest {
                 List.of(new SplitTabletJob.ExpectedSplit(1L, List.of(11L, 12L, 13L), tabletRange(100, 300)));
         assertRejected(expected, Map.of(12L, tabletRange(100, 300)), "returned");
         assertRejected(expected, Map.of(11L, tabletRange(100, 200), 12L, tabletRange(200, 300)), "returned");
+    }
+
+    // A boundary that is not valid UTF-8: 'p' x 10, then the two bytes of U+00E9 followed by a stray 0xFF.
+    private static byte[] nonUtf8Boundary() {
+        byte[] prefix = "pppppppppp".getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = Arrays.copyOf(prefix, prefix.length + 3);
+        bytes[prefix.length] = (byte) 0xC3;
+        bytes[prefix.length + 1] = (byte) 0xA9;
+        bytes[prefix.length + 2] = (byte) 0xFF;
+        return bytes;
+    }
+
+    private static Tuple varcharTuple(byte[] value) {
+        return new Tuple(List.of(Variant.of(VarcharType.VARCHAR, value)));
+    }
+
+    @Test
+    public void testSplitResultWithNonUtf8BoundaryIsInstalled() throws Exception {
+        starRocksAssert.withTable("create table split_non_utf8_boundary (k varchar(100), v int)\n"
+                + "order by(k)\n"
+                + "properties('replication_num' = '1', 'file_bundling' = 'true');");
+        OlapTable varcharTable = (OlapTable) GlobalStateMgr.getCurrentState().getLocalMetastore()
+                .getTable(db.getFullName(), "split_non_utf8_boundary");
+        PhysicalPartition physicalPartition = varcharTable.getAllPhysicalPartitions().iterator().next();
+        MaterializedIndex oldIndex = physicalPartition.getLatestBaseIndex();
+        Tablet oldTablet = oldIndex.getTablets().get(0);
+
+        byte[] boundary = nonUtf8Boundary();
+        // The compute node reports the children's shared boundary as raw bytes: (-inf, B) and [B, +inf).
+        installLakeServiceMock((info, out) -> {
+            if (info.splittingTabletInfo != null) {
+                List<Long> newTabletIds = info.splittingTabletInfo.newTabletIds;
+                Assertions.assertEquals(2, newTabletIds.size());
+                out.put(newTabletIds.get(0), new TabletRange(Range.lt(varcharTuple(boundary))).toProto());
+                out.put(newTabletIds.get(1), new TabletRange(Range.ge(varcharTuple(boundary))).toProto());
+            }
+        });
+
+        SplitTabletClause clause = new SplitTabletClause(null, new TabletList(List.of(oldTablet.getId())),
+                Map.of(PropertyAnalyzer.PROPERTIES_TABLET_RESHARD_TARGET_SIZE, "-2"));
+        clause.setTabletReshardTargetSize(-2);
+        SplitTabletJob splitJob = (SplitTabletJob) new SplitTabletJobFactory(db, varcharTable, clause)
+                .createTabletReshardJob();
+        splitJob.init();
+        for (int i = 0; i < 10 && !splitJob.isDone(); i++) {
+            splitJob.run();
+        }
+
+        Assertions.assertEquals(TabletReshardJob.JobState.FINISHED, splitJob.getJobState());
+        Assertions.assertEquals("", splitJob.getInfo().getError_message());
+        MaterializedIndex newIndex = physicalPartition.getLatestBaseIndex();
+        Assertions.assertNotSame(oldIndex, newIndex);
+        Assertions.assertEquals(2, newIndex.getTablets().size());
+        TabletRange first = newIndex.getTablets().get(0).getRange();
+        TabletRange second = newIndex.getTablets().get(1).getRange();
+        Assertions.assertArrayEquals(boundary,
+                first.getRange().getUpperBound().getValues().get(0).getBytesValue());
+        Assertions.assertArrayEquals(boundary,
+                second.getRange().getLowerBound().getValues().get(0).getBytesValue());
+    }
+
+    // Two cuts that differ only in a byte that is not valid UTF-8 decode to the same text under lossy decoding,
+    // which made the middle child look empty and the split result be rejected.
+    @Test
+    public void testCheckSplitTabletRangesAcceptsCutsThatAreNotValidUtf8() throws Exception {
+        byte[] cut1 = {'a', (byte) 0xC3};
+        byte[] cut2 = {'a', (byte) 0xFF};
+        Assertions.assertEquals(new String(cut1, StandardCharsets.UTF_8), new String(cut2, StandardCharsets.UTF_8));
+        TabletRange first = rangeFromWire(null, cut1);
+        TabletRange middle = rangeFromWire(cut1, cut2);
+        TabletRange last = rangeFromWire(cut2, null);
+        SplitTabletJob.checkSplitTabletRanges(
+                List.of(new SplitTabletJob.ExpectedSplit(1L, List.of(11L, 12L, 13L), allRange())),
+                Map.of(11L, first, 12L, middle, 13L, last));
+    }
+
+    // Builds a range [lower, upper) the way a compute node's publish response reaches FE: the boundary bytes are
+    // written into the wire message and decoded by the protobuf codec, never passing through a String.
+    private static TabletRange rangeFromWire(byte[] lower, byte[] upper) throws Exception {
+        TabletRangePB pb = new TabletRangePB();
+        if (lower != null) {
+            pb.lowerBound = RangeDistributionPrunerTest.tuplePBFromWire(lower);
+            pb.lowerBoundIncluded = true;
+        }
+        if (upper != null) {
+            pb.upperBound = RangeDistributionPrunerTest.tuplePBFromWire(upper);
+            pb.upperBoundIncluded = false;
+        }
+        return TabletRange.fromProto(pb);
     }
 
     /**

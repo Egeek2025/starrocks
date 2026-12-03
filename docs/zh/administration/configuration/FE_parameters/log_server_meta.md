@@ -3,6 +3,7 @@ sidebar_position: 10
 displayed_sidebar: docs
 description: "FE configuration parameters for logging, server settings, and metadata management."
 sidebar_label: "日志、服务器和元数据"
+products: [oss, enterprise, cloud, anywhere]
 ---
 
 # FE 配置 - 日志、服务器和元数据
@@ -1077,6 +1078,33 @@ ADMIN SET FRONTEND CONFIG ("key" = "value");
 - 描述: 空闲客户端连接超时的时间长度。FE Thrift 服务器会关闭空闲达到该时长的客户端连接。因此，FE 连接池中通往其他 FE 的连接空闲达到该值的 80% 后，会在下次使用前被替换为新连接，避免在对端可能已经关闭的连接上发送请求。建议所有 FE 使用相同的取值。
 - 引入版本: -
 
+### `thrift_max_frame_size`
+
+- 默认值: 16384000
+- 类型: Int
+- 单位: 字节
+- 是否可变: Yes
+- 描述: FE 内存 Thrift 序列化/反序列化（`ConfigurableSerDesFactory`）、FE 出站 Thrift 连接池（`ThriftConnectionPool`）及入站 `ThriftServer` 连接允许的最大 Thrift 帧大小（以字节为单位）。设置为 `0` 或负值时，有效帧大小上限设为 `2147483647`（`Integer.MAX_VALUE`）。通过 `ADMIN SET FRONTEND CONFIG` 在线修改后无需重启 FE 即可动态生效。
+- 引入版本: v3.3.3
+
+### `thrift_max_message_size`
+
+- 默认值: 1073741824
+- 类型: Int
+- 单位: 字节
+- 是否可变: Yes
+- 描述: FE 内存 Thrift 反序列化（`ConfigurableSerDesFactory`）、FE 出站 Thrift 连接池读取（`ThriftConnectionPool`，如 `TabletCollector` 与 `TabletStatMgr`）以及入站 `ThriftServer` 请求（如 BE 全量 `report` 上报）允许的最大 Thrift 消息大小（以字节为单位）。设置正值时按该字节上限进行检查；设置为 `0` 或负值（例如 `-1`）时表示禁用消息大小限制（无上限）。通过 `ADMIN SET FRONTEND CONFIG` 在线修改后，对新建连接以及连接池复用和服务端长连接均动态生效，无需重启 FE。
+- 引入版本: v3.3.3
+
+### `thrift_max_recursion_depth`
+
+- 默认值: 64
+- 类型: Int
+- 单位: -
+- 是否可变: Yes
+- 描述: FE 在 `ConfigurableSerDesFactory`、出站 `ThriftConnectionPool` 连接及入站 `ThriftServer` 连接上进行 Thrift 反序列化和跳过未知字段时允许的最大嵌套递归深度。设置为 `0` 或负值时，有效上限设为 `2147483647`（`Integer.MAX_VALUE`）。通过 `ADMIN SET FRONTEND CONFIG` 在线修改后无需重启 FE 即可动态生效。
+- 引入版本: v3.3.3
+
 ### `thrift_rpc_max_body_size`
 
 - 默认值: -1
@@ -1323,7 +1351,7 @@ ADMIN SET FRONTEND CONFIG ("key" = "value");
 - 类型: Int
 - 单位: -
 - 是否可变: Yes
-- 描述: 在为日志条目创建日志文件之前可以写入的元数据日志条目的最大数量。此参数用于控制日志文件的大小。新的日志文件写入 BDBJE 数据库。
+- 描述: 在为日志条目创建日志文件之前可以写入的元数据日志条目的最大数量。此参数用于控制日志文件的大小。新的日志文件写入 BDBJE 数据库。此参数同时决定生成元数据镜像（Checkpoint）的频率，因为 Checkpoint 只覆盖已经滚动完成的日志文件中的日志条目。
 - 引入版本: -
 
 ### `edit_log_type`
@@ -1491,6 +1519,24 @@ ADMIN SET FRONTEND CONFIG ("key" = "value");
 - 描述: 当 StarRocks 反序列化 `information_schema.task_runs` 的 TaskRun 历史行时，损坏或无效的 JSON 行通常会导致反序列化记录警告并抛出 RuntimeException。如果此项设置为 `true`，系统将捕获反序列化错误，跳过格式错误的记录，并继续处理剩余行而不是使查询失败。这将使 `information_schema.task_runs` 查询能够容忍 `_statistics_.task_run_history` 表中的错误条目。请注意，启用它将静默丢弃损坏的历史记录（潜在数据丢失），而不是显式报错。
 - 引入版本: v3.3.3, v3.4.0, v3.5.0
 
+### `image_download_speed_limit_mb_per_second`
+
+- 默认值: 300
+- 类型: Int
+- 单位: MB/s
+- 是否可变: Yes
+- 描述: FE 从其他 FE 下载元数据镜像文件时的最大速度。每次 checkpoint 完成后都会下载镜像：Leader FE 从生成镜像的 FE 下载，其他 FE 再从 Leader FE 下载。镜像文件与 BDB JE 元数据日志写在同一块磁盘上，以磁盘的最大速度写入镜像会拖慢元数据日志的写入。FE 启动时从 helper 节点下载镜像（例如新 FE 加入集群时）不受此限制。取值小于或等于 `0` 表示不限速。修改后从下一次下载开始生效。
+- 引入版本: v26.4
+
+### `image_download_sync_interval_mb`
+
+- 默认值: 100
+- 类型: Int
+- 单位: MB
+- 是否可变: Yes
+- 描述: FE 从其他 FE 下载元数据镜像文件时，每写入这么多数据就将文件刷盘一次，而不是等下载完成后一次性刷盘。一次性刷入几 GB 的镜像会让元数据盘在整个写入期间保持繁忙，同一块磁盘上的元数据日志写入需要排队等待。取值小于或等于 `0` 表示只在下载完成后刷盘一次。修改后从下一次下载开始生效。
+- 引入版本: v26.4
+
 ### `lock_checker_interval_second`
 
 - 默认值: 30
@@ -1549,7 +1595,7 @@ ADMIN SET FRONTEND CONFIG ("key" = "value");
 - 单位: 毫秒
 - 是否可变: Yes
 - 描述: Follower 和 Observer FE 重新判断自身元数据是否仍足够新、能否继续提供读服务的时间间隔，判断标准见 `meta_delay_toleration_second`。取值会被限制在 [10, 5000] 范围内。该检查运行在独立线程上，而不是元数据回放线程上，因此当某条日志回放耗时很久时（例如回放操作正在等待数据库锁），节点仍能及时停止用陈旧的元数据提供服务。
-- 引入版本: v4.2
+- 引入版本: v4.1.6, v4.2
 
 ### `metadata_replay_stuck_warn_threshold_second`
 
@@ -1558,7 +1604,7 @@ ADMIN SET FRONTEND CONFIG ("key" = "value");
 - 单位: 秒
 - 是否可变: Yes
 - 描述: 单条元数据日志的回放耗时超过该值时，会在 **fe.log** 中记录一条回放卡住的日志，并附带回放线程的堆栈，便于定位阻塞元数据回放的原因。设置为 `0` 表示关闭该日志。
-- 引入版本: v4.2
+- 引入版本: v4.1.6, v4.2
 
 ### `meta_dir`
 

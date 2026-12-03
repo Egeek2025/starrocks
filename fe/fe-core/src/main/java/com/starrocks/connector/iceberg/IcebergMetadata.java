@@ -30,6 +30,7 @@ import com.starrocks.catalog.TableName;
 import com.starrocks.catalog.constraint.ForeignKeyConstraint;
 import com.starrocks.catalog.constraint.UniqueConstraint;
 import com.starrocks.common.AlreadyExistsException;
+import com.starrocks.common.Config;
 import com.starrocks.common.DdlException;
 import com.starrocks.common.ErrorCode;
 import com.starrocks.common.ErrorReport;
@@ -116,6 +117,7 @@ import org.apache.iceberg.FileContent;
 import org.apache.iceberg.FileFormat;
 import org.apache.iceberg.FileMetadata;
 import org.apache.iceberg.FileScanTask;
+import org.apache.iceberg.HasTableOperations;
 import org.apache.iceberg.HistoryEntry;
 import org.apache.iceberg.IncrementalAppendScan;
 import org.apache.iceberg.IsolationLevel;
@@ -193,6 +195,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
@@ -349,18 +352,26 @@ public class IcebergMetadata implements ConnectorMetadata {
         String tableName = stmt.getTableName();
 
         Schema schema = toIcebergApiSchema(stmt.getColumns());
+        Map<String, String> properties = stmt.getProperties() == null ? new HashMap<>() :
+                new HashMap<>(stmt.getProperties());
+        // identifier fields belong to the schema, not the table properties
+        String identifierFields = properties.remove(IcebergApiConverter.IDENTIFIER_FIELDS);
+        if (identifierFields != null) {
+            schema = IcebergApiConverter.withIdentifierFields(schema, identifierFields);
+        }
         PartitionDesc partitionDesc = stmt.getPartitionDesc();
         if (partitionDesc != null && !(partitionDesc instanceof ListPartitionDesc)) {
             throw new DdlException("Only list partition is supported for iceberg table");
         }
         PartitionSpec partitionSpec = parsePartitionFields(schema, (ListPartitionDesc) partitionDesc);
-        Map<String, String> properties = stmt.getProperties() == null ? new HashMap<>() : stmt.getProperties();
         String tableLocation = properties.get(LOCATION_PROPERTY);
         String comment = stmt.getComment();
         if (comment != null && !comment.isEmpty()) {
             properties.put(COMMENT, comment);
         }
         Map<String, String> createTableProperties = IcebergApiConverter.rebuildCreateTableProperties(properties);
+        // checked after the rebuild, so SR aliases are checked under the native key they resolve to
+        createTableProperties.forEach(IcebergApiConverter::checkWriteProperty);
         SortOrder sortOrder = IcebergApiConverter.toIcebergSortOrder(schema, stmt.getOrderByElements());
 
         return icebergCatalog.createTable(context, dbName, tableName, schema, partitionSpec, tableLocation,
@@ -575,11 +586,15 @@ public class IcebergMetadata implements ConnectorMetadata {
                 .includeColumnStats()   // Must include column statistics for evaluation
                 .ignoreResiduals();
 
-        try (CloseableIterable<FileScanTask> tasks = scan.planFiles()) {
+        // Close the iterator too: closing only the iterable does not stop the planning workers of some scans
+        // (e.g. REST server-side planning) when the loop exits early.
+        try (CloseableIterable<FileScanTask> tasks = scan.planFiles();
+                CloseableIterator<FileScanTask> taskIterator = tasks.iterator()) {
             StrictMetricsEvaluator metricsEvaluator =
                     new StrictMetricsEvaluator(nativeTable.schema(), deleteExpr, caseSensitive);
 
-            for (FileScanTask task : tasks) {
+            while (taskIterator.hasNext()) {
+                FileScanTask task = taskIterator.next();
                 DataFile file = task.file();
                 PartitionSpec spec = task.spec();
 
@@ -674,8 +689,10 @@ public class IcebergMetadata implements ConnectorMetadata {
             }
             int matchedFiles = 0;
             try (CloseableIterable<FileScanTask> tasks = nativeTbl.newScan()
-                    .filter(pushableExpr).caseSensitive(false).ignoreResiduals().planFiles()) {
-                for (FileScanTask task : tasks) {
+                    .filter(pushableExpr).caseSensitive(false).ignoreResiduals().planFiles();
+                    CloseableIterator<FileScanTask> taskIterator = tasks.iterator()) {
+                while (taskIterator.hasNext()) {
+                    FileScanTask task = taskIterator.next();
                     if (PartitionCastPredicatePruner.partitionDefinitelyMatches(residual.residual,
                             icebergPartitionValues(task, icebergTable, false))) {
                         deleteFiles.deleteFile(task.file());
@@ -1015,9 +1032,7 @@ public class IcebergMetadata implements ConnectorMetadata {
     @Override
     public TvrTableSnapshot getCurrentTvrSnapshot(String dbName, Table table) {
         IcebergTable icebergTable = (IcebergTable) table;
-        Optional<Long> snapshotId = Optional.ofNullable(icebergTable.getNativeTable().currentSnapshot())
-                .map(Snapshot::snapshotId);
-        return TvrTableSnapshot.of(snapshotId);
+        return TvrTableSnapshot.of(Optional.ofNullable(currentSnapshotOrFail(icebergTable)).map(Snapshot::snapshotId));
     }
 
     @Override
@@ -1095,12 +1110,26 @@ public class IcebergMetadata implements ConnectorMetadata {
         Optional<Long> start = startVersion.map(v -> getSnapshotIdFromVersion(icebergTable.getNativeTable(), v));
         Optional<Long> end = endVersion.map(v -> getSnapshotIdFromVersion(icebergTable.getNativeTable(), v));
         if (start.isEmpty() && end.isEmpty()) {
-            Optional<Long> snapshotId = Optional.ofNullable(icebergTable.getNativeTable().currentSnapshot())
-                    .map(Snapshot::snapshotId);
-            return TvrTableSnapshot.of(snapshotId);
+            return TvrTableSnapshot.of(Optional.ofNullable(currentSnapshotOrFail(icebergTable)).map(Snapshot::snapshotId));
         } else {
             return TvrTableDelta.of(start, end);
         }
+    }
+
+    // The current snapshot, or null for a table without one. Read it once and check that same read: a failed lazy
+    // snapshot load in another query can lose it between two reads of the shared table, and treating a lost current
+    // snapshot as an empty table returns wrong results without an error.
+    private static Snapshot currentSnapshotOrFail(IcebergTable icebergTable) {
+        org.apache.iceberg.Table nativeTable = icebergTable.getNativeTable();
+        TableMetadata metadata = nativeTable instanceof HasTableOperations hasOps && hasOps.operations() != null
+                ? hasOps.operations().current() : null;
+        Snapshot current = metadata != null ? metadata.currentSnapshot() : nativeTable.currentSnapshot();
+        if (current == null && metadata != null && metadata.ref(SnapshotRef.MAIN_BRANCH) != null) {
+            throw new StarRocksConnectorException("Iceberg table %s.%s.%s lost its current snapshot after a " +
+                    "failed snapshot load, please retry", icebergTable.getCatalogName(),
+                    icebergTable.getCatalogDBName(), icebergTable.getCatalogTableName());
+        }
+        return current;
     }
 
     @Override
@@ -1210,11 +1239,11 @@ public class IcebergMetadata implements ConnectorMetadata {
         IcebergTable icebergTable = (IcebergTable) getTable(new ConnectContext(), dbName, tableName);
         org.apache.iceberg.Table nativeTable = icebergTable.getNativeTable();
         if (snapshotId == -1) {
-            Snapshot currentSnapshot = nativeTable.currentSnapshot();
+            Snapshot currentSnapshot = currentSnapshotOrFail(icebergTable);
             if (currentSnapshot == null) {
                 return IcebergMetaSpec.EMPTY;
             } else {
-                snapshotId = nativeTable.currentSnapshot().snapshotId();
+                snapshotId = currentSnapshot.snapshotId();
             }
         }
         Snapshot snapshot = nativeTable.snapshot(snapshotId);
@@ -2729,14 +2758,15 @@ public class IcebergMetadata implements ConnectorMetadata {
         return spec;
     }
 
-    // Finds, in the base snapshot, the referenced data files written under a spec other than the write spec.
-    // A referenced file not found there is under the write spec, whose tuple the BE path already carries.
-    // Only manifests of other specs are consulted, so a table whose spec never evolved reads nothing; those the
-    // DML scan left complete in the manifest cache are looked up there, the rest are read in parallel.
-    private Map<String, DataFile> findOtherSpecDataFiles(org.apache.iceberg.Table nativeTbl,
-                                                         List<TIcebergDataFile> dataFiles,
-                                                         PartitionSpec writeSpec, Long baseSnapshotId) {
-        if (nativeTbl.specs().size() <= 1 || baseSnapshotId == null) {
+    // Finds, in the base snapshot, the referenced data files for position deletes so each delete file inherits
+    // the exact spec and partition tuple of its target data file instead of relying on BE-recomputed paths
+    // (which diverge under partition evolution, timestamptz transforms, partition-column updates, or legacy files).
+    // Manifests that the DML scan left complete in the manifest cache are looked up there first; the rest are
+    // read in parallel.
+    private Map<String, DataFile> findReferencedDataFiles(org.apache.iceberg.Table nativeTbl,
+                                                          List<TIcebergDataFile> dataFiles,
+                                                          Long baseSnapshotId) {
+        if (baseSnapshotId == null || nativeTbl.specs().values().stream().allMatch(PartitionSpec::isUnpartitioned)) {
             return Map.of();
         }
         Set<String> referenced = dataFiles.stream()
@@ -2753,9 +2783,6 @@ public class IcebergMetadata implements ConnectorMetadata {
         Map<String, DataFile> found = new ConcurrentHashMap<>();
         List<ManifestFile> uncached = new ArrayList<>();
         for (ManifestFile manifest : snapshot.dataManifests(nativeTbl.io())) {
-            if (manifest.partitionSpecId() == writeSpec.specId()) {
-                continue;
-            }
             Map<String, DataFile> cached = icebergCatalog instanceof CachingIcebergCatalog
                     ? ((CachingIcebergCatalog) icebergCatalog).findCachedDataFiles(manifest, referenced) : null;
             if (cached == null) {
@@ -2779,7 +2806,7 @@ public class IcebergMetadata implements ConnectorMetadata {
                 group.add(uncached.get(i));
             }
             reads.add(CompletableFuture.runAsync(
-                    () -> readOtherSpecDataFiles(nativeTbl, group, referenced, found), jobPlanningExecutor));
+                    () -> readReferencedDataFiles(nativeTbl, group, referenced, found), jobPlanningExecutor));
         }
         try {
             CompletableFuture.allOf(reads.toArray(new CompletableFuture[0])).get();
@@ -2795,8 +2822,8 @@ public class IcebergMetadata implements ConnectorMetadata {
         return found;
     }
 
-    private static void readOtherSpecDataFiles(org.apache.iceberg.Table nativeTbl, List<ManifestFile> manifests,
-                                               Set<String> referenced, Map<String, DataFile> found) {
+    private static void readReferencedDataFiles(org.apache.iceberg.Table nativeTbl, List<ManifestFile> manifests,
+                                                Set<String> referenced, Map<String, DataFile> found) {
         for (ManifestFile manifest : manifests) {
             if (found.size() == referenced.size()) {
                 return;
@@ -2820,11 +2847,12 @@ public class IcebergMetadata implements ConnectorMetadata {
 
     private org.apache.iceberg.DeleteFile buildPositionDeleteFile(
             TIcebergDataFile dataFile, PartitionSpec partitionSpec, org.apache.iceberg.Table nativeTbl,
-            Map<String, DataFile> otherSpecDataFiles) {
-        // A delete of a data file written under another spec must carry that file's spec and partition, not the
-        // tuple the BE derived from the write spec, or a ReplacePartitions of that tuple drops it.
+            Map<String, DataFile> referencedDataFiles) {
+        // Position delete files must carry the referenced data file's own spec and partition tuple, not a tuple
+        // recomputed from row values on BE (which can diverge under partition evolution, timestamptz transforms,
+        // partition-column updates, or legacy files).
         DataFile referenced = dataFile.isSetReferenced_data_file()
-                ? otherSpecDataFiles.get(dataFile.getReferenced_data_file()) : null;
+                ? referencedDataFiles.get(dataFile.getReferenced_data_file()) : null;
         PartitionSpec deleteSpec = partitionSpec;
         StructLike partition = null;
         if (referenced != null) {
@@ -2918,13 +2946,13 @@ public class IcebergMetadata implements ConnectorMetadata {
         try {
             // Build the files inside commitWithCleanup so a rejected entry deletes the BE-written files.
             commitWithCleanup(() -> {
-                // The BE wrote the deletes under the plan-time spec.
+                // Validate the plan-time spec and resolve each delete file's target data file partition.
                 PartitionSpec partitionSpec = writeSpec(nativeTbl, extra);
-                Map<String, DataFile> otherSpecDataFiles =
-                        findOtherSpecDataFiles(nativeTbl, dataFiles, partitionSpec, lookupSnapshotId);
+                Map<String, DataFile> referencedDataFileMap =
+                        findReferencedDataFiles(nativeTbl, dataFiles, lookupSnapshotId);
                 for (TIcebergDataFile dataFile : dataFiles) {
                     rowDelta.addDeletes(buildPositionDeleteFile(dataFile, partitionSpec, nativeTbl,
-                            otherSpecDataFiles));
+                            referencedDataFileMap));
                 }
                 rowDelta.commit();
                 transaction.commitTransaction();
@@ -2972,13 +3000,10 @@ public class IcebergMetadata implements ConnectorMetadata {
             writeType = "insert";
         }
 
-        BatchWrite batchWrite = getBatchWrite(transaction, isOverwrite, isRewrite);
-
-        if (branch != null) {
-            batchWrite.toBranch(branch);
-        }
-
+        // Built once and reused by every retry of a rewrite commit: the BE wrote these files under the
+        // spec current now, which a refresh between retries could replace.
         PartitionSpec partitionSpec = nativeTbl.spec();
+        List<org.apache.iceberg.DataFile> icebergDataFiles = new ArrayList<>(dataFiles.size());
         for (TIcebergDataFile dataFile : dataFiles) {
             Metrics metrics = IcebergApiConverter.buildDataFileMetrics(dataFile, nativeTbl);
             DataFiles.Builder builder =
@@ -3002,41 +3027,62 @@ public class IcebergMetadata implements ConnectorMetadata {
                         relativePartitionLocation, nullFingerprint, partitionSpec);
                 builder.withPartition(partitionData);
             }
-            batchWrite.addFile(builder.build());
+            icebergDataFiles.add(builder.build());
         }
 
+        // Validate a rewrite from the snapshot it planned against, not the one current at
+        // commit time. RewriteFiles checks for row-level deletes added to the files being
+        // replaced over the range (startingSnapshot, current]; passing the commit-time
+        // snapshot makes that range empty, so a DELETE/UPDATE that landed while the rewrite
+        // was running is never seen. Replacing its data files then strands the position
+        // deletes on paths no longer in the table, silently resurrecting deleted rows.
+        // Resolved once, so a retried rewrite commit keeps validating from the same snapshot.
+        Long baseSnapshotId = null;
         if (isRewrite && extra != null) {
-            ((IcebergSinkExtra) extra).getScannedDataFiles().forEach(batchWrite::deleteFile);
-            ((IcebergSinkExtra) extra).getAppliedDeleteFiles().forEach(batchWrite::deleteFile);
-            // Validate from the snapshot the rewrite planned against, not the one current at
-            // commit time. RewriteFiles checks for row-level deletes added to the files being
-            // replaced over the range (startingSnapshot, current]; passing the commit-time
-            // snapshot makes that range empty, so a DELETE/UPDATE that landed while the rewrite
-            // was running is never seen. Replacing its data files then strands the position
-            // deletes on paths no longer in the table, silently resurrecting deleted rows.
-            Long baseSnapshotId = ((IcebergSinkExtra) extra).getBaseSnapshotId();
+            baseSnapshotId = ((IcebergSinkExtra) extra).getBaseSnapshotId();
             if (baseSnapshotId == null) {
                 Snapshot currentSnapshot = nativeTbl.currentSnapshot();
                 if (currentSnapshot != null) {
                     baseSnapshotId = currentSnapshot.snapshotId();
                 }
             }
-            if (baseSnapshotId != null) {
-                ((RewriteData) batchWrite).setSnapshotId(baseSnapshotId);
-            }
         }
-
-        // Set audit info for the commit
-        if (context != null) {
-            batchWrite.setAuditInfo("StarRocks",
-                    GlobalStateMgr.getCurrentState().getNodeMgr().getMySelf().getFeVersion(),
-                    context.getCurrentUserIdentity() != null ? context.getCurrentUserIdentity().getUser() : "None");
-        }
+        final Long rewriteBaseSnapshotId = baseSnapshotId;
 
         try {
             commitWithCleanup(() -> {
-                batchWrite.commit();
-                transaction.commitTransaction();
+                Transaction txn = transaction;
+                for (int retry = 0; ; retry++) {
+                    BatchWrite batchWrite = newBatchWrite(txn, isOverwrite, isRewrite, branch, extra,
+                            rewriteBaseSnapshotId, context);
+                    try {
+                        icebergDataFiles.forEach(batchWrite::addFile);
+                        batchWrite.commit();
+                        txn.commitTransaction();
+                        return;
+                    } catch (CommitFailedException e) {
+                        // A rewrite's commit only fails here after Iceberg's own retries all lost the
+                        // metadata swap to other writers; a rewrite does not conflict with their appends,
+                        // so try again on the latest table. Conflicts (ValidationException) and an unknown
+                        // commit state are not CommitFailedException and are never retried.
+                        if (!isRewrite || retry >= Config.iceberg_rewrite_commit_max_retries) {
+                            throw e;
+                        }
+                        long sleepMs = Math.min(30_000L, 1000L << Math.min(retry, 5));
+                        sleepMs += ThreadLocalRandom.current().nextLong(sleepMs / 5 + 1);
+                        LOG.warn("Iceberg rewrite commit on {}.{}.{} lost to concurrent commits, retry {}/{} in {} ms",
+                                catalogName, dbName, tableName, retry + 1, Config.iceberg_rewrite_commit_max_retries,
+                                sleepMs, e);
+                        try {
+                            Thread.sleep(sleepMs);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            throw e;
+                        }
+                        nativeTbl.refresh();
+                        txn = nativeTbl.newTransaction();
+                    }
+                }
             }, () -> invalidateCacheAfterCommit(dbName, tableName), dataFiles, dbName, tableName);
 
             // Record metrics after successful commit
@@ -3070,6 +3116,31 @@ public class IcebergMetadata implements ConnectorMetadata {
         LOG.info("Submit async refresh others fe iceberg metadata cache on {}.{}.{}", catalogName, dbName, tableName);
         GlobalStateMgr.getCurrentState().refreshOthersFeTableAsync(
                 new TableName(catalogName, dbName, tableName), new ArrayList<>());
+    }
+
+    private BatchWrite newBatchWrite(Transaction transaction, boolean isOverwrite, boolean isRewrite, String branch,
+                                     Object extra, Long rewriteBaseSnapshotId, ConnectContext context) {
+        BatchWrite batchWrite = getBatchWrite(transaction, isOverwrite, isRewrite);
+
+        if (branch != null) {
+            batchWrite.toBranch(branch);
+        }
+
+        if (isRewrite && extra != null) {
+            ((IcebergSinkExtra) extra).getScannedDataFiles().forEach(batchWrite::deleteFile);
+            ((IcebergSinkExtra) extra).getAppliedDeleteFiles().forEach(batchWrite::deleteFile);
+            if (rewriteBaseSnapshotId != null) {
+                ((RewriteData) batchWrite).setSnapshotId(rewriteBaseSnapshotId);
+            }
+        }
+
+        // Set audit info for the commit
+        if (context != null) {
+            batchWrite.setAuditInfo("StarRocks",
+                    GlobalStateMgr.getCurrentState().getNodeMgr().getMySelf().getFeVersion(),
+                    context.getCurrentUserIdentity() != null ? context.getCurrentUserIdentity().getUser() : "None");
+        }
+        return batchWrite;
     }
 
     public BatchWrite getBatchWrite(Transaction transaction, boolean isOverwrite, boolean isRewrite) {

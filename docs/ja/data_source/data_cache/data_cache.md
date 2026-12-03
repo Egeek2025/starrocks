@@ -2,6 +2,7 @@
 sidebar_position: 10
 displayed_sidebar: docs
 description: "Data Cache はメモリ内とディスクキャッシュで内部・外部テーブルをキャッシュしクエリを高速化。"
+products: [oss, enterprise, cloud, anywhere]
 ---
 
 # Data Cache
@@ -261,12 +262,12 @@ UPDATE be_configs SET VALUE="2T" WHERE NAME="datacache_disk_size";
 
 ### 自動スケーリング
 
-StarRocks は現在、ディスク容量の自動スケーリングをサポートしています。BE 設定でキャッシュディスクパスと容量制限を指定しない場合、自動スケーリングがデフォルトで有効になります。
+StarRocks は現在、ディスク容量の自動スケーリングをサポートしています。自動スケーリングはデフォルトで有効です。`datacache_disk_size` を指定した場合も自動スケーリングは有効のままで、その値をキャッシュ容量の上限として使用します。
 
 設定ファイルに次の設定項目を追加し、BE または CN プロセスを再起動することで、自動スケーリングを有効にすることもできます:
 
 ```Plain
-datacache_auto_adjust_enable=true
+enable_datacache_disk_auto_adjust=true
 ```
 
 自動スケーリングが有効になると:
@@ -312,15 +313,18 @@ Data Cache は BE ノードのローカルディスクに依存しているた�
 
 ### BE 設定
 
-- [datacache_enable](../../administration/configuration/BE_parameters/BE_parameters.md#datacache_enable)
-- [datacache_mem_size](../../administration/configuration/BE_parameters/BE_parameters.md#datacache_mem_size)
-- [datacache_disk_size](../../administration/configuration/BE_parameters/BE_parameters.md#datacache_disk_size)
-- [datacache_auto_adjust_enable](../../administration/configuration/BE_parameters/BE_parameters.md#datacache_auto_adjust_enable)
-- [datacache_disk_high_level](../../administration/configuration/BE_parameters/BE_parameters.md#datacache_disk_high_level)
-- [datacache_disk_safe_level](../../administration/configuration/BE_parameters/BE_parameters.md#datacache_disk_safe_level)
-- [datacache_disk_low_level](../../administration/configuration/BE_parameters/BE_parameters.md#datacache_disk_low_level)
-- [datacache_disk_adjust_interval_seconds](../../administration/configuration/BE_parameters/BE_parameters.md#datacache_disk_adjust_interval_seconds)
-- [datacache_disk_idle_seconds_for_expansion](../../administration/configuration/BE_parameters/BE_parameters.md#datacache_disk_idle_seconds_for_expansion)
-- [datacache_min_disk_quota_for_adjustment](../../administration/configuration/BE_parameters/BE_parameters.md#datacache_min_disk_quota_for_adjustment)
-- [datacache_eviction_policy](../../administration/configuration/BE_parameters/BE_parameters.md#datacache_eviction_policy)
-- [datacache_inline_item_count_limit](../../administration/configuration/BE_parameters/BE_parameters.md#datacache_inline_item_count_limit)
+- [datacache_enable](../../administration/configuration/BE_parameters/shared_lake_other.md#datacache_enable)
+- [datacache_mem_size](../../administration/configuration/BE_parameters/shared_lake_other.md#datacache_mem_size)
+- [datacache_disk_size](../../administration/configuration/BE_parameters/shared_lake_other.md#datacache_disk_size)
+- [enable_datacache_disk_auto_adjust](../../administration/configuration/BE_parameters/shared_lake_other.md#enable_datacache_disk_auto_adjust)
+- [disk_high_level](../../administration/configuration/BE_parameters/shared_lake_other.md#disk_high_level)
+- [disk_safe_level](../../administration/configuration/BE_parameters/shared_lake_other.md#disk_safe_level)
+- [disk_low_level](../../administration/configuration/BE_parameters/shared_lake_other.md#disk_low_level)
+- [datacache_disk_adjust_interval_seconds](../../administration/configuration/BE_parameters/shared_lake_other.md#datacache_disk_adjust_interval_seconds)
+- [datacache_disk_idle_seconds_for_expansion](../../administration/configuration/BE_parameters/shared_lake_other.md#datacache_disk_idle_seconds_for_expansion)
+- [datacache_min_disk_quota_for_adjustment](../../administration/configuration/BE_parameters/shared_lake_other.md#datacache_min_disk_quota_for_adjustment)
+- [datacache_eviction_policy](../../administration/configuration/BE_parameters/shared_lake_other.md#datacache_eviction_policy)
+- [datacache_inline_item_count_limit](../../administration/configuration/BE_parameters/shared_lake_other.md#datacache_inline_item_count_limit)
+- [datacache_lru_shard_evict_fallback_enable](../../administration/configuration/BE_parameters/shared_lake_other.md#datacache_lru_shard_evict_fallback_enable)
+- [datacache_lru_shard_refill_low_watermark_percent](../../administration/configuration/BE_parameters/shared_lake_other.md#datacache_lru_shard_refill_low_watermark_percent)
+- [datacache_lru_shard_refill_high_watermark_percent](../../administration/configuration/BE_parameters/shared_lake_other.md#datacache_lru_shard_refill_high_watermark_percent)

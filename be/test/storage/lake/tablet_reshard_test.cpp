@@ -21,15 +21,20 @@
 #include <algorithm>
 #include <functional>
 #include <limits>
+#include <map>
+#include <numeric>
 #include <set>
+#include <tuple>
 
 #include "column/column_helper.h"
+#include "column/datum_tuple.h"
 #include "common/config.h"
 #include "fs/fs.h"
 #include "fs/fs_util.h"
 #include "fs/key_cache.h"
 #include "storage/chunk_helper.h"
 #include "storage/del_vector.h"
+#include "storage/lake/delta_writer.h"
 #include "storage/lake/filenames.h"
 #include "storage/lake/fixed_location_provider.h"
 #include "storage/lake/join_path.h"
@@ -37,10 +42,13 @@
 #include "storage/lake/meta_file.h"
 #include "storage/lake/metacache.h"
 #include "storage/lake/persistent_index_sstable.h"
+#include "storage/lake/sort_key_bounds_test_util.h"
 #include "storage/lake/tablet_manager.h"
 #include "storage/lake/tablet_merger_split_family.h"
 #include "storage/lake/tablet_range_helper.h"
+#include "storage/lake/tablet_reader.h"
 #include "storage/lake/tablet_reshard_helper.h"
+#include "storage/lake/tablet_splitter.h"
 #include "storage/lake/transactions.h"
 #include "storage/lake/update_manager.h"
 #include "storage/rowset/segment.h"
@@ -54,6 +62,7 @@
 #include "storage/sstable/iterator.h"
 #include "storage/sstable/options.h"
 #include "storage/sstable/table_builder.h"
+#include "storage/tablet_range.h"
 #include "storage/tablet_schema.h"
 #include "storage/variant_tuple.h"
 #include "testutil/assert.h"
@@ -684,8 +693,8 @@ TEST_F(LakeTabletReshardTest, test_tablet_splitting) {
         auto* sm = rowset_meta_pb->add_segment_metas();
         sm->set_filename("test_0.dat");
         sm->set_size(512);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(0));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(49));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(0));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(49));
         sm->set_num_rows(3);
     }
 
@@ -693,8 +702,8 @@ TEST_F(LakeTabletReshardTest, test_tablet_splitting) {
         auto* sm = rowset_meta_pb->add_segment_metas();
         sm->set_filename("test_1.dat");
         sm->set_size(512);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(50));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(100));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(50));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(100));
         sm->set_num_rows(2);
     }
     rowset_meta_pb->add_del_files()->set_name("test.del");
@@ -817,16 +826,16 @@ TEST_F(LakeTabletReshardTest, test_tablet_split_per_segment_shared_invariants) {
         auto* m0 = rs->add_segment_metas();
         m0->set_filename("seg_lo.dat");
         m0->set_size(512);
-        m0->mutable_sort_key_min()->CopyFrom(generate_sort_key(0));
-        m0->mutable_sort_key_max()->CopyFrom(generate_sort_key(49));
+        m0->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(0));
+        m0->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(49));
         m0->set_num_rows(50);
     }
     {
         auto* m1 = rs->add_segment_metas();
         m1->set_filename("seg_hi.dat");
         m1->set_size(512);
-        m1->mutable_sort_key_min()->CopyFrom(generate_sort_key(50));
-        m1->mutable_sort_key_max()->CopyFrom(generate_sort_key(99));
+        m1->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(50));
+        m1->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(99));
         m1->set_num_rows(50);
     }
     rs->set_overlapped(true);
@@ -962,8 +971,8 @@ TEST_F(LakeTabletReshardTest, test_tablet_split_keeps_pre_trailing_key_add_segme
         sm->set_size(5000);
         sm->set_num_rows(500);
         // Arity 1: written before the trailing `ADD COLUMN k2`.
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(lo));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(hi));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(lo));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(hi));
     };
     add_pre_add_rowset(2, 0, 400, "seg_lo.dat");
     add_pre_add_rowset(3, 600, 999, "seg_hi.dat");
@@ -1026,16 +1035,16 @@ TEST_F(LakeTabletReshardTest, test_tablet_split_propagates_ownership_to_delvec_d
         auto* m0 = rs->add_segment_metas();
         m0->set_filename("seg_lo.dat");
         m0->set_size(512);
-        m0->mutable_sort_key_min()->CopyFrom(generate_sort_key(0));
-        m0->mutable_sort_key_max()->CopyFrom(generate_sort_key(49));
+        m0->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(0));
+        m0->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(49));
         m0->set_num_rows(50);
     }
     {
         auto* m1 = rs->add_segment_metas();
         m1->set_filename("seg_hi.dat");
         m1->set_size(512);
-        m1->mutable_sort_key_min()->CopyFrom(generate_sort_key(50));
-        m1->mutable_sort_key_max()->CopyFrom(generate_sort_key(99));
+        m1->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(50));
+        m1->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(99));
         m1->set_num_rows(50);
     }
     rs->set_overlapped(true);
@@ -1116,8 +1125,8 @@ TEST_F(LakeTabletReshardTest, test_tablet_split_removes_fully_pruned_rowset) {
         auto* ma = rs_a->add_segment_metas();
         ma->set_filename("a_seg.dat");
         ma->set_size(512);
-        ma->mutable_sort_key_min()->CopyFrom(generate_sort_key(0));
-        ma->mutable_sort_key_max()->CopyFrom(generate_sort_key(49));
+        ma->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(0));
+        ma->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(49));
         ma->set_num_rows(50);
     }
     rs_a->set_data_size(512);
@@ -1130,8 +1139,8 @@ TEST_F(LakeTabletReshardTest, test_tablet_split_removes_fully_pruned_rowset) {
         auto* mb = rs_b->add_segment_metas();
         mb->set_filename("b_seg.dat");
         mb->set_size(512);
-        mb->mutable_sort_key_min()->CopyFrom(generate_sort_key(50));
-        mb->mutable_sort_key_max()->CopyFrom(generate_sort_key(99));
+        mb->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(50));
+        mb->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(99));
         mb->set_num_rows(50);
     }
     rs_b->set_data_size(512);
@@ -1205,8 +1214,8 @@ TEST_F(LakeTabletReshardTest, test_tablet_split_keeps_del_files_rowset) {
         auto* ma = rs_a->add_segment_metas();
         ma->set_filename("a_seg.dat");
         ma->set_size(512);
-        ma->mutable_sort_key_min()->CopyFrom(generate_sort_key(0));
-        ma->mutable_sort_key_max()->CopyFrom(generate_sort_key(49));
+        ma->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(0));
+        ma->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(49));
         ma->set_num_rows(50);
     }
     rs_a->set_data_size(512);
@@ -1220,8 +1229,8 @@ TEST_F(LakeTabletReshardTest, test_tablet_split_keeps_del_files_rowset) {
         auto* mb = rs_b->add_segment_metas();
         mb->set_filename("b_seg.dat");
         mb->set_size(512);
-        mb->mutable_sort_key_min()->CopyFrom(generate_sort_key(50));
-        mb->mutable_sort_key_max()->CopyFrom(generate_sort_key(99));
+        mb->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(50));
+        mb->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(99));
         mb->set_num_rows(50);
     }
     rs_b->set_data_size(512);
@@ -1282,16 +1291,16 @@ TEST_F(LakeTabletReshardTest, test_tablet_split_keeps_delete_predicate_rowset) {
         auto* dm0 = data_lo->add_segment_metas();
         dm0->set_filename("lo.dat");
         dm0->set_size(512);
-        dm0->mutable_sort_key_min()->CopyFrom(generate_sort_key(0));
-        dm0->mutable_sort_key_max()->CopyFrom(generate_sort_key(49));
+        dm0->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(0));
+        dm0->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(49));
         dm0->set_num_rows(50);
     }
     {
         auto* dm1 = data_lo->add_segment_metas();
         dm1->set_filename("hi.dat");
         dm1->set_size(512);
-        dm1->mutable_sort_key_min()->CopyFrom(generate_sort_key(50));
-        dm1->mutable_sort_key_max()->CopyFrom(generate_sort_key(99));
+        dm1->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(50));
+        dm1->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(99));
         dm1->set_num_rows(50);
     }
     data_lo->set_overlapped(true);
@@ -1352,8 +1361,8 @@ TEST_F(LakeTabletReshardTest, test_tablet_split_protected_rssid_keeps_delvec_blo
         auto* ma = rs_a->add_segment_metas();
         ma->set_filename("a_seg.dat");
         ma->set_size(512);
-        ma->mutable_sort_key_min()->CopyFrom(generate_sort_key(0));
-        ma->mutable_sort_key_max()->CopyFrom(generate_sort_key(49));
+        ma->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(0));
+        ma->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(49));
         ma->set_num_rows(50);
     }
     rs_a->set_data_size(512);
@@ -1365,8 +1374,8 @@ TEST_F(LakeTabletReshardTest, test_tablet_split_protected_rssid_keeps_delvec_blo
         auto* mb = rs_b->add_segment_metas();
         mb->set_filename("b_seg.dat");
         mb->set_size(512);
-        mb->mutable_sort_key_min()->CopyFrom(generate_sort_key(50));
-        mb->mutable_sort_key_max()->CopyFrom(generate_sort_key(99));
+        mb->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(50));
+        mb->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(99));
         mb->set_num_rows(50);
     }
     rs_b->set_data_size(512);
@@ -1449,8 +1458,8 @@ TEST_F(LakeTabletReshardTest, test_tablet_splitting_fewer_ranges_than_requested_
         auto* sm = rowset_meta_pb->add_segment_metas();
         sm->set_filename("seg_0.dat");
         sm->set_size(1024);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(0));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(300));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(0));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(300));
         sm->set_num_rows(300);
     }
     rowset_meta_pb->set_num_rows(300);
@@ -1487,6 +1496,279 @@ TEST_F(LakeTabletReshardTest, test_tablet_splitting_fewer_ranges_than_requested_
     }
 }
 
+namespace {
+// Ways a segment's sort key bounds can be missing or unreadable.
+enum class BoundDamage {
+    kBothAbsent,
+    kBothEmpty,
+    kMinAbsent,
+    kMaxAbsent,
+    kMinEmpty,
+    kMaxEmpty,
+    // The bounds rewritten into the encoded pair, then one bound in a format version this binary does not know.
+    kMinUnknownVersion,
+    kMaxUnknownVersion,
+    // The bounds rewritten into the encoded pair, then one bound in format version 1 with a damaged header.
+    kMinBadHeader,
+    kMaxBadHeader,
+    // The bounds rewritten into the encoded pair, then one bound with a valid header and a damaged value.
+    kMinBadValue,
+    kMaxBadValue,
+};
+constexpr BoundDamage kAllBoundDamages[] = {
+        BoundDamage::kBothAbsent,        BoundDamage::kBothEmpty,         BoundDamage::kMinAbsent,
+        BoundDamage::kMaxAbsent,         BoundDamage::kMinEmpty,          BoundDamage::kMaxEmpty,
+        BoundDamage::kMinUnknownVersion, BoundDamage::kMaxUnknownVersion, BoundDamage::kMinBadHeader,
+        BoundDamage::kMaxBadHeader,      BoundDamage::kMinBadValue,       BoundDamage::kMaxBadValue};
+
+// True for the damage that leaves the segment with bounds that do not decode, rather than with no bounds.
+bool leaves_unreadable_bounds(BoundDamage damage) {
+    return damage == BoundDamage::kMinBadHeader || damage == BoundDamage::kMaxBadHeader ||
+           damage == BoundDamage::kMinBadValue || damage == BoundDamage::kMaxBadValue;
+}
+
+// Rewrites the segment's bounds into the encoded pair, as the current writer stores them, and sets byte `pos` of one
+// bound to `value`. The fixture's single INT sort key column encodes as the format version (byte 0), the column count
+// (bytes 1-2), the type byte (byte 3), the value marker (byte 4) and the 4-byte payload.
+void damage_encoded_bound(SegmentMetadataPB* sm, bool min, size_t pos, uint8_t value) {
+    VariantTuple lo;
+    VariantTuple hi;
+    CHECK_OK(decode_segment_sort_key_bounds(*sm, &lo, &hi));
+    set_segment_sort_key_bounds(lo, hi, sm);
+    CHECK(sm->has_sort_key_min_encoded() && sm->has_sort_key_max_encoded());
+    CHECK(!sm->has_deprecated_sort_key_min() && !sm->has_deprecated_sort_key_max());
+    auto* bytes = min ? sm->mutable_sort_key_min_encoded() : sm->mutable_sort_key_max_encoded();
+    CHECK_EQ(9u, bytes->size());
+    (*bytes)[pos] = static_cast<char>(value);
+}
+
+void strip_segment_bounds(SegmentMetadataPB* sm, BoundDamage damage) {
+    switch (damage) {
+    case BoundDamage::kBothAbsent:
+        sm->clear_deprecated_sort_key_min();
+        sm->clear_deprecated_sort_key_max();
+        break;
+    case BoundDamage::kBothEmpty:
+        sm->mutable_deprecated_sort_key_min()->clear_values();
+        sm->mutable_deprecated_sort_key_max()->clear_values();
+        break;
+    case BoundDamage::kMinAbsent:
+        sm->clear_deprecated_sort_key_min();
+        break;
+    case BoundDamage::kMaxAbsent:
+        sm->clear_deprecated_sort_key_max();
+        break;
+    case BoundDamage::kMinEmpty:
+        sm->mutable_deprecated_sort_key_min()->clear_values();
+        break;
+    case BoundDamage::kMaxEmpty:
+        sm->mutable_deprecated_sort_key_max()->clear_values();
+        break;
+    case BoundDamage::kMinUnknownVersion:
+        damage_encoded_bound(sm, /*min=*/true, 0, 0x03);
+        break;
+    case BoundDamage::kMaxUnknownVersion:
+        damage_encoded_bound(sm, /*min=*/false, 0, 0x03);
+        break;
+    case BoundDamage::kMinBadHeader:
+        damage_encoded_bound(sm, /*min=*/true, 3, 0xFF);
+        break;
+    case BoundDamage::kMaxBadHeader:
+        damage_encoded_bound(sm, /*min=*/false, 3, 0xFF);
+        break;
+    case BoundDamage::kMinBadValue:
+        damage_encoded_bound(sm, /*min=*/true, 4, 0x02);
+        break;
+    case BoundDamage::kMaxBadValue:
+        damage_encoded_bound(sm, /*min=*/false, 4, 0x02);
+        break;
+    }
+}
+
+// A primary-key tablet keyed on one INT column with one rowset of two 50-row segments at keys [0, 49] and
+// [50, 99]. It has no persistent index, so the split's PK memtable flush leaves it as is.
+std::shared_ptr<TabletMetadataPB> make_split_source() {
+    auto m = std::make_shared<TabletMetadataPB>();
+    m->set_id(next_id());
+    m->set_version(1);
+    m->set_next_rowset_id(30);
+    auto* schema = m->mutable_schema();
+    schema->set_keys_type(PRIMARY_KEYS);
+    schema->set_id(next_id());
+    auto* c0 = schema->add_column();
+    c0->set_unique_id(0);
+    c0->set_name("c0");
+    c0->set_type("INT");
+    c0->set_is_key(true);
+    c0->set_is_nullable(false);
+    auto* r = m->add_rowsets();
+    r->set_id(2);
+    lake::tablet_reshard_helper::set_rowset_uid(r);
+    r->set_num_rows(100);
+    r->set_data_size(1000);
+    r->set_num_dels(10);
+    for (int i = 0; i < 2; ++i) {
+        auto* sm = r->add_segment_metas();
+        sm->set_filename(fmt::format("split-{}.dat", i));
+        sm->set_segment_idx(i);
+        sm->set_num_rows(50);
+        sm->set_size(500);
+        *sm->mutable_deprecated_sort_key_min() = LakeTabletReshardTest::generate_sort_key(i * 50);
+        *sm->mutable_deprecated_sort_key_max() = LakeTabletReshardTest::generate_sort_key(i * 50 + 49);
+    }
+    return m;
+}
+
+// Splits |m| in two: at key 50 through FE-supplied boundaries when |external|, by data-driven planning otherwise.
+StatusOr<std::unordered_map<int64_t, MutableTabletMetadataPtr>> split_in_two(lake::TabletManager* tablet_manager,
+                                                                             const TabletMetadataPtr& m, bool external,
+                                                                             const TxnInfoPB& txn_info = TxnInfoPB()) {
+    CHECK_OK(tablet_manager->put_tablet_metadata(m));
+    SplittingTabletInfoPB splitting;
+    splitting.set_old_tablet_id(m->id());
+    splitting.add_new_tablet_ids(m->id() + 100000);
+    splitting.add_new_tablet_ids(m->id() + 200000);
+    if (external) {
+        auto* first = splitting.add_new_tablet_ranges();
+        if (m->range().has_lower_bound()) {
+            *first->mutable_lower_bound() = m->range().lower_bound();
+            first->set_lower_bound_included(m->range().lower_bound_included());
+        }
+        *first->mutable_upper_bound() = LakeTabletReshardTest::generate_sort_key(50);
+        first->set_upper_bound_included(false);
+        auto* second = splitting.add_new_tablet_ranges();
+        *second->mutable_lower_bound() = LakeTabletReshardTest::generate_sort_key(50);
+        second->set_lower_bound_included(true);
+        if (m->range().has_upper_bound()) {
+            *second->mutable_upper_bound() = m->range().upper_bound();
+            second->set_upper_bound_included(m->range().upper_bound_included());
+        }
+    }
+    return lake::split_tablet(tablet_manager, m, splitting, m->version() + 1, txn_info);
+}
+} // namespace
+
+// A segment with rows but without bounds, or with bounds that do not decode, cannot be placed in a child range: the
+// FE-supplied and the data-driven split both fall back to an identical child instead of failing.
+TEST_F(LakeTabletReshardTest, test_tablet_splitting_boundless_segment_uses_identical_fallback) {
+    for (bool external : {true, false}) {
+        // The intact source splits on both paths, so the fallbacks below come from the missing bounds.
+        ASSIGN_OR_ABORT(auto intact_children, split_in_two(_tablet_manager.get(), make_split_source(), external));
+        ASSERT_EQ(2, intact_children.size()) << external;
+
+        for (BoundDamage damage : kAllBoundDamages) {
+            const int mode = static_cast<int>(damage);
+            auto m = make_split_source();
+            strip_segment_bounds(m->mutable_rowsets(0)->mutable_segment_metas(1), damage);
+            EXPECT_EQ(leaves_unreadable_bounds(damage), has_segment_sort_key_bounds(m->rowsets(0).segment_metas(1)))
+                    << mode;
+            ASSIGN_OR_ABORT(auto children, split_in_two(_tablet_manager.get(), m, external));
+            ASSERT_EQ(1, children.size()) << external << " " << mode;
+            EXPECT_EQ(m->rowsets(0).SerializeAsString(), children.begin()->second->rowsets(0).SerializeAsString())
+                    << external << " " << mode;
+        }
+    }
+}
+
+TEST_F(LakeTabletReshardTest, test_tablet_splitting_boundless_segment_colocate_uses_identical_fallback) {
+    auto m = make_split_source();
+    strip_segment_bounds(m->mutable_rowsets(0)->mutable_segment_metas(1), BoundDamage::kBothAbsent);
+    TxnInfoPB txn_info;
+    txn_info.set_colocate_column_count(1);
+    ASSIGN_OR_ABORT(auto children, split_in_two(_tablet_manager.get(), m, /*external=*/false, txn_info));
+    ASSERT_EQ(1, children.size());
+    EXPECT_EQ(m->rowsets(0).SerializeAsString(), children.begin()->second->rowsets(0).SerializeAsString());
+}
+
+TEST_F(LakeTabletReshardTest, test_tablet_splitting_boundless_rowset_beside_bounded_uses_identical_fallback) {
+    auto m = make_split_source();
+    *m->mutable_range()->mutable_lower_bound() = generate_sort_key(0);
+    m->mutable_range()->set_lower_bound_included(true);
+    *m->mutable_range()->mutable_upper_bound() = generate_sort_key(1000);
+    m->mutable_range()->set_upper_bound_included(false);
+    auto* r = m->add_rowsets();
+    r->set_id(10);
+    lake::tablet_reshard_helper::set_rowset_uid(r);
+    r->set_num_rows(30);
+    r->set_data_size(300);
+    auto* sm = r->add_segment_metas();
+    sm->set_filename("boundless.dat");
+    sm->set_segment_idx(0);
+    sm->set_num_rows(30);
+    sm->set_size(300);
+
+    for (bool external : {true, false}) {
+        ASSIGN_OR_ABORT(auto children, split_in_two(_tablet_manager.get(), m, external));
+        ASSERT_EQ(1, children.size()) << external;
+        const auto& child = children.begin()->second;
+        ASSERT_EQ(2, child->rowsets_size()) << external;
+        EXPECT_EQ(m->rowsets(0).SerializeAsString(), child->rowsets(0).SerializeAsString()) << external;
+        EXPECT_EQ(m->rowsets(1).SerializeAsString(), child->rowsets(1).SerializeAsString()) << external;
+    }
+}
+
+TEST_F(LakeTabletReshardTest, test_tablet_splitting_zero_row_boundless_segment_still_splits) {
+    auto m = make_split_source();
+    auto* r = m->mutable_rowsets(0);
+    // Only segment 0 (50 rows, 500 bytes) keeps rows, so the rowset totals shrink to match it.
+    r->set_num_rows(50);
+    r->set_data_size(500);
+    auto* sm = r->mutable_segment_metas(1);
+    sm->set_num_rows(0);
+    strip_segment_bounds(sm, BoundDamage::kBothAbsent);
+    ASSIGN_OR_ABORT(auto children, split_in_two(_tablet_manager.get(), m, /*external=*/true));
+    EXPECT_EQ(2, children.size());
+}
+
+// Segments that carry their bounds in the encoded pair, as the current writer stores them, or in a mix of both pairs
+// are not bound-less: the source splits into the same two children as with the deprecated pair, each child owning
+// one of the two segments.
+TEST_F(LakeTabletReshardTest, test_tablet_splitting_encoded_bounds_are_not_boundless) {
+    const auto base = make_split_source();
+    for (const bool external : {true, false}) {
+        SCOPED_TRACE(external ? "FE-supplied boundaries" : "data-driven boundaries");
+        std::map<int64_t, std::string> expected;
+        for (const auto repr :
+             {SortKeyBoundsRepr::kDeprecated, SortKeyBoundsRepr::kEncoded, SortKeyBoundsRepr::kMixed}) {
+            SCOPED_TRACE(fmt::format("representation {}", static_cast<int>(repr)));
+            auto m = std::make_shared<TabletMetadataPB>(*base);
+            convert_sort_key_bounds(m.get(), repr);
+            ASSIGN_OR_ABORT(auto children, split_in_two(_tablet_manager.get(), m, external));
+            ASSERT_EQ(2, children.size());
+            std::map<int64_t, std::string> normalized;
+            for (const auto& [id, child] : children) {
+                ASSERT_EQ(1, child->rowsets_size());
+                ASSERT_EQ(1, child->rowsets(0).segment_metas_size());
+                EXPECT_FALSE(child->rowsets(0).segment_metas(0).shared());
+                TabletMetadataPB copy(*child);
+                normalize_sort_key_bounds(&copy);
+                normalized.emplace(id, copy.SerializeAsString());
+            }
+            if (repr == SortKeyBoundsRepr::kDeprecated) {
+                expected = std::move(normalized);
+            } else {
+                EXPECT_EQ(expected, normalized);
+            }
+        }
+    }
+}
+
+TEST_F(LakeTabletReshardTest, test_tablet_splitting_segment_without_row_count_or_bounds_uses_identical_fallback) {
+    for (bool external : {true, false}) {
+        auto m = make_split_source();
+        // Beside the two intact segments, which alone split on both paths, a segment that records neither its
+        // row count nor its sort key bounds. Its rows are unknown, so it cannot be treated as empty.
+        auto* sm = m->mutable_rowsets(0)->add_segment_metas();
+        sm->set_filename("split-2.dat");
+        sm->set_segment_idx(2);
+        sm->set_size(300);
+        ASSIGN_OR_ABORT(auto children, split_in_two(_tablet_manager.get(), m, external));
+        ASSERT_EQ(1, children.size()) << external;
+        EXPECT_EQ(m->rowsets(0).SerializeAsString(), children.begin()->second->rowsets(0).SerializeAsString())
+                << external;
+    }
+}
+
 TEST_F(LakeTabletReshardTest, test_tablet_splitting_with_gap_boundary) {
     starrocks::TabletMetadata metadata;
     auto tablet_id = next_id();
@@ -1499,8 +1781,8 @@ TEST_F(LakeTabletReshardTest, test_tablet_splitting_with_gap_boundary) {
         auto* sm = rowset_meta_pb->add_segment_metas();
         sm->set_filename("test_0.dat");
         sm->set_size(512);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(0));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(299999));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(0));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(299999));
         sm->set_num_rows(100);
     }
 
@@ -1508,8 +1790,8 @@ TEST_F(LakeTabletReshardTest, test_tablet_splitting_with_gap_boundary) {
         auto* sm = rowset_meta_pb->add_segment_metas();
         sm->set_filename("test_1.dat");
         sm->set_size(512);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(300000));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(599999));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(300000));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(599999));
         sm->set_num_rows(100);
     }
 
@@ -1603,8 +1885,8 @@ TEST_F(LakeTabletReshardTest, test_pk_tablet_splitting_keeps_raw_rowset_stats) {
         auto* sm = rowset->add_segment_metas();
         sm->set_filename("segment_0.dat");
         sm->set_size(400);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(0));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(49));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(0));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(49));
         sm->set_num_rows(4);
     }
 
@@ -1612,8 +1894,8 @@ TEST_F(LakeTabletReshardTest, test_pk_tablet_splitting_keeps_raw_rowset_stats) {
         auto* sm = rowset->add_segment_metas();
         sm->set_filename("segment_1.dat");
         sm->set_size(400);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(50));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(99));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(50));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(99));
         sm->set_num_rows(4);
     }
 
@@ -1682,8 +1964,8 @@ TEST_F(LakeTabletReshardTest, test_pk_tablet_splitting_scales_num_dels) {
         auto* sm = rowset->add_segment_metas();
         sm->set_filename("segment_0.dat");
         sm->set_size(500);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(0));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(49));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(0));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(49));
         sm->set_num_rows(5);
     }
 
@@ -1691,8 +1973,8 @@ TEST_F(LakeTabletReshardTest, test_pk_tablet_splitting_scales_num_dels) {
         auto* sm = rowset->add_segment_metas();
         sm->set_filename("segment_1.dat");
         sm->set_size(500);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(50));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(99));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(50));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(99));
         sm->set_num_rows(5);
     }
 
@@ -1761,8 +2043,8 @@ TEST_F(LakeTabletReshardTest, test_pk_tablet_splitting_fallback_reads_delvec_for
         auto* sm = rowset->add_segment_metas();
         sm->set_filename("segment_0.dat");
         sm->set_size(400);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(0));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(49));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(0));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(49));
         sm->set_num_rows(4);
     }
 
@@ -1770,8 +2052,8 @@ TEST_F(LakeTabletReshardTest, test_pk_tablet_splitting_fallback_reads_delvec_for
         auto* sm = rowset->add_segment_metas();
         sm->set_filename("segment_1.dat");
         sm->set_size(400);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(50));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(99));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(50));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(99));
         sm->set_num_rows(4);
     }
 
@@ -1842,8 +2124,8 @@ TEST_F(LakeTabletReshardTest, test_pk_tablet_splitting_anchor_per_rowset_conserv
         auto* sm = rs_a->add_segment_metas();
         sm->set_filename("rs_a_0.dat");
         sm->set_size(10000);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(0));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(99));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(0));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(99));
         sm->set_num_rows(100);
     }
 
@@ -1858,8 +2140,8 @@ TEST_F(LakeTabletReshardTest, test_pk_tablet_splitting_anchor_per_rowset_conserv
         auto* sm = rs_b->add_segment_metas();
         sm->set_filename("rs_b_0.dat");
         sm->set_size(6000);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(50));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(199));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(50));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(199));
         sm->set_num_rows(60);
     }
 
@@ -1874,8 +2156,8 @@ TEST_F(LakeTabletReshardTest, test_pk_tablet_splitting_anchor_per_rowset_conserv
         auto* sm = rs_c->add_segment_metas();
         sm->set_filename("rs_c_0.dat");
         sm->set_size(3000);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(100));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(199));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(100));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(199));
         sm->set_num_rows(30);
     }
 
@@ -1963,8 +2245,8 @@ TEST_F(LakeTabletReshardTest, test_pk_tablet_splitting_anchor_clamps_invalid_par
         auto* sm = rowset->add_segment_metas();
         sm->set_filename("seg_0.dat");
         sm->set_size(500);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(0));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(49));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(0));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(49));
         sm->set_num_rows(5);
     }
 
@@ -1972,8 +2254,8 @@ TEST_F(LakeTabletReshardTest, test_pk_tablet_splitting_anchor_clamps_invalid_par
         auto* sm = rowset->add_segment_metas();
         sm->set_filename("seg_1.dat");
         sm->set_size(500);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(50));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(99));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(50));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(99));
         sm->set_num_rows(5);
     }
 
@@ -2046,8 +2328,8 @@ TEST_F(LakeTabletReshardTest, test_pk_tablet_splitting_anchor_falls_back_to_segm
         auto* sm = rowset->add_segment_metas();
         sm->set_filename("seg_0.dat");
         sm->set_size(400);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(0));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(49));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(0));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(49));
         sm->set_num_rows(4);
     }
 
@@ -2055,8 +2337,8 @@ TEST_F(LakeTabletReshardTest, test_pk_tablet_splitting_anchor_falls_back_to_segm
         auto* sm = rowset->add_segment_metas();
         sm->set_filename("seg_1.dat");
         sm->set_size(400);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(50));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(99));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(50));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(99));
         sm->set_num_rows(4);
     }
 
@@ -2123,8 +2405,8 @@ TEST_F(LakeTabletReshardTest, test_pk_tablet_splitting_anchor_three_level_chain_
         // conservation of the numbers the parent metadata records, and keeping them makes the
         // arithmetic below unchanged by this fixture switching to real segments.
         sm->set_size(data_size);
-        sm->mutable_sort_key_min()->CopyFrom(generate_sort_key(min_v));
-        sm->mutable_sort_key_max()->CopyFrom(generate_sort_key(max_v));
+        sm->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(min_v));
+        sm->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(max_v));
         sm->set_num_rows(num_rows);
     };
 
@@ -6106,8 +6388,8 @@ TEST_F(LakeTabletReshardTest, test_convert_txn_log_shares_disjoint_sibling_and_c
     auto* segment = rowset->add_segment_metas();
     segment->set_filename("right_child_segment.dat");
     segment->set_size(10000);
-    segment->mutable_sort_key_min()->CopyFrom(generate_sort_key(70));
-    segment->mutable_sort_key_max()->CopyFrom(generate_sort_key(80));
+    segment->mutable_deprecated_sort_key_min()->CopyFrom(generate_sort_key(70));
+    segment->mutable_deprecated_sort_key_max()->CopyFrom(generate_sort_key(80));
 
     auto make_child_metadata = [&](int lower, int upper) {
         auto metadata = std::make_shared<TabletMetadataPB>();
@@ -11700,6 +11982,325 @@ TEST_F(LakeTabletReshardTest, publish_resharding_tablet_shared_first_skips_per_t
     // The old tablet's own version-1 key was never probed; the shared object was read exactly once.
     EXPECT_EQ(0, count_ending_with(lake::tablet_metadata_filename(old_tablet_id, 1)));
     EXPECT_EQ(1, count_ending_with(lake::tablet_initial_metadata_filename()));
+}
+
+namespace {
+// k1, k2, v of a row of the long-key fixture below.
+using LongKeyRow = std::tuple<std::string, int64_t, int32_t>;
+
+// A 50-byte k1: 40 bytes every row shares, then the zero-padded row number. The value budget of a stored sort key
+// bound is 36 bytes, so every bound a writer stores for such rows is cut inside the shared prefix.
+std::string long_shared_prefix_key(int64_t n) {
+    return std::string(40, 'p') + fmt::format("{:010d}", n);
+}
+
+// DUP_KEYS, sort key (k1 VARCHAR(64), k2 BIGINT), value v INT.
+void set_long_varchar_sort_key_schema(TabletMetadataPB* metadata, int64_t schema_id) {
+    auto* schema = metadata->mutable_schema();
+    schema->set_keys_type(DUP_KEYS);
+    schema->set_id(schema_id);
+    schema->set_num_short_key_columns(1);
+    schema->set_num_rows_per_row_block(65535);
+    auto* k1 = schema->add_column();
+    k1->set_unique_id(1);
+    k1->set_name("k1");
+    k1->set_type("VARCHAR");
+    k1->set_is_key(true);
+    k1->set_is_nullable(false);
+    k1->set_length(64);
+    k1->set_index_length(4);
+    auto* k2 = schema->add_column();
+    k2->set_unique_id(2);
+    k2->set_name("k2");
+    k2->set_type("BIGINT");
+    k2->set_is_key(true);
+    k2->set_is_nullable(false);
+    k2->set_length(8);
+    k2->set_index_length(8);
+    auto* v = schema->add_column();
+    v->set_unique_id(3);
+    v->set_name("v");
+    v->set_type("INT");
+    v->set_is_key(false);
+    v->set_is_nullable(false);
+    v->set_aggregation("NONE");
+    schema->add_sort_key_idxes(0);
+    schema->add_sort_key_idxes(1);
+}
+
+// Writes `rows` to the tablet as one load through a delta writer and publishes it on top of *version, which is
+// then the published version.
+Status load_long_key_rows(lake::TabletManager* tablet_manager, MemTracker* mem_tracker,
+                          const TabletMetadataPB& metadata, const TabletSchemaCSPtr& tablet_schema,
+                          const std::shared_ptr<Schema>& schema, const std::vector<LongKeyRow>& rows,
+                          int64_t* version) {
+    auto k1 = BinaryColumn::create();
+    auto k2 = Int64Column::create();
+    auto v = Int32Column::create();
+    for (const auto& [key1, key2, value] : rows) {
+        k1->append(Slice(key1));
+        k2->append(key2);
+        v->append(value);
+    }
+    Chunk chunk({std::move(k1), std::move(k2), std::move(v)}, schema);
+    std::vector<uint32_t> indexes(rows.size());
+    std::iota(indexes.begin(), indexes.end(), 0);
+    const int64_t txn_id = next_id();
+    ASSIGN_OR_RETURN(auto delta_writer, lake::DeltaWriterBuilder()
+                                                .set_tablet_manager(tablet_manager)
+                                                .set_tablet_id(metadata.id())
+                                                .set_txn_id(txn_id)
+                                                .set_partition_id(next_id())
+                                                .set_mem_tracker(mem_tracker)
+                                                .set_schema_id(metadata.schema().id())
+                                                .set_tablet_schema(tablet_schema)
+                                                .build());
+    RETURN_IF_ERROR(delta_writer->open());
+    RETURN_IF_ERROR(delta_writer->write(chunk, indexes.data(), indexes.size()));
+    RETURN_IF_ERROR(delta_writer->finish_with_txnlog());
+    delta_writer->close();
+    TxnInfoPB txn_info;
+    txn_info.set_txn_id(txn_id);
+    txn_info.set_txn_type(TXN_NORMAL);
+    txn_info.set_commit_time(1);
+    ASSIGN_OR_RETURN(auto published,
+                     lake::publish_version(tablet_manager, lake::PublishTabletInfo(metadata.id()), *version,
+                                           *version + 1, std::span<const TxnInfoPB>(&txn_info, 1), false));
+    *version = published->version();
+    return Status::OK();
+}
+
+// Every row of the tablet, sorted.
+std::vector<LongKeyRow> read_long_key_rows(lake::TabletManager* tablet_manager, const TabletMetadataPtr& tablet,
+                                           const Schema& schema) {
+    auto reader = std::make_shared<lake::TabletReader>(tablet_manager, tablet, schema);
+    CHECK_OK(reader->prepare());
+    CHECK_OK(reader->open(TabletReaderParams()));
+    std::vector<LongKeyRow> rows;
+    auto chunk = ChunkHelper::new_chunk(schema, 128);
+    while (true) {
+        chunk->reset();
+        auto st = reader->get_next(chunk.get());
+        if (st.is_end_of_file()) break;
+        CHECK_OK(st);
+        for (size_t i = 0; i < chunk->num_rows(); ++i) {
+            auto row = chunk->get(i);
+            rows.emplace_back(row[0].get_slice().to_string(), row[1].get_int64(), row[2].get_int32());
+        }
+    }
+    std::sort(rows.begin(), rows.end());
+    return rows;
+}
+
+// Metadata of an empty tablet with the long-key schema.
+TabletMetadataPtr make_long_key_metadata(int64_t tablet_id, int64_t schema_id) {
+    auto metadata = std::make_shared<TabletMetadataPB>();
+    metadata->set_id(tablet_id);
+    metadata->set_version(1);
+    metadata->set_next_rowset_id(1);
+    set_long_varchar_sort_key_schema(metadata.get(), schema_id);
+    return metadata;
+}
+
+// Three loads of 100 rows each, one segment per load, written on top of `metadata`: load L holds the rows
+// n = 100 * L .. 100 * L + 99, whose k1 is make_k1(L, n). Returns the schema through *schema and the published
+// version through *version.
+constexpr int kLongKeyRowsPerLoad = 100;
+void load_three_long_key_loads(lake::TabletManager* tablet_manager, MemTracker* mem_tracker,
+                               const TabletMetadataPB& metadata,
+                               const std::function<std::string(int, int64_t)>& make_k1, std::shared_ptr<Schema>* schema,
+                               int64_t* version) {
+    auto tablet_schema = TabletSchema::create(metadata.schema());
+    *schema = std::make_shared<Schema>(ChunkHelper::convert_schema(tablet_schema));
+    *version = 1;
+    for (int load = 0; load < 3; ++load) {
+        std::vector<LongKeyRow> rows;
+        for (int i = 0; i < kLongKeyRowsPerLoad; ++i) {
+            const int64_t n = load * kLongKeyRowsPerLoad + i;
+            rows.emplace_back(make_k1(load, n), n, static_cast<int32_t>(n * 10));
+        }
+        ASSERT_OK(load_long_key_rows(tablet_manager, mem_tracker, metadata, tablet_schema, *schema, rows, version));
+    }
+}
+
+// Reads the source and both children: the source holds all its rows, every row a child holds is in the child's range
+// (`in_range(child, k1, k2)`), neither child is empty, and the children together hold the source rows exactly once.
+void check_split_children_hold_source_rows(lake::TabletManager* tablet_manager, const TabletMetadataPtr& source,
+                                           const Schema& schema,
+                                           const std::unordered_map<int64_t, TabletMetadataPtr>& published,
+                                           const std::vector<int64_t>& children,
+                                           const std::function<bool(int64_t, const std::string&, int64_t)>& in_range) {
+    const auto source_rows = read_long_key_rows(tablet_manager, source, schema);
+    ASSERT_EQ(3 * kLongKeyRowsPerLoad, source_rows.size());
+    std::vector<LongKeyRow> union_rows;
+    for (int64_t child : children) {
+        const auto rows = read_long_key_rows(tablet_manager, published.at(child), schema);
+        EXPECT_FALSE(rows.empty()) << child;
+        for (const auto& [k1, k2, v] : rows) {
+            EXPECT_TRUE(in_range(child, k1, k2))
+                    << "child " << child << " holds a row outside its range: " << k1 << ", " << k2;
+        }
+        union_rows.insert(union_rows.end(), rows.begin(), rows.end());
+    }
+    std::sort(union_rows.begin(), union_rows.end());
+    EXPECT_EQ(source_rows, union_rows) << "the children must hold every row of the source exactly once";
+}
+} // namespace
+
+// Rows written by the real writer with keys over the value budget get truncated stored bounds: every segment's
+// stored range is [36-byte prefix, its successor], which straddles a boundary inside the data even for the loads
+// whose rows all lie on one side of it. The split must still give every row to exactly one child.
+TEST_F(LakeTabletReshardTest, SplitWithTruncatedSortKeyBoundsKeepsAllRows) {
+    const int64_t tablet_id = next_id();
+    const int64_t left = next_id();
+    const int64_t right = next_id();
+    for (int64_t id : {tablet_id, left, right}) prepare_tablet_dirs(id);
+
+    auto metadata = make_long_key_metadata(tablet_id, next_id());
+    ASSERT_OK(put_tablet_metadata(metadata));
+
+    // Three loads, one segment each: rows 0-99, 100-199 and 200-299.
+    std::shared_ptr<Schema> schema;
+    int64_t version = 1;
+    ASSERT_NO_FATAL_FAILURE(load_three_long_key_loads(
+            _tablet_manager.get(), _mem_tracker.get(), *metadata,
+            [](int, int64_t n) { return long_shared_prefix_key(n); }, &schema, &version));
+
+    // The FE-supplied boundary lies inside the second load: (key 150, 150).
+    const std::pair<std::string, int64_t> boundary_key{long_shared_prefix_key(150), 150};
+    VariantTuple boundary;
+    boundary.append(DatumVariant(get_type_info(LogicalType::TYPE_VARCHAR), Datum(Slice(boundary_key.first))));
+    boundary.append(DatumVariant(get_type_info(LogicalType::TYPE_BIGINT), Datum(boundary_key.second)));
+    TuplePB boundary_pb;
+    boundary.to_proto(&boundary_pb);
+
+    ASSIGN_OR_ABORT(auto source, _tablet_manager->get_tablet_metadata(tablet_id, version));
+    ASSERT_EQ(3, source->rowsets_size());
+    for (const auto& rowset : source->rowsets()) {
+        ASSERT_EQ(1, rowset.segment_metas_size());
+        const auto& segment = rowset.segment_metas(0);
+        // The writer stored both bounds in format version 2, cut to the budget ...
+        ASSERT_FALSE(segment.sort_key_min_encoded().empty());
+        ASSERT_FALSE(segment.sort_key_max_encoded().empty());
+        EXPECT_EQ(2, segment.sort_key_min_encoded()[0]);
+        EXPECT_EQ(2, segment.sort_key_max_encoded()[0]);
+        VariantTuple min;
+        VariantTuple max;
+        SortKeyBoundsExactness exactness;
+        ASSERT_OK(decode_segment_sort_key_bounds(segment, &min, &max, &exactness));
+        EXPECT_TRUE(exactness.min_truncated);
+        EXPECT_TRUE(exactness.max_truncated);
+        // ... so every segment's stored range straddles the boundary, whatever side its rows are on.
+        EXPECT_LT(min.compare(boundary), 0);
+        EXPECT_GT(max.compare(boundary), 0);
+    }
+
+    ReshardingTabletInfoPB request;
+    auto* split = request.mutable_splitting_tablet_info();
+    split->set_old_tablet_id(tablet_id);
+    split->add_new_tablet_ids(left);
+    split->add_new_tablet_ids(right);
+    auto* lower_range = split->add_new_tablet_ranges();
+    *lower_range->mutable_upper_bound() = boundary_pb;
+    lower_range->set_upper_bound_included(false);
+    auto* upper_range = split->add_new_tablet_ranges();
+    *upper_range->mutable_lower_bound() = boundary_pb;
+    upper_range->set_lower_bound_included(true);
+    TxnInfoPB split_txn;
+    split_txn.set_txn_id(next_id());
+    split_txn.set_commit_time(1);
+    split_txn.set_gtid(1);
+    std::unordered_map<int64_t, TabletMetadataPtr> published;
+    std::unordered_map<int64_t, TabletRangePB> ranges;
+    ASSERT_OK(lake::publish_resharding_tablet(_tablet_manager.get(), request, version, version + 1, split_txn, false,
+                                              published, ranges));
+    ASSERT_TRUE(published.contains(left)) << "the split fell back to an identical tablet";
+    ASSERT_TRUE(published.contains(right)) << "the split fell back to an identical tablet";
+
+    check_split_children_hold_source_rows(_tablet_manager.get(), source, *schema, published, {left, right},
+                                          [&](int64_t child, const std::string& k1, int64_t k2) {
+                                              const bool below_boundary = child == left;
+                                              return below_boundary == (std::make_pair(k1, k2) < boundary_key);
+                                          });
+}
+
+// The data-driven split (no FE boundaries) can take its boundary from a truncated stored bound. Each load's k1 starts
+// with its own letter and then follows the 50-byte key above, so each segment's bounds are cut inside its own keys
+// and lie between the segments' data: [a..., a...q] [b..., b...q] [c..., c...q]. Sampling is turned off, which leaves
+// the segment bounds as the only boundary candidates; the planner then cuts at the third segment's stored minimum,
+// a 36-byte prefix padded with NULL that is no row's key. The children must still hold every row exactly once, each
+// row in its child's range.
+TEST_F(LakeTabletReshardTest, DataDrivenSplitAtTruncatedSortKeyBoundKeepsAllRows) {
+    const int32_t saved_max_samples = config::sort_key_max_samples_per_tablet;
+    DeferOp restore_max_samples([&] { config::sort_key_max_samples_per_tablet = saved_max_samples; });
+    config::sort_key_max_samples_per_tablet = 0;
+
+    const int64_t tablet_id = next_id();
+    const int64_t left = next_id();
+    const int64_t right = next_id();
+    for (int64_t id : {tablet_id, left, right}) prepare_tablet_dirs(id);
+
+    auto metadata = make_long_key_metadata(tablet_id, next_id());
+    ASSERT_OK(put_tablet_metadata(metadata));
+
+    std::shared_ptr<Schema> schema;
+    int64_t version = 1;
+    ASSERT_NO_FATAL_FAILURE(load_three_long_key_loads(
+            _tablet_manager.get(), _mem_tracker.get(), *metadata,
+            [](int load, int64_t n) { return static_cast<char>('a' + load) + long_shared_prefix_key(n); }, &schema,
+            &version));
+    ASSIGN_OR_ABORT(auto source, _tablet_manager->get_tablet_metadata(tablet_id, version));
+    ASSERT_EQ(3, source->rowsets_size());
+    VariantTuple third_min;
+    {
+        VariantTuple third_max;
+        SortKeyBoundsExactness exactness;
+        ASSERT_OK(decode_segment_sort_key_bounds(source->rowsets(2).segment_metas(0), &third_min, &third_max,
+                                                 &exactness));
+        ASSERT_TRUE(exactness.min_truncated);
+        ASSERT_EQ(1u, third_min.size());
+        ASSERT_EQ("c" + std::string(35, 'p'), third_min[0].value().get_slice().to_string());
+    }
+
+    ReshardingTabletInfoPB request;
+    auto* split = request.mutable_splitting_tablet_info();
+    split->set_old_tablet_id(tablet_id);
+    split->add_new_tablet_ids(left);
+    split->add_new_tablet_ids(right);
+    TxnInfoPB split_txn;
+    split_txn.set_txn_id(next_id());
+    split_txn.set_commit_time(1);
+    split_txn.set_gtid(1);
+    std::unordered_map<int64_t, TabletMetadataPtr> published;
+    std::unordered_map<int64_t, TabletRangePB> ranges;
+    ASSERT_OK(lake::publish_resharding_tablet(_tablet_manager.get(), request, version, version + 1, split_txn, false,
+                                              published, ranges));
+    ASSERT_TRUE(published.contains(left)) << "the split fell back to an identical tablet";
+    ASSERT_TRUE(published.contains(right)) << "the split fell back to an identical tablet";
+
+    // The boundary is the third segment's stored minimum, padded with NULL to the sort key.
+    const TabletRangePB& left_range = published.at(left)->range();
+    ASSERT_TRUE(left_range.has_upper_bound());
+    EXPECT_EQ(left_range.upper_bound().SerializeAsString(),
+              published.at(right)->range().lower_bound().SerializeAsString());
+    VariantTuple boundary;
+    ASSERT_OK(boundary.from_proto(left_range.upper_bound()));
+    ASSERT_EQ(2u, boundary.size());
+    EXPECT_EQ(0, boundary[0].compare(third_min[0]));
+    EXPECT_TRUE(boundary[1].value().is_null());
+
+    std::unordered_map<int64_t, TabletRange> child_ranges;
+    for (int64_t child : {left, right}) {
+        ASSERT_OK(child_ranges[child].from_proto(published.at(child)->range()));
+    }
+    check_split_children_hold_source_rows(
+            _tablet_manager.get(), source, *schema, published, {left, right},
+            [&](int64_t child, const std::string& k1, int64_t k2) {
+                VariantTuple key;
+                key.append(DatumVariant(get_type_info(LogicalType::TYPE_VARCHAR), Datum(Slice(k1))));
+                key.append(DatumVariant(get_type_info(LogicalType::TYPE_BIGINT), Datum(k2)));
+                return child_ranges.at(child).contains(key);
+            });
 }
 
 } // namespace starrocks

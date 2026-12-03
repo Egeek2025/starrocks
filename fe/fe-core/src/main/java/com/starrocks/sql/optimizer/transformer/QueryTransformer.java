@@ -261,7 +261,7 @@ public class QueryTransformer {
         return new OptExprBuilder(projectOperator, Lists.newArrayList(subOpt), outputTranslations);
     }
 
-    private OptExprBuilder project(OptExprBuilder subOpt, Iterable<Expr> expressions) {
+    OptExprBuilder project(OptExprBuilder subOpt, Iterable<Expr> expressions) {
         return project(subOpt, expressions, -1);
     }
 
@@ -406,7 +406,7 @@ public class QueryTransformer {
                 if (rewriteOperator.isSkewed()) {
                     windowOperator.setSkewed();
                 }
-                windowOperator.addFunction(analyticExpr);
+                windowOperator.addFunction(analyticExpr, rewriteOperator);
             } else {
                 windowOperators.add(rewriteOperator);
             }

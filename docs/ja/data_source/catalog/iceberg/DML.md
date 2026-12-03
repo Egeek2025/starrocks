@@ -4,6 +4,7 @@ displayed_sidebar: docs
 description: "StarRocks Iceberg Catalog のテーブルへのデータ挿入を含む DML 操作。"
 toc_max_heading_level: 5
 keywords: ['iceberg', 'dml', 'insert', 'sink data', 'overwrite']
+products: [oss, enterprise, cloud, anywhere]
 ---
 
 # Iceberg DML 操作
@@ -20,6 +21,12 @@ Icebergテーブルにデータを挿入します。この機能はv3.1以降で
 
 StarRocksの内部テーブルと同様に、Icebergテーブルに対して [INSERT](../../../administration/user_privs/authorization/privilege_item.md#table) 権限を持っている場合、 [INSERT](../../../sql-reference/sql-statements/loading_unloading/INSERT.md) ステートメントを使用して、StarRocksテーブルのデータをそのIcebergテーブルにシンクできます（現在、Parquet形式のIcebergテーブルのみがサポートされています）。
 
+:::caution
+
+StarRocks はセッションタイムゾーンに基づいて、Iceberg の `timestamptz`（`TIMESTAMP WITH TIME ZONE`）列およびパーティション変換を UTC にエンコードして書き込みます。StarRocks は `timestamptz` をオフセットなしの `DATETIME` として表現するため、夏時間（DST）終了の重複時間帯で同じローカル時刻に対応する異なる UTC インスタント（例: `America/New_York` の `2026-11-01 05:30Z` と `06:30Z`）は `INSERT ... SELECT` 時に同一のローカル `DATETIME` として実体化され、早い方の時刻として書き込まれます。DST 終了をまたいで厳密に元の時刻を保持する必要がある場合は `time_zone = 'UTC'` を設定してください。この動作を含むバージョンへローリングアップグレードする際は、FE ノードより先に BE ノードをアップグレードしてください。そうでない場合、アップグレード後の FE が古い BE に `__iceberg_transform_timestamptz_identity` を送信し、`timestamptz` でパーティション分割された Iceberg テーブルへの書き込みが失敗します。以前のバージョン向けの回避策として書き込みクエリで `CONVERT_TZ(..., 'UTC')` を手動で適用している場合は、二重のタイムゾーン変換を防ぐためアップグレード後にその回避策を削除してください。
+
+:::
+
 ### 構文
 
 ```SQL
@@ -35,7 +42,7 @@ PARTITION (par_col1=<value> [, par_col2=<value>...])
 
 :::note
 
-パーティション列は `NULL` 値を許可しません。したがって、Icebergテーブルのパーティション列に空の値がロードされないようにする必要があります。
+パーティション列は `NULL` 値を許可します。パーティション値が `NULL` の行は、パーティション値が `NULL` のパーティションに書き込まれます。
 
 :::
 
@@ -47,7 +54,7 @@ StarRocks テーブルのデータを Iceberg テーブルに追加します。
 
 #### OVERWRITE
 
-StarRocks テーブルのデータで Iceberg テーブルの既存のデータを上書きします。
+StarRocks テーブルのデータで Iceberg テーブルの既存のデータを上書きします。新しいデータが書き込まれたパーティションのみが上書きされ、その他のパーティションは保持されます。この動作は変数 `dynamic_overwrite` に依存せず、この変数は Iceberg テーブルには影響しません。非パーティションテーブルの場合、既存のすべてのデータが置き換えられます。クエリが行を返さない場合、非パーティションテーブルであってもデータは上書きされません。
 
 #### column_name
 
@@ -67,7 +74,7 @@ Iceberg テーブルにロードされるクエリストートメントの結果
 
 #### PARTITION
 
-データをロードしたいパーティション。Iceberg テーブルのすべてのパーティション列をこのプロパティで指定する必要があります。このプロパティで指定するパーティション列は、テーブル作成ステートメントで定義したパーティション列と異なる順序であってもかまいません。このプロパティを指定する場合、`column_name` プロパティを指定することはできません。
+データをロードしたいパーティション。Iceberg テーブルのすべてのパーティション列をこのプロパティで指定する必要があります。このプロパティで指定するパーティション列は、テーブル作成ステートメントで定義したパーティション列と異なる順序であってもかまいません。Iceberg テーブルのパーティション仕様に identity 以外の変換（例: `day()` や `bucket()`）が含まれる場合、PARTITION 句はサポートされていません。このプロパティを指定する場合、`column_name` プロパティを指定することはできません。
 
 ### 例
 
@@ -121,7 +128,7 @@ Iceberg テーブルにロードされるクエリストートメントの結果
 
 ## DELETE
 
-指定された条件に基づいて Iceberg テーブルからデータを削除するには、DELETE ステートメントを使用できます。この機能は StarRocks v4.1 以降でサポートされています。
+指定された条件に基づいて Iceberg テーブルからデータを削除するには、DELETE ステートメントを使用できます。この機能は StarRocks v4.1 以降でサポートされています。`WITH` 句、`USING` 句、および `FOR VERSION AS OF` は v4.2 以降でサポートされています。WHERE 句は必須であり、PARTITION 句はサポートされていません。
 
 ### 構文
 
@@ -214,7 +221,7 @@ DELETE FROM iceberg_catalog.db.table1 t1 WHERE EXISTS (SELECT user_id FROM inact
 
 ## TRUNCATE
 
-Iceberg テーブルからすべてのデータを迅速に削除するには、TRUNCATE TABLE ステートメントを使用できます。
+Iceberg テーブルからすべてのデータを迅速に削除するには、TRUNCATE TABLE ステートメントを使用できます。Iceberg テーブルでは、特定のパーティションの切り捨て（`TRUNCATE TABLE ... PARTITION`）はサポートされていません。
 
 ### 構文
 

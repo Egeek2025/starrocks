@@ -51,13 +51,13 @@ TENANN_MD5SUM="18c61b80e3e4039bd3c6ca95231cb645"
 #TENANN_MD5SUM="b8683b3df546944b60bc8fe3db8db3af"
 
 # starcache
-STARCACHE_DOWNLOAD="https://cdn-thirdparty.starrocks.com/starcache/v4.1.6/starcache-centos7_arm64.tar.gz"
+STARCACHE_DOWNLOAD="https://cdn-thirdparty.starrocks.com/starcache/v4.1.7/starcache-centos7_arm64.tar.gz"
 STARCACHE_NAME="starcache.tar.gz"
 STARCACHE_SOURCE="starcache"
-STARCACHE_MD5SUM="d7c3c9368f08f64bc236c684de76e84c"
+STARCACHE_MD5SUM="cb06768bfd86928c4d70510f46dd3d64"
 
 # pprof
-PPROF_DOWNLOAD="https://github.com/StarRocks/pprof/releases/download/release%2F20261022/pprof-linux-arm64"
+PPROF_DOWNLOAD="https://github.com/StarRocks/pprof/releases/download/release%2F20261120/pprof-linux-arm64"
 PPROF_NAME="pprof"
 PPROF_SOURCE="pprof"
-PPROF_MD5SUM="a6c7aa092c1e0f73b92786d308c3a550"
+PPROF_MD5SUM="53b9f01bfb02348d501590331e052643"

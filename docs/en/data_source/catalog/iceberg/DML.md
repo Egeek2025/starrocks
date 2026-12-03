@@ -3,6 +3,7 @@ sidebar_position: 60
 displayed_sidebar: docs
 keywords: ['iceberg', 'dml', 'insert', 'sink data', 'overwrite']
 description: "StarRocks Iceberg Catalog supports a variety of Data Manipulation Language (DML) operations, including inserting data into Iceberg tables."
+products: [oss, enterprise, cloud, anywhere]
 ---
 
 # Iceberg DML operations
@@ -16,6 +17,12 @@ You must have the appropriate privileges to perform DML operations. For more inf
 Inserts data into an Iceberg table. This feature is supported from v3.1 onwards.
 
 Similar to loading data into StarRocks native tables, if you have the [INSERT privilege](../../../administration/user_privs/authorization/privilege_item.md#table) on an Iceberg table, you can use the [INSERT](../../../sql-reference/sql-statements/loading_unloading/INSERT.md) statement to sink the data to the Iceberg table. Currently, only Parquet-formatted Iceberg tables are supported.
+
+:::caution
+
+StarRocks encodes Iceberg `timestamptz` (`TIMESTAMP WITH TIME ZONE`) data columns and partition transforms in UTC using the session time zone. Because StarRocks represents `timestamptz` as offset-less `DATETIME`, distinct UTC instants in the repeated local hour of a daylight saving time (DST) fall-back transition (for example, `2026-11-01 05:30Z` and `06:30Z` in `America/New_York`) materialize as identical local `DATETIME` values during `INSERT ... SELECT` and are written as the earlier occurrence; set `time_zone = 'UTC'` if exact preservation across DST fall-back transitions is required. When performing a rolling upgrade to a version that includes this behavior, upgrade BE nodes before FE nodes; otherwise an upgraded FE can dispatch the `__iceberg_transform_timestamptz_identity` transform to an older BE and fail writes to `timestamptz`-partitioned Iceberg tables. If existing write jobs manually convert values using `CONVERT_TZ(..., 'UTC')` as a workaround for earlier versions, remove that workaround after upgrading to avoid double timezone conversion.
+
+:::
 
 ### Syntax
 
@@ -32,7 +39,7 @@ PARTITION (par_col1=<value> [, par_col2=<value>...])
 
 :::note
 
-`NULL` values are not allowed in partition columns. Therefore, you must make sure that no empty values are loaded into the partition columns of the Iceberg table.
+`NULL` values are allowed in partition columns. Rows whose partition value is `NULL` are written to the partition whose partition value is `NULL`.
 
 :::
 
@@ -44,7 +51,7 @@ Appends the data to the Iceberg table.
 
 #### OVERWRITE
 
-Overwrites the existing data of the Iceberg table.
+Overwrites the existing data of the Iceberg table. Only the partitions that receive new data are overwritten, and the other partitions are kept. This behavior does not depend on the `dynamic_overwrite` variable, which has no effect on Iceberg tables. For an unpartitioned table, all existing data is replaced. If the query returns no rows, no data is overwritten, even for an unpartitioned table.
 
 #### column_name
 
@@ -74,7 +81,7 @@ Query statement whose result will be loaded into the Iceberg table. It can be an
 
 #### PARTITION
 
-The partitions into which you want to load data. You must specify all partition columns of the Iceberg table in this property. The partition columns that you specify in this property can be in a different sequence than the partition columns that you have defined in the table creation statement.
+The partitions into which you want to load data. You must specify all partition columns of the Iceberg table in this property. The partition columns that you specify in this property can be in a different sequence than the partition columns that you have defined in the table creation statement. If the partition spec of the Iceberg table contains a non-identity transform (for example, `day()` or `bucket()`), the PARTITION clause is not supported.
 
 :::note
 You cannot specify the `column_name` property if you have specified the PARTITION clause.
@@ -132,7 +139,7 @@ You cannot specify the `column_name` property if you have specified the PARTITIO
 
 ## DELETE
 
-You can use the DELETE statement to delete data from Iceberg tables based on specified conditions. This feature is supported from v4.1 and later.
+You can use the DELETE statement to delete data from Iceberg tables based on specified conditions. This feature is supported from v4.1 and later. The `WITH` clause, the `USING` clause, and `FOR VERSION AS OF` are supported from v4.2 and later. The WHERE clause is required, and the PARTITION clause is not supported.
 
 ### Syntax
 
@@ -225,7 +232,7 @@ DELETE FROM iceberg_catalog.db.table1 t1 WHERE EXISTS (SELECT user_id FROM inact
 
 ## TRUNCATE
 
-You can use the TRUNCATE TABLE statement to quickly delete all data from Iceberg tables.
+You can use the TRUNCATE TABLE statement to quickly delete all data from Iceberg tables. Truncating specific partitions (`TRUNCATE TABLE ... PARTITION`) is not supported for Iceberg tables.
 
 ### Syntax
 

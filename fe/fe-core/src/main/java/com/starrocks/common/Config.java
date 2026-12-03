@@ -818,6 +818,27 @@ public class Config extends ConfigBase {
     public static boolean checkpoint_only_on_leader = false;
 
     /**
+     * While an FE downloads a metadata image from another FE, it syncs the image file to disk each time this
+     * many MB have been written, instead of only once when the download is complete. A single sync of a whole
+     * image keeps the meta disk busy for as long as writing the image takes, and the BDB journal writes on the
+     * same disk wait behind it.
+     * 0 or a negative value: sync only once, when the download is complete.
+     * A change takes effect from the next download.
+     */
+    @ConfField(mutable = true)
+    public static int image_download_sync_interval_mb = 100;
+
+    /**
+     * The maximum speed, in MB per second, at which an FE downloads a metadata image from another FE.
+     * It does not apply to the image that an FE downloads from its helper node at startup, for example when a
+     * new FE joins the cluster.
+     * 0 or a negative value: no limit.
+     * A change takes effect from the next download.
+     */
+    @ConfField(mutable = true)
+    public static int image_download_speed_limit_mb_per_second = 300;
+
+    /**
      * the max txn number which bdbje can roll back when trying to rejoin the group
      */
     @ConfField
@@ -927,9 +948,17 @@ public class Config extends ConfigBase {
     public static int http_port = 8030;
 
     @ConfField(comment = "Whether to require Basic Auth for external HTTP endpoints. " +
-            "Internal endpoints (FE meta sync, health/metrics probes, OAuth2 callback) are always exempt. " +
+            "Always exempt: the FE bootstrap probe (/api/bootstrap), the OAuth2 callback, and FE meta sync. " +
+            "The health probe (/api/health), /metrics, /api/idle_status and /api/v2/feature require a login " +
+            "but no privilege; allow_anonymous_health_probe exempts /api/health. " +
             "Default false for backward compatibility. Immutable; requires an FE restart to change.")
     public static boolean enable_http_auth = false;
+
+    @ConfField(mutable = true, comment = "Whether /api/health answers requests without credentials when " +
+            "enable_http_auth is true. Set it to true when an orchestrator, such as the kubelet running " +
+            "Kubernetes startup, liveness and readiness probes, calls /api/health without credentials. " +
+            "No effect when enable_http_auth is false.")
+    public static boolean allow_anonymous_health_probe = false;
 
     /**
      * Fe https port
@@ -2547,7 +2576,15 @@ public class Config extends ConfigBase {
      *   - Else if targetRows > statistic_sample_collect_rows: Use SAMPLE statistics
      *   - Else: Use FULL statistics
      *
-     * - For First Load:
+     * - For First Load by INSERT (physical partition commit version == 2):
+     *   totalRows = sum of FE row counts of the candidate first-load logical partitions
+     *   deltaRatio = loadRows / (totalRows + 1)
+     *   - If deltaRatio < statistic_sample_collect_ratio_threshold_of_first_load: No collection
+     *   - Else if loadRows > statistic_sample_collect_rows: Use SAMPLE statistics
+     *   - Else: Use FULL statistics
+     *
+     * - For UPDATE (when enable_statistic_collect_on_update is enabled):
+     *   totalRows = positive table row count from statistics metadata, otherwise affected partitions' FE row counts
      *   deltaRatio = loadRows / (totalRows + 1)
      *   - If deltaRatio < statistic_sample_collect_ratio_threshold_of_first_load: No collection
      *   - Else if loadRows > statistic_sample_collect_rows: Use SAMPLE statistics
@@ -2744,6 +2781,14 @@ public class Config extends ConfigBase {
             "rather than re-collected (a stale value is never served). Set to 0 to disable throttling.")
     public static int min_max_stats_collect_interval_sec = 60;
 
+    @ConfField(mutable = true, comment = "Do not collect min/max statistics for a table with more tablets than " +
+            "this. Min/max stats are collected via a [_META_] MetaScan over the whole table, whose planning " +
+            "(tablet locations, scan ranges) and execution cost grow with the tablet count. Such a table gets no " +
+            "min/max optimization (compressed group-by key, min()/max() folding), but a value already cached for " +
+            "the current data version is still used. A skip is not cached, so a raised limit applies within " +
+            "min_max_stats_collect_interval_sec. Set to 0 or a negative value to disable the limit.")
+    public static int min_max_stats_collect_max_tablets = 100000;
+
     /**
      * The column statistic cache update interval
      */
@@ -2853,7 +2898,10 @@ public class Config extends ConfigBase {
 
     @ConfField(mutable = true, comment = "The change ratio threshold for triggering statistics collection. " +
             "For INSERT OVERWRITE: deltaRatio = |targetRows - sourceRows| / (sourceRows + 1). " +
-            "For first load: deltaRatio = loadRows / (totalRows + 1). " +
+            "For first load by INSERT: deltaRatio = loadRows / (totalRows + 1), where totalRows is the sum of FE " +
+            "row counts of the candidate first-load logical partitions. " +
+            "For UPDATE: deltaRatio = loadRows / (totalRows + 1). " +
+            "totalRows uses a positive table statistics row count, otherwise affected partitions' FE row counts. " +
             "If deltaRatio < this threshold (default 0.1 or 10%), statistics collection is skipped. " +
             "Used in conjunction with enable_statistic_collect_on_first_load.")
     public static double statistic_sample_collect_ratio_threshold_of_first_load = 0.1;
@@ -3160,6 +3208,15 @@ public class Config extends ConfigBase {
     @ConfField(mutable = true)
     public static boolean enable_refresh_hive_partitions_statistics = true;
 
+    @ConfField(mutable = true, comment = "Max number of partitions in one partition column statistics request " +
+            "to the hive metastore. A request for many partitions can be slow (e.g. AWS Glue serves it one " +
+            "partition at a time) and time out as a whole, so the partitions are fetched in batches of this size.")
+    public static int hive_partition_stats_rpc_batch_size = 100;
+
+    @ConfField(mutable = true, comment = "How many times a partition column statistics batch that fails with a " +
+            "transport error (e.g. a read timeout) is split in half and retried. 0 disables the retry.")
+    public static int hive_partition_stats_rpc_max_split_depth = 3;
+
     /**
      * Enable reuse spark column statistics.
      */
@@ -3265,6 +3322,15 @@ public class Config extends ConfigBase {
      */
     @ConfField(mutable = true)
     public static int iceberg_commit_queue_timeout_seconds = 300;
+
+    /**
+     * How many more times an Iceberg rewrite (rewrite_data_files) commit is retried, each time on a freshly
+     * loaded table, after Iceberg's own commit retries (table property commit.retry.num-retries) all lost to
+     * concurrent commits from other writers. Rounds back off exponentially from 1 second up to 30 seconds.
+     * 0 disables the extra retries.
+     */
+    @ConfField(mutable = true)
+    public static int iceberg_rewrite_commit_max_retries = 5;
 
     /**
      * The maximum number of pending commit operations per Iceberg table.
@@ -4197,6 +4263,10 @@ public class Config extends ConfigBase {
     public static int pipe_scheduler_interval_millis = 1000;
     @ConfField(mutable = true, comment = "default poll interval of pipe")
     public static int pipe_default_poll_interval_s = 60 * 5;
+    @ConfField(mutable = true, comment = "A pipe changes to ERROR and stops loading when more than this many " +
+            "task executions fail in a row. Retries of a failed task count as executions. A task that loads " +
+            "successfully, ALTER PIPE RESUME, and ALTER PIPE RETRY reset the count.")
+    public static int pipe_max_consecutive_failed_task_executions = 5;
 
     @ConfField(mutable = true)
     public static long mv_active_checker_interval_seconds = 60;

@@ -16,6 +16,8 @@
 package com.starrocks.sql.analyzer;
 
 import com.starrocks.qe.SqlModeHelper;
+import com.starrocks.sql.ast.OrderByElement;
+import com.starrocks.sql.ast.QueryStatement;
 import com.starrocks.sql.ast.StatementBase;
 import com.starrocks.sql.formatter.AST2SQLVisitor;
 import com.starrocks.sql.formatter.FormatOptions;
@@ -23,6 +25,9 @@ import com.starrocks.sql.parser.SqlParser;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.stream.Collectors;
 
 public class AstToSQLBuilderTest {
     @BeforeAll
@@ -38,6 +43,36 @@ public class AstToSQLBuilderTest {
                         .setEnableDigest(false)
                         .setEnablePrettyFormat(true))
                 .visit(stmt);
+    }
+
+    private static List<Boolean> nullsFirstOf(String sql, long sqlMode) {
+        QueryStatement stmt = (QueryStatement) SqlParser.parseSingleStatement(sql, sqlMode);
+        return stmt.getQueryRelation().getOrderBy().stream()
+                .map(OrderByElement::getNullsFirstParam).collect(Collectors.toList());
+    }
+
+    @Test
+    public void testOrderByNullOrderingSurvivesSqlMode() {
+        // A view definition is generated from the AST and parsed again under the sql_mode it was created with. The
+        // NULL ordering a bare ASC / DESC means depends on SORT_NULLS_LAST, so the generated SQL must spell it out
+        // (RB-1092).
+        String sql = "select v1 from t0 order by v1 nulls first, v2 desc nulls last, v3, v1 desc";
+        for (long createMode : new long[] {SqlModeHelper.MODE_DEFAULT, SqlModeHelper.MODE_SORT_NULLS_LAST}) {
+            List<Boolean> expected = nullsFirstOf(sql, createMode);
+            String generated = AstToSQLBuilder.toSQL(SqlParser.parseSingleStatement(sql, createMode));
+            for (long parseMode : new long[] {SqlModeHelper.MODE_DEFAULT, SqlModeHelper.MODE_SORT_NULLS_LAST}) {
+                Assertions.assertEquals(expected, nullsFirstOf(generated, parseMode), generated);
+            }
+        }
+        String generated = AstToSQLBuilder.toSQL(SqlParser.parseSingleStatement(sql, SqlModeHelper.MODE_SORT_NULLS_LAST));
+        // under SORT_NULLS_LAST a bare ASC means NULLS LAST and a bare DESC means NULLS FIRST
+        Assertions.assertTrue(generated.contains("`v1` ASC NULLS FIRST, `v2` DESC NULLS LAST, `v3` ASC NULLS LAST, " +
+                "`v1` DESC NULLS FIRST"), generated);
+
+        // the digest text keeps its historical form, which leaves the default ordering out
+        String digest = AstToSQLBuilder.toDigest(SqlParser.parseSingleStatement("select v1 from t0 order by v1",
+                SqlModeHelper.MODE_DEFAULT));
+        Assertions.assertFalse(digest.contains("NULLS"), digest);
     }
 
     @Test
@@ -422,5 +457,27 @@ public class AstToSQLBuilderTest {
                 "CREATE TABLE `t6` PROPERTIES (\"aws.s3.access_key\" = \"***\", \"aws.s3.secret_key\" = \"***\") " +
                         "AS SELECT `v1`\nFROM `t0`",
                 AstToSQLBuilder.toSQL(stmt));
+    }
+
+    @Test
+    public void testTimeTravelRoundTrip() {
+        {
+            String sql = "SELECT * FROM t0 FOR VERSION AS OF 1";
+            StatementBase stmt = SqlParser.parseSingleStatement(sql, SqlModeHelper.MODE_DEFAULT);
+            String serializedSql = AstToSQLBuilder.toSQL(stmt);
+            Assertions.assertEquals("SELECT *\nFROM `t0` FOR VERSION AS OF 1", serializedSql);
+            Assertions.assertEquals("SELECT *\nFROM `t0` FOR VERSION AS OF 1", AstToSQLBuilder.buildSimple(stmt));
+            Assertions.assertDoesNotThrow(() -> SqlParser.parseSingleStatement(serializedSql, SqlModeHelper.MODE_DEFAULT));
+        }
+
+        {
+            String sql = "SELECT * FROM t0 FOR SYSTEM_TIME AS OF '2016-10-09 08:07:06'";
+            StatementBase stmt = SqlParser.parseSingleStatement(sql, SqlModeHelper.MODE_DEFAULT);
+            String serializedSql = AstToSQLBuilder.toSQL(stmt);
+            Assertions.assertEquals("SELECT *\nFROM `t0` FOR SYSTEM_TIME AS OF '2016-10-09 08:07:06'", serializedSql);
+            Assertions.assertEquals("SELECT *\nFROM `t0` FOR SYSTEM_TIME AS OF '2016-10-09 08:07:06'",
+                    AstToSQLBuilder.buildSimple(stmt));
+            Assertions.assertDoesNotThrow(() -> SqlParser.parseSingleStatement(serializedSql, SqlModeHelper.MODE_DEFAULT));
+        }
     }
 }

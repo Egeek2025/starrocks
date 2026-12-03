@@ -16,9 +16,11 @@
 #include "service/staros_worker.h"
 
 #include <fslib/fslib_all_initializer.h>
+#include <google/protobuf/util/message_differencer.h>
 #include <starlet.h>
 #include <worker.h>
 
+#include <algorithm>
 #include <limits>
 
 #include "common/config.h"
@@ -31,6 +33,7 @@
 #include "fslib/star_cache_handler.h"
 #include "gflags/gflags.h"
 #include "gutil/strings/numbers.h"
+#include "testutil/sync_point.h"
 #include "util/await.h"
 #include "util/debug_util.h"
 #include "util/defer_op.h"
@@ -136,17 +139,25 @@ void apply_starlet_upload_threshold_configs() {
 #undef APPLY_STARLET_UPLOAD_THRESHOLD
 }
 
+// Every key of `_fs_cache` is a SHA-256 hex digest, see `get_cache_key`.
+static constexpr size_t kFsCacheKeySize = 2 * SHA256_DIGEST_LENGTH;
+
+// The capacity of `_fs_cache` that holds |filesystems| filesystems. The cache charges an entry its handle and key
+// on top of the 1 it is inserted with, and every key has the same size, so every filesystem is charged the same.
+static size_t fs_cache_capacity(int32_t filesystems) {
+    static const size_t kEntryCharge = 1 + LRUCache::key_handle_size(CacheKey(std::string(kFsCacheKeySize, '0')));
+    return static_cast<size_t>(std::max(filesystems, 0)) * kEntryCharge;
+}
+
 StarOSWorker::StarOSWorker(TableMetricsManager* table_metrics_mgr)
-        : _mtx(),
-          _cache_mtx(),
-          _shards(),
-          _fs_cache(new_lru_cache(config::starlet_filesystem_instance_cache_capacity)),
+        : _cache_mtx(),
+          _fs_cache(new_lru_cache(fs_cache_capacity(config::starlet_filesystem_instance_cache_capacity))),
           _table_metrics_mgr(table_metrics_mgr) {}
 
 StarOSWorker::~StarOSWorker() = default;
 
 void StarOSWorker::set_fs_cache_capacity(int32_t capacity) {
-    _fs_cache->set_capacity(capacity);
+    _fs_cache->set_capacity(fs_cache_capacity(capacity));
 }
 
 std::optional<uint64_t> StarOSWorker::get_table_id(const ShardInfo& shard) {
@@ -163,20 +174,55 @@ std::optional<uint64_t> StarOSWorker::get_table_id(const ShardInfo& shard) {
     return table_id;
 }
 
+void StarOSWorker::update_shard_count(int64_t delta) {
+    std::lock_guard l(_shard_count_mtx);
+    const int64_t count = _shard_count.fetch_add(delta, std::memory_order_relaxed) + delta;
+    StarRocksMetrics::instance()->staros_shard_count.set_value(count);
+}
+
 absl::Status StarOSWorker::add_shard(const ShardInfo& shard) {
-    std::unique_lock l(_mtx);
-    auto it = _shards.find(shard.id);
-    if (it != _shards.end() && it->second.shard_info.path_info.has_fs_info() && shard.path_info.has_fs_info() &&
-        it->second.shard_info.path_info.fs_info().version() < shard.path_info.fs_info().version()) {
-        auto st = invalidate_fs(it->second.shard_info);
-        if (!st.ok()) {
-            return st;
-        }
+    // Copied before taking the lock, so the lock only covers the map update.
+    ShardInfoDetails details(shard);
+    absl::Status st;
+    std::optional<int64_t> newer_kept_version;
+    const bool inserted = _shards.lazy_emplace_l(
+            shard.id,
+            [&](ShardInfoDetails& existing) {
+                const auto& old_info = existing.shard_info;
+                if (old_info.path_info.has_fs_info() && shard.path_info.has_fs_info()) {
+                    const int64_t kept_version = old_info.path_info.fs_info().version();
+                    const int64_t version = shard.path_info.fs_info().version();
+                    // The storage version of a shard only goes up, but a delivery built before a storage update can
+                    // arrive after the one built after it. Keep the newer storage.
+                    if (version < kept_version) {
+                        newer_kept_version = kept_version;
+                        return;
+                    }
+                    if (kept_version < version) {
+                        st = invalidate_fs(old_info);
+                        if (!st.ok()) {
+                            return;
+                        }
+                    }
+                }
+                existing = std::move(details);
+            },
+            [&](const auto& construct) {
+                construct(shard.id, std::move(details));
+                update_shard_count(1);
+            });
+    if (!st.ok()) {
+        return st;
     }
-    auto ret = _shards.insert_or_assign(shard.id, ShardInfoDetails(shard));
-    StarRocksMetrics::instance()->staros_shard_count.set_value(_shards.size());
-    l.unlock();
-    if (ret.second) {
+    if (newer_kept_version.has_value()) {
+        LOG_EVERY_N(INFO, 100) << "Ignore shard info of shard " << shard.id << " with storage version "
+                               << shard.path_info.fs_info().version() << ", older than the kept version "
+                               << *newer_kept_version;
+        // Nothing changed here; the listener is notified as for any delivery.
+        on_add_shard_event(shard.id);
+        return absl::OkStatus();
+    }
+    if (inserted) {
         auto* table_metrics_mgr = _table_metrics_mgr;
 #ifndef BE_TEST
         if (table_metrics_mgr == nullptr) {
@@ -214,33 +260,35 @@ absl::Status StarOSWorker::invalidate_fs(const ShardInfo& info) {
 }
 
 absl::Status StarOSWorker::remove_shard(const ShardId id) {
-    std::unique_lock l(_mtx);
-    auto iter = _shards.find(id);
-    if (iter != _shards.end()) {
-        auto* table_metrics_mgr = _table_metrics_mgr;
+    auto* table_metrics_mgr = _table_metrics_mgr;
 #ifndef BE_TEST
-        if (table_metrics_mgr == nullptr) {
-            table_metrics_mgr = StarRocksMetrics::instance()->table_metrics_mgr();
-        }
+    if (table_metrics_mgr == nullptr) {
+        table_metrics_mgr = StarRocksMetrics::instance()->table_metrics_mgr();
+    }
 #endif
-        if (table_metrics_mgr != nullptr) {
-            if (auto table_id = get_table_id(iter->second.shard_info); table_id.has_value()) {
-                table_metrics_mgr->unregister_table(*table_id);
+    std::optional<uint64_t> table_id;
+    // The table id is read under the same lock as the erase, so it is the removed entry's.
+    if (!_shards.erase_if_locked(id, [&](const ShardInfoDetails& details) {
+            if (table_metrics_mgr != nullptr) {
+                table_id = get_table_id(details.shard_info);
             }
-        }
-        _shards.erase(iter);
-        StarRocksMetrics::instance()->staros_shard_count.set_value(_shards.size());
+            return true;
+        })) {
+        return absl::OkStatus();
+    }
+    update_shard_count(-1);
+    if (table_id.has_value()) {
+        table_metrics_mgr->unregister_table(*table_id);
     }
     return absl::OkStatus();
 }
 
 absl::StatusOr<staros::starlet::ShardInfo> StarOSWorker::get_shard_info(ShardId id) const {
-    std::shared_lock l(_mtx);
-    auto it = _shards.find(id);
-    if (it == _shards.end()) {
+    ShardInfo info;
+    if (!_shards.if_contains(id, [&](const ShardInfoDetails& details) { info = details.shard_info; })) {
         return absl::NotFoundError(fmt::format("failed to get shardinfo {}", id));
     }
-    return it->second.shard_info;
+    return info;
 }
 
 absl::StatusOr<staros::starlet::ShardInfo> StarOSWorker::retrieve_shard_info(ShardId id) {
@@ -253,30 +301,21 @@ absl::StatusOr<staros::starlet::ShardInfo> StarOSWorker::retrieve_shard_info(Sha
 
 std::vector<staros::starlet::ShardInfo> StarOSWorker::shards() const {
     std::vector<staros::starlet::ShardInfo> vec;
-    vec.reserve(_shards.size());
-
-    std::shared_lock l(_mtx);
-    for (const auto& shard : _shards) {
-        vec.emplace_back(shard.second.shard_info);
-    }
+    vec.reserve(_shard_count.load(std::memory_order_relaxed));
+    _shards.for_each([&](const auto& shard) { vec.emplace_back(shard.second.shard_info); });
     return vec;
 }
 
 std::vector<staros::starlet::ShardId> StarOSWorker::shard_ids() const {
     std::vector<staros::starlet::ShardId> vec;
-    vec.reserve(_shards.size());
-
-    std::shared_lock l(_mtx);
-    for (const auto& shard : _shards) {
-        vec.emplace_back(shard.first);
-    }
+    vec.reserve(_shard_count.load(std::memory_order_relaxed));
+    _shards.for_each([&](const auto& shard) { vec.emplace_back(shard.first); });
     return vec;
 }
 
 absl::StatusOr<staros::starlet::WorkerInfo> StarOSWorker::worker_info() const {
     staros::starlet::WorkerInfo worker_info;
 
-    std::shared_lock l(_mtx);
     worker_info.worker_id = worker_id();
     worker_info.service_id = service_id();
     worker_info.properties["port"] = std::to_string(config::starlet_port);
@@ -285,9 +324,11 @@ absl::StatusOr<staros::starlet::WorkerInfo> StarOSWorker::worker_info() const {
     worker_info.properties["be_brpc_port"] = std::to_string(config::brpc_port);
     worker_info.properties["be_heartbeat_port"] = std::to_string(config::heartbeat_service_port);
     worker_info.properties["be_version"] = get_short_version();
-    for (auto& iter : _shards) {
-        worker_info.shards.insert(iter.first);
-    }
+    // Inserted in the submaps' hashed order, building the set took 11.7 s at 10M shards (2 s with the old
+    // map). Sorted first, it is built in linear time (1 s including the sort).
+    auto ids = shard_ids();
+    std::sort(ids.begin(), ids.end());
+    worker_info.shards.insert(ids.begin(), ids.end());
     return worker_info;
 }
 
@@ -295,29 +336,48 @@ absl::Status StarOSWorker::update_worker_info(const staros::starlet::WorkerInfo&
     return absl::OkStatus();
 }
 
+// The parts of a shard info a filesystem is built from, see `build_filesystem_from_shard_info`.
+static bool same_storage(const staros::starlet::ShardInfo& a, const staros::starlet::ShardInfo& b) {
+    using google::protobuf::util::MessageDifferencer;
+    return MessageDifferencer::Equals(a.path_info, b.path_info) &&
+           MessageDifferencer::Equals(a.cache_info, b.cache_info);
+}
+
 absl::StatusOr<std::shared_ptr<fslib::FileSystem>> StarOSWorker::get_shard_filesystem(ShardId id,
                                                                                       const Configuration& conf) {
+    std::shared_ptr<fslib::FileSystem> fs;
+    // shared lock, check if the filesystem already created
+    const bool owned = _shards.if_contains(
+            id, [&](const ShardInfoDetails& details) { fs = lookup_fs_cache(details.fs_cache_key); });
+    if (!owned) {
+        // try best to build the filesystem with remote rpc call
+        return build_filesystem_on_demand(id, conf);
+    }
+    if (fs != nullptr) {
+        return fs;
+    }
+
     ShardInfo shard_info;
-    { // shared_lock, check if the filesystem already created
-        std::shared_lock l(_mtx);
-        auto it = _shards.find(id);
-        if (it == _shards.end()) {
-            // unlock the lock and try best to build the filesystem with remote rpc call
-            l.unlock();
-            return build_filesystem_on_demand(id, conf);
+    // unique lock, the key is changed only under it
+    const bool still_owned = _shards.modify_if(id, [&](ShardInfoDetails& details) {
+        // could be possibly created by another caller since the lookup above
+        fs = lookup_fs_cache(details.fs_cache_key);
+        if (fs != nullptr) {
+            return;
         }
-
-        // Cache miss: reset the fs_cache_key to ensure a new shared_ptr will be created
-        {
-            std::lock_guard<std::mutex> reset_lock(_fs_cache_key_reset_mtx);
-            auto fs = lookup_fs_cache(it->second.fs_cache_key);
-            if (fs != nullptr) {
-                return fs;
-            }
-
-            it->second.fs_cache_key.reset();
-        }
-        shard_info = it->second.shard_info;
+        // Cache miss: reset the fs_cache_key to ensure a new shared_ptr will be created.
+        // Reset under the lock: releasing the last holder erases the cache entry by its key string
+        // (`erase_fs_cache`), so the erase is done before another caller on this shard installs a new key.
+        // Shards in other submaps on the same storage share the key string and are not ordered by it.
+        details.fs_cache_key.reset();
+        shard_info = details.shard_info;
+    });
+    if (!still_owned) {
+        // removed since the lookup above, try best to build the filesystem with remote rpc call
+        return build_filesystem_on_demand(id, conf);
+    }
+    if (fs != nullptr) {
+        return fs;
     }
 
     // Build the filesystem under no lock, so the op won't hold the lock for a long time.
@@ -326,22 +386,35 @@ absl::StatusOr<std::shared_ptr<fslib::FileSystem>> StarOSWorker::get_shard_files
     if (!fs_or.ok()) {
         return fs_or.status();
     }
-    {
-        std::unique_lock l(_mtx);
-        auto shard_iter = _shards.find(id);
-        // could be possibly shards removed or fs get created during unlock-lock
-        if (shard_iter == _shards.end()) {
-            return fs_or->second;
-        }
-
-        auto fs = lookup_fs_cache(shard_iter->second.fs_cache_key);
+    TEST_SYNC_POINT("StarOSWorker::get_shard_filesystem:built");
+    // could be possibly shards removed or fs get created during unlock-lock
+    bool storage_changed = false;
+    const bool installed = _shards.modify_if(id, [&](ShardInfoDetails& details) {
+        fs = lookup_fs_cache(details.fs_cache_key);
         if (fs != nullptr) {
-            return fs;
+            return;
         }
-
-        shard_iter->second.fs_cache_key = std::move(fs_or->first);
-        return fs_or->second;
+        // Attach it only if the shard info still has the storage it was built for. `add_shard` may have replaced the
+        // shard info meanwhile, and a filesystem of the old storage would then be served to every later lookup under
+        // a hash code starmgr finds correct, so nothing would repair it.
+        if (!same_storage(details.shard_info, shard_info)) {
+            storage_changed = true;
+            // The rejected one's key is released under the lock, like the reset above.
+            fs_or->first.reset();
+            return;
+        }
+        // Replaced under the lock, like the reset above.
+        details.fs_cache_key = std::move(fs_or->first);
+    });
+    if (installed && fs != nullptr) {
+        return fs;
     }
+    if (storage_changed) {
+        // Build one for the current storage instead, with the lock released.
+        LOG(INFO) << "Storage of shard " << id << " changed while its filesystem was built, rebuild it";
+        return get_shard_filesystem(id, conf);
+    }
+    return fs_or->second;
 }
 
 absl::StatusOr<staros::starlet::ShardInfo> StarOSWorker::_fetch_shard_info_from_remote(ShardId id) {
@@ -504,6 +577,8 @@ std::shared_ptr<std::string> StarOSWorker::insert_fs_cache(const std::string& ke
 
     CacheKey cache_key(key);
     auto value = new CacheValue(fs_cache_key, fs);
+    // Charged 1 plus its handle and key, as `fs_cache_capacity` assumes.
+    DCHECK_EQ(kFsCacheKeySize, key.size());
     auto handle = _fs_cache->insert(cache_key, value, 1, cache_value_deleter);
     if (handle == nullptr) {
         delete value;
@@ -625,6 +700,7 @@ void init_staros_worker(const std::shared_ptr<starcache::StarCache>& star_cache)
 
     fslib::FLAGS_use_star_cache = config::starlet_use_star_cache;
     fslib::FLAGS_star_cache_async_init = config::starlet_star_cache_async_init;
+    fslib::FLAGS_star_cache_write_overwrite = config::starlet_star_cache_write_overwrite;
     fslib::FLAGS_star_cache_mem_size_percent = config::starlet_star_cache_mem_size_percent;
     fslib::FLAGS_star_cache_mem_size_bytes = config::starlet_star_cache_mem_size_bytes;
     fslib::FLAGS_star_cache_disk_size_percent = config::starlet_star_cache_disk_size_percent;

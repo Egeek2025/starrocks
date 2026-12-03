@@ -1,11 +1,11 @@
 ---
 displayed_sidebar: docs
 description: "StarRocks が提供する多くのシステム変数の設定と変更について説明。"
+products: [oss, enterprise, cloud, anywhere]
 ---
 
 # システム変数
 
-import VariableWarehouse from '../_assets/commonMarkdown/variable_warehouse.mdx'
 
 StarRocks は、多くのシステム変数を提供しており、要件に応じて設定や変更が可能です。このセクションでは、StarRocks がサポートする変数について説明します。これらの変数の設定を確認するには、MySQL クライアントで [SHOW VARIABLES](sql-statements/cluster-management/config_vars/SHOW_VARIABLES.md) コマンドを実行します。また、[SET](sql-statements/cluster-management/config_vars/SET.md) コマンドを使用して、変数を動的に設定または変更することもできます。これらの変数は、システム全体でグローバルに、現在のセッションのみで、または単一のクエリ文でのみ有効にすることができます。
 
@@ -13,14 +13,7 @@ StarRocks の変数は、MySQL の変数セットを参照していますが、*
 
 > **注意**
 >
-> どのユーザーでも SHOW VARIABLES を実行し、セッションレベルで変数を有効にする権限があります。ただし、SYSTEM レベルの OPERATE 権限を持つユーザーのみが、変数をグローバルに有効にすることができます。グローバルに有効な変数は、すべての将来のセッション（現在のセッションを除く）で有効になります。
->
-> 現在のセッションの設定変更を行い、さらにその設定変更をすべての将来のセッションに適用したい場合は、`GLOBAL` 修飾子を使用せずに一度、使用してもう一度変更を行うことができます。例：
->
-> ```SQL
-> SET query_mem_limit = 137438953472; -- 現在のセッションに適用。
-> SET GLOBAL query_mem_limit = 137438953472; -- すべての将来のセッションに適用。
-> ```
+> どのユーザーでも SHOW VARIABLES を実行し、セッションレベルで変数を有効にする権限があります。ただし、SYSTEM レベルの OPERATE 権限を持つユーザーのみが、変数をグローバルに有効にすることができます。グローバルに有効な変数は、現在のセッションとすべての将来のセッションで有効になりますが、他の既存のセッションには影響しません。
 
 ## 変数の階層と種類
 
@@ -46,7 +39,7 @@ SHOW VARIABLES LIKE '%time_zone%';
 
 ### 変数をグローバルまたは単一のセッションで設定
 
-変数を **グローバルに** または **現在のセッションのみで** 有効に設定できます。グローバルに設定すると、新しい値はすべての将来のセッションで使用されますが、現在のセッションは元の値を使用します。「現在のセッションのみ」に設定すると、変数は現在のセッションでのみ有効になります。
+変数を **グローバルに** または **現在のセッションのみで** 有効に設定できます。グローバルに設定すると、新しい値は現在のセッションとすべての将来のセッションで使用されますが、他の既存のセッションは [REFRESH CONNECTIONS](sql-statements/cluster-management/config_vars/REFRESH_CONNECTIONS.md) を実行するまで元の値を使用します。ただし、以下に示すグローバルにのみ有効な変数は例外で、新しい値はすべてのセッションに即座に反映されます。「現在のセッションのみ」に設定すると、変数は現在のセッションでのみ有効になります。
 
 `SET <var_name> = xxx;` で設定された変数は、現在のセッションでのみ有効です。例：
 
@@ -139,7 +132,7 @@ DELETE /*+ SET_VAR(query_mem_limit = 8589934592) */
 FROM my_table PARTITION p1
 WHERE k1 = 3;
 
-INSERT /*+ SET_VAR(insert_timeout = 10000000) */
+INSERT /*+ SET_VAR(insert_timeout = 86400) */
 INTO insert_wiki_edit
     SELECT * FROM FILES(
         "path" = "s3://inserttest/parquet/insert_wiki_edit_append.parquet",
@@ -155,8 +148,8 @@ INTO insert_wiki_edit
 ```sql
 SELECT /*+ SET_VAR
   (
-  exec_mem_limit = 515396075520,
-  query_timeout=10000000,
+  query_mem_limit = 515396075520,
+  query_timeout=86400,
   batch_size=4096,
   parallel_fragment_exec_instance_num=32
   )
@@ -243,7 +236,7 @@ MySQL クライアント互換性のために使用されます。実際の用�
 * **デフォルト**: `CIRCULAR`
 * **データ型**: String
 * **有効な値**: `CIRCULAR`, `RANDOM`, `TABLET_HASH`
-* **導入バージョン**: -
+* **導入バージョン**: v4.1.1
 
 ### catalog
 
@@ -569,6 +562,12 @@ MySQL クライアント互換性のために使用されます。実際の用�
 * **デフォルト**: false、つまりこの機能は無効です。
 * **導入バージョン**: v2.5
 
+### enable_exchange_sink_buffer_flush
+
+* **説明**: Exchange Sink がシャッフル時に送信前の行をバッファリングするために使用するメモリを制限するかどうか。Exchange Sink は宛先のパイプラインドライバーごとに未満のチャンクを 1 つ保持し、通常はチャンクが満杯になった時点でのみ送信します。この変数が `true` で、1 つのドライバーのこれらのチャンクが BE 設定項目 `exchange_sink_buffer_flush_threshold_bytes` を超えるメモリを保持している場合、直ちに送信されます。デフォルトでは無効です。`true` に設定すると、そのセッションで有効になります。
+* **デフォルト**: false
+* **導入バージョン**: -
+
 ### enable_force_rule_based_mv_rewrite
 
 * **説明**: オプティマイザのルールベース最適化フェーズで複数テーブルに対するクエリの書き換えを有効にするかどうか。この機能を有効にすると、クエリ書き換えの堅牢性が向上します。ただし、クエリがマテリアライズドビューを見逃した場合、時間消費が増加します。
@@ -854,7 +853,7 @@ StarRocks は 2 種類の RF を提供します：ローカル RF とグロー�
 ### enable_runtime_adaptive_dop
 
 * **スコープ**: Session
-* **説明**: セッションで有効にすると、planner と fragment builder はランタイムの adaptive DOP をサポートするパイプライン対応フラグメントに対して、実行時に adaptive degree-of-parallelism を使用するようマークします。このオプションは `enable_pipeline_engine` が true のときのみ有効になります。有効にするとフラグメントはプラン構築中に `enableAdaptiveDop()` を呼び出すようになり、ランタイム上の影響があります：join の probe はすべての build フェーズが完了するのを待つ可能性があり（これは `group_execution` の動作と衝突します）、ランタイム adaptive DOP を有効にするとパイプラインレベルの multi-partitioned runtime filters が無効になります（setter は `enablePipelineLevelMultiPartitionedRf` をクリアします）。このフラグはクエリプロファイルに記録され、セッション単位で切り替えることができます。
+* **説明**: セッションで有効にすると、planner と fragment builder はランタイムの adaptive DOP をサポートするパイプライン対応フラグメントに対して、実行時に adaptive degree-of-parallelism を使用するようマークします。このオプションは `enable_pipeline_engine` が true で、かつ spill が有効でないときのみ有効になります。`enable_spill` が true の場合、またはステートメント自体が spill を有効にする場合（例：`enable_connector_sink_spill` が有効な状態で Iceberg、Hive、FILES() テーブルに書き込む場合）は、ランタイム adaptive DOP は使用されません。有効にするとフラグメントはプラン構築中に `enableAdaptiveDop()` を呼び出すようになり、ランタイム上の影響があります：join の probe はすべての build フェーズが完了するのを待つ可能性があり（これは `group_execution` の動作と衝突します）、ランタイム adaptive DOP を有効にするとパイプラインレベルの multi-partitioned runtime filters が無効になります（setter は `enablePipelineLevelMultiPartitionedRf` をクリアします）。このフラグはクエリプロファイルに記録され、セッション単位で切り替えることができます。
 * **デフォルト**: `false`
 * **データ型**: boolean
 * **導入バージョン**: v3.2.0
@@ -882,6 +881,8 @@ StarRocks は 2 種類の RF を提供します：ローカル RF とグロー�
 * **説明**: 中間結果のスピルを有効にするかどうか。デフォルト: `false`。`true` に設定されている場合、StarRocks はクエリ内の集計、ソート、またはジョインオペレーターを処理する際にメモリ使用量を削減するために中間結果をディスクにスピルします。
 * **デフォルト**: false
 * **導入バージョン**: v3.0
+
+集計のスピルが有効な場合、MAP や MAP を含む ARRAY/STRUCT など、ソートできないグループ化キーには、`spill_partitionwise_agg` が `false` でもハッシュ分割による partitionwise スピルが自動的に使用されます。ソート可能なグループ化キーは、引き続きこの設定に従います。
 
 ### enable_spill_to_remote_storage
 
@@ -1062,7 +1063,7 @@ MySQL クライアント互換性のために使用されます。実際の用�
 
 ### lake_bucket_assign_mode
 
-* **説明**: データレイク内のテーブルに対するクエリにおけるバケット割り当てモード。この変数は、クエリ実行中に Bucket-aware 実行が有効になった際に、バケットがワーカーノードにどのように割り当てられるかを制御します。有効な値:
+* **説明**: External Catalog（データレイク）内のテーブルに対するクエリにおけるバケット割り当てモード。Colocate または Bucket Shuffle Join のフラグメントにおける External Catalog テーブルのスキャンにのみ適用され、StarRocks の内部テーブル（共有データクラスタのクラウドネイティブテーブルを含む）には影響しません。この変数は、クエリ実行中に Bucket-aware 実行が有効になった際に、バケットがワーカーノードにどのように割り当てられるかを制御します。有効な値:
   * `balance`: ワーカーノードにバケットを均等に割り当て、バランスの取れたワークロードとより良いパフォーマンスを実現します。
   * `elastic`: 一貫性ハッシュを使用してバケットをワーカーノードに割り当て、弾力的な環境においてより良い負荷分散を実現できます。
 * **デフォルト**: balance
@@ -1080,11 +1081,11 @@ MySQL クライアント互換性のために使用されます。実際の用�
 
 ### load_mem_limit
 
-インポート操作のメモリ制限を指定します。デフォルト値は 0 で、この変数は使用されず、`query_mem_limit` が代わりに使用されます。
+インポート操作のメモリ制限を指定します。デフォルト値は 0 で、タスクごとの制限は設定されず、インポートは各 BE ノード上のすべてのロードプロセスのメモリ制限（BE 設定項目 `load_process_max_memory_limit_percent` および `load_process_max_memory_limit_bytes`）のみによって制限されます。
 
-この変数は、クエリとインポートの両方を含む `INSERT` 操作にのみ使用されます。ユーザーがこの変数を設定しない場合、クエリとインポートのメモリ制限は `exec_mem_limit` に設定されます。それ以外の場合、クエリのメモリ制限は `exec_mem_limit` に設定され、インポートのメモリ制限は `load_mem_limit` に設定されます。
+クエリとインポートの両方を含む `INSERT` 操作では、クエリ部分のメモリ制限は `query_mem_limit` によって、インポート部分のメモリ制限は `load_mem_limit` によって設定されます。
 
-他のインポート方法（`BROKER LOAD`、`STREAM LOAD` など）は引き続き `exec_mem_limit` をメモリ制限として使用します。
+Broker Load も、ジョブプロパティ `load_mem_limit` が指定されていない場合はこの変数を使用します。Broker Load では、この値はジョブのクエリ部分とインポート部分の両方を制限します。Stream Load は代わりに HTTP ヘッダー `load_mem_limit` を使用します。Routine Load はこの変数を使用しません。
 
 ### log_rejected_record_num (v3.1 以降)
 
@@ -1323,6 +1324,13 @@ MySQL クライアント互換性のために使用されます。実際の用�
 ### query_cache_type
 
 JDBC 接続プール C3P0 との互換性のために使用されます。実際の用途はありません。
+
+### query_history_load_interval_seconds (global)
+
+* **説明**: `enable_query_history` が `true` の場合に、FE メモリにバッファされたクエリ履歴を `_statistics_.query_history` テーブルに書き込む間隔。バックグラウンドのタイマーはありません。前回の書き込みからこの間隔が経過した後に SELECT 文が終了したときに、バッファされたクエリ履歴が書き込まれます。負荷の高いクラスタでは、シリアライズされたバッファが 200 MB に達すると、間隔の経過前に書き込まれることもあります。
+* **デフォルト**: 900
+* **単位**: 秒
+* **導入バージョン**: v4.0
 
 ### query_mem_limit
 
@@ -1630,9 +1638,8 @@ StarRocks のバージョン。変更できません。
 
 ### wait_timeout
 
-* **説明**: サーバーが非対話型接続でアクティビティを待機する秒数。この時間が経過してもクライアントが StarRocks と対話しない場合、StarRocks は接続を積極的に閉じます。
+* **説明**: サーバーがアイドル状態の接続でアクティビティを待機する秒数。対話型かどうかに関係なく、すべての接続に適用されます。`interactive_timeout` は使用されません。この時間が経過してもクライアントが StarRocks と対話しない場合、StarRocks は接続を積極的に閉じます。
 * **デフォルト**: 28800（8 時間）。
 * **単位**: 秒
 * **データ型**: Int
 
-<VariableWarehouse />

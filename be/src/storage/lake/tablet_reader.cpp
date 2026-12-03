@@ -15,6 +15,7 @@
 #include "storage/lake/tablet_reader.h"
 
 #include <future>
+#include <unordered_set>
 #include <utility>
 
 #include "column/datum_convert.h"
@@ -26,6 +27,7 @@
 #include "storage/chunk_helper.h"
 #include "storage/column_predicate_rewriter.h"
 #include "storage/conjunctive_predicates.h"
+#include "storage/delta_column_group.h"
 #include "storage/empty_iterator.h"
 #include "storage/lake/rowset.h"
 #include "storage/lake/utils.h"
@@ -43,6 +45,7 @@
 #include "testutil/sync_point.h"
 #include "util/defer_op.h"
 #include "util/json_flattener.h"
+#include "util/starrocks_metrics.h"
 
 namespace starrocks::lake {
 
@@ -238,13 +241,27 @@ Status TabletReader::init_compaction_column_paths(const TabletReaderParams& read
         return Status::OK();
     }
 
-    if (!read_params.column_access_paths->empty()) {
-        VLOG(3) << "Lake Compaction flat json paths exists: " << read_params.column_access_paths->size();
+    // A vertical compaction reads its column groups in turn and keeps the paths derived by earlier groups in this
+    // list: derive the JSON columns of this read that have none yet, rather than only the first group's.
+    std::unordered_set<uint32_t> columns_with_path;
+    for (const auto& path : *read_params.column_access_paths) {
+        columns_with_path.insert(path->index());
+    }
+    // Bail out before touching any segment when this read has no JSON column left to derive: the loops below
+    // load every input segment, and a vertical compaction now comes back here for each column group.
+    bool has_json_column = false;
+    for (size_t i = 0; i < _tablet_schema->num_columns(); i++) {
+        const auto& col = _tablet_schema->column(i);
+        if (col.type() == LogicalType::TYPE_JSON && _schema.get_field_by_name(std::string(col.name())) != nullptr &&
+            !columns_with_path.contains(i)) {
+            has_json_column = true;
+            break;
+        }
+    }
+    if (!has_json_column) {
         return Status::OK();
     }
 
-    DCHECK(is_compaction(read_params.reader_type) && read_params.column_access_paths != nullptr &&
-           read_params.column_access_paths->empty());
     int num_readers = 0;
     for (const auto& rowset : _rowsets) {
         auto segments = rowset->get_segments();
@@ -252,40 +269,87 @@ Status TabletReader::init_compaction_column_paths(const TabletReaderParams& read
                       [&](const auto& segment) { num_readers += segment->num_rows() > 0 ? 1 : 0; });
     }
 
+    std::shared_ptr<FlatJsonConfig> flat_json_config;
+    if (auto metadata = _tablet_mgr->get_latest_cached_tablet_metadata(_tablet_metadata->id());
+        metadata && metadata->has_flat_json_config()) {
+        flat_json_config = std::make_shared<FlatJsonConfig>();
+        flat_json_config->update(metadata->flat_json_config());
+    }
+    // Only a table that flattens JSON writes the output flat; otherwise inputs read flat are merged back.
+    const bool mixed_inputs =
+            config::enable_compaction_flat_json_mixed_inputs &&
+            (flat_json_config != nullptr ? flat_json_config->is_flat_json_enabled() : config::enable_json_flat);
+
+    // A column-mode partial update gives a segment a delta column group, a .cols file holding the whole new column,
+    // and the segment iterator then reads the column from there (SegmentIterator::_get_dcg_segment) through the
+    // access path derived below. Derive the layout from that reader, not the segment's own: a layout that does not
+    // fit the .cols values drops the keys only the .cols file holds and casts its values to the segment's sub-column
+    // types (RB-1351). Only a primary key read loads delta column groups (see Rowset's segment options).
+    const auto& dcgs = _tablet_metadata->dcg_meta().dcgs();
+    const bool reads_dcg = _tablet_schema->keys_type() == KeysType::PRIMARY_KEYS && !dcgs.empty();
+    // The .cols segments opened for the column being derived, whose column readers |readers| points into.
+    std::vector<SegmentPtr> dcg_segments;
+    auto column_reader_of = [&](const Rowset& rowset, const SegmentPtr& segment,
+                                const TabletColumn& col) -> StatusOr<const ColumnReader*> {
+        if (reads_dcg) {
+            // The segment id LakeDeltaColumnGroupLoader looks the segment up by, as the segment iterator builds it.
+            auto it = dcgs.find(static_cast<uint32_t>(rowset.id() + segment->id()));
+            if (it != dcgs.end()) {
+                DeltaColumnGroup dcg;
+                RETURN_IF_ERROR(dcg.load(_tablet_metadata->version(), it->second));
+                const int32_t file_idx = dcg.get_column_idx(col.unique_id()).first;
+                if (file_idx >= 0) {
+                    ASSIGN_OR_RETURN(auto dcg_segment, segment->new_dcg_segment(dcg, file_idx, _tablet_schema,
+                                                                                read_params.lake_io_opts, &_stats));
+                    const ColumnReader* reader = dcg_segment->column_with_uid(col.unique_id());
+                    dcg_segments.emplace_back(std::move(dcg_segment));
+                    return reader;
+                }
+            }
+        }
+        return segment->column_with_uid(col.unique_id());
+    };
+
     std::vector<const ColumnReader*> readers;
     for (size_t i = 0; i < _tablet_schema->num_columns(); i++) {
         const auto& col = _tablet_schema->column(i);
         auto col_name = std::string(col.name());
-        if (_schema.get_field_by_name(col_name) == nullptr || col.type() != LogicalType::TYPE_JSON) {
+        if (_schema.get_field_by_name(col_name) == nullptr || col.type() != LogicalType::TYPE_JSON ||
+            columns_with_path.contains(i)) {
             continue;
         }
         readers.clear();
+        dcg_segments.clear();
+        int num_plain = 0;
         for (const auto& rowset : _rowsets) {
             for (const auto& segment : rowset->get_segments()) {
                 if (segment->num_rows() == 0) {
                     continue;
                 }
-                auto reader = segment->column_with_uid(col.unique_id());
+                ASSIGN_OR_RETURN(auto reader, column_reader_of(*rowset, segment, col));
                 if (reader != nullptr && reader->column_type() == LogicalType::TYPE_JSON &&
                     nullptr != reader->sub_readers() && !reader->sub_readers()->empty()) {
                     readers.emplace_back(reader);
+                } else if (reader != nullptr && reader->column_type() == LogicalType::TYPE_JSON) {
+                    num_plain++;
                 }
             }
         }
-        if (readers.size() == num_readers) {
-            // must all be flat json type
+        // Some inputs flat, the others whole JSON: a segment without the column reads as defaults that are
+        // never flat, so it is left to the whole-JSON path.
+        const bool mixed = !readers.empty() && readers.size() + num_plain == num_readers && num_plain > 0;
+        if (readers.size() == num_readers || (mixed && mixed_inputs)) {
             JsonPathDeriver deriver;
-
-            if (auto metadata = _tablet_mgr->get_latest_cached_tablet_metadata(_tablet_metadata->id());
-                metadata && metadata->has_flat_json_config()) {
-                auto flat_json_config = std::make_shared<FlatJsonConfig>();
-                flat_json_config->update(metadata->flat_json_config());
-                deriver.init_flat_json_config(flat_json_config.get());
-            }
-
+            deriver.init_flat_json_config(flat_json_config.get());
             deriver.derived(readers);
             auto paths = deriver.flat_paths();
             auto types = deriver.flat_types();
+            if (mixed && !paths.empty()) {
+                // A whole-JSON input may hold any value at any path; JSON keeps each as it is, and the value
+                // stats of the JSON sub-columns written let a later compaction type the paths by their values.
+                types.assign(types.size(), LogicalType::TYPE_JSON);
+                StarRocksMetrics::instance()->flat_json_compaction_mixed_inputs_total.increment(1);
+            }
             VLOG(3) << "Lake Compaction flat json column: " << JsonFlatPath::debug_flat_json(paths, types, true);
             ASSIGN_OR_RETURN(auto res, ColumnAccessPath::create(TAccessPathType::ROOT, std::string(col.name()), i));
             for (size_t j = 0; j < paths.size(); j++) {

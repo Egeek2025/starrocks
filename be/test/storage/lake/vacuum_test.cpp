@@ -14,6 +14,7 @@
 
 #include "storage/lake/vacuum.h"
 
+#include <fmt/format.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -27,6 +28,7 @@
 
 #include "common/config.h"
 #include "fs/fs.h"
+#include "gutil/strings/substitute.h"
 #include "json2pb/json_to_pb.h"
 #include "service/mem_hook.h"
 #include "storage/lake/fixed_location_provider.h"
@@ -44,7 +46,13 @@
 #include "util/uid_util.h"
 
 #if defined(ADDRESS_SANITIZER)
+// clang's compiler-rt ships this header; gcc's libsanitizer exports the symbol but not the
+// header, so declare it ourselves there.
+#if __has_include(<sanitizer/allocator_interface.h>)
 #include <sanitizer/allocator_interface.h>
+#else
+extern "C" size_t __sanitizer_get_current_allocated_bytes(void);
+#endif
 #elif STARROCKS_ENABLE_JEMALLOC_MEM_HOOK
 #include "jemalloc/jemalloc.h"
 #endif
@@ -3493,6 +3501,9 @@ TEST_P(LakeVacuumTest, test_drop_tablet_cache) {
                         {
                             "filename": "700_seg_c.dat",
                             "size": 300
+                        },
+                        {
+                            "filename": "700_seg_d.dat"
                         }
                     ]
                 }
@@ -3524,7 +3535,8 @@ TEST_P(LakeVacuumTest, test_drop_tablet_cache) {
                             "column_files": [
                                 "700_col_a.cols",
                                 "700_col_b.cols"
-                            ]
+                            ],
+                            "column_file_sizes": [44, 0]
                         }
                     }
                 ]
@@ -3569,16 +3581,120 @@ TEST_P(LakeVacuumTest, test_drop_tablet_cache) {
         SyncPoint::GetInstance()->DisableProcessing();
     });
 
-    ASSERT_OK(drop_tablet_cache(_tablet_mgr.get(), kTabletId, 3));
+    drop_tablet_cache(_tablet_mgr.get(), kTabletId, 3);
 
+    // 700_seg_d.dat has no recorded size, and the size 0 of 700_col_b.cols means unknown: neither is dropped, because
+    // the file system would look their sizes up.
     std::vector<std::string> expected{
-            "700_seg_a.dat", "700_seg_b.dat",  "700_seg_c.dat",  "700_delvec.delvec",
-            "700_sst.sst",   "700_col_a.cols", "700_col_b.cols",
+            "700_seg_a.dat", "700_seg_b.dat", "700_seg_c.dat", "700_delvec.delvec", "700_sst.sst", "700_col_a.cols",
     };
 
     std::sort(dropped.begin(), dropped.end());
     std::sort(expected.begin(), expected.end());
     ASSERT_EQ(expected, dropped);
+}
+
+// The walk follows prev_garbage_version through at most kDropTabletCacheMaxWalkVersions versions and reads nothing
+// from storage; the files referenced only by older versions are left to the cache's own eviction.
+// NOLINTNEXTLINE
+TEST_P(LakeVacuumTest, test_drop_tablet_cache_walks_at_most_max_versions) {
+    constexpr int64_t kTabletId = 710;
+    constexpr int64_t kLatestVersion = kDropTabletCacheMaxWalkVersions + 10;
+    // put_tablet_metadata() also puts each version into the metadata cache.
+    for (int64_t version = 2; version <= kLatestVersion; version++) {
+        auto metadata = std::make_shared<TabletMetadataPB>();
+        metadata->set_id(kTabletId);
+        metadata->set_version(version);
+        metadata->set_prev_garbage_version(version - 1);
+        auto* segment = metadata->add_rowsets()->add_segment_metas();
+        segment->set_filename(fmt::format("710_{}.dat", version));
+        segment->set_size(100);
+        ASSERT_OK(_tablet_mgr->put_tablet_metadata(metadata));
+    }
+
+    std::vector<std::string> dropped;
+    int metadata_reads = 0;
+    SyncPoint::GetInstance()->SetCallBack("drop_tablet_cache:drop_local_cache", [&](void* arg) {
+        dropped.emplace_back(::starrocks::path_util::base_name(*reinterpret_cast<const std::string*>(arg)));
+    });
+    SyncPoint::GetInstance()->SetCallBack("TabletManager::load_tablet_metadata:path",
+                                          [&](void* arg) { metadata_reads++; });
+    SyncPoint::GetInstance()->EnableProcessing();
+    DeferOp defer([&] {
+        SyncPoint::GetInstance()->ClearCallBack("drop_tablet_cache:drop_local_cache");
+        SyncPoint::GetInstance()->ClearCallBack("TabletManager::load_tablet_metadata:path");
+        SyncPoint::GetInstance()->DisableProcessing();
+    });
+
+    drop_tablet_cache(_tablet_mgr.get(), kTabletId, kLatestVersion);
+
+    // The file of each of the newest kDropTabletCacheMaxWalkVersions versions.
+    std::vector<std::string> expected;
+    for (int64_t version = kLatestVersion; version > kLatestVersion - kDropTabletCacheMaxWalkVersions; version--) {
+        expected.emplace_back(fmt::format("710_{}.dat", version));
+    }
+    std::sort(dropped.begin(), dropped.end());
+    std::sort(expected.begin(), expected.end());
+    EXPECT_EQ(expected, dropped);
+    EXPECT_EQ(0, metadata_reads);
+}
+
+// Only the metadata already in the metadata cache is used: the walk stops at the first version that is not in the
+// cache, and nothing is read from storage, also for a file-bundled partition, whose metadata is in one object.
+// NOLINTNEXTLINE
+TEST_P(LakeVacuumTest, test_drop_tablet_cache_stops_at_version_not_in_metacache) {
+    constexpr int64_t kTabletId = 720;
+    constexpr int64_t kLatestVersion = 5;
+    for (int64_t version = 2; version <= kLatestVersion; version++) {
+        auto metadata = std::make_shared<TabletMetadataPB>();
+        metadata->set_id(kTabletId);
+        metadata->set_version(version);
+        metadata->set_prev_garbage_version(version - 1);
+        auto* segment = metadata->add_rowsets()->add_segment_metas();
+        segment->set_filename(fmt::format("720_{}.dat", version));
+        segment->set_size(100);
+        ASSERT_OK(_tablet_mgr->put_tablet_metadata(metadata));
+    }
+    // Version 3 has left the cache, so the walk ends there and versions 3 and 2 are not dropped.
+    _tablet_mgr->metacache()->erase(_tablet_mgr->tablet_metadata_location(kTabletId, 3));
+
+    // put_bundle_tablet_metadata() does not put the metadata into the cache, so nothing of this partition is dropped.
+    const std::vector<int64_t> bundled_tablet_ids{721, 722};
+    std::map<int64_t, TabletMetadataPB> tablet_metas;
+    for (auto tablet_id : bundled_tablet_ids) {
+        auto& metadata = tablet_metas[tablet_id];
+        metadata.set_id(tablet_id);
+        metadata.set_version(2);
+        auto* segment = metadata.add_rowsets()->add_segment_metas();
+        segment->set_filename(fmt::format("{}_2.dat", tablet_id));
+        segment->set_size(100);
+    }
+    ASSERT_OK(_tablet_mgr->put_bundle_tablet_metadata(tablet_metas));
+
+    std::vector<std::string> dropped;
+    int metadata_reads = 0;
+    SyncPoint::GetInstance()->SetCallBack("drop_tablet_cache:drop_local_cache", [&](void* arg) {
+        dropped.emplace_back(::starrocks::path_util::base_name(*reinterpret_cast<const std::string*>(arg)));
+    });
+    SyncPoint::GetInstance()->SetCallBack("TabletManager::load_tablet_metadata:path", [&](void*) { metadata_reads++; });
+    SyncPoint::GetInstance()->SetCallBack("TabletManager::get_single_tablet_metadata",
+                                          [&](void*) { metadata_reads++; });
+    SyncPoint::GetInstance()->EnableProcessing();
+    DeferOp defer([&] {
+        SyncPoint::GetInstance()->ClearCallBack("drop_tablet_cache:drop_local_cache");
+        SyncPoint::GetInstance()->ClearCallBack("TabletManager::load_tablet_metadata:path");
+        SyncPoint::GetInstance()->ClearCallBack("TabletManager::get_single_tablet_metadata");
+        SyncPoint::GetInstance()->DisableProcessing();
+    });
+
+    drop_tablet_cache(_tablet_mgr.get(), kTabletId, kLatestVersion);
+    for (auto tablet_id : bundled_tablet_ids) {
+        drop_tablet_cache(_tablet_mgr.get(), tablet_id, 2);
+    }
+
+    std::sort(dropped.begin(), dropped.end());
+    EXPECT_EQ((std::vector<std::string>{"720_4.dat", "720_5.dat"}), dropped);
+    EXPECT_EQ(0, metadata_reads);
 }
 
 TEST_P(LakeVacuumTest, test_vacuumed_version) {
@@ -4794,7 +4910,10 @@ TEST_P(LakeVacuumTest, test_vacuum_shared_data_files) {
         vacuum(_tablet_mgr.get(), request, &response);
         ASSERT_TRUE(response.has_status());
         EXPECT_EQ(0, response.status().status_code()) << response.status().error_msgs(0);
-        EXPECT_EQ(7, response.vacuumed_files());
+        // The 2 shared data files and the bundle metadata of version 3. The metadata below version 3
+        // (the min_version the previous round reported) was deleted by that round and is not deleted
+        // again.
+        EXPECT_EQ(3, response.vacuumed_files());
         EXPECT_EQ(16384, response.vacuumed_file_size());
 
         EXPECT_FALSE(file_exist(tablet_metadata_filename(0, 1)));
@@ -5621,6 +5740,111 @@ TEST_P(LakeVacuumTest, test_delete_tablets_deletes_txnlog_data_when_fe_says_not_
 
     EXPECT_FALSE(file_exist(owned));
     EXPECT_FALSE(file_exist(txn_log_filename(900, 7001)));
+}
+
+TEST_P(LakeVacuumTest, test_delete_tablets_statement_vlog_group) {
+    const std::vector<std::string> files = {"00000000011659e4_99dc159f-6bfc-4a3a-9d9c-c97c10bb2e1d.dat",
+                                            "00000000011759e4_aadc159f-6bfc-4a3a-9d9c-c97c10bb2e1d.dat"};
+    for (bool is_range : {false, true}) {
+        TxnLogVector logs;
+        for (const auto& file : files) {
+            create_data_file(file);
+            auto log = std::make_shared<TxnLog>();
+            log->set_tablet_id(900);
+            log->set_txn_id(7002);
+            log->mutable_op_write()->mutable_rowset()->add_segment_metas()->set_filename(file);
+            logs.emplace_back(std::move(log));
+        }
+        ASSERT_OK(_tablet_mgr->put_txn_vlog_group(logs, 10));
+        ASSERT_TRUE(file_exist(txn_vlog_group_filename(900, 10)));
+
+        DeleteTabletRequest request;
+        DeleteTabletResponse response;
+        request.add_tablet_ids(900);
+        request.set_is_range_distribution(is_range);
+        delete_tablets(_tablet_mgr.get(), request, &response);
+        ASSERT_TRUE(response.has_status());
+        ASSERT_EQ(0, response.status().status_code()) << response.status().DebugString();
+        EXPECT_FALSE(file_exist(txn_vlog_group_filename(900, 10)));
+        for (const auto& file : files) {
+            EXPECT_EQ(is_range, file_exist(file));
+        }
+    }
+}
+
+// A retry that straddled a writer-flag change can leave a damaged version log next to a valid one in the other
+// format. Whichever of the two is damaged, the drop deletes it without reading it, walks the valid one, and
+// succeeds. With both damaged nothing names the data files, so the drop fails and deletes nothing.
+TEST_P(LakeVacuumTest, test_delete_tablets_damaged_vlog_next_to_valid_counterpart) {
+    // Damaged files fail as written, without dropping cached blocks and reading them again.
+    ConfigResetGuard<bool> clear_cache_guard(&config::lake_clear_corrupted_cache_meta, false);
+    const int64_t tablet_id = 901;
+    const int64_t version = 10;
+    const auto legacy = txn_vlog_filename(tablet_id, version);
+    const auto group = txn_vlog_group_filename(tablet_id, version);
+    const std::vector<std::string> files = {"00000000011859e4_badc159f-6bfc-4a3a-9d9c-c97c10bb2e1d.dat",
+                                            "00000000011959e4_cadc159f-6bfc-4a3a-9d9c-c97c10bb2e1d.dat"};
+    // Writes the two statements' version log in both formats, then overwrites the |damaged| files.
+    auto put_version_logs = [&](const std::vector<std::string>& damaged) {
+        TxnLogVector statements;
+        auto merged = std::make_shared<TxnLog>();
+        merged->set_tablet_id(tablet_id);
+        merged->set_txn_id(7003);
+        for (const auto& file : files) {
+            // A range-distributed drop keeps the data files of the round before.
+            if (!file_exist(file)) {
+                create_data_file(file);
+            }
+            auto log = std::make_shared<TxnLog>();
+            log->set_tablet_id(tablet_id);
+            log->set_txn_id(7003);
+            log->mutable_op_write()->mutable_rowset()->add_segment_metas()->set_filename(file);
+            statements.emplace_back(std::move(log));
+            merged->mutable_op_write()->mutable_rowset()->add_segment_metas()->set_filename(file);
+        }
+        ASSERT_OK(_tablet_mgr->put_txn_vlog_group(statements, version));
+        ASSERT_OK(_tablet_mgr->put_txn_vlog(merged, version));
+        ASSERT_TRUE(file_exist(group));
+        ASSERT_TRUE(file_exist(legacy));
+        for (const auto& name : damaged) {
+            WritableFileOptions opts{.mode = FileSystem::CREATE_OR_OPEN_WITH_TRUNCATE};
+            ASSIGN_OR_ABORT(auto writer, FileSystem::Default()->new_writable_file(
+                                                 opts, join_path(join_path(kTestDir, kTxnLogDirectoryName), name)));
+            ASSERT_OK(writer->append("damaged"));
+            ASSERT_OK(writer->close());
+        }
+    };
+    auto drop = [&](bool is_range) {
+        DeleteTabletRequest request;
+        DeleteTabletResponse response;
+        request.add_tablet_ids(tablet_id);
+        request.set_is_range_distribution(is_range);
+        delete_tablets(_tablet_mgr.get(), request, &response);
+        EXPECT_TRUE(response.has_status());
+        return response.status().status_code();
+    };
+
+    for (bool is_range : {false, true}) {
+        for (const auto& damaged : {group, legacy}) {
+            SCOPED_TRACE(damaged + (is_range ? " range" : " non-range"));
+            ASSERT_NO_FATAL_FAILURE(put_version_logs({damaged}));
+            ASSERT_EQ(0, drop(is_range));
+            EXPECT_FALSE(file_exist(group));
+            EXPECT_FALSE(file_exist(legacy));
+            // A range-distributed tablet keeps its data files: the tablets of a reshard may still read them.
+            for (const auto& file : files) {
+                EXPECT_EQ(is_range, file_exist(file)) << file;
+            }
+        }
+    }
+
+    ASSERT_NO_FATAL_FAILURE(put_version_logs({group, legacy}));
+    EXPECT_NE(0, drop(false));
+    EXPECT_TRUE(file_exist(group));
+    EXPECT_TRUE(file_exist(legacy));
+    for (const auto& file : files) {
+        EXPECT_TRUE(file_exist(file)) << file;
+    }
 }
 
 // An older FE does not send the field at all. BE then falls back to what it did before: the answer comes
@@ -6828,6 +7052,107 @@ TEST_P(LakeVacuumTest, test_vacuum_bundle_keeps_v1_metadata_when_range_empty) {
         EXPECT_FALSE(file_exist(tablet_metadata_filename(701, 1)));
         EXPECT_TRUE(file_exist(tablet_metadata_filename(700, 2)));
         EXPECT_TRUE(file_exist(tablet_metadata_filename(701, 2)));
+    }
+}
+
+// A partition that keeps being written inside the grace period is vacuumed every round with the same
+// retained version. The round that first retained it deleted the tablet metadata below it; the
+// following rounds must not delete that metadata again (on a versioned bucket every delete of a
+// missing key adds a delete marker).
+TEST_P(LakeVacuumTest, test_vacuum_does_not_redelete_metadata_below_min_version) {
+    auto put_metadata = [&](int64_t tablet_id, int64_t version, int64_t commit_time, int64_t prev_garbage_version) {
+        ASSERT_OK(_tablet_mgr->put_tablet_metadata(json_to_pb<TabletMetadataPB>(
+                strings::Substitute(R"DEL({"id": $0, "version": $1, "commit_time": $2, "prev_garbage_version": $3})DEL",
+                                    tablet_id, version, commit_time, prev_garbage_version))));
+    };
+    auto run = [&](int64_t tablet_id, int64_t min_version, int64_t grace_timestamp, VacuumResponse* response) {
+        VacuumRequest request;
+        request.set_delete_txn_log(false);
+        auto* info = request.add_tablet_infos();
+        info->set_tablet_id(tablet_id);
+        info->set_min_version(min_version);
+        request.set_min_retain_version(6);
+        request.set_grace_timestamp(grace_timestamp);
+        request.set_min_active_txn_id(99999);
+        vacuum(_tablet_mgr.get(), request, response);
+        ASSERT_TRUE(response->has_status());
+        ASSERT_EQ(0, response->status().status_code()) << response->status().error_msgs(0);
+    };
+    // v1..v4 are older than the grace timestamp used below, v5 is the last version committed before it
+    // (retained), v6 is inside the grace period. v5's prev_garbage_version is 2, so v3 and v4 sit
+    // between the retained version and the version the walk steps to next.
+    auto prepare = [&](int64_t tablet_id) {
+        put_metadata(tablet_id, 1, 100, 0);
+        put_metadata(tablet_id, 2, 110, 1);
+        put_metadata(tablet_id, 3, 120, 2);
+        put_metadata(tablet_id, 4, 130, 2);
+        put_metadata(tablet_id, 5, 140, 2);
+        put_metadata(tablet_id, 6, 200, 5);
+    };
+    // The first round retains v5 and deletes v1..v4.
+    auto first_round = [&](int64_t tablet_id) {
+        VacuumResponse response;
+        run(tablet_id, 0, 150, &response);
+        EXPECT_EQ(4, response.vacuumed_files());
+        EXPECT_EQ(5, response.vacuumed_version());
+        ASSERT_EQ(1, response.tablet_infos_size());
+        EXPECT_EQ(5, response.tablet_infos(0).min_version());
+        for (int64_t v = 1; v <= 4; v++) {
+            EXPECT_FALSE(file_exist(tablet_metadata_filename(tablet_id, v)));
+        }
+        EXPECT_TRUE(file_exist(tablet_metadata_filename(tablet_id, 5)));
+        EXPECT_TRUE(file_exist(tablet_metadata_filename(tablet_id, 6)));
+    };
+    // Puts v3 and v4 back, so that deleting them again is observable on a local file system.
+    auto restore_deleted = [&](int64_t tablet_id) {
+        put_metadata(tablet_id, 3, 120, 2);
+        put_metadata(tablet_id, 4, 130, 2);
+    };
+
+    {
+        const int64_t tablet_id = 6000;
+        prepare(tablet_id);
+        first_round(tablet_id);
+        restore_deleted(tablet_id);
+
+        // Same boundary again, with the min_version reported by the first round: nothing is deleted.
+        for (int i = 0; i < 2; i++) {
+            VacuumResponse response;
+            run(tablet_id, 5, 150, &response);
+            EXPECT_EQ(0, response.vacuumed_files());
+            EXPECT_EQ(5, response.vacuumed_version());
+            EXPECT_EQ(5, response.tablet_infos(0).min_version());
+            EXPECT_TRUE(file_exist(tablet_metadata_filename(tablet_id, 3)));
+            EXPECT_TRUE(file_exist(tablet_metadata_filename(tablet_id, 4)));
+            EXPECT_TRUE(file_exist(tablet_metadata_filename(tablet_id, 5)));
+        }
+
+        // v6 ages past the grace timestamp: the boundary moves to v6 and v5 goes away, the metadata
+        // below v5 is still left alone.
+        VacuumResponse response;
+        run(tablet_id, 5, 250, &response);
+        EXPECT_EQ(1, response.vacuumed_files());
+        EXPECT_EQ(6, response.vacuumed_version());
+        EXPECT_EQ(6, response.tablet_infos(0).min_version());
+        EXPECT_TRUE(file_exist(tablet_metadata_filename(tablet_id, 3)));
+        EXPECT_TRUE(file_exist(tablet_metadata_filename(tablet_id, 4)));
+        EXPECT_FALSE(file_exist(tablet_metadata_filename(tablet_id, 5)));
+        EXPECT_TRUE(file_exist(tablet_metadata_filename(tablet_id, 6)));
+    }
+    {
+        // The FE has no record of the previous round (restart, leader change): the walk goes down to
+        // v2, finds it missing, and the range is rebuilt from there.
+        const int64_t tablet_id = 6001;
+        prepare(tablet_id);
+        first_round(tablet_id);
+        restore_deleted(tablet_id);
+
+        VacuumResponse response;
+        run(tablet_id, 0, 150, &response);
+        EXPECT_EQ(2, response.vacuumed_files());
+        EXPECT_FALSE(file_exist(tablet_metadata_filename(tablet_id, 3)));
+        EXPECT_FALSE(file_exist(tablet_metadata_filename(tablet_id, 4)));
+        EXPECT_TRUE(file_exist(tablet_metadata_filename(tablet_id, 5)));
     }
 }
 

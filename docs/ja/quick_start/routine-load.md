@@ -2,12 +2,14 @@
 sidebar_position: 60
 description: Kafka ルーチン ロード with 共有データ storage
 displayed_sidebar: docs
+products: [oss]
 ---
 
 # Kafka routine load StarRocks using shared-data storage
 
 import Clients from '../_assets/quick-start/_clientsCompose.mdx'
 import SQL from '../_assets/quick-start/_SQL.mdx'
+import AIStorLicense from '../_assets/commonMarkdown/aistor_license.mdx'
 
 ## About Routine Load
 
@@ -40,7 +42,7 @@ Routine Load は、Apache Kafka またはこのラボでは Redpanda を使用�
 
 - [Docker](https://docs.docker.com/engine/install/)
 - Docker に割り当てられた 4 GB の RAM
-- Docker に割り当てられた 10 GB の空きディスクスペース
+- Docker に割り当てられた 20 GB の空きディスクスペース
 
 ### SQL client
 
@@ -49,6 +51,10 @@ Docker 環境で提供される SQL クライアントを使用するか、シ�
 ### curl
 
 `curl` は Compose ファイルとデータを生成するスクリプトをダウンロードするために使用されます。OS のプロンプトで `curl` または `curl.exe` を実行してインストールされているか確認してください。curl がインストールされていない場合は、[こちらから curl を取得してください](https://curl.se/).
+
+### MinIO AIStor ライセンス
+
+このガイドでは、オブジェクトストレージとして MinIO AIStor を使用します。MinIO AIStor にはライセンスが必要です。Free Tier ライセンスで十分です。ライセンスの取得手順は、このガイドの後半で説明します。
 
 ### Python
 
@@ -87,7 +93,7 @@ Object Storage を使用して shared-data で StarRocks を実行するには�
 - コンピュートノード (CN)
 - Object Storage
 
-このガイドでは、S3 互換の Object Storage プロバイダーである MinIO を使用します。MinIO は GNU Affero General Public License の下で提供されています。
+このガイドでは、S3 互換の Object Storage である MinIO AIStor を使用します。MinIO AIStor にはライセンスが必要です。
 
 ### Download the lab files
 
@@ -106,6 +112,10 @@ curl -O https://raw.githubusercontent.com/StarRocks/demo/master/documentation-sa
 ```bash
 curl -O https://raw.githubusercontent.com/StarRocks/demo/master/documentation-samples/routine-load-shared-data/gen.py
 ```
+
+### MinIO AIStor ライセンスの取得
+
+<AIStorLicense />
 
 ## Start StarRocks, MinIO, and Redpanda
 
@@ -142,7 +152,7 @@ StarRocks で Object Storage として MinIO を使用するには、StarRocks �
 
 ### Open the MinIO web UI
 
-http://localhost:9001/access-keys にアクセスします。ユーザー名とパスワードは Docker compose ファイルに指定されており、`miniouser` と `miniopassword` です。1 つのアクセスキーがあることが確認できます。キーは `AAAAAAAAAAAAAAAAAAAA` で、MinIO コンソールではシークレットは表示されませんが、Docker compose ファイルには `BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB` と記載されています。
+http://localhost:9001/console/identity にアクセスします。ユーザー名とパスワードは Docker compose ファイルに指定されており、`miniouser` と `miniopassword` です。1 つのアクセスキーがあることが確認できます。キーは `AAAAAAAAAAAAAAAAAAAA` で、MinIO コンソールではシークレットは表示されませんが、Docker compose ファイルには `BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB` と記載されています。
 
 ![View the MinIO access key](../_assets/quick-start/MinIO-view-key.png)
 
@@ -156,7 +166,7 @@ StarRocks でストレージボリュームを作成する際に、データの 
     LOCATIONS = ("s3://my-starrocks-bucket/")
 ```
 
-[http://localhost:9001/buckets](http://localhost:9001/buckets) を開き、ストレージボリューム用のバケットを追加します。バケット名は `my-starrocks-bucket` にします。3 つのリストされたオプションのデフォルトを受け入れます。
+[http://localhost:9001/console/buckets](http://localhost:9001/console/buckets) を開き、ストレージボリューム用のバケットを追加します。バケット名は `my-starrocks-bucket` にします。3 つのリストされたオプションのデフォルトを受け入れます。
 
 ---
 
@@ -489,7 +499,7 @@ LatestSourcePosition: {"0":"5"}
 
 ## Verify that data is stored in MinIO
 
-MinIO を開き、[http://localhost:9001/browser/](http://localhost:9001/browser/) で `my-starrocks-bucket` の下にオブジェクトが保存されていることを確認します。
+MinIO を開き、[http://localhost:9001/console/browser/](http://localhost:9001/console/browser/) で `my-starrocks-bucket` の下にオブジェクトが保存されていることを確認します。
 
 ---
 

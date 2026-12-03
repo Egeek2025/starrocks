@@ -4,6 +4,7 @@ displayed_sidebar: docs
 description: "StarRocks Iceberg catalog 支持 DDL 操作，包括创建和管理数据库、表及视图。"
 toc_max_heading_level: 5
 keywords: ['iceberg', 'ddl', '创建表', '修改表', '创建数据库', '删除表', '创建视图', '修改视图']
+products: [oss, enterprise, cloud, anywhere]
 ---
 
 # Iceberg DDL 操作
@@ -158,7 +159,7 @@ PARTITION BY (partition_expr[, partition_expr...])
 - `transform_expr(column_name)`
 - `transform_expr(column_name, parameter)`
 
-StarRocks 支持 Apache Iceberg 规范中定义的分区转换表达式。
+StarRocks 支持以下分区转换：identity（列名或 `identity()`）、`year()`、`month()`、`day()`、`hour()`、`truncate()`、`bucket()` 和 `void()`。使用其他转换会返回错误。
 
 :::note
 分区列支持除 FLOAT、DOUBLE、DECIMAL 和 DATETIME 之外的所有数据类型。
@@ -179,6 +180,7 @@ ORDER BY (column_name [ASC | DESC] [NULLS FIRST | NULLS LAST], ...)
 - `location`: 表的文件路径。在使用 AWS Glue 且未指定数据库级别位置时是必需的。
 - `file_format`: 文件格式。仅支持 `parquet`（默认）。
 - `compression_codec`: 压缩算法。选项：SNAPPY、GZIP、ZSTD、LZ4（默认：`zstd`）。
+- `identifier-fields`: 用于标识行的列名，多个列以逗号分隔，写入 Iceberg schema 的 identifier fields。每个列必须是顶层的 `NOT NULL` 列，且为 FLOAT、DOUBLE 以外的基本类型。该属性只能在 CREATE TABLE 时设置。
 
 ### 示例
 

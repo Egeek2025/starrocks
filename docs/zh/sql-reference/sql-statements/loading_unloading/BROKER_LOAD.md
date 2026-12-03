@@ -2,11 +2,11 @@
 displayed_sidebar: docs
 description: "Broker Load is an asynchronous MySQL-based loading method for importing data into StarRocks."
 toc_max_heading_level: 5
+products: [oss, enterprise, cloud, anywhere]
 ---
 
 # BROKER LOAD
 
-import LoadWarehouse from '../../../_assets/commonMarkdown/load_warehouse.mdx'
 
 ## 功能
 
@@ -738,7 +738,10 @@ PROPERTIES ("<key1>" = "<value1>"[, "<key2>" = "<value2>" ...])
 
 - `partial_update_mode`
 
-  指定部分更新的模式，取值包括 `row` 和 `column`。<ul><li>`row`（默认值），指定使用行模式执行部分更新，比较适用于较多列且小批量的实时更新场景。</li><li>`column`，指定使用列模式执行部分更新，比较适用于少数列并且大量行的批处理更新场景。在该场景，开启列模式，更新速度更快。例如，在一个包含 100 列的表中，每次更新 10 列（占比 10%）并更新所有行，则开启列模式，更新性能将提高 10 倍。</li></ul>
+  指定部分更新的模式，取值包括 `row` 和 `column`。
+
+  - `row`（默认值），指定使用行模式执行部分更新，比较适用于较多列且小批量的实时更新场景。
+  - `column`，指定使用列模式执行部分更新，比较适用于少数列并且大量行的批处理更新场景。在该场景，开启列模式，更新速度更快。例如，在一个包含 100 列的表中，每次更新 10 列（占比 10%）并更新所有行，则开启列模式，更新性能将提高 10 倍。
 
 - `merge_condition`
 
@@ -767,8 +770,6 @@ StarRocks 自 3.2.3 版本起支持导入 JSON 格式的数据，相关参数如
   用于指定待导入 JSON 数据的根元素。仅在使用匹配模式导入 JSON 数据时需要指定该参数。参数取值为合法的 JsonPath 字符串。默认值为空，表示会导入整个 JSON 数据文件的数据。具体请参见本文提供的示例“[导入数据并指定 JSON 根节点](#指定-json-根节点使用匹配模式导入数据)”。
 
 另外，导入 JSON 格式的数据时，需要注意单个 JSON 对象的大小不能超过 4 GB。如果 JSON 文件中单个 JSON 对象的大小超过 4 GB，会提示 "This parser can't support a document that big." 错误。
-
-<LoadWarehouse />
 
 ## 列映射
 

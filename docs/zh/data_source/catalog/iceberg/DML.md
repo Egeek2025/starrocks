@@ -4,6 +4,7 @@ displayed_sidebar: docs
 description: "StarRocks Iceberg catalog 支持 DML 操作，包括向 Iceberg 表插入数据。"
 toc_max_heading_level: 5
 keywords: ['iceberg', 'dml', 'insert', 'sink data', 'overwrite']
+products: [oss, enterprise, cloud, anywhere]
 ---
 
 # Iceberg DML 操作
@@ -20,6 +21,12 @@ keywords: ['iceberg', 'dml', 'insert', 'sink data', 'overwrite']
 
 与 StarRocks 的内部表类似，如果您在 Iceberg 表上具有 [INSERT](../../../administration/user_privs/authorization/privilege_item.md#table) 权限，您可以使用 [INSERT](../../../sql-reference/sql-statements/loading_unloading/INSERT.md) 语句将 StarRocks 表的数据下沉到该 Iceberg 表（目前仅支持 Parquet 格式的 Iceberg 表）。
 
+:::caution
+
+StarRocks 会依据会话时区将 Iceberg `timestamptz`（`TIMESTAMP WITH TIME ZONE`）列及其分区转换统一以 UTC 编码写入。由于 StarRocks 内部使用不带偏移量的 `DATETIME` 表示 `timestamptz`，在夏令时（DST）回拨重叠时段内对应同一本地时间的两个不同 UTC 时刻（例如 `America/New_York` 时区下的 `2026-11-01 05:30Z` 与 `06:30Z`），在 `INSERT ... SELECT` 过程中会物化为相同的本地 `DATETIME` 并按较早时刻写入；如需跨 DST 回拨准确保留原始时刻，请设置 `time_zone = 'UTC'`。滚动升级至包含该修复的版本时，请先升级 BE 节点再升级 FE 节点，否则已升级的 FE 可能会将 `__iceberg_transform_timestamptz_identity` 下发至旧版本 BE，导致写入按 `timestamptz` 分区的 Iceberg 表失败。如果此前写入作业中存在通过 `CONVERT_TZ(..., 'UTC')` 手动转换时区的临时规避写法，请在升级完成后移除，以免发生重复时区转换。
+
+:::
+
 ### 语法
 
 ```SQL
@@ -35,7 +42,7 @@ PARTITION (par_col1=<value> [, par_col2=<value>...])
 
 :::note
 
-分区列不允许 `NULL` 值。因此，您必须确保没有空值被加载到 Iceberg 表的分区列中。
+分区列允许 `NULL` 值。分区值为 `NULL` 的行会写入分区值为 `NULL` 的分区。
 
 :::
 
@@ -47,7 +54,7 @@ PARTITION (par_col1=<value> [, par_col2=<value>...])
 
 #### OVERWRITE
 
-用 StarRocks 表的数据覆盖 Iceberg 表的现有数据。
+用 StarRocks 表的数据覆盖 Iceberg 表的现有数据。仅覆盖写入了新数据的分区，其他分区保持不变。该行为与变量 `dynamic_overwrite` 无关，该变量对 Iceberg 表不生效。对于非分区表，所有现有数据都会被替换。如果查询未返回任何行，则不会覆盖任何数据，非分区表也是如此。
 
 #### column_name
 
@@ -67,7 +74,7 @@ PARTITION (par_col1=<value> [, par_col2=<value>...])
 
 #### PARTITION
 
-要加载数据的分区。您必须在此属性中指定 Iceberg 表的所有分区列。您在此属性中指定的分区列可以与您在表创建语句中定义的分区列顺序不同。如果指定此属性，则不能指定 `column_name` 属性。
+要加载数据的分区。您必须在此属性中指定 Iceberg 表的所有分区列。您在此属性中指定的分区列可以与您在表创建语句中定义的分区列顺序不同。如果 Iceberg 表的分区规范包含非 identity 转换（例如 `day()` 或 `bucket()`），则不支持 PARTITION 子句。如果指定此属性，则不能指定 `column_name` 属性。
 
 ### 示例
 
@@ -121,7 +128,7 @@ PARTITION (par_col1=<value> [, par_col2=<value>...])
 
 ## DELETE
 
-您可以使用 DELETE 语句根据指定条件从 Iceberg 表中删除数据。此功能在 StarRocks v4.1 及更高版本中受支持。
+您可以使用 DELETE 语句根据指定条件从 Iceberg 表中删除数据。此功能在 StarRocks v4.1 及更高版本中受支持。`WITH` 子句、`USING` 子句和 `FOR VERSION AS OF` 自 v4.2 起支持。必须指定 WHERE 子句，且不支持 PARTITION 子句。
 
 ### 语法
 
@@ -214,7 +221,7 @@ DELETE FROM iceberg_catalog.db.table1 t1 WHERE EXISTS (SELECT user_id FROM inact
 
 ## TRUNCATE
 
-您可以使用 TRUNCATE TABLE 语句快速删除 Iceberg 表中的所有数据。
+您可以使用 TRUNCATE TABLE 语句快速删除 Iceberg 表中的所有数据。Iceberg 表不支持清空指定分区（`TRUNCATE TABLE ... PARTITION`）。
 
 ### 语法
 

@@ -525,6 +525,8 @@ struct TUserIdentity {
     3: optional bool is_domain
     4: optional bool is_ephemeral
     5: optional TUserRoles current_role_ids
+    // The groups resolved by the session, forwarded when the FE rebuilds a schema-scan RPC caller.
+    6: optional list<string> groups
 }
 
 const i32 TSNAPSHOT_REQ_VERSION1 = 3; // corresponding to alpha rowset
@@ -667,7 +669,8 @@ enum TVariantType {
 
 struct TVariant {
     1: optional TTypeDesc type
-    2: optional string value
+    // Raw bytes of the value; need not be valid UTF-8.
+    2: optional binary value
     3: optional TVariantType variant_type
 }
 

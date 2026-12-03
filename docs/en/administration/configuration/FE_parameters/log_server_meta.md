@@ -3,6 +3,7 @@ sidebar_position: 10
 displayed_sidebar: docs
 sidebar_label: "Logging, Server, and Metadata"
 description: "FE configuration parameters for logging, server settings, and metadata management."
+products: [oss, enterprise, cloud, anywhere]
 ---
 
 # FE Configuration - Logging, Server, and Metadata
@@ -1078,6 +1079,33 @@ This topic introduces the following types of FE configurations:
 - Description: The length of time after which idle client connections time out. The FE Thrift server closes a client connection once it has been idle for this long. An FE therefore replaces its own pooled connections to other FEs once they have been idle for 80% of this value, instead of sending a request on a connection that the other FE may already have closed. Set the same value on all FEs.
 - Introduced in: -
 
+### `thrift_max_frame_size`
+
+- Default: 16384000
+- Type: Int
+- Unit: Bytes
+- Is mutable: Yes
+- Description: Maximum Thrift frame size (in bytes) configured for FE Thrift serialization/deserialization (`ConfigurableSerDesFactory`), outbound pooled FE Thrift client sockets (`ThriftConnectionPool`), and inbound FE `ThriftServer` sockets. Setting `0` or a negative value sets the effective frame size limit to `2147483647` (`Integer.MAX_VALUE`). Runtime updates via `ADMIN SET FRONTEND CONFIG` apply dynamically to subsequent operations without restarting FE.
+- Introduced in: v3.3.3
+
+### `thrift_max_message_size`
+
+- Default: 1073741824
+- Type: Int
+- Unit: Bytes
+- Is mutable: Yes
+- Description: Maximum Thrift message size (in bytes) accepted during FE in-memory Thrift deserialization (`ConfigurableSerDesFactory`), outbound pooled FE Thrift client reads (`ThriftConnectionPool`, such as `TabletCollector` and `TabletStatMgr`), and inbound FE `ThriftServer` requests (such as BE `report` RPCs). A positive value enforces an upper bound in bytes, while `0` or a negative value (for example, `-1`) disables the message size limit (unlimited). Runtime updates via `ADMIN SET FRONTEND CONFIG` apply dynamically to both new and existing pooled or persistent Thrift connections without restarting FE.
+- Introduced in: v3.3.3
+
+### `thrift_max_recursion_depth`
+
+- Default: 64
+- Type: Int
+- Unit: -
+- Is mutable: Yes
+- Description: Maximum Thrift nested structure recursion depth allowed during FE Thrift deserialization and field skipping across `ConfigurableSerDesFactory`, outbound `ThriftConnectionPool` connections, and inbound `ThriftServer` connections. Setting `0` or a negative value sets the effective limit to `2147483647` (`Integer.MAX_VALUE`). Runtime updates via `ADMIN SET FRONTEND CONFIG` take effect dynamically without restarting FE.
+- Introduced in: v3.3.3
+
 ### `thrift_rpc_max_body_size`
 
 - Default: -1
@@ -1324,7 +1352,7 @@ This topic introduces the following types of FE configurations:
 - Type: Int
 - Unit: -
 - Is mutable: Yes
-- Description: The maximum number of metadata log entries that can be written before a log file is created for these log entries. This parameter is used to control the size of log files. The new log file is written to the BDBJE database.
+- Description: The maximum number of metadata log entries that can be written before a log file is created for these log entries. This parameter is used to control the size of log files. The new log file is written to the BDBJE database. This parameter also controls how often a metadata image (checkpoint) can be created, because a checkpoint only covers log entries in log files that have already been rolled.
 - Introduced in: -
 
 ### `edit_log_type`
@@ -1492,6 +1520,24 @@ This topic introduces the following types of FE configurations:
 - Description: When StarRocks deserializes TaskRun history rows for `information_schema.task_runs`, a corrupted or invalid JSON row will normally cause deserialization to log a warning and throw a RuntimeException. If this item is set to `true`, the system will catch deserialization errors, skip the malformed record, and continue processing remaining rows instead of failing the query. This will make `information_schema.task_runs` queries tolerant of bad entries in the `_statistics_.task_run_history` table. Note that enabling it will silently drop corrupted history records (potential data loss) instead of surfacing an explicit error.
 - Introduced in: v3.3.3, v3.4.0, v3.5.0
 
+### `image_download_speed_limit_mb_per_second`
+
+- Default: 300
+- Type: Int
+- Unit: MB/s
+- Is mutable: Yes
+- Description: The maximum speed at which an FE downloads a metadata image file from another FE. An image is downloaded after each checkpoint: the leader FE downloads the new image from the FE that created it, and the other FEs then download it from the leader FE. The image file is written to the same disk as the BDB JE metadata log, so writing it at the full speed of the disk can delay metadata log writes. The limit does not apply to the image that an FE downloads from its helper node at startup, for example when a new FE joins the cluster. A value less than or equal to `0` means no limit. A change takes effect from the next download.
+- Introduced in: v26.4
+
+### `image_download_sync_interval_mb`
+
+- Default: 100
+- Type: Int
+- Unit: MB
+- Is mutable: Yes
+- Description: While an FE downloads a metadata image file from another FE, it syncs the file to disk each time this amount of data has been written, instead of only once when the download is complete. Syncing a whole image of several GB at once keeps the metadata disk busy for as long as writing the image takes, and metadata log writes on the same disk wait behind it. A value less than or equal to `0` means the file is synced only once, when the download is complete. A change takes effect from the next download.
+- Introduced in: v26.4
+
 ### `lock_checker_interval_second`
 
 - Default: 30
@@ -1550,7 +1596,7 @@ This topic introduces the following types of FE configurations:
 - Unit: Milliseconds
 - Is mutable: Yes
 - Description: The interval at which a Follower or Observer FE re-evaluates whether its metadata is still fresh enough to serve reads, as defined by `meta_delay_toleration_second`. Values outside the range [10, 5000] are clamped. This check runs on a dedicated thread rather than on the metadata replay thread, so that the node still stops serving stale metadata while a single journal entry is taking a long time to apply, for example when a replay operation is waiting for a database lock.
-- Introduced in: v4.2
+- Introduced in: v4.1.6, v4.2
 
 ### `metadata_replay_stuck_warn_threshold_second`
 
@@ -1559,7 +1605,7 @@ This topic introduces the following types of FE configurations:
 - Unit: Seconds
 - Is mutable: Yes
 - Description: A metadata journal entry that has been applying for longer than this duration is reported in **fe.log** as a stuck replay, together with the stack of the replay thread, so that you can identify what is blocking metadata replay. Set this item to `0` to disable the report.
-- Introduced in: v4.2
+- Introduced in: v4.1.6, v4.2
 
 ### `meta_dir`
 

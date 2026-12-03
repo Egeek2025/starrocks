@@ -164,6 +164,9 @@ Status ColumnReader::_init(ColumnMetaPB* meta, const TabletColumn* column) {
         const JsonMetaPB& json_meta = meta->json_meta();
         _is_flat_json = json_meta.is_flat();
         _has_remain = json_meta.has_remain();
+        if (json_meta.has_value_stats()) {
+            _json_value_stats = std::make_unique<JsonValueStatsPB>(json_meta.value_stats());
+        }
 
         if (json_meta.has_remain_filter() && config::enable_json_flat_remain_filter) {
             DCHECK(_has_remain);
@@ -1067,7 +1070,11 @@ StatusOr<std::unique_ptr<ColumnIterator>> ColumnReader::_new_json_iterator(Colum
                 // target: b.b2
                 // source: b.b2.b3
                 if (target_types[k] != TYPE_JSON && !is_string_type(target_types[k])) {
-                    // don't need column and remain
+                    // The sub-columns below hold objects, which read as NULL in this type: only the remain can hold
+                    // a value of the target, of another kind in other rows. Another target may need the remain
+                    // already, so only ever add the need.
+                    const auto& key = target_leafs[k]->path();
+                    need_remain |= _remain_filter == nullptr || _remain_filter->test_bytes(key.data(), key.size());
                     break;
                 }
 

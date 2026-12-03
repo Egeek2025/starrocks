@@ -47,9 +47,8 @@ public class TimeWatcher {
         return t;
     }
 
-    // The readers take the lock of the writers (scope, mergeFrom): the query-deploy thread merges the timers of its
-    // fork while the error branch of StmtExecutor builds the planner profile, and an unlocked read of the table threw
-    // ConcurrentModificationException or ArrayIndexOutOfBoundsException (batch 9 L9).
+    // Readers take the same monitor as scope()/mergeFrom(): a forked tracer can be merged from a
+    // background thread (e.g. DeployScanRangesTask) while the query thread builds the profile.
     public synchronized Optional<Timer> getTimer(String name) {
         if (!scopedTimers.containsRow(name)) {
             return Optional.empty();

@@ -38,11 +38,47 @@ import com.starrocks.sql.optimizer.Utils;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 
 public class DateUtilsTest {
+
+    @Test
+    public void testParseNanosecondFractionsTruncatesToMicroseconds() {
+        String[][] cases = {
+                {"1", "100000"}, {"123456", "123456"},
+                {"2638326", "263832"}, {"26383261", "263832"},
+                {"263832618", "263832"}, {"263832000", "263832"},
+                {"999999999", "999999"}, {"000000999", "000000"}
+        };
+        for (String date : new String[] {"2026-11-18", "26-11-18"}) {
+            for (String separator : new String[] {" ", "T"}) {
+                for (String[] testCase : cases) {
+                    String input = date + separator + "23:59:59." + testCase[0];
+                    LocalDateTime expected = LocalDateTime.of(2026, 11, 18, 23, 59, 59,
+                            Integer.parseInt(testCase[1]) * 1000);
+                    Assertions.assertEquals(expected, DateUtils.parseStrictDateTime(input), input);
+                    Assertions.assertEquals("2026-11-18 23:59:59." + testCase[1],
+                            expected.format(DateUtils.DATE_TIME_MS_FORMATTER_UNIX));
+                }
+            }
+        }
+        Assertions.assertThrows(DateTimeParseException.class,
+                () -> DateUtils.parseStrictDateTime("2026-11-18 23:59:59.1234567890"));
+        Assertions.assertThrows(DateTimeParseException.class,
+                () -> DateUtils.parseStrictDateTime("2026-11-18 23:59:59.123456xyz"));
+        Assertions.assertThrows(DateTimeParseException.class,
+                () -> DateUtils.parseStrictDateTime("2026-11-18 24:00:00.123456789"));
+    }
+
+    @Test
+    public void testCustomFractionFormatKeepsFollowingField() {
+        DateTimeFormatter formatter = DateUtils.unixDatetimeFormatter("%Y-%m-%d %H:%i%f%s", false);
+        Assertions.assertEquals(LocalDateTime.of(2026, 11, 18, 18, 17, 0, 263832000),
+                DateUtils.parseStringWithDefaultHSM("2026-11-18 18:1726383200", formatter));
+    }
 
     @Test
     public void testParseDatTimeString() {
@@ -87,6 +123,30 @@ public class DateUtilsTest {
 
         } catch (Exception e) {
             Assertions.fail();
+        }
+    }
+
+    @Test
+    public void testParseStrictDateTimeUnpaddedTime() {
+        LocalDateTime midnight = LocalDateTime.of(2026, 9, 27, 0, 0, 0);
+        Assertions.assertEquals(midnight, DateUtils.parseStrictDateTime("2026-9-27 0:0:0"));
+        Assertions.assertEquals(midnight, DateUtils.parseStrictDateTime("2026-09-27 00:00:00"));
+        Assertions.assertEquals(LocalDateTime.of(2026, 9, 27, 1, 2, 3),
+                DateUtils.parseStrictDateTime("2026-9-27 1:2:3"));
+        Assertions.assertThrows(DateTimeException.class,
+                () -> DateUtils.parseStrictDateTime("2026-9-27 24:0:0"));
+    }
+
+    @Test
+    public void testIsDateWithBadTimeSeparatorLikeBE() {
+        for (String str : new String[] {"2026-11-18abc", "2026-11-18X12:00:00", "2026-11-18--12::00::00",
+                "2026-11-18-", "2026-11-18.123", "  2026-11-18X  "}) {
+            Assertions.assertTrue(DateUtils.isDateWithBadTimeSeparatorLikeBE(str), str);
+        }
+        for (String str : new String[] {"2026-11-18", "2026-11-18 ", "2026-11-18T", "2026-11-18 12:00:00",
+                "2026-11-18T12:00:00", "2026-11-18\t12:00:00", "2026-11-31X", "2026/11/18 12:00:00",
+                "26-11-18X", "20261118120000", "2026-11-18é", "2026年11月18", "2026－11－18X", "abc", ""}) {
+            Assertions.assertFalse(DateUtils.isDateWithBadTimeSeparatorLikeBE(str), str);
         }
     }
 
