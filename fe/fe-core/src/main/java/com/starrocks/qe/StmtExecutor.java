@@ -1580,10 +1580,8 @@ public class StmtExecutor {
     @VisibleForTesting
     static void logPlannerProfileOfFailedQuery(ConnectContext context) {
         try {
-            RuntimeProfile plannerProfile = new RuntimeProfile("Planner");
-            Tracers.toRuntimeProfile(plannerProfile);
             LOG.warn("Query {} failed. Planner profile : {}",
-                    context.getQueryId().toString(), plannerProfile);
+                    context.getQueryId().toString(), buildPlannerProfile());
         } catch (Exception e) {
             LOG.warn("Query {} failed. Building its planner profile failed as well", context.getQueryId(), e);
         }
