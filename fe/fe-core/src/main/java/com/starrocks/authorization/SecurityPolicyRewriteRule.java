@@ -96,6 +96,7 @@ public class SecurityPolicyRewriteRule {
                 relation, rowAccessExpr, null, null);
         selectRelation.setOrderBy(Collections.emptyList());
         selectRelation.setSecurityPolicyRewrite(true);
+        selectRelation.setPolicyGuardedTable(tableName);
         return new QueryStatement(selectRelation);
     }
 

@@ -14,6 +14,7 @@
 
 package com.starrocks.sql.ast;
 
+import com.starrocks.catalog.TableName;
 import com.starrocks.sql.analyzer.AnalyzeState;
 import com.starrocks.sql.analyzer.FieldId;
 import com.starrocks.sql.analyzer.Scope;
@@ -77,6 +78,8 @@ public class SelectRelation extends QueryRelation {
 
     // the expressions of this select are those of a row access or column masking policy (SecurityPolicyRewriteRule)
     private boolean securityPolicyRewrite;
+    // the table those policies guard
+    private TableName policyGuardedTable;
 
     public SelectRelation(
             SelectList selectList,
@@ -158,6 +161,14 @@ public class SelectRelation extends QueryRelation {
 
     public void setSecurityPolicyRewrite(boolean securityPolicyRewrite) {
         this.securityPolicyRewrite = securityPolicyRewrite;
+    }
+
+    public TableName getPolicyGuardedTable() {
+        return policyGuardedTable;
+    }
+
+    public void setPolicyGuardedTable(TableName policyGuardedTable) {
+        this.policyGuardedTable = policyGuardedTable;
     }
 
     public boolean isSecurityPolicyRewrite() {

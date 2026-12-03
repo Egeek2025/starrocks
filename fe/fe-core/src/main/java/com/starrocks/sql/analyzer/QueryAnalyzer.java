@@ -567,8 +567,10 @@ public class QueryAnalyzer {
 
             // after the FROM clause: the guarded table is resolved as the statement names it
             boolean policyExpressions = selectRelation.isSecurityPolicyRewrite();
+            TableName outerGuardedTable = session.getSecurityPolicyGuardedTable();
             if (policyExpressions) {
                 session.enterSecurityPolicyExpressions();
+                session.setSecurityPolicyGuardedTable(selectRelation.getPolicyGuardedTable());
             }
             try {
                 SelectAnalyzer selectAnalyzer = new SelectAnalyzer(session);
@@ -590,6 +592,7 @@ public class QueryAnalyzer {
             } finally {
                 if (policyExpressions) {
                     session.leaveSecurityPolicyExpressions();
+                    session.setSecurityPolicyGuardedTable(outerGuardedTable);
                 }
                 // Restore the original session variable value to avoid side effects
                 // on subsequent queries.
@@ -783,6 +786,7 @@ public class QueryAnalyzer {
                     }
                 }
 
+                qualifyWithPolicyGuardedTable(tableRelation.getName());
                 TableName resolveTableName = relation.getResolveTableName();
                 resolveTableName.normalization(session);
                 if (aliasSet.contains(resolveTableName)) {
@@ -926,6 +930,25 @@ public class QueryAnalyzer {
                 rows.add(row);
             }
             return new ValuesRelation(rows, columnNames, outputColumnTypes);
+        }
+
+        /**
+         * Inside the expressions of a policy, a table named without a catalog or database is one of the guarded
+         * table's, wherever in the expression it stands: the session's current ones are the restricted user's choice.
+         * Decided here, where every table is resolved, rather than only by walking the parsed expression.
+         */
+        private void qualifyWithPolicyGuardedTable(TableName name) {
+            TableName guarded = session.getSecurityPolicyGuardedTable();
+            if (guarded == null || name == null) {
+                return;
+            }
+            boolean noDb = Strings.isNullOrEmpty(name.getDb());
+            if (Strings.isNullOrEmpty(name.getCatalog()) && !Strings.isNullOrEmpty(guarded.getCatalog())) {
+                name.setCatalog(guarded.getCatalog());
+            }
+            if (noDb && !Strings.isNullOrEmpty(guarded.getDb())) {
+                name.setDb(guarded.getDb());
+            }
         }
 
         @Override

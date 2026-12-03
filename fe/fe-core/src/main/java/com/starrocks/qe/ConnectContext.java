@@ -48,6 +48,7 @@ import com.starrocks.authorization.AccessDeniedException;
 import com.starrocks.authorization.ObjectType;
 import com.starrocks.authorization.PrivilegeException;
 import com.starrocks.authorization.PrivilegeType;
+import com.starrocks.catalog.TableName;
 import com.starrocks.catalog.UserIdentity;
 import com.starrocks.cluster.ClusterNamespace;
 import com.starrocks.common.DdlException;
@@ -248,6 +249,8 @@ public class ConnectContext {
     private boolean metadataNameCaseInsensitive = false;
 
     private int securityPolicyDepth;
+    // the table guarded by the policy being analyzed
+    private TableName securityPolicyGuardedTable;
 
     // Keys of the views currently being expanded on the analysis path, used to detect cyclic view
     // definitions. It lives on the session (not on a single QueryAnalyzer.Visitor) so the path is
@@ -1384,6 +1387,14 @@ public class ConnectContext {
 
     public void leaveSecurityPolicyExpressions() {
         securityPolicyDepth--;
+    }
+
+    public TableName getSecurityPolicyGuardedTable() {
+        return securityPolicyGuardedTable;
+    }
+
+    public void setSecurityPolicyGuardedTable(TableName securityPolicyGuardedTable) {
+        this.securityPolicyGuardedTable = securityPolicyGuardedTable;
     }
 
     public boolean isInSecurityPolicyExpressions() {

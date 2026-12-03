@@ -58,6 +58,7 @@ public class PolicyCteShadowReproTest {
         starRocksAssert.withDatabase("tpq").useDatabase("tpq");
         starRocksAssert.withTable("create table tpq.guarded " + DUP);
         starRocksAssert.withTable("create table tpq.allow " + DUP);
+        starRocksAssert.withTable("create table tpq.cfg " + DUP);
     }
 
     @BeforeEach
@@ -148,5 +149,30 @@ public class PolicyCteShadowReproTest {
     public void testCurrentDatabaseDoesNotChangeTheTableOfARowFilter() {
         ctx.setDatabase("mine");
         assertPolicyReads("select k, v from tpq.guarded", "k in (select k from allow)", null);
+    }
+
+    private static void assertNotRedirected(String sql, String rowFilter, String mask) {
+        ctx.setDatabase("mine");
+        List<String> read = tablesRead(sql, rowFilter, mask);
+        Assertions.assertTrue(read.contains("tpq.allow") && !read.contains("mine.allow"), sql + " -> " + read);
+    }
+
+    @Test
+    public void testCurrentDatabaseDoesNotChangeATableInASelectListSubqueryOfARowFilter() {
+        assertNotRedirected("select k, v from tpq.guarded", "k in (select (select max(k) from allow) from tpq.cfg)",
+                null);
+    }
+
+    @Test
+    public void testCurrentDatabaseDoesNotChangeATableInASelectListSubqueryOfAMask() {
+        assertNotRedirected("select k, v from tpq.guarded", null, "(select (select max(v) from allow))");
+    }
+
+    @Test
+    public void testTableSharingItsNameWithACteOfThePolicyStaysInTheGuardedDatabase() {
+        assertNotRedirected("select k, v from tpq.guarded",
+                "k in (with allow as (select k from allow) select k from allow)", null);
+        assertNotRedirected("with allow as (select 1 as k) select k, v from tpq.guarded",
+                "k in (with allow as (select k from allow) select k from allow)", null);
     }
 }
