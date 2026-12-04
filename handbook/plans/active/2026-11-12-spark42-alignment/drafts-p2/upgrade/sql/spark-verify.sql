@@ -1,0 +1,10 @@
+use upg_s;
+set sql_dialect = 'spark';
+set spark_version = '4.2';
+set spark_ansi_enabled = false;
+select 'vs1-type', typeof(q), typeof(r), typeof(rd), typeof(ng), typeof(c), typeof(ci) from vs1 limit 1;
+select 'vs1', k, q, r, rd, ng, c, ci from vs1 order by k;
+select 'mvs1', k, a, s from mvs1 order by k;
+select 'mvs1-active', is_active from information_schema.materialized_views where table_schema = 'upg_s' and table_name = 'mvs1';
+set sql_dialect = 'starrocks';
+select 'vs1-native', k, q, r, rd, ng, c, ci from vs1 order by k;

@@ -1,0 +1,20 @@
+s1.sql OK bround_dec	2	4	-2	1.2	1.4	120	decimal(7,1)	decimal(6,0)	decimal(6,0)
+s2.sql OK bround_dbl	2.0	4.0	0.12	2.68	1.2	double	double	NaN	Infinity
+s3.sql ERR [ARITHMETIC_OVERFLOW] Overflow
+s4.sql OK bround_ovf_tiny	120
+s5.sql ERR [ARITHMETIC_OVERFLOW] Overflow
+s6.sql OK ceil_dec	1.24	1.23	-1.23	-1.24	130	120	decimal(7,1)	decimal(6,0)	decimal(8,2)	1.25
+s7.sql OK ceil_dbl	1.24	1.23	decimal(18,2)	decimal(16,0)	0	NULL
+s8.sql OK ceil_int	130	120	decimal(11,0)	decimal(4,0)	125	decimal(21,0)	decimal(11,0)
+s9.sql ERR 
+s10.sql OK ceil_big	10	decimal(38,0)
+s11.sql OK ceil_scale_ovf	1	decimal(38,0)
+s12.sql OK ceil_1arg	decimal(6,0)	bigint	bigint
+s13.sql ERR 
+s14.sql OK ceil_tinyovf	130	decimal(4,0)
+s15.sql OK bround_int_noovf	20	40	int	20	tinyint
+s16.sql OK ceil_long_ovf	9223372036854775810	decimal(21,0)
+s17.sql ERR [NUMERIC_VALUE_OUT_OF_RANGE] 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 cannot be represented as Decimal(30, 15)
+s18.sql OK bround_dbl_big	1.0E300	0.0
+s19.sql OK ceil_dbl_noscale_big	9223372036854775807	bigint
+s20.sql OK ceil_neg_big_scale	100000	decimal(6,0)

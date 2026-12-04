@@ -1,0 +1,4 @@
+B1|tp|cast(s as int) > 1 and k = 1
+B2|tp|k = 1 and cast(s as int) > 1
+B3|tp|cast(s as int) > 1
+B4|tp|cast(s as int) > 1 and k <= 1

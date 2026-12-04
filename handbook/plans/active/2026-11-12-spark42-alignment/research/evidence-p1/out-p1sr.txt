@@ -1,0 +1,107 @@
+== select cast(timestamp'2300-01-01 00:00:00' as int), cast(timestamp'2300-01-01 00:00:00' as bigint), cast(timestamp'2300-01-01 00:00:00' as smallint), cast(timestamp'2300-01-01 00:00:00' as tinyint)
+551129920	23000101000000	-27840	64 
+
+== select cast(timestamp'1900-01-01 00:00:00' as int), cast(timestamp'1900-01-01 00:00:00' as bigint), cast(timestamp'1900-01-01 00:00:00' as smallint), cast(timestamp'1900-01-01 00:00:00' as tinyint)
+-834317504	19000101000000	21312	64 
+
+== select cast(timestamp'2038-01-19 11:14:07' as int), cast(timestamp'2038-01-19 11:14:08' as int), cast(timestamp'1901-12-14 04:45:52' as int), cast(timestamp'1901-12-14 04:45:51' as int)
+499291887	499291888	1688792456	1688792455 
+
+== select cast(timestamp'1970-01-01 08:02:07' as tinyint), cast(timestamp'1970-01-01 08:02:08' as tinyint), cast(timestamp'1970-01-01 17:06:07' as smallint), cast(timestamp'1970-01-01 17:06:08' as smallint)
+-113	-112	17839	17840 
+
+== select cast(timestamp'1969-12-31 23:59:59.5' as int), cast(timestamp'1970-01-01 08:00:00.999' as int), cast(timestamp'1970-01-01 07:59:59.999' as bigint)
+-1193816201	-913906752	19700101075959 
+
+== select cast(date'2026-01-01' as int)
+20260101 
+
+== select count(*), grouping_id() from (select 1 a) t where 1=0 group by grouping sets (())
+GROUPING functions required at least one parameters. 
+
+== select count(*), grouping_id() from (select 1 a) t group by grouping sets (())
+GROUPING functions required at least one parameters. 
+
+== select count(*), sum(a), max(a), collect_list(a) from (select 1 a) t where 1=0 group by grouping sets (())
+
+== select a, count(*) from (select 1 a) t where 1=0 group by a grouping sets (())
+'`t`.`a`' must be an aggregate expression or appear in GROUP BY clause. 
+
+== select 1 where 2 ! in (1)
+1 
+
+== select 1 where 2 ! between 3 and 4
+1 
+
+== select 1 where 'a' ! like 'b'
+1 
+
+== select 1 where 'a' ! rlike 'b'
+1 
+
+== select 1 where 1 is ! null
+1 
+
+== select 1 where 2 not in (1)
+1 
+
+== select !true, ! (1 = 2), !!true
+0	1	1 
+
+== with t as (select 1 a), u as (with t as (select 2 a) select * from t) select * from u
+2 
+
+== with t as (select 1 a), u as (with t as (select 2 a) select 3 b) select * from u
+3 
+
+== with t as (select 1 a) select * from (with t as (select 2 a) select * from t)
+2 
+
+== with t as (select 1 a), T as (select 2 a) select * from t
+2 
+
+== select * from (select 1 A, 2 b) x natural join (select 1 a, 3 c) y
+Unexpected input 'natural', the most similar input is {<EOF>, ';'}.] 
+
+== select 5 << 1, -8 >> 1, -8 >>> 1, 1 << 33, 1 << -1, 1 << 32
+Unexpected input '<', the most similar input is {<EOF>, ';'}.] 
+
+== select typeof(cast(1 as tinyint) << 1), cast(64 as tinyint) << 1, typeof(1L << 1), 1L << 63, 1L << 64
+Unexpected input '<', the most similar input is {',', ')'}.] 
+
+== select typeof(5 << cast(1 as bigint)), cast(-8 as smallint) >>> 1, -8L >>> 1
+Unexpected input '<', the most similar input is {',', ')'}.] 
+
+== select shiftleft(5, 1), shiftright(-8, 1), shiftrightunsigned(-8, 1)
+10	-4	124 
+
+== select 1::string, '1'::int, typeof('1'::int), 'a'::int, '2026-01-01'::date, 1.5::int
+Unexpected input ':', the most similar input is {<EOF>, ';'}.] 
+
+== select session_user(), current_user()
+No matching function with signature: session_user(). 
+
+== select session_user
+Column 'session_user' cannot be resolved. 
+
+== select split('abcd', '', 1), split('abcd', '', 2), split('abcd', '', 3), split('abcd', '', 4), split('abcd', '', 5)
+ERROR 1064 (HY000) at line 1: Memory of process exceed limit. try consume:140737488355328 Backend: 172.16.252.214, Used: 88902072, Limit: 166988328468. Mem usage has exceed the limit of BE: BE:10128 
+
+== select split('abcd', '', -1), split('abcd', '', 0), split('', '', 2), split('ab', '', 2)
+ERROR 1064 (HY000) at line 1: Memory of process exceed limit. try consume:140737488355328 Backend: 172.16.252.214, Used: 88863584, Limit: 166988328468. Mem usage has exceed the limit of BE: BE:10128 
+
+== select split('a,b,c', ',', 2), split('abcd', '(?=b)', 2)
+Function split is not supported in the Spark dialect: the regular expression '(?=b)' uses the look-ahead (?= which is a Java feature that StarRocks (RE2) does not support. 
+
+== select collect_set(x) from values (cast('NaN' as double)), (cast('NaN' as double)), (0.0D), (-0.0D) as t(x)
+[0,-0] 
+
+== select collect_set(x) from values (cast('NaN' as float)), (cast('NaN' as float)), (cast(0.0 as float)), (cast(-0.0 as float)) as t(x)
+[0] 
+
+== select size(collect_set(x)) from values (array(cast('NaN' as double))), (array(cast('NaN' as double))) as t(x)
+1 
+
+== select cast(0.1 + 0.2 as string), cast(1e16 as string), cast(cast(0.1 as float) as string), cast(1.0e-5 as string), cast(123456789.123 as string)
+0.3	1.0E16	0.1	1.0E-5	123456789.123 
+

@@ -1,0 +1,1516 @@
+PLAN FRAGMENT 0(F43)
+  Output Exprs:735: c_customer_id | 736: c_first_name | 737: c_last_name | 738: c_preferred_cust_flag
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  95:MERGING-EXCHANGE
+     distribution type: GATHER
+     limit: 100
+     cardinality: 100
+     column statistics: 
+     * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+     * sum-->[0.0, 9112580.757815775, 0.0, 16.0, 1146241.0] ESTIMATE
+     * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+     * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+     * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+     * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+     * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+     * sum-->[-6788554.632745749, 9112580.757815775, 0.16820715016958687, 16.0, 1146241.0] ESTIMATE
+     * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:522639598]] ESTIMATE
+     * sum-->[0.0, 7346685.582947321, 0.0, 16.0, 1148402.0] ESTIMATE
+     * sum-->[-4900200.798969284, 7346685.582947321, 0.019850833675959856, 16.0, 1148402.0] ESTIMATE
+
+PLAN FRAGMENT 1(F14)
+
+  Input Partition: HASH_PARTITIONED: 487: c_customer_id
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 95
+
+  94:TOP-N
+  |  order by: [735, VARCHAR, false] ASC, [736, VARCHAR, true] ASC, [737, VARCHAR, true] ASC, [738, VARCHAR, true] ASC
+  |  offset: 0
+  |  limit: 100
+  |  cardinality: 100
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * sum-->[0.0, 9112580.757815775, 0.0, 16.0, 1146241.0] ESTIMATE
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-6788554.632745749, 9112580.757815775, 0.16820715016958687, 16.0, 1146241.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:522639598]] ESTIMATE
+  |  * sum-->[0.0, 7346685.582947321, 0.0, 16.0, 1148402.0] ESTIMATE
+  |  * sum-->[-4900200.798969284, 7346685.582947321, 0.019850833675959856, 16.0, 1148402.0] ESTIMATE
+  |  
+  93:Project
+  |  output columns:
+  |  735 <-> [735: c_customer_id, VARCHAR, false]
+  |  736 <-> [736: c_first_name, VARCHAR, true]
+  |  737 <-> [737: c_last_name, VARCHAR, true]
+  |  738 <-> [738: c_preferred_cust_flag, VARCHAR, true]
+  |  cardinality: 77341792741343
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  
+  92:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [487: c_customer_id, VARCHAR, false] = [735: c_customer_id, VARCHAR, false]
+  |  other join predicates: if[([991: sum, DECIMAL128(38,8), true] > 0, [1239: sum, DECIMAL128(38,8), true] / [991: sum, DECIMAL128(38,8), true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(38,12); args nullable: true; result nullable: true] > if[([495: sum, DECIMAL128(38,8), true] > 0, [743: sum, DECIMAL128(38,8), true] / [495: sum, DECIMAL128(38,8), true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(38,12); args nullable: true; result nullable: true]
+  |  output columns: 735, 736, 737, 738
+  |  cardinality: 77341792741343
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * sum-->[0.0, 9112580.757815775, 0.0, 16.0, 1146241.0] ESTIMATE
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-6788554.632745749, 9112580.757815775, 0.16820715016958687, 16.0, 1146241.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:522639598]] ESTIMATE
+  |  * sum-->[0.0, 7346685.582947321, 0.0, 16.0, 1148402.0] ESTIMATE
+  |  * sum-->[-4900200.798969284, 7346685.582947321, 0.019850833675959856, 16.0, 1148402.0] ESTIMATE
+  |  
+  |----91:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [735: c_customer_id, VARCHAR, false]
+  |       cardinality: 522639598
+  |    
+  77:Project
+  |  output columns:
+  |  487 <-> [487: c_customer_id, VARCHAR, false]
+  |  495 <-> [495: sum, DECIMAL128(38,8), true]
+  |  991 <-> [991: sum, DECIMAL128(38,8), true]
+  |  1239 <-> [1239: sum, DECIMAL128(38,8), true]
+  |  cardinality: 3528220939296
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * sum-->[0.0, 9112580.757815775, 0.0, 16.0, 1146241.0] ESTIMATE
+  |  * sum-->[0.0, 7346685.582947321, 0.0, 16.0, 1148402.0] ESTIMATE
+  |  * sum-->[-4900200.798969284, 7346685.582947321, 0.019850833675959856, 16.0, 1148402.0] ESTIMATE
+  |  
+  76:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [487: c_customer_id, VARCHAR, false] = [1231: c_customer_id, VARCHAR, false]
+  |  other join predicates: if[([991: sum, DECIMAL128(38,8), true] > 0, [1239: sum, DECIMAL128(38,8), true] / [991: sum, DECIMAL128(38,8), true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(38,12); args nullable: true; result nullable: true] > if[([1487: sum, DECIMAL128(38,8), true] > 0, [1735: sum, DECIMAL128(38,8), true] / [1487: sum, DECIMAL128(38,8), true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(38,12); args nullable: true; result nullable: true]
+  |  output columns: 487, 495, 991, 1239
+  |  cardinality: 3528220939296
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * sum-->[0.0, 9112580.757815775, 0.0, 16.0, 1146241.0] ESTIMATE
+  |  * sum-->[0.0, 7346685.582947321, 0.0, 16.0, 1148402.0] ESTIMATE
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-4900200.798969284, 7346685.582947321, 0.019850833675959856, 16.0, 1148402.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[c:281503734]] ESTIMATE
+  |  * sum-->[0.0, 3728781.746001216, 0.0, 16.0, 1148389.0] ESTIMATE
+  |  * sum-->[-2492608.5202373317, 3728781.746001215, 9.993469713182046E-4, 16.0, 1148389.0] ESTIMATE
+  |  
+  |----75:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [1231: c_customer_id, VARCHAR, false]
+  |       cardinality: 281503734
+  |    
+  61:Project
+  |  output columns:
+  |  487 <-> [487: c_customer_id, VARCHAR, false]
+  |  495 <-> [495: sum, DECIMAL128(38,8), true]
+  |  991 <-> [991: sum, DECIMAL128(38,8), true]
+  |  1487 <-> [1487: sum, DECIMAL128(38,8), true]
+  |  1735 <-> [1735: sum, DECIMAL128(38,8), true]
+  |  cardinality: 298823991407
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * sum-->[0.0, 9112580.757815775, 0.0, 16.0, 1146241.0] ESTIMATE
+  |  * sum-->[0.0, 7346685.582947321, 0.0, 16.0, 1148402.0] ESTIMATE
+  |  * sum-->[0.0, 3728781.746001216, 0.0, 16.0, 1148389.0] ESTIMATE
+  |  * sum-->[-2492608.5202373317, 3728781.746001215, 9.993469713182046E-4, 16.0, 1148389.0] ESTIMATE
+  |  
+  60:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [487: c_customer_id, VARCHAR, false] = [983: c_customer_id, VARCHAR, false]
+  |  output columns: 487, 495, 991, 1487, 1735
+  |  cardinality: 298823991407
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * sum-->[0.0, 9112580.757815775, 0.0, 16.0, 1146241.0] ESTIMATE
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[0.0, 7346685.582947321, 0.0, 16.0, 1148402.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[c:165516807]] ESTIMATE
+  |  * sum-->[0.0, 3728781.746001216, 0.0, 16.0, 1148389.0] ESTIMATE
+  |  * sum-->[-2492608.5202373317, 3728781.746001215, 9.993469713182046E-4, 16.0, 1148389.0] ESTIMATE
+  |  
+  |----59:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [983: c_customer_id, VARCHAR, false]
+  |       cardinality: 165516807
+  |    
+  45:Project
+  |  output columns:
+  |  487 <-> [487: c_customer_id, VARCHAR, false]
+  |  495 <-> [495: sum, DECIMAL128(38,8), true]
+  |  1487 <-> [1487: sum, DECIMAL128(38,8), true]
+  |  1735 <-> [1735: sum, DECIMAL128(38,8), true]
+  |  cardinality: 21522227420
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * sum-->[0.0, 9112580.757815775, 0.0, 16.0, 1146241.0] ESTIMATE
+  |  * sum-->[0.0, 3728781.746001216, 0.0, 16.0, 1148389.0] ESTIMATE
+  |  * sum-->[-2492608.5202373317, 3728781.746001215, 9.993469713182046E-4, 16.0, 1148389.0] ESTIMATE
+  |  
+  44:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [487: c_customer_id, VARCHAR, false] = [1727: c_customer_id, VARCHAR, false]
+  |  output columns: 487, 495, 1487, 1735
+  |  cardinality: 21522227420
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * sum-->[0.0, 9112580.757815775, 0.0, 16.0, 1146241.0] ESTIMATE
+  |  * sum-->[0.0, 3728781.746001216, 0.0, 16.0, 1148389.0] ESTIMATE
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-2492608.5202373317, 3728781.746001215, 9.993469713182046E-4, 16.0, 1148389.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:143192227]] ESTIMATE
+  |  
+  |----43:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [1727: c_customer_id, VARCHAR, false]
+  |       cardinality: 143192227
+  |    
+  29:Project
+  |  output columns:
+  |  487 <-> [487: c_customer_id, VARCHAR, false]
+  |  495 <-> [495: sum, DECIMAL128(38,8), true]
+  |  1487 <-> [1487: sum, DECIMAL128(38,8), true]
+  |  cardinality: 1791767388
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * sum-->[0.0, 9112580.757815775, 0.0, 16.0, 1146241.0] ESTIMATE
+  |  * sum-->[0.0, 3728781.746001216, 0.0, 16.0, 1148389.0] ESTIMATE
+  |  
+  28:HASH JOIN
+  |  join op: INNER JOIN (PARTITIONED)
+  |  equal join conjunct: [487: c_customer_id, VARCHAR, false] = [1479: c_customer_id, VARCHAR, false]
+  |  output columns: 487, 495, 1487
+  |  cardinality: 1791767388
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[0.0, 9112580.757815775, 0.0, 16.0, 1146241.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:249132708]] ESTIMATE
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[0.0, 3728781.746001216, 0.0, 16.0, 1148389.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:85736299]] ESTIMATE
+  |  
+  |----27:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [1479: c_customer_id, VARCHAR, false]
+  |       cardinality: 85736299
+  |    
+  13:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [487: c_customer_id, VARCHAR, false]
+     cardinality: 249132708
+
+PLAN FRAGMENT 2(F41)
+
+  Input Partition: HASH_PARTITIONED: 498: c_customer_id, 505: c_first_name, 506: c_last_name, 507: c_preferred_cust_flag, 511: c_birth_country, 512: c_login, 513: c_email_address, 544: d_year
+  OutPut Partition: HASH_PARTITIONED: 735: c_customer_id
+  OutPut Exchange Id: 91
+
+  90:Project
+  |  output columns:
+  |  735 <-> [498: c_customer_id, VARCHAR, false]
+  |  736 <-> [505: c_first_name, VARCHAR, true]
+  |  737 <-> [506: c_last_name, VARCHAR, true]
+  |  738 <-> [507: c_preferred_cust_flag, VARCHAR, true]
+  |  742 <-> [544: d_year, INT, true]
+  |  743 <-> [567: sum, DECIMAL128(38,8), true]
+  |  744 <-> 's'
+  |  cardinality: 522639598
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-6788554.632745749, 9112580.757815775, 0.16820715016958687, 16.0, 1146241.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:522639598]] ESTIMATE
+  |  
+  89:AGGREGATE (merge finalize)
+  |  aggregate: sum[([567: sum, DECIMAL128(38,8), true]); args: DECIMAL128; result: DECIMAL128(38,8); args nullable: true; result nullable: true]
+  |  group by: [498: c_customer_id, VARCHAR, false], [505: c_first_name, VARCHAR, true], [506: c_last_name, VARCHAR, true], [507: c_preferred_cust_flag, VARCHAR, true], [511: c_birth_country, VARCHAR, true], [512: c_login, VARCHAR, true], [513: c_email_address, VARCHAR, true], [544: d_year, INT, true]
+  |  cardinality: 522639598
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.004739336492890996, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 8.589531868795245E-8, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-6788554.632745749, 9112580.757815775, 0.16820715016958687, 16.0, 1146241.0] ESTIMATE
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-6788554.632745749, 9112580.757815775, 0.16820715016958687, 16.0, 1146241.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:522639598]] ESTIMATE
+  |  
+  88:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [498: c_customer_id, VARCHAR, false], [505: c_first_name, VARCHAR, true], [506: c_last_name, VARCHAR, true], [507: c_preferred_cust_flag, VARCHAR, true], [511: c_birth_country, VARCHAR, true], [512: c_login, VARCHAR, true], [513: c_email_address, VARCHAR, true], [544: d_year, INT, true]
+     cardinality: 522639598
+
+PLAN FRAGMENT 3(F36)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 498: c_customer_id, 505: c_first_name, 506: c_last_name, 507: c_preferred_cust_flag, 511: c_birth_country, 512: c_login, 513: c_email_address, 544: d_year
+  OutPut Exchange Id: 88
+
+  87:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: sum[([566: expr, DECIMAL128(38,8), true]); args: DECIMAL128; result: DECIMAL128(38,8); args nullable: true; result nullable: true]
+  |  group by: [498: c_customer_id, VARCHAR, false], [505: c_first_name, VARCHAR, true], [506: c_last_name, VARCHAR, true], [507: c_preferred_cust_flag, VARCHAR, true], [511: c_birth_country, VARCHAR, true], [512: c_login, VARCHAR, true], [513: c_email_address, VARCHAR, true], [544: d_year, INT, true]
+  |  cardinality: 522639598
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.004739336492890996, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 8.589531868795245E-8, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-6788554.632745749, 9112580.757815775, 0.16820715016958687, 16.0, 1146241.0] ESTIMATE
+  |  
+  86:Project
+  |  output columns:
+  |  498 <-> [498: c_customer_id, CHAR, false]
+  |  505 <-> [505: c_first_name, CHAR, true]
+  |  506 <-> [506: c_last_name, CHAR, true]
+  |  507 <-> [507: c_preferred_cust_flag, CHAR, true]
+  |  511 <-> [511: c_birth_country, VARCHAR, true]
+  |  512 <-> [512: c_login, CHAR, true]
+  |  513 <-> [513: c_email_address, CHAR, true]
+  |  544 <-> [544: d_year, INT, true]
+  |  566 <-> cast([532: ss_ext_list_price, DECIMAL64(7,2), true] - [531: ss_ext_wholesale_cost, DECIMAL64(7,2), true] - [529: ss_ext_discount_amt, DECIMAL64(7,2), true] + [530: ss_ext_sales_price, DECIMAL64(7,2), true] as DECIMAL128(38,2)) / 2
+  |  cardinality: 522639598
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * expr-->[-14888.5, 19985.5, 0.16820715016958687, 16.0, 1146241.0] ESTIMATE
+  |  
+  85:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [519: ss_customer_sk, INT, true] = [497: c_customer_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 11, build_expr = (497: c_customer_sk), remote = false
+  |  output columns: 498, 505, 506, 507, 511, 512, 513, 529, 530, 531, 532, 544
+  |  cardinality: 522639598
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * ss_ext_discount_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * ss_ext_wholesale_cost-->[1.0, 10000.0, 0.04499845764808689, 8.0, 393020.0] ESTIMATE
+  |  * ss_ext_list_price-->[1.0, 20000.0, 0.04499803472965792, 8.0, 766118.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * expr-->[-14888.5, 19985.5, 0.16820715016958687, 16.0, 1146241.0] ESTIMATE
+  |  
+  |----84:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 12000000
+  |    
+  82:Project
+  |  output columns:
+  |  519 <-> [519: ss_customer_sk, INT, true]
+  |  529 <-> [529: ss_ext_discount_amt, DECIMAL64(7,2), true]
+  |  530 <-> [530: ss_ext_sales_price, DECIMAL64(7,2), true]
+  |  531 <-> [531: ss_ext_wholesale_cost, DECIMAL64(7,2), true]
+  |  532 <-> [532: ss_ext_list_price, DECIMAL64(7,2), true]
+  |  544 <-> [544: d_year, INT, true]
+  |  cardinality: 520758836
+  |  column statistics: 
+  |  * ss_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * ss_ext_discount_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * ss_ext_wholesale_cost-->[1.0, 10000.0, 0.04499845764808689, 8.0, 393020.0] ESTIMATE
+  |  * ss_ext_list_price-->[1.0, 20000.0, 0.04499803472965792, 8.0, 766118.0] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  
+  81:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [517: ss_sold_date_sk, INT, true] = [538: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 10, build_expr = (538: d_date_sk), remote = false
+  |  output columns: 519, 529, 530, 531, 532, 544
+  |  cardinality: 520758836
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * ss_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * ss_ext_discount_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * ss_ext_wholesale_cost-->[1.0, 10000.0, 0.04499845764808689, 8.0, 393020.0] ESTIMATE
+  |  * ss_ext_list_price-->[1.0, 20000.0, 0.04499803472965792, 8.0, 766118.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  
+  |----80:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 362
+  |    
+  78:OlapScanNode
+     table: store_sales, rollup: store_sales
+     preAggregation: on
+     Predicates: [519: ss_customer_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14699,14701,14703,14705,14707
+     actualRows=0, avgRowSize=40.0
+     cardinality: 2750397233
+     probe runtime filters:
+     - filter_id = 10, probe_expr = (517: ss_sold_date_sk)
+     - filter_id = 11, probe_expr = (519: ss_customer_sk)
+     column statistics: 
+     * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+     * ss_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+     * ss_ext_discount_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+     * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+     * ss_ext_wholesale_cost-->[1.0, 10000.0, 0.04499845764808689, 8.0, 393020.0] ESTIMATE
+     * ss_ext_list_price-->[1.0, 20000.0, 0.04499803472965792, 8.0, 766118.0] ESTIMATE
+
+PLAN FRAGMENT 4(F39)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 84
+
+  83:OlapScanNode
+     table: customer, rollup: customer
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14516,14518,14520,14522,14524
+     actualRows=0, avgRowSize=67.40706
+     cardinality: 12000000
+     column statistics: 
+     * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+     * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+     * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+     * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+     * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+     * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+     * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+     * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+
+PLAN FRAGMENT 5(F37)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 80
+
+  79:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [544: d_year, INT, true] = 2002
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 362
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+     * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+
+PLAN FRAGMENT 6(F34)
+
+  Input Partition: HASH_PARTITIONED: 1066: c_customer_id, 1073: c_first_name, 1074: c_last_name, 1075: c_preferred_cust_flag, 1079: c_birth_country, 1080: c_login, 1081: c_email_address, 1123: d_year
+  OutPut Partition: HASH_PARTITIONED: 1231: c_customer_id
+  OutPut Exchange Id: 75
+
+  74:Project
+  |  output columns:
+  |  1231 <-> [1066: c_customer_id, VARCHAR, false]
+  |  1238 <-> [1123: d_year, INT, true]
+  |  1239 <-> [1146: sum, DECIMAL128(38,8), true]
+  |  1240 <-> 'c'
+  |  cardinality: 281503734
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-4900200.798969284, 7346685.582947321, 0.019850833675959856, 16.0, 1148402.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[c:281503734]] ESTIMATE
+  |  
+  73:AGGREGATE (merge finalize)
+  |  aggregate: sum[([1146: sum, DECIMAL128(38,8), true]); args: DECIMAL128; result: DECIMAL128(38,8); args nullable: true; result nullable: true]
+  |  group by: [1066: c_customer_id, VARCHAR, false], [1073: c_first_name, VARCHAR, true], [1074: c_last_name, VARCHAR, true], [1075: c_preferred_cust_flag, VARCHAR, true], [1079: c_birth_country, VARCHAR, true], [1080: c_login, VARCHAR, true], [1081: c_email_address, VARCHAR, true], [1123: d_year, INT, true]
+  |  cardinality: 281503734
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.004739336492890996, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 8.589531868795245E-8, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-4900200.798969284, 7346685.582947321, 0.019850833675959856, 16.0, 1148402.0] ESTIMATE
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-4900200.798969284, 7346685.582947321, 0.019850833675959856, 16.0, 1148402.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[c:281503734]] ESTIMATE
+  |  
+  72:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [1066: c_customer_id, VARCHAR, false], [1073: c_first_name, VARCHAR, true], [1074: c_last_name, VARCHAR, true], [1075: c_preferred_cust_flag, VARCHAR, true], [1079: c_birth_country, VARCHAR, true], [1080: c_login, VARCHAR, true], [1081: c_email_address, VARCHAR, true], [1123: d_year, INT, true]
+     cardinality: 281503734
+
+PLAN FRAGMENT 7(F29)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 1066: c_customer_id, 1073: c_first_name, 1074: c_last_name, 1075: c_preferred_cust_flag, 1079: c_birth_country, 1080: c_login, 1081: c_email_address, 1123: d_year
+  OutPut Exchange Id: 72
+
+  71:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: sum[([1145: expr, DECIMAL128(38,8), true]); args: DECIMAL128; result: DECIMAL128(38,8); args nullable: true; result nullable: true]
+  |  group by: [1066: c_customer_id, VARCHAR, false], [1073: c_first_name, VARCHAR, true], [1074: c_last_name, VARCHAR, true], [1075: c_preferred_cust_flag, VARCHAR, true], [1079: c_birth_country, VARCHAR, true], [1080: c_login, VARCHAR, true], [1081: c_email_address, VARCHAR, true], [1123: d_year, INT, true]
+  |  cardinality: 281503734
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.004739336492890996, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 8.589531868795245E-8, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-4900200.798969284, 7346685.582947321, 0.019850833675959856, 16.0, 1148402.0] ESTIMATE
+  |  
+  70:Project
+  |  output columns:
+  |  1066 <-> [1066: c_customer_id, CHAR, false]
+  |  1073 <-> [1073: c_first_name, CHAR, true]
+  |  1074 <-> [1074: c_last_name, CHAR, true]
+  |  1075 <-> [1075: c_preferred_cust_flag, CHAR, true]
+  |  1079 <-> [1079: c_birth_country, VARCHAR, true]
+  |  1080 <-> [1080: c_login, CHAR, true]
+  |  1081 <-> [1081: c_email_address, CHAR, true]
+  |  1123 <-> [1123: d_year, INT, true]
+  |  1145 <-> cast([1108: cs_ext_list_price, DECIMAL64(7,2), true] - [1107: cs_ext_wholesale_cost, DECIMAL64(7,2), true] - [1105: cs_ext_discount_amt, DECIMAL64(7,2), true] + [1106: cs_ext_sales_price, DECIMAL64(7,2), true] as DECIMAL128(38,2)) / 2
+  |  cardinality: 281503734
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * expr-->[-19990.5, 29971.0, 0.019850833675959856, 16.0, 1148402.0] ESTIMATE
+  |  
+  69:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [1088: cs_bill_customer_sk, INT, true] = [1065: c_customer_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 9, build_expr = (1065: c_customer_sk), remote = false
+  |  output columns: 1066, 1073, 1074, 1075, 1079, 1080, 1081, 1105, 1106, 1107, 1108, 1123
+  |  cardinality: 281503734
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * cs_sold_date_sk-->[2450815.0, 2452654.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * cs_ext_discount_amt-->[0.0, 29982.0, 0.005000799955323837, 8.0, 1087270.0] ESTIMATE
+  |  * cs_ext_sales_price-->[0.0, 29943.0, 0.004999807580716431, 8.0, 1088057.0] ESTIMATE
+  |  * cs_ext_wholesale_cost-->[1.0, 10000.0, 0.004999981888642574, 8.0, 393020.0] ESTIMATE
+  |  * cs_ext_list_price-->[1.0, 30000.0, 0.004999749941043643, 8.0, 1148402.0] ESTIMATE
+  |  * d_date_sk-->[2450815.0, 2452654.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * expr-->[-19990.5, 29971.0, 0.019850833675959856, 16.0, 1148402.0] ESTIMATE
+  |  
+  |----68:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 12000000
+  |    
+  66:Project
+  |  output columns:
+  |  1088 <-> [1088: cs_bill_customer_sk, INT, true]
+  |  1105 <-> [1105: cs_ext_discount_amt, DECIMAL64(7,2), true]
+  |  1106 <-> [1106: cs_ext_sales_price, DECIMAL64(7,2), true]
+  |  1107 <-> [1107: cs_ext_wholesale_cost, DECIMAL64(7,2), true]
+  |  1108 <-> [1108: cs_ext_list_price, DECIMAL64(7,2), true]
+  |  1123 <-> [1123: d_year, INT, true]
+  |  cardinality: 280490720
+  |  column statistics: 
+  |  * cs_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * cs_ext_discount_amt-->[0.0, 29982.0, 0.005000799955323837, 8.0, 1087270.0] ESTIMATE
+  |  * cs_ext_sales_price-->[0.0, 29943.0, 0.004999807580716431, 8.0, 1088057.0] ESTIMATE
+  |  * cs_ext_wholesale_cost-->[1.0, 10000.0, 0.004999981888642574, 8.0, 393020.0] ESTIMATE
+  |  * cs_ext_list_price-->[1.0, 30000.0, 0.004999749941043643, 8.0, 1148402.0] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  
+  65:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [1085: cs_sold_date_sk, INT, true] = [1117: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 8, build_expr = (1117: d_date_sk), remote = false
+  |  output columns: 1088, 1105, 1106, 1107, 1108, 1123
+  |  cardinality: 280490720
+  |  column statistics: 
+  |  * cs_sold_date_sk-->[2450815.0, 2452654.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * cs_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * cs_ext_discount_amt-->[0.0, 29982.0, 0.005000799955323837, 8.0, 1087270.0] ESTIMATE
+  |  * cs_ext_sales_price-->[0.0, 29943.0, 0.004999807580716431, 8.0, 1088057.0] ESTIMATE
+  |  * cs_ext_wholesale_cost-->[1.0, 10000.0, 0.004999981888642574, 8.0, 393020.0] ESTIMATE
+  |  * cs_ext_list_price-->[1.0, 30000.0, 0.004999749941043643, 8.0, 1148402.0] ESTIMATE
+  |  * d_date_sk-->[2450815.0, 2452654.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  
+  |----64:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 362
+  |    
+  62:OlapScanNode
+     table: catalog_sales, rollup: catalog_sales
+     preAggregation: on
+     Predicates: [1088: cs_bill_customer_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14502,14504,14506,14508,14510
+     actualRows=0, avgRowSize=40.0
+     cardinality: 1432778497
+     probe runtime filters:
+     - filter_id = 8, probe_expr = (1085: cs_sold_date_sk)
+     - filter_id = 9, probe_expr = (1088: cs_bill_customer_sk)
+     column statistics: 
+     * cs_sold_date_sk-->[2450815.0, 2452654.0, 0.005002377754559684, 4.0, 1838.0] ESTIMATE
+     * cs_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+     * cs_ext_discount_amt-->[0.0, 29982.0, 0.005000799955323837, 8.0, 1087270.0] ESTIMATE
+     * cs_ext_sales_price-->[0.0, 29943.0, 0.004999807580716431, 8.0, 1088057.0] ESTIMATE
+     * cs_ext_wholesale_cost-->[1.0, 10000.0, 0.004999981888642574, 8.0, 393020.0] ESTIMATE
+     * cs_ext_list_price-->[1.0, 30000.0, 0.004999749941043643, 8.0, 1148402.0] ESTIMATE
+
+PLAN FRAGMENT 8(F32)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 68
+
+  67:OlapScanNode
+     table: customer, rollup: customer
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14516,14518,14520,14522,14524
+     actualRows=0, avgRowSize=67.40706
+     cardinality: 12000000
+     column statistics: 
+     * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+     * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+     * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+     * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+     * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+     * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+     * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+     * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+
+PLAN FRAGMENT 9(F30)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 64
+
+  63:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [1123: d_year, INT, true] = 2002
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 362
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+     * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+
+PLAN FRAGMENT 10(F27)
+
+  Input Partition: HASH_PARTITIONED: 818: c_customer_id, 825: c_first_name, 826: c_last_name, 827: c_preferred_cust_flag, 831: c_birth_country, 832: c_login, 833: c_email_address, 875: d_year
+  OutPut Partition: HASH_PARTITIONED: 983: c_customer_id
+  OutPut Exchange Id: 59
+
+  58:Project
+  |  output columns:
+  |  983 <-> [818: c_customer_id, VARCHAR, false]
+  |  990 <-> [875: d_year, INT, true]
+  |  991 <-> [898: sum, DECIMAL128(38,8), true]
+  |  992 <-> 'c'
+  |  cardinality: 165516807
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[0.0, 7346685.582947321, 0.0, 16.0, 1148402.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[c:165516807]] ESTIMATE
+  |  
+  57:AGGREGATE (merge finalize)
+  |  aggregate: sum[([898: sum, DECIMAL128(38,8), true]); args: DECIMAL128; result: DECIMAL128(38,8); args nullable: true; result nullable: true]
+  |  group by: [818: c_customer_id, VARCHAR, false], [825: c_first_name, VARCHAR, true], [826: c_last_name, VARCHAR, true], [827: c_preferred_cust_flag, VARCHAR, true], [831: c_birth_country, VARCHAR, true], [832: c_login, VARCHAR, true], [833: c_email_address, VARCHAR, true], [875: d_year, INT, true]
+  |  having: [898: sum, DECIMAL128(38,8), true] > 0
+  |  cardinality: 165516807
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.004739336492890996, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 8.589531868795245E-8, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[0.0, 7346685.582947321, 0.0, 16.0, 1148402.0] ESTIMATE
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[0.0, 7346685.582947321, 0.0, 16.0, 1148402.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[c:165516807]] ESTIMATE
+  |  
+  56:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [818: c_customer_id, VARCHAR, false], [825: c_first_name, VARCHAR, true], [826: c_last_name, VARCHAR, true], [827: c_preferred_cust_flag, VARCHAR, true], [831: c_birth_country, VARCHAR, true], [832: c_login, VARCHAR, true], [833: c_email_address, VARCHAR, true], [875: d_year, INT, true]
+     cardinality: 281503734
+
+PLAN FRAGMENT 11(F22)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 818: c_customer_id, 825: c_first_name, 826: c_last_name, 827: c_preferred_cust_flag, 831: c_birth_country, 832: c_login, 833: c_email_address, 875: d_year
+  OutPut Exchange Id: 56
+
+  55:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: sum[([897: expr, DECIMAL128(38,8), true]); args: DECIMAL128; result: DECIMAL128(38,8); args nullable: true; result nullable: true]
+  |  group by: [818: c_customer_id, VARCHAR, false], [825: c_first_name, VARCHAR, true], [826: c_last_name, VARCHAR, true], [827: c_preferred_cust_flag, VARCHAR, true], [831: c_birth_country, VARCHAR, true], [832: c_login, VARCHAR, true], [833: c_email_address, VARCHAR, true], [875: d_year, INT, true]
+  |  cardinality: 281503734
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.004739336492890996, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 8.589531868795245E-8, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-4900200.798969284, 7346685.582947321, 0.019850833675959856, 16.0, 1148402.0] ESTIMATE
+  |  
+  54:Project
+  |  output columns:
+  |  818 <-> [818: c_customer_id, CHAR, false]
+  |  825 <-> [825: c_first_name, CHAR, true]
+  |  826 <-> [826: c_last_name, CHAR, true]
+  |  827 <-> [827: c_preferred_cust_flag, CHAR, true]
+  |  831 <-> [831: c_birth_country, VARCHAR, true]
+  |  832 <-> [832: c_login, CHAR, true]
+  |  833 <-> [833: c_email_address, CHAR, true]
+  |  875 <-> [875: d_year, INT, true]
+  |  897 <-> cast([860: cs_ext_list_price, DECIMAL64(7,2), true] - [859: cs_ext_wholesale_cost, DECIMAL64(7,2), true] - [857: cs_ext_discount_amt, DECIMAL64(7,2), true] + [858: cs_ext_sales_price, DECIMAL64(7,2), true] as DECIMAL128(38,2)) / 2
+  |  cardinality: 281503734
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * expr-->[-19990.5, 29971.0, 0.019850833675959856, 16.0, 1148402.0] ESTIMATE
+  |  
+  53:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [840: cs_bill_customer_sk, INT, true] = [817: c_customer_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 7, build_expr = (817: c_customer_sk), remote = false
+  |  output columns: 818, 825, 826, 827, 831, 832, 833, 857, 858, 859, 860, 875
+  |  cardinality: 281503734
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * cs_sold_date_sk-->[2450815.0, 2452654.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * cs_ext_discount_amt-->[0.0, 29982.0, 0.005000799955323837, 8.0, 1087270.0] ESTIMATE
+  |  * cs_ext_sales_price-->[0.0, 29943.0, 0.004999807580716431, 8.0, 1088057.0] ESTIMATE
+  |  * cs_ext_wholesale_cost-->[1.0, 10000.0, 0.004999981888642574, 8.0, 393020.0] ESTIMATE
+  |  * cs_ext_list_price-->[1.0, 30000.0, 0.004999749941043643, 8.0, 1148402.0] ESTIMATE
+  |  * d_date_sk-->[2450815.0, 2452654.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * expr-->[-19990.5, 29971.0, 0.019850833675959856, 16.0, 1148402.0] ESTIMATE
+  |  
+  |----52:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 12000000
+  |    
+  50:Project
+  |  output columns:
+  |  840 <-> [840: cs_bill_customer_sk, INT, true]
+  |  857 <-> [857: cs_ext_discount_amt, DECIMAL64(7,2), true]
+  |  858 <-> [858: cs_ext_sales_price, DECIMAL64(7,2), true]
+  |  859 <-> [859: cs_ext_wholesale_cost, DECIMAL64(7,2), true]
+  |  860 <-> [860: cs_ext_list_price, DECIMAL64(7,2), true]
+  |  875 <-> [875: d_year, INT, true]
+  |  cardinality: 280490720
+  |  column statistics: 
+  |  * cs_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * cs_ext_discount_amt-->[0.0, 29982.0, 0.005000799955323837, 8.0, 1087270.0] ESTIMATE
+  |  * cs_ext_sales_price-->[0.0, 29943.0, 0.004999807580716431, 8.0, 1088057.0] ESTIMATE
+  |  * cs_ext_wholesale_cost-->[1.0, 10000.0, 0.004999981888642574, 8.0, 393020.0] ESTIMATE
+  |  * cs_ext_list_price-->[1.0, 30000.0, 0.004999749941043643, 8.0, 1148402.0] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  
+  49:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [837: cs_sold_date_sk, INT, true] = [869: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 6, build_expr = (869: d_date_sk), remote = false
+  |  output columns: 840, 857, 858, 859, 860, 875
+  |  cardinality: 280490720
+  |  column statistics: 
+  |  * cs_sold_date_sk-->[2450815.0, 2452654.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * cs_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * cs_ext_discount_amt-->[0.0, 29982.0, 0.005000799955323837, 8.0, 1087270.0] ESTIMATE
+  |  * cs_ext_sales_price-->[0.0, 29943.0, 0.004999807580716431, 8.0, 1088057.0] ESTIMATE
+  |  * cs_ext_wholesale_cost-->[1.0, 10000.0, 0.004999981888642574, 8.0, 393020.0] ESTIMATE
+  |  * cs_ext_list_price-->[1.0, 30000.0, 0.004999749941043643, 8.0, 1148402.0] ESTIMATE
+  |  * d_date_sk-->[2450815.0, 2452654.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  
+  |----48:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 362
+  |    
+  46:OlapScanNode
+     table: catalog_sales, rollup: catalog_sales
+     preAggregation: on
+     Predicates: [840: cs_bill_customer_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14502,14504,14506,14508,14510
+     actualRows=0, avgRowSize=40.0
+     cardinality: 1432778497
+     probe runtime filters:
+     - filter_id = 6, probe_expr = (837: cs_sold_date_sk)
+     - filter_id = 7, probe_expr = (840: cs_bill_customer_sk)
+     column statistics: 
+     * cs_sold_date_sk-->[2450815.0, 2452654.0, 0.005002377754559684, 4.0, 1838.0] ESTIMATE
+     * cs_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+     * cs_ext_discount_amt-->[0.0, 29982.0, 0.005000799955323837, 8.0, 1087270.0] ESTIMATE
+     * cs_ext_sales_price-->[0.0, 29943.0, 0.004999807580716431, 8.0, 1088057.0] ESTIMATE
+     * cs_ext_wholesale_cost-->[1.0, 10000.0, 0.004999981888642574, 8.0, 393020.0] ESTIMATE
+     * cs_ext_list_price-->[1.0, 30000.0, 0.004999749941043643, 8.0, 1148402.0] ESTIMATE
+
+PLAN FRAGMENT 12(F25)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 52
+
+  51:OlapScanNode
+     table: customer, rollup: customer
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14516,14518,14520,14522,14524
+     actualRows=0, avgRowSize=67.40706
+     cardinality: 12000000
+     column statistics: 
+     * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+     * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+     * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+     * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+     * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+     * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+     * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+     * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+
+PLAN FRAGMENT 13(F23)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 48
+
+  47:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [875: d_year, INT, true] = 2001
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 362
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+     * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+
+PLAN FRAGMENT 14(F20)
+
+  Input Partition: HASH_PARTITIONED: 1645: c_customer_id, 1652: c_first_name, 1653: c_last_name, 1654: c_preferred_cust_flag, 1658: c_birth_country, 1659: c_login, 1660: c_email_address, 1702: d_year
+  OutPut Partition: HASH_PARTITIONED: 1727: c_customer_id
+  OutPut Exchange Id: 43
+
+  42:Project
+  |  output columns:
+  |  1727 <-> [1645: c_customer_id, VARCHAR, false]
+  |  1734 <-> [1702: d_year, INT, true]
+  |  1735 <-> [1725: sum, DECIMAL128(38,8), true]
+  |  1736 <-> 'w'
+  |  cardinality: 143192227
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-2492608.5202373317, 3728781.746001215, 9.993469713182046E-4, 16.0, 1148389.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:143192227]] ESTIMATE
+  |  
+  41:AGGREGATE (merge finalize)
+  |  aggregate: sum[([1725: sum, DECIMAL128(38,8), true]); args: DECIMAL128; result: DECIMAL128(38,8); args nullable: true; result nullable: true]
+  |  group by: [1645: c_customer_id, VARCHAR, false], [1652: c_first_name, VARCHAR, true], [1653: c_last_name, VARCHAR, true], [1654: c_preferred_cust_flag, VARCHAR, true], [1658: c_birth_country, VARCHAR, true], [1659: c_login, VARCHAR, true], [1660: c_email_address, VARCHAR, true], [1702: d_year, INT, true]
+  |  cardinality: 143192227
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.004739336492890996, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 8.589531868795245E-8, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-2492608.5202373317, 3728781.746001215, 9.993469713182046E-4, 16.0, 1148389.0] ESTIMATE
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-2492608.5202373317, 3728781.746001215, 9.993469713182046E-4, 16.0, 1148389.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:143192227]] ESTIMATE
+  |  
+  40:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [1645: c_customer_id, VARCHAR, false], [1652: c_first_name, VARCHAR, true], [1653: c_last_name, VARCHAR, true], [1654: c_preferred_cust_flag, VARCHAR, true], [1658: c_birth_country, VARCHAR, true], [1659: c_login, VARCHAR, true], [1660: c_email_address, VARCHAR, true], [1702: d_year, INT, true]
+     cardinality: 143192227
+
+PLAN FRAGMENT 15(F15)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 1645: c_customer_id, 1652: c_first_name, 1653: c_last_name, 1654: c_preferred_cust_flag, 1658: c_birth_country, 1659: c_login, 1660: c_email_address, 1702: d_year
+  OutPut Exchange Id: 40
+
+  39:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: sum[([1724: expr, DECIMAL128(38,8), true]); args: DECIMAL128; result: DECIMAL128(38,8); args nullable: true; result nullable: true]
+  |  group by: [1645: c_customer_id, VARCHAR, false], [1652: c_first_name, VARCHAR, true], [1653: c_last_name, VARCHAR, true], [1654: c_preferred_cust_flag, VARCHAR, true], [1658: c_birth_country, VARCHAR, true], [1659: c_login, VARCHAR, true], [1660: c_email_address, VARCHAR, true], [1702: d_year, INT, true]
+  |  cardinality: 143192227
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.004739336492890996, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 8.589531868795245E-8, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-2492608.5202373317, 3728781.746001215, 9.993469713182046E-4, 16.0, 1148389.0] ESTIMATE
+  |  
+  38:Project
+  |  output columns:
+  |  1645 <-> [1645: c_customer_id, CHAR, false]
+  |  1652 <-> [1652: c_first_name, CHAR, true]
+  |  1653 <-> [1653: c_last_name, CHAR, true]
+  |  1654 <-> [1654: c_preferred_cust_flag, CHAR, true]
+  |  1658 <-> [1658: c_birth_country, VARCHAR, true]
+  |  1659 <-> [1659: c_login, CHAR, true]
+  |  1660 <-> [1660: c_email_address, CHAR, true]
+  |  1702 <-> [1702: d_year, INT, true]
+  |  1724 <-> cast([1687: ws_ext_list_price, DECIMAL64(7,2), true] - [1686: ws_ext_wholesale_cost, DECIMAL64(7,2), true] - [1684: ws_ext_discount_amt, DECIMAL64(7,2), true] + [1685: ws_ext_sales_price, DECIMAL64(7,2), true] as DECIMAL128(38,2)) / 2
+  |  cardinality: 143192227
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * expr-->[-19990.5, 29904.5, 9.993469713182046E-4, 16.0, 1148389.0] ESTIMATE
+  |  
+  37:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [1667: ws_bill_customer_sk, INT, true] = [1644: c_customer_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 5, build_expr = (1644: c_customer_sk), remote = false
+  |  output columns: 1645, 1652, 1653, 1654, 1658, 1659, 1660, 1684, 1685, 1686, 1687, 1702
+  |  cardinality: 143192227
+  |  column statistics: 
+  |  * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1887812E7] ESTIMATE
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * ws_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1887812E7] ESTIMATE
+  |  * ws_ext_discount_amt-->[0.0, 29982.0, 2.497929251081391E-4, 8.0, 1076772.0] ESTIMATE
+  |  * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+  |  * ws_ext_wholesale_cost-->[1.0, 10000.0, 2.5008320273432744E-4, 8.0, 393020.0] ESTIMATE
+  |  * ws_ext_list_price-->[1.0, 30000.0, 2.4981375843059284E-4, 8.0, 1148389.0] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * expr-->[-19990.5, 29904.5, 9.993469713182046E-4, 16.0, 1148389.0] ESTIMATE
+  |  
+  |----36:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 12000000
+  |    
+  34:Project
+  |  output columns:
+  |  1667 <-> [1667: ws_bill_customer_sk, INT, true]
+  |  1684 <-> [1684: ws_ext_discount_amt, DECIMAL64(7,2), true]
+  |  1685 <-> [1685: ws_ext_sales_price, DECIMAL64(7,2), true]
+  |  1686 <-> [1686: ws_ext_wholesale_cost, DECIMAL64(7,2), true]
+  |  1687 <-> [1687: ws_ext_list_price, DECIMAL64(7,2), true]
+  |  1702 <-> [1702: d_year, INT, true]
+  |  cardinality: 142676937
+  |  column statistics: 
+  |  * ws_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1887812E7] ESTIMATE
+  |  * ws_ext_discount_amt-->[0.0, 29982.0, 2.497929251081391E-4, 8.0, 1076772.0] ESTIMATE
+  |  * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+  |  * ws_ext_wholesale_cost-->[1.0, 10000.0, 2.5008320273432744E-4, 8.0, 393020.0] ESTIMATE
+  |  * ws_ext_list_price-->[1.0, 30000.0, 2.4981375843059284E-4, 8.0, 1148389.0] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  
+  33:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [1664: ws_sold_date_sk, INT, true] = [1696: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 4, build_expr = (1696: d_date_sk), remote = false
+  |  output columns: 1667, 1684, 1685, 1686, 1687, 1702
+  |  cardinality: 142676937
+  |  column statistics: 
+  |  * ws_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * ws_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1887812E7] ESTIMATE
+  |  * ws_ext_discount_amt-->[0.0, 29982.0, 2.497929251081391E-4, 8.0, 1076772.0] ESTIMATE
+  |  * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+  |  * ws_ext_wholesale_cost-->[1.0, 10000.0, 2.5008320273432744E-4, 8.0, 393020.0] ESTIMATE
+  |  * ws_ext_list_price-->[1.0, 30000.0, 2.4981375843059284E-4, 8.0, 1148389.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  
+  |----32:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 362
+  |    
+  30:OlapScanNode
+     table: web_sales, rollup: web_sales
+     preAggregation: on
+     Predicates: [1667: ws_bill_customer_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14779,14781,14783,14785,14787
+     actualRows=0, avgRowSize=40.0
+     cardinality: 719820559
+     probe runtime filters:
+     - filter_id = 4, probe_expr = (1664: ws_sold_date_sk)
+     - filter_id = 5, probe_expr = (1667: ws_bill_customer_sk)
+     column statistics: 
+     * ws_sold_date_sk-->[2450816.0, 2452642.0, 2.4989014727958974E-4, 4.0, 1824.0] ESTIMATE
+     * ws_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1887812E7] ESTIMATE
+     * ws_ext_discount_amt-->[0.0, 29982.0, 2.497929251081391E-4, 8.0, 1076772.0] ESTIMATE
+     * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+     * ws_ext_wholesale_cost-->[1.0, 10000.0, 2.5008320273432744E-4, 8.0, 393020.0] ESTIMATE
+     * ws_ext_list_price-->[1.0, 30000.0, 2.4981375843059284E-4, 8.0, 1148389.0] ESTIMATE
+
+PLAN FRAGMENT 16(F18)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 36
+
+  35:OlapScanNode
+     table: customer, rollup: customer
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14516,14518,14520,14522,14524
+     actualRows=0, avgRowSize=67.40706
+     cardinality: 12000000
+     column statistics: 
+     * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+     * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+     * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+     * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+     * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+     * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+     * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+     * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+
+PLAN FRAGMENT 17(F16)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 32
+
+  31:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [1702: d_year, INT, true] = 2002
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 362
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+     * d_year-->[2002.0, 2002.0, 0.0, 4.0, 202.0] ESTIMATE
+
+PLAN FRAGMENT 18(F12)
+
+  Input Partition: HASH_PARTITIONED: 1397: c_customer_id, 1404: c_first_name, 1405: c_last_name, 1406: c_preferred_cust_flag, 1410: c_birth_country, 1411: c_login, 1412: c_email_address, 1454: d_year
+  OutPut Partition: HASH_PARTITIONED: 1479: c_customer_id
+  OutPut Exchange Id: 27
+
+  26:Project
+  |  output columns:
+  |  1479 <-> [1397: c_customer_id, VARCHAR, false]
+  |  1486 <-> [1454: d_year, INT, true]
+  |  1487 <-> [1477: sum, DECIMAL128(38,8), true]
+  |  1488 <-> 'w'
+  |  cardinality: 85736299
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[0.0, 3728781.746001215, 0.0, 16.0, 1148389.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:85736299]] ESTIMATE
+  |  
+  25:AGGREGATE (merge finalize)
+  |  aggregate: sum[([1477: sum, DECIMAL128(38,8), true]); args: DECIMAL128; result: DECIMAL128(38,8); args nullable: true; result nullable: true]
+  |  group by: [1397: c_customer_id, VARCHAR, false], [1404: c_first_name, VARCHAR, true], [1405: c_last_name, VARCHAR, true], [1406: c_preferred_cust_flag, VARCHAR, true], [1410: c_birth_country, VARCHAR, true], [1411: c_login, VARCHAR, true], [1412: c_email_address, VARCHAR, true], [1454: d_year, INT, true]
+  |  having: [1477: sum, DECIMAL128(38,8), true] > 0
+  |  cardinality: 85736299
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.004739336492890996, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 8.589531868795245E-8, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[0.0, 3728781.746001215, 0.0, 16.0, 1148389.0] ESTIMATE
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[0.0, 3728781.746001215, 0.0, 16.0, 1148389.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:85736299]] ESTIMATE
+  |  
+  24:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [1397: c_customer_id, VARCHAR, false], [1404: c_first_name, VARCHAR, true], [1405: c_last_name, VARCHAR, true], [1406: c_preferred_cust_flag, VARCHAR, true], [1410: c_birth_country, VARCHAR, true], [1411: c_login, VARCHAR, true], [1412: c_email_address, VARCHAR, true], [1454: d_year, INT, true]
+     cardinality: 143192227
+
+PLAN FRAGMENT 19(F07)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 1397: c_customer_id, 1404: c_first_name, 1405: c_last_name, 1406: c_preferred_cust_flag, 1410: c_birth_country, 1411: c_login, 1412: c_email_address, 1454: d_year
+  OutPut Exchange Id: 24
+
+  23:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: sum[([1476: expr, DECIMAL128(38,8), true]); args: DECIMAL128; result: DECIMAL128(38,8); args nullable: true; result nullable: true]
+  |  group by: [1397: c_customer_id, VARCHAR, false], [1404: c_first_name, VARCHAR, true], [1405: c_last_name, VARCHAR, true], [1406: c_preferred_cust_flag, VARCHAR, true], [1410: c_birth_country, VARCHAR, true], [1411: c_login, VARCHAR, true], [1412: c_email_address, VARCHAR, true], [1454: d_year, INT, true]
+  |  cardinality: 143192227
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.004739336492890996, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 8.589531868795245E-8, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-2492608.5202373317, 3728781.746001215, 9.993469713182046E-4, 16.0, 1148389.0] ESTIMATE
+  |  
+  22:Project
+  |  output columns:
+  |  1397 <-> [1397: c_customer_id, CHAR, false]
+  |  1404 <-> [1404: c_first_name, CHAR, true]
+  |  1405 <-> [1405: c_last_name, CHAR, true]
+  |  1406 <-> [1406: c_preferred_cust_flag, CHAR, true]
+  |  1410 <-> [1410: c_birth_country, VARCHAR, true]
+  |  1411 <-> [1411: c_login, CHAR, true]
+  |  1412 <-> [1412: c_email_address, CHAR, true]
+  |  1454 <-> [1454: d_year, INT, true]
+  |  1476 <-> cast([1439: ws_ext_list_price, DECIMAL64(7,2), true] - [1438: ws_ext_wholesale_cost, DECIMAL64(7,2), true] - [1436: ws_ext_discount_amt, DECIMAL64(7,2), true] + [1437: ws_ext_sales_price, DECIMAL64(7,2), true] as DECIMAL128(38,2)) / 2
+  |  cardinality: 143192227
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * expr-->[-19990.5, 29904.5, 9.993469713182046E-4, 16.0, 1148389.0] ESTIMATE
+  |  
+  21:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [1419: ws_bill_customer_sk, INT, true] = [1396: c_customer_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 3, build_expr = (1396: c_customer_sk), remote = false
+  |  output columns: 1397, 1404, 1405, 1406, 1410, 1411, 1412, 1436, 1437, 1438, 1439, 1454
+  |  cardinality: 143192227
+  |  column statistics: 
+  |  * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1887812E7] ESTIMATE
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * ws_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1887812E7] ESTIMATE
+  |  * ws_ext_discount_amt-->[0.0, 29982.0, 2.497929251081391E-4, 8.0, 1076772.0] ESTIMATE
+  |  * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+  |  * ws_ext_wholesale_cost-->[1.0, 10000.0, 2.5008320273432744E-4, 8.0, 393020.0] ESTIMATE
+  |  * ws_ext_list_price-->[1.0, 30000.0, 2.4981375843059284E-4, 8.0, 1148389.0] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * expr-->[-19990.5, 29904.5, 9.993469713182046E-4, 16.0, 1148389.0] ESTIMATE
+  |  
+  |----20:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 12000000
+  |    
+  18:Project
+  |  output columns:
+  |  1419 <-> [1419: ws_bill_customer_sk, INT, true]
+  |  1436 <-> [1436: ws_ext_discount_amt, DECIMAL64(7,2), true]
+  |  1437 <-> [1437: ws_ext_sales_price, DECIMAL64(7,2), true]
+  |  1438 <-> [1438: ws_ext_wholesale_cost, DECIMAL64(7,2), true]
+  |  1439 <-> [1439: ws_ext_list_price, DECIMAL64(7,2), true]
+  |  1454 <-> [1454: d_year, INT, true]
+  |  cardinality: 142676937
+  |  column statistics: 
+  |  * ws_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1887812E7] ESTIMATE
+  |  * ws_ext_discount_amt-->[0.0, 29982.0, 2.497929251081391E-4, 8.0, 1076772.0] ESTIMATE
+  |  * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+  |  * ws_ext_wholesale_cost-->[1.0, 10000.0, 2.5008320273432744E-4, 8.0, 393020.0] ESTIMATE
+  |  * ws_ext_list_price-->[1.0, 30000.0, 2.4981375843059284E-4, 8.0, 1148389.0] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  
+  17:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [1416: ws_sold_date_sk, INT, true] = [1448: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 2, build_expr = (1448: d_date_sk), remote = false
+  |  output columns: 1419, 1436, 1437, 1438, 1439, 1454
+  |  cardinality: 142676937
+  |  column statistics: 
+  |  * ws_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * ws_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1887812E7] ESTIMATE
+  |  * ws_ext_discount_amt-->[0.0, 29982.0, 2.497929251081391E-4, 8.0, 1076772.0] ESTIMATE
+  |  * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+  |  * ws_ext_wholesale_cost-->[1.0, 10000.0, 2.5008320273432744E-4, 8.0, 393020.0] ESTIMATE
+  |  * ws_ext_list_price-->[1.0, 30000.0, 2.4981375843059284E-4, 8.0, 1148389.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  
+  |----16:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 362
+  |    
+  14:OlapScanNode
+     table: web_sales, rollup: web_sales
+     preAggregation: on
+     Predicates: [1419: ws_bill_customer_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14779,14781,14783,14785,14787
+     actualRows=0, avgRowSize=40.0
+     cardinality: 719820559
+     probe runtime filters:
+     - filter_id = 2, probe_expr = (1416: ws_sold_date_sk)
+     - filter_id = 3, probe_expr = (1419: ws_bill_customer_sk)
+     column statistics: 
+     * ws_sold_date_sk-->[2450816.0, 2452642.0, 2.4989014727958974E-4, 4.0, 1824.0] ESTIMATE
+     * ws_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1887812E7] ESTIMATE
+     * ws_ext_discount_amt-->[0.0, 29982.0, 2.497929251081391E-4, 8.0, 1076772.0] ESTIMATE
+     * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+     * ws_ext_wholesale_cost-->[1.0, 10000.0, 2.5008320273432744E-4, 8.0, 393020.0] ESTIMATE
+     * ws_ext_list_price-->[1.0, 30000.0, 2.4981375843059284E-4, 8.0, 1148389.0] ESTIMATE
+
+PLAN FRAGMENT 20(F10)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 20
+
+  19:OlapScanNode
+     table: customer, rollup: customer
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14516,14518,14520,14522,14524
+     actualRows=0, avgRowSize=67.40706
+     cardinality: 12000000
+     column statistics: 
+     * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+     * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+     * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+     * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+     * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+     * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+     * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+     * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+
+PLAN FRAGMENT 21(F08)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 16
+
+  15:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [1454: d_year, INT, true] = 2001
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 362
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+     * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+
+PLAN FRAGMENT 22(F05)
+
+  Input Partition: HASH_PARTITIONED: 250: c_customer_id, 257: c_first_name, 258: c_last_name, 259: c_preferred_cust_flag, 263: c_birth_country, 264: c_login, 265: c_email_address, 296: d_year
+  OutPut Partition: HASH_PARTITIONED: 487: c_customer_id
+  OutPut Exchange Id: 13
+
+  12:Project
+  |  output columns:
+  |  487 <-> [250: c_customer_id, VARCHAR, false]
+  |  494 <-> [296: d_year, INT, true]
+  |  495 <-> [319: sum, DECIMAL128(38,8), true]
+  |  496 <-> 's'
+  |  cardinality: 249132708
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[0.0, 9112580.757815775, 0.0, 16.0, 1146241.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:249132708]] ESTIMATE
+  |  
+  11:AGGREGATE (merge finalize)
+  |  aggregate: sum[([319: sum, DECIMAL128(38,8), true]); args: DECIMAL128; result: DECIMAL128(38,8); args nullable: true; result nullable: true]
+  |  group by: [250: c_customer_id, VARCHAR, false], [257: c_first_name, VARCHAR, true], [258: c_last_name, VARCHAR, true], [259: c_preferred_cust_flag, VARCHAR, true], [263: c_birth_country, VARCHAR, true], [264: c_login, VARCHAR, true], [265: c_email_address, VARCHAR, true], [296: d_year, INT, true]
+  |  having: [319: sum, DECIMAL128(38,8), true] > 0
+  |  cardinality: 249132708
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.004739336492890996, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 8.589531868795245E-8, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[0.0, 9112580.757815775, 0.0, 16.0, 1146241.0] ESTIMATE
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[0.0, 9112580.757815775, 0.0, 16.0, 1146241.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:249132708]] ESTIMATE
+  |  
+  10:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [250: c_customer_id, VARCHAR, false], [257: c_first_name, VARCHAR, true], [258: c_last_name, VARCHAR, true], [259: c_preferred_cust_flag, VARCHAR, true], [263: c_birth_country, VARCHAR, true], [264: c_login, VARCHAR, true], [265: c_email_address, VARCHAR, true], [296: d_year, INT, true]
+     cardinality: 522639598
+
+PLAN FRAGMENT 23(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 250: c_customer_id, 257: c_first_name, 258: c_last_name, 259: c_preferred_cust_flag, 263: c_birth_country, 264: c_login, 265: c_email_address, 296: d_year
+  OutPut Exchange Id: 10
+
+  9:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: sum[([318: expr, DECIMAL128(38,8), true]); args: DECIMAL128; result: DECIMAL128(38,8); args nullable: true; result nullable: true]
+  |  group by: [250: c_customer_id, VARCHAR, false], [257: c_first_name, VARCHAR, true], [258: c_last_name, VARCHAR, true], [259: c_preferred_cust_flag, VARCHAR, true], [263: c_birth_country, VARCHAR, true], [264: c_login, VARCHAR, true], [265: c_email_address, VARCHAR, true], [296: d_year, INT, true]
+  |  cardinality: 522639598
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 1.9451468585878233E-4, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 2.004008016032064E-4, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.3333333333333333, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.004739336492890996, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 8.589531868795245E-8, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * sum-->[-6788554.632745749, 9112580.757815775, 0.16820715016958687, 16.0, 1146241.0] ESTIMATE
+  |  
+  8:Project
+  |  output columns:
+  |  250 <-> [250: c_customer_id, CHAR, false]
+  |  257 <-> [257: c_first_name, CHAR, true]
+  |  258 <-> [258: c_last_name, CHAR, true]
+  |  259 <-> [259: c_preferred_cust_flag, CHAR, true]
+  |  263 <-> [263: c_birth_country, VARCHAR, true]
+  |  264 <-> [264: c_login, CHAR, true]
+  |  265 <-> [265: c_email_address, CHAR, true]
+  |  296 <-> [296: d_year, INT, true]
+  |  318 <-> cast([284: ss_ext_list_price, DECIMAL64(7,2), true] - [283: ss_ext_wholesale_cost, DECIMAL64(7,2), true] - [281: ss_ext_discount_amt, DECIMAL64(7,2), true] + [282: ss_ext_sales_price, DECIMAL64(7,2), true] as DECIMAL128(38,2)) / 2
+  |  cardinality: 522639598
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * expr-->[-14888.5, 19985.5, 0.16820715016958687, 16.0, 1146241.0] ESTIMATE
+  |  
+  7:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [271: ss_customer_sk, INT, true] = [249: c_customer_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 1, build_expr = (249: c_customer_sk), remote = false
+  |  output columns: 250, 257, 258, 259, 263, 264, 265, 281, 282, 283, 284, 296
+  |  cardinality: 522639598
+  |  column statistics: 
+  |  * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+  |  * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+  |  * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+  |  * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+  |  * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+  |  * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+  |  * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * ss_ext_discount_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * ss_ext_wholesale_cost-->[1.0, 10000.0, 0.04499845764808689, 8.0, 393020.0] ESTIMATE
+  |  * ss_ext_list_price-->[1.0, 20000.0, 0.04499803472965792, 8.0, 766118.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * expr-->[-14888.5, 19985.5, 0.16820715016958687, 16.0, 1146241.0] ESTIMATE
+  |  
+  |----6:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 12000000
+  |    
+  4:Project
+  |  output columns:
+  |  271 <-> [271: ss_customer_sk, INT, true]
+  |  281 <-> [281: ss_ext_discount_amt, DECIMAL64(7,2), true]
+  |  282 <-> [282: ss_ext_sales_price, DECIMAL64(7,2), true]
+  |  283 <-> [283: ss_ext_wholesale_cost, DECIMAL64(7,2), true]
+  |  284 <-> [284: ss_ext_list_price, DECIMAL64(7,2), true]
+  |  296 <-> [296: d_year, INT, true]
+  |  cardinality: 520758836
+  |  column statistics: 
+  |  * ss_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * ss_ext_discount_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * ss_ext_wholesale_cost-->[1.0, 10000.0, 0.04499845764808689, 8.0, 393020.0] ESTIMATE
+  |  * ss_ext_list_price-->[1.0, 20000.0, 0.04499803472965792, 8.0, 766118.0] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  
+  3:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [269: ss_sold_date_sk, INT, true] = [290: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (290: d_date_sk), remote = false
+  |  output columns: 271, 281, 282, 283, 284, 296
+  |  cardinality: 520758836
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * ss_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * ss_ext_discount_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * ss_ext_wholesale_cost-->[1.0, 10000.0, 0.04499845764808689, 8.0, 393020.0] ESTIMATE
+  |  * ss_ext_list_price-->[1.0, 20000.0, 0.04499803472965792, 8.0, 766118.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  
+  |----2:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 362
+  |    
+  0:OlapScanNode
+     table: store_sales, rollup: store_sales
+     preAggregation: on
+     Predicates: [271: ss_customer_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14699,14701,14703,14705,14707
+     actualRows=0, avgRowSize=40.0
+     cardinality: 2750397233
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (269: ss_sold_date_sk)
+     - filter_id = 1, probe_expr = (271: ss_customer_sk)
+     column statistics: 
+     * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+     * ss_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+     * ss_ext_discount_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+     * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+     * ss_ext_wholesale_cost-->[1.0, 10000.0, 0.04499845764808689, 8.0, 393020.0] ESTIMATE
+     * ss_ext_list_price-->[1.0, 20000.0, 0.04499803472965792, 8.0, 766118.0] ESTIMATE
+
+PLAN FRAGMENT 24(F03)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 06
+
+  5:OlapScanNode
+     table: customer, rollup: customer
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14516,14518,14520,14522,14524
+     actualRows=0, avgRowSize=67.40706
+     cardinality: 12000000
+     column statistics: 
+     * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+     * c_customer_id-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.0, 1.1921032E7] ESTIMATE
+     * c_first_name-->[4.9E-324, 1.7976931348623157E308, 0.034958666666666666, 5.6327731666666665, 5140.0] ESTIMATE
+     * c_last_name-->[4.9E-324, 1.7976931348623157E308, 0.03499691666666667, 5.9159775, 4989.0] ESTIMATE
+     * c_preferred_cust_flag-->[4.9E-324, 1.7976931348623157E308, 0.0349575, 0.9650425, 2.0] ESTIMATE
+     * c_birth_country-->[4.9E-324, 1.7976931348623157E308, 0.03498266666666667, 8.386780166666666, 210.0] ESTIMATE
+     * c_login-->[-Infinity, Infinity, 1.0, 0.0, 0.0] ESTIMATE
+     * c_email_address-->[4.9E-324, 1.7976931348623157E308, 0.034986416666666666, 26.506487416666666, 1.1642077E7] ESTIMATE
+
+PLAN FRAGMENT 25(F01)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 02
+
+  1:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [296: d_year, INT, true] = 2001
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 362
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+     * d_year-->[2001.0, 2001.0, 0.0, 4.0, 202.0] ESTIMATE

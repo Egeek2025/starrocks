@@ -1,0 +1,51 @@
+[ERROR] Tests run: 5, Failures: 4, Errors: 0, Skipped: 0, Time elapsed: 7.118 s <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkDateTimeFoldingTest
+[ERROR] com.starrocks.connector.parser.spark.SparkDateTimeFoldingTest.testFromUnixtimeFoldsLikeTheBackend -- Time elapsed: 0.879 s <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkDateTimeFoldingTest.testDayPartitionsArePruned -- Time elapsed: 0.747 s <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkDateTimeFoldingTest.testToDateFoldsLikeTheBackend -- Time elapsed: 0.009 s <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkDateTimeFoldingTest.testDateFormatFoldsLikeTheBackend -- Time elapsed: 0.051 s <<< FAILURE!
+[ERROR] Tests run: 4, Failures: 2, Errors: 0, Skipped: 0, Time elapsed: 7.007 s <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkSplitPartRaisingTest
+[ERROR] com.starrocks.connector.parser.spark.SparkSplitPartRaisingTest.testRuntimePartNumberIsGroupedWithItsGuard -- Time elapsed: 1.684 s <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkSplitPartRaisingTest.testRuntimePartNumberStaysInItsBranch -- Time elapsed: 0.039 s <<< FAILURE!
+[ERROR] Tests run: 4, Failures: 2, Errors: 0, Skipped: 0, Time elapsed: 8.705 s <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkLowCardinalityTest
+[ERROR] com.starrocks.connector.parser.spark.SparkLowCardinalityTest.testSplitPartUsesTheDictionaryV1 -- Time elapsed: 1.599 s <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkLowCardinalityTest.testSplitPartUsesTheDictionaryV2 -- Time elapsed: 0.108 s <<< FAILURE!
+[ERROR] Tests run: 3, Failures: 2, Errors: 0, Skipped: 0, Time elapsed: 5.724 s <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkExplainCostsTest
+[ERROR] com.starrocks.connector.parser.spark.SparkExplainCostsTest.testExplainCostsIsParsedBySpark -- Time elapsed: 0.334 s <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkExplainCostsTest.testExplainCostsOfInsertIsParsedBySpark -- Time elapsed: 0.012 s <<< FAILURE!
+[ERROR] Tests run: 16, Failures: 10, Errors: 0, Skipped: 0
+org.opentest4j.AssertionFailedError: 
+from_unixtime(0) must fold:
+PLAN FRAGMENT 0
+--
+org.opentest4j.AssertionFailedError: 
+select * from tpart_dt where dt = from_unixtime(1700000000, 'yyyyMMdd')
+PLAN FRAGMENT 0
+--
+org.opentest4j.AssertionFailedError: 
+to_date('20260105', 'yyyyMMdd') must fold:
+PLAN FRAGMENT 0
+--
+org.opentest4j.AssertionFailedError: 
+spark_date_format(cast('2026-01-05 12:34:56' as datetime), 'yyyyMMdd') must fold:
+PLAN FRAGMENT 0
+org.opentest4j.AssertionFailedError: 
+ansi=false select ta from tall where tc <> 0 and split_part(ta, ',', tc) = 'c'
+PLAN FRAGMENT 0
+--
+org.opentest4j.AssertionFailedError: 
+ansi=false select if(tc = 0, 'z', concat(split_part(ta, ',', tc), split_part(ta, ',', tc))) from tall
+PLAN FRAGMENT 0
+org.opentest4j.AssertionFailedError: 
+PLAN FRAGMENT 0
+ OUTPUT EXPRS:9: spark_split_part | 10: count
+--
+org.opentest4j.AssertionFailedError: 
+PLAN FRAGMENT 0
+ OUTPUT EXPRS:9: spark_split_part | 10: count
+org.opentest4j.AssertionFailedError: explain costs select split(ta, ',', 2) from tall ==> expected: <SPARK> but was: <STARROCKS>
+	at com.starrocks.connector.parser.spark.SparkExplainCostsTest.testExplainCostsIsParsedBySpark(SparkExplainCostsTest.java:33)
+
+--
+org.opentest4j.AssertionFailedError: expected: <SPARK> but was: <STARROCKS>
+	at com.starrocks.connector.parser.spark.SparkExplainCostsTest.testExplainCostsOfInsertIsParsedBySpark(SparkExplainCostsTest.java:44)
+

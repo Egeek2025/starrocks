@@ -1,0 +1,2174 @@
+PLAN FRAGMENT 0(F42)
+  Output Exprs:682: i_product_name | 540: s_store_name | 560: s_zip | 631: ca_street_number | 632: ca_street_name | 635: ca_city | 638: ca_zip | 644: ca_street_number | 645: ca_street_name | 648: ca_city | 651: ca_zip | 457: d_year | 683: count | 684: spark_sum | 685: spark_sum | 686: spark_sum | 1027: spark_sum | 1028: spark_sum | 1029: spark_sum | 800: d_year | 1026: count
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  92:MERGING-EXCHANGE
+     distribution type: GATHER
+     cardinality: 169429440
+     column statistics: 
+     * d_year-->[1999.0, 1999.0, 0.0, 4.0, 202.0] ESTIMATE
+     * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+     * s_zip-->[10059.0, 99454.0, 0.002824858757062147, 4.965069860279441, 353.0] ESTIMATE
+     * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+     * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+     * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+     * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+     * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+     * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+     * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+     * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+     * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+     * i_product_name-->[4.9E-324, 1.7976931348623157E308, 5.68479387779096E-4, 22.830663333333334, 1758.0787309048178] ESTIMATE
+     * count-->[0.0, 857602.5951118738, 0.0, 8.0, 857602.5951118738] ESTIMATE
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_year-->[2000.0, 2000.0, 0.0, 4.0, 202.0] ESTIMATE
+     * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+     * s_zip-->[10059.0, 99454.0, 0.002824858757062147, 4.965069860279441, 353.0] ESTIMATE
+     * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+     * count-->[0.0, 857602.5951118738, 0.0, 8.0, 857602.5951118738] ESTIMATE
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 1(F39)
+
+  Input Partition: HASH_PARTITIONED: 339: i_product_name, 318: i_item_sk, 197: s_store_name, 217: s_zip, 288: ca_street_number, 289: ca_street_name, 292: ca_city, 295: ca_zip, 301: ca_street_number, 302: ca_street_name, 305: ca_city, 308: ca_zip, 114: d_year, 142: d_year, 170: d_year
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 92
+
+  91:SORT
+  |  order by: [682, VARCHAR, true] ASC, [540, VARCHAR, true] ASC, [1026, BIGINT, false] ASC
+  |  offset: 0
+  |  cardinality: 169429440
+  |  column statistics: 
+  |  * d_year-->[1999.0, 1999.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.002824858757062147, 4.965069860279441, 353.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 5.68479387779096E-4, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  * count-->[0.0, 857602.5951118738, 0.0, 8.0, 857602.5951118738] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.002824858757062147, 4.965069860279441, 353.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * count-->[0.0, 857602.5951118738, 0.0, 8.0, 857602.5951118738] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  90:Project
+  |  output columns:
+  |  457 <-> [457: d_year, INT, true]
+  |  540 <-> [540: s_store_name, VARCHAR, true]
+  |  560 <-> [560: s_zip, VARCHAR, true]
+  |  631 <-> [631: ca_street_number, VARCHAR, true]
+  |  632 <-> [632: ca_street_name, VARCHAR, true]
+  |  635 <-> [635: ca_city, VARCHAR, true]
+  |  638 <-> [638: ca_zip, VARCHAR, true]
+  |  644 <-> [644: ca_street_number, VARCHAR, true]
+  |  645 <-> [645: ca_street_name, VARCHAR, true]
+  |  648 <-> [648: ca_city, VARCHAR, true]
+  |  651 <-> [651: ca_zip, VARCHAR, true]
+  |  682 <-> [682: i_product_name, VARCHAR, true]
+  |  683 <-> [683: count, BIGINT, false]
+  |  684 <-> [684: spark_sum, DECIMAL128(17,2), true]
+  |  685 <-> [685: spark_sum, DECIMAL128(17,2), true]
+  |  686 <-> [686: spark_sum, DECIMAL128(17,2), true]
+  |  800 <-> [800: d_year, INT, true]
+  |  1026 <-> [1026: count, BIGINT, false]
+  |  1027 <-> [1027: spark_sum, DECIMAL128(17,2), true]
+  |  1028 <-> [1028: spark_sum, DECIMAL128(17,2), true]
+  |  1029 <-> [1029: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 169429440
+  |  column statistics: 
+  |  * d_year-->[1999.0, 1999.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.002824858757062147, 4.965069860279441, 353.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 5.68479387779096E-4, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  * count-->[0.0, 857602.5951118738, 0.0, 8.0, 857602.5951118738] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * count-->[0.0, 857602.5951118738, 0.0, 8.0, 857602.5951118738] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  89:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [661: i_item_sk, INT, false] = [1004: i_item_sk, INT, false]
+  |  equal join conjunct: [540: s_store_name, VARCHAR, true] = [883: s_store_name, VARCHAR, true]
+  |  equal join conjunct: [560: s_zip, VARCHAR, true] = [903: s_zip, VARCHAR, true]
+  |  other join predicates: [1026: count, BIGINT, false] <= [683: count, BIGINT, false]
+  |  build runtime filters:
+  |  - filter_id = 20, build_expr = (1004: i_item_sk), remote = false
+  |  - filter_id = 21, build_expr = (883: s_store_name), remote = false
+  |  - filter_id = 22, build_expr = (903: s_zip), remote = false
+  |  output columns: 457, 540, 560, 631, 632, 635, 638, 644, 645, 648, 651, 682, 683, 684, 685, 686, 800, 1026, 1027, 1028, 1029
+  |  cardinality: 169429440
+  |  column statistics: 
+  |  * d_year-->[1999.0, 1999.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.002824858757062147, 4.965069860279441, 353.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 5.68479387779096E-4, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  * count-->[0.0, 857602.5951118738, 0.0, 8.0, 857602.5951118738] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.002824858757062147, 4.965069860279441, 353.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * count-->[0.0, 857602.5951118738, 0.0, 8.0, 857602.5951118738] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----88:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 857603
+  |    
+  84:SELECT
+  |  predicates: 457: d_year = 1999
+  |  cardinality: 857603
+  |  column statistics: 
+  |  * d_year-->[1999.0, 1999.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.002824858757062147, 4.965069860279441, 353.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 5.68479387779096E-4, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  * count-->[0.0, 857602.5951118738, 0.0, 8.0, 857602.5951118738] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  83:Project
+  |  output columns:
+  |  457 <-> [114: d_year, INT, true]
+  |  540 <-> [197: s_store_name, VARCHAR, true]
+  |  560 <-> [217: s_zip, VARCHAR, true]
+  |  631 <-> [288: ca_street_number, VARCHAR, true]
+  |  632 <-> [289: ca_street_name, VARCHAR, true]
+  |  635 <-> [292: ca_city, VARCHAR, true]
+  |  638 <-> [295: ca_zip, VARCHAR, true]
+  |  644 <-> [301: ca_street_number, VARCHAR, true]
+  |  645 <-> [302: ca_street_name, VARCHAR, true]
+  |  648 <-> [305: ca_city, VARCHAR, true]
+  |  651 <-> [308: ca_zip, VARCHAR, true]
+  |  661 <-> [318: i_item_sk, INT, false]
+  |  682 <-> [339: i_product_name, VARCHAR, true]
+  |  683 <-> [340: count, BIGINT, false]
+  |  684 <-> [341: spark_sum, DECIMAL128(17,2), true]
+  |  685 <-> [342: spark_sum, DECIMAL128(17,2), true]
+  |  686 <-> [343: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 857603
+  |  column statistics: 
+  |  * d_year-->[1999.0, 1999.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.002824858757062147, 4.965069860279441, 353.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 5.68479387779096E-4, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  * count-->[0.0, 857602.5951118738, 0.0, 8.0, 857602.5951118738] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  82:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [339: i_product_name, VARCHAR, true], [318: i_item_sk, INT, false], [197: s_store_name, VARCHAR, true], [217: s_zip, VARCHAR, true], [288: ca_street_number, VARCHAR, true], [289: ca_street_name, VARCHAR, true], [292: ca_city, VARCHAR, true], [295: ca_zip, VARCHAR, true], [301: ca_street_number, VARCHAR, true], [302: ca_street_name, VARCHAR, true], [305: ca_city, VARCHAR, true], [308: ca_zip, VARCHAR, true], [114: d_year, INT, true], [142: d_year, INT, true], [170: d_year, INT, true]
+     cardinality: 1715205
+     probe runtime filters:
+     - filter_id = 20, probe_expr = (318: i_item_sk)
+     - filter_id = 21, probe_expr = (197: s_store_name)
+     - filter_id = 22, probe_expr = (217: s_zip)
+
+PLAN FRAGMENT 2(F40)
+
+  Input Partition: HASH_PARTITIONED: 339: i_product_name, 318: i_item_sk, 197: s_store_name, 217: s_zip, 288: ca_street_number, 289: ca_street_name, 292: ca_city, 295: ca_zip, 301: ca_street_number, 302: ca_street_name, 305: ca_city, 308: ca_zip, 114: d_year, 142: d_year, 170: d_year
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 88
+
+  87:SELECT
+  |  predicates: 800: d_year = 2000
+  |  cardinality: 857603
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.002824858757062147, 4.965069860279441, 353.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 5.68479387779096E-4, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  * count-->[0.0, 857602.5951118738, 0.0, 8.0, 857602.5951118738] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  86:Project
+  |  output columns:
+  |  800 <-> [114: d_year, INT, true]
+  |  883 <-> [197: s_store_name, VARCHAR, true]
+  |  903 <-> [217: s_zip, VARCHAR, true]
+  |  1004 <-> [318: i_item_sk, INT, false]
+  |  1026 <-> [340: count, BIGINT, false]
+  |  1027 <-> [341: spark_sum, DECIMAL128(17,2), true]
+  |  1028 <-> [342: spark_sum, DECIMAL128(17,2), true]
+  |  1029 <-> [343: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 857603
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.002824858757062147, 4.965069860279441, 353.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * count-->[0.0, 857602.5951118738, 0.0, 8.0, 857602.5951118738] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  85:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [339: i_product_name, VARCHAR, true], [318: i_item_sk, INT, false], [197: s_store_name, VARCHAR, true], [217: s_zip, VARCHAR, true], [288: ca_street_number, VARCHAR, true], [289: ca_street_name, VARCHAR, true], [292: ca_city, VARCHAR, true], [295: ca_zip, VARCHAR, true], [301: ca_street_number, VARCHAR, true], [302: ca_street_name, VARCHAR, true], [305: ca_city, VARCHAR, true], [308: ca_zip, VARCHAR, true], [114: d_year, INT, true], [142: d_year, INT, true], [170: d_year, INT, true]
+     cardinality: 1715205
+
+PLAN FRAGMENT 3(F38)
+  Output Exprs:114: d_year | 197: s_store_name | 217: s_zip | 288: ca_street_number | 289: ca_street_name | 292: ca_city | 295: ca_zip | 301: ca_street_number | 302: ca_street_name | 305: ca_city | 308: ca_zip | 318: i_item_sk | 339: i_product_name | 340: count | 341: spark_sum | 342: spark_sum | 343: spark_sum
+  Input Partition: HASH_PARTITIONED: 339: i_product_name, 318: i_item_sk, 197: s_store_name, 217: s_zip, 288: ca_street_number, 289: ca_street_name, 292: ca_city, 295: ca_zip, 301: ca_street_number, 302: ca_street_name, 305: ca_city, 308: ca_zip, 114: d_year, 142: d_year, 170: d_year
+  MultiCastDataSinks:
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 82
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 85
+
+  81:Project
+  |  output columns:
+  |  114 <-> [114: d_year, INT, true]
+  |  197 <-> [197: s_store_name, VARCHAR, true]
+  |  217 <-> [217: s_zip, VARCHAR, true]
+  |  288 <-> [288: ca_street_number, VARCHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, VARCHAR, true]
+  |  301 <-> [301: ca_street_number, VARCHAR, true]
+  |  302 <-> [302: ca_street_name, VARCHAR, true]
+  |  305 <-> [305: ca_city, VARCHAR, true]
+  |  308 <-> [308: ca_zip, VARCHAR, true]
+  |  318 <-> [318: i_item_sk, INT, false]
+  |  339 <-> [339: i_product_name, VARCHAR, true]
+  |  340 <-> [340: count, BIGINT, false]
+  |  341 <-> [341: spark_sum, DECIMAL128(17,2), true]
+  |  342 <-> [342: spark_sum, DECIMAL128(17,2), true]
+  |  343 <-> [343: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 1715205
+  |  column statistics: 
+  |  * d_year-->[1999.0, 2000.0, 0.0, 4.0, 2.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.002824858757062147, 4.965069860279441, 353.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 5.68479387779096E-4, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  * count-->[0.0, 1715205.1902237476, 0.0, 8.0, 1715205.1902237476] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  80:AGGREGATE (merge finalize)
+  |  aggregate: count[([340: count, BIGINT, false]); args: ; result: BIGINT; args nullable: true; result nullable: false], spark_sum[([341: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true], spark_sum[([342: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true], spark_sum[([343: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |  group by: [339: i_product_name, VARCHAR, true], [318: i_item_sk, INT, false], [197: s_store_name, VARCHAR, true], [217: s_zip, VARCHAR, true], [288: ca_street_number, VARCHAR, true], [289: ca_street_name, VARCHAR, true], [292: ca_city, VARCHAR, true], [295: ca_zip, VARCHAR, true], [301: ca_street_number, VARCHAR, true], [302: ca_street_name, VARCHAR, true], [305: ca_city, VARCHAR, true], [308: ca_zip, VARCHAR, true], [114: d_year, INT, true], [142: d_year, INT, true], [170: d_year, INT, true]
+  |  cardinality: 1715205
+  |  column statistics: 
+  |  * d_year-->[1999.0, 2000.0, 0.0, 4.0, 2.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.002824858757062147, 4.965069860279441, 353.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 5.68479387779096E-4, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  * count-->[0.0, 1715205.1902237476, 0.0, 8.0, 1715205.1902237476] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  79:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [339: i_product_name, VARCHAR, true], [318: i_item_sk, INT, false], [197: s_store_name, VARCHAR, true], [217: s_zip, VARCHAR, true], [288: ca_street_number, VARCHAR, true], [289: ca_street_name, VARCHAR, true], [292: ca_city, VARCHAR, true], [295: ca_zip, VARCHAR, true], [301: ca_street_number, VARCHAR, true], [302: ca_street_name, VARCHAR, true], [305: ca_city, VARCHAR, true], [308: ca_zip, VARCHAR, true], [114: d_year, INT, true], [142: d_year, INT, true], [170: d_year, INT, true]
+     cardinality: 1715205
+
+PLAN FRAGMENT 4(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 339: i_product_name, 318: i_item_sk, 197: s_store_name, 217: s_zip, 288: ca_street_number, 289: ca_street_name, 292: ca_city, 295: ca_zip, 301: ca_street_number, 302: ca_street_name, 305: ca_city, 308: ca_zip, 114: d_year, 142: d_year, 170: d_year
+  OutPut Exchange Id: 79
+
+  78:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: count[(*); args: ; result: BIGINT; args nullable: false; result nullable: false], spark_sum[([12: ss_wholesale_cost, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([13: ss_list_price, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([20: ss_coupon_amt, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [339: i_product_name, VARCHAR, true], [318: i_item_sk, INT, false], [197: s_store_name, VARCHAR, true], [217: s_zip, VARCHAR, true], [288: ca_street_number, VARCHAR, true], [289: ca_street_name, VARCHAR, true], [292: ca_city, VARCHAR, true], [295: ca_zip, VARCHAR, true], [301: ca_street_number, VARCHAR, true], [302: ca_street_name, VARCHAR, true], [305: ca_city, VARCHAR, true], [308: ca_zip, VARCHAR, true], [114: d_year, INT, true], [142: d_year, INT, true], [170: d_year, INT, true]
+  |  cardinality: 1715205
+  |  column statistics: 
+  |  * d_year-->[1999.0, 2000.0, 0.0, 4.0, 2.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.002824858757062147, 4.965069860279441, 353.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 9.98003992015968E-4, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 1.2233912405187178E-4, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0010245901639344263, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 1.080613788631943E-4, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 5.68479387779096E-4, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  * count-->[0.0, 1715205.1902237476, 0.0, 8.0, 1715205.1902237476] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  77:Project
+  |  output columns:
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  114 <-> [114: d_year, INT, true]
+  |  142 <-> [142: d_year, INT, true]
+  |  170 <-> [170: d_year, INT, true]
+  |  197 <-> [197: s_store_name, VARCHAR, true]
+  |  217 <-> [217: s_zip, VARCHAR, true]
+  |  288 <-> [288: ca_street_number, VARCHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, VARCHAR, true]
+  |  301 <-> [301: ca_street_number, VARCHAR, true]
+  |  302 <-> [302: ca_street_name, VARCHAR, true]
+  |  305 <-> [305: ca_city, VARCHAR, true]
+  |  308 <-> [308: ca_zip, VARCHAR, true]
+  |  318 <-> [318: i_item_sk, INT, false]
+  |  339 <-> [339: i_product_name, VARCHAR, true]
+  |  cardinality: 1715205
+  |  column statistics: 
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1999.0, 2000.0, 0.0, 4.0, 2.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.006986027944111776, 4.965069860279441, 353.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 0.00253, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  
+  76:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [282: hd_income_band_sk, INT, true] = [315: ib_income_band_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 19, build_expr = (315: ib_income_band_sk), remote = true
+  |  output columns: 12, 13, 20, 114, 142, 170, 197, 217, 288, 289, 292, 295, 301, 302, 305, 308, 318, 339
+  |  cardinality: 1715205
+  |  column statistics: 
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1999.0, 2000.0, 0.0, 4.0, 2.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.006986027944111776, 4.965069860279441, 353.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ib_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 0.00253, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  
+  |----75:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 20
+  |    
+  73:Project
+  |  output columns:
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  114 <-> [114: d_year, INT, true]
+  |  142 <-> [142: d_year, INT, true]
+  |  170 <-> [170: d_year, INT, true]
+  |  197 <-> [197: s_store_name, VARCHAR, true]
+  |  217 <-> [217: s_zip, VARCHAR, true]
+  |  282 <-> [282: hd_income_band_sk, INT, true]
+  |  288 <-> [288: ca_street_number, VARCHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, VARCHAR, true]
+  |  301 <-> [301: ca_street_number, VARCHAR, true]
+  |  302 <-> [302: ca_street_name, VARCHAR, true]
+  |  305 <-> [305: ca_city, VARCHAR, true]
+  |  308 <-> [308: ca_zip, VARCHAR, true]
+  |  318 <-> [318: i_item_sk, INT, false]
+  |  339 <-> [339: i_product_name, VARCHAR, true]
+  |  cardinality: 1715205
+  |  column statistics: 
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1999.0, 2000.0, 0.0, 4.0, 2.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.006986027944111776, 4.965069860279441, 353.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 0.00253, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  
+  72:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [277: hd_income_band_sk, INT, true] = [312: ib_income_band_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 18, build_expr = (312: ib_income_band_sk), remote = true
+  |  output columns: 12, 13, 20, 114, 142, 170, 197, 217, 282, 288, 289, 292, 295, 301, 302, 305, 308, 318, 339
+  |  cardinality: 1715205
+  |  column statistics: 
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1999.0, 2000.0, 0.0, 4.0, 2.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.006986027944111776, 4.965069860279441, 353.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ib_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 0.00253, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  
+  |----71:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 20
+  |    
+  69:Project
+  |  output columns:
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  114 <-> [114: d_year, INT, true]
+  |  142 <-> [142: d_year, INT, true]
+  |  170 <-> [170: d_year, INT, true]
+  |  197 <-> [197: s_store_name, VARCHAR, true]
+  |  217 <-> [217: s_zip, VARCHAR, true]
+  |  277 <-> [277: hd_income_band_sk, INT, true]
+  |  282 <-> [282: hd_income_band_sk, INT, true]
+  |  288 <-> [288: ca_street_number, VARCHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, VARCHAR, true]
+  |  301 <-> [301: ca_street_number, VARCHAR, true]
+  |  302 <-> [302: ca_street_name, VARCHAR, true]
+  |  305 <-> [305: ca_city, VARCHAR, true]
+  |  308 <-> [308: ca_zip, VARCHAR, true]
+  |  318 <-> [318: i_item_sk, INT, false]
+  |  339 <-> [339: i_product_name, VARCHAR, true]
+  |  cardinality: 1715205
+  |  column statistics: 
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1999.0, 2000.0, 0.0, 4.0, 2.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.006986027944111776, 4.965069860279441, 353.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 0.00253, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  
+  68:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [3: ss_sold_date_sk, INT, true] = [108: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 17, build_expr = (108: d_date_sk), remote = false
+  |  output columns: 12, 13, 20, 114, 142, 170, 197, 217, 277, 282, 288, 289, 292, 295, 301, 302, 305, 308, 318, 339
+  |  cardinality: 1715205
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 723.2574257425742] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 723.2574257425742] ESTIMATE
+  |  * d_year-->[1999.0, 2000.0, 0.0, 4.0, 2.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.006986027944111776, 4.965069860279441, 353.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 0.00253, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  
+  |----67:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 723
+  |    
+  65:Project
+  |  output columns:
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  142 <-> [142: d_year, INT, true]
+  |  170 <-> [170: d_year, INT, true]
+  |  197 <-> [197: s_store_name, VARCHAR, true]
+  |  217 <-> [217: s_zip, CHAR, true]
+  |  277 <-> [277: hd_income_band_sk, INT, true]
+  |  282 <-> [282: hd_income_band_sk, INT, true]
+  |  288 <-> [288: ca_street_number, VARCHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, VARCHAR, true]
+  |  301 <-> [301: ca_street_number, VARCHAR, true]
+  |  302 <-> [302: ca_street_name, VARCHAR, true]
+  |  305 <-> [305: ca_city, VARCHAR, true]
+  |  308 <-> [308: ca_zip, VARCHAR, true]
+  |  318 <-> [318: i_item_sk, INT, false]
+  |  339 <-> [339: i_product_name, VARCHAR, true]
+  |  cardinality: 4529444
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.006986027944111776, 4.965069860279441, 353.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 0.00253, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  
+  64:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [9: ss_store_sk, INT, true] = [192: s_store_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 16, build_expr = (192: s_store_sk), remote = false
+  |  output columns: 3, 12, 13, 20, 142, 170, 197, 217, 277, 282, 288, 289, 292, 295, 301, 302, 305, 308, 318, 339
+  |  cardinality: 4529444
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * s_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_zip-->[10059.0, 99454.0, 0.006986027944111776, 4.965069860279441, 353.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 0.00253, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  
+  |----63:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 1002
+  |    
+  61:Project
+  |  output columns:
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  142 <-> [142: d_year, INT, true]
+  |  170 <-> [170: d_year, INT, true]
+  |  277 <-> [277: hd_income_band_sk, INT, true]
+  |  282 <-> [282: hd_income_band_sk, INT, true]
+  |  288 <-> [288: ca_street_number, VARCHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, VARCHAR, true]
+  |  301 <-> [301: ca_street_number, VARCHAR, true]
+  |  302 <-> [302: ca_street_name, VARCHAR, true]
+  |  305 <-> [305: ca_city, VARCHAR, true]
+  |  308 <-> [308: ca_zip, VARCHAR, true]
+  |  318 <-> [318: i_item_sk, INT, false]
+  |  339 <-> [339: i_product_name, VARCHAR, true]
+  |  cardinality: 4747559
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 0.00253, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  
+  60:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [10: ss_promo_sk, INT, true] = [257: p_promo_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 15, build_expr = (257: p_promo_sk), remote = false
+  |  output columns: 3, 9, 12, 13, 20, 142, 170, 277, 282, 288, 289, 292, 295, 301, 302, 305, 308, 318, 339
+  |  cardinality: 4747559
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.0, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * p_promo_sk-->[1.0, 1500.0, 0.0, 4.0, 1512.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 0.00253, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  
+  |----59:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 1500
+  |    
+  57:Project
+  |  output columns:
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  10 <-> [10: ss_promo_sk, INT, true]
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  142 <-> [142: d_year, INT, true]
+  |  170 <-> [170: d_year, INT, true]
+  |  277 <-> [277: hd_income_band_sk, INT, true]
+  |  282 <-> [282: hd_income_band_sk, INT, true]
+  |  288 <-> [288: ca_street_number, VARCHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, VARCHAR, true]
+  |  301 <-> [301: ca_street_number, VARCHAR, true]
+  |  302 <-> [302: ca_street_name, VARCHAR, true]
+  |  305 <-> [305: ca_city, VARCHAR, true]
+  |  308 <-> [308: ca_zip, VARCHAR, true]
+  |  318 <-> [318: i_item_sk, INT, false]
+  |  339 <-> [339: i_product_name, VARCHAR, true]
+  |  cardinality: 5011032
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 0.00253, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  
+  56:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [1: ss_item_sk, INT, false] = [318: i_item_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 14, build_expr = (318: i_item_sk), remote = true
+  |  output columns: 3, 9, 10, 12, 13, 20, 142, 170, 277, 282, 288, 289, 292, 295, 301, 302, 305, 308, 318, 339
+  |  cardinality: 5011032
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 0.00253, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  
+  |----55:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 1758
+  |    
+  52:Project
+  |  output columns:
+  |  1 <-> [1: ss_item_sk, INT, false]
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  10 <-> [10: ss_promo_sk, INT, true]
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  142 <-> [142: d_year, INT, true]
+  |  170 <-> [170: d_year, INT, true]
+  |  277 <-> [277: hd_income_band_sk, INT, true]
+  |  282 <-> [282: hd_income_band_sk, INT, true]
+  |  288 <-> [288: ca_street_number, VARCHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, VARCHAR, true]
+  |  301 <-> [301: ca_street_number, VARCHAR, true]
+  |  302 <-> [302: ca_street_name, VARCHAR, true]
+  |  305 <-> [305: ca_city, VARCHAR, true]
+  |  308 <-> [308: ca_zip, VARCHAR, true]
+  |  cardinality: 858304566
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  51:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [224: c_current_hdemo_sk, INT, true] = [281: hd_demo_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 13, build_expr = (281: hd_demo_sk), remote = true
+  |  output columns: 1, 3, 9, 10, 12, 13, 20, 142, 170, 277, 282, 288, 289, 292, 295, 301, 302, 305, 308
+  |  cardinality: 858304566
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.0, 4.0, 7141.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * hd_demo_sk-->[1.0, 7200.0, 0.0, 4.0, 7141.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  |----50:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 7200
+  |       probe runtime filters:
+  |       - filter_id = 19, probe_expr = (282: hd_income_band_sk)
+  |    
+  48:Project
+  |  output columns:
+  |  1 <-> [1: ss_item_sk, INT, false]
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  10 <-> [10: ss_promo_sk, INT, true]
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  142 <-> [142: d_year, INT, true]
+  |  170 <-> [170: d_year, INT, true]
+  |  224 <-> [224: c_current_hdemo_sk, INT, true]
+  |  277 <-> [277: hd_income_band_sk, INT, true]
+  |  288 <-> [288: ca_street_number, VARCHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, VARCHAR, true]
+  |  301 <-> [301: ca_street_number, VARCHAR, true]
+  |  302 <-> [302: ca_street_name, VARCHAR, true]
+  |  305 <-> [305: ca_city, VARCHAR, true]
+  |  308 <-> [308: ca_zip, VARCHAR, true]
+  |  cardinality: 882050080
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  47:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [7: ss_hdemo_sk, INT, true] = [276: hd_demo_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 12, build_expr = (276: hd_demo_sk), remote = false
+  |  output columns: 1, 3, 9, 10, 12, 13, 20, 142, 170, 224, 277, 288, 289, 292, 295, 301, 302, 305, 308
+  |  cardinality: 882050080
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.0, 4.0, 7141.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * hd_demo_sk-->[1.0, 7200.0, 0.0, 4.0, 7141.0] ESTIMATE
+  |  * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  |----46:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 7200
+  |       probe runtime filters:
+  |       - filter_id = 18, probe_expr = (277: hd_income_band_sk)
+  |    
+  44:Project
+  |  output columns:
+  |  1 <-> [1: ss_item_sk, INT, false]
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  7 <-> [7: ss_hdemo_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  10 <-> [10: ss_promo_sk, INT, true]
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  142 <-> [142: d_year, INT, true]
+  |  170 <-> [170: d_year, INT, true]
+  |  224 <-> [224: c_current_hdemo_sk, INT, true]
+  |  288 <-> [288: ca_street_number, VARCHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, VARCHAR, true]
+  |  301 <-> [301: ca_street_number, VARCHAR, true]
+  |  302 <-> [302: ca_street_name, VARCHAR, true]
+  |  305 <-> [305: ca_city, VARCHAR, true]
+  |  308 <-> [308: ca_zip, VARCHAR, true]
+  |  cardinality: 916042525
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  43:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [226: c_first_shipto_date_sk, INT, true] = [164: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 11, build_expr = (164: d_date_sk), remote = true
+  |  output columns: 1, 3, 7, 9, 10, 12, 13, 20, 142, 170, 224, 288, 289, 292, 295, 301, 302, 305, 308
+  |  cardinality: 916042525
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * d_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  |----42:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 73049
+  |    
+  40:Project
+  |  output columns:
+  |  1 <-> [1: ss_item_sk, INT, false]
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  7 <-> [7: ss_hdemo_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  10 <-> [10: ss_promo_sk, INT, true]
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  142 <-> [142: d_year, INT, true]
+  |  224 <-> [224: c_current_hdemo_sk, INT, true]
+  |  226 <-> [226: c_first_shipto_date_sk, INT, true]
+  |  288 <-> [288: ca_street_number, VARCHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, VARCHAR, true]
+  |  301 <-> [301: ca_street_number, VARCHAR, true]
+  |  302 <-> [302: ca_street_name, VARCHAR, true]
+  |  305 <-> [305: ca_city, VARCHAR, true]
+  |  308 <-> [308: ca_zip, VARCHAR, true]
+  |  cardinality: 927228303
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  39:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [227: c_first_sales_date_sk, INT, true] = [136: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 10, build_expr = (136: d_date_sk), remote = true
+  |  output columns: 1, 3, 7, 9, 10, 12, 13, 20, 142, 224, 226, 288, 289, 292, 295, 301, 302, 305, 308
+  |  cardinality: 927228303
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * d_date_sk-->[2448998.0, 2452648.0, 0.0, 4.0, 3650.0] ESTIMATE
+  |  * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * c_first_sales_date_sk-->[2448998.0, 2452648.0, 0.0, 4.0, 3650.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  |----38:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 73049
+  |    
+  36:Project
+  |  output columns:
+  |  1 <-> [1: ss_item_sk, INT, false]
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  7 <-> [7: ss_hdemo_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  10 <-> [10: ss_promo_sk, INT, true]
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  224 <-> [224: c_current_hdemo_sk, INT, true]
+  |  226 <-> [226: c_first_shipto_date_sk, INT, true]
+  |  227 <-> [227: c_first_sales_date_sk, INT, true]
+  |  288 <-> [288: ca_street_number, VARCHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, VARCHAR, true]
+  |  301 <-> [301: ca_street_number, VARCHAR, true]
+  |  302 <-> [302: ca_street_name, VARCHAR, true]
+  |  305 <-> [305: ca_city, VARCHAR, true]
+  |  308 <-> [308: ca_zip, VARCHAR, true]
+  |  cardinality: 938550671
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * c_first_sales_date_sk-->[2448998.0, 2452648.0, 0.0, 4.0, 3650.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  35:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [1: ss_item_sk, INT, false] = [44: cs_item_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 9, build_expr = (44: cs_item_sk), remote = true
+  |  output columns: 1, 3, 7, 9, 10, 12, 13, 20, 224, 226, 227, 288, 289, 292, 295, 301, 302, 305, 308
+  |  cardinality: 938550671
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * cs_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * c_first_sales_date_sk-->[2448998.0, 2452648.0, 0.0, 4.0, 3650.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  |----34:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 150565
+  |       probe runtime filters:
+  |       - filter_id = 14, probe_expr = (44: cs_item_sk)
+  |    
+  24:Project
+  |  output columns:
+  |  1 <-> [1: ss_item_sk, INT, false]
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  7 <-> [7: ss_hdemo_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  10 <-> [10: ss_promo_sk, INT, true]
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  224 <-> [224: c_current_hdemo_sk, INT, true]
+  |  226 <-> [226: c_first_shipto_date_sk, INT, true]
+  |  227 <-> [227: c_first_sales_date_sk, INT, true]
+  |  288 <-> [288: ca_street_number, VARCHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, VARCHAR, true]
+  |  301 <-> [301: ca_street_number, VARCHAR, true]
+  |  302 <-> [302: ca_street_name, VARCHAR, true]
+  |  305 <-> [305: ca_city, VARCHAR, true]
+  |  308 <-> [308: ca_zip, VARCHAR, true]
+  |  cardinality: 1877101342
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * c_first_sales_date_sk-->[2448998.0, 2452648.0, 0.0, 4.0, 3650.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  23:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [223: c_current_cdemo_sk, INT, true] = [248: cd_demo_sk, INT, false]
+  |  other join predicates: [241: cd_marital_status, VARCHAR, true] != [250: cd_marital_status, CHAR, true]
+  |  build runtime filters:
+  |  - filter_id = 6, build_expr = (248: cd_demo_sk), remote = true
+  |  output columns: 1, 3, 7, 9, 10, 12, 13, 20, 224, 226, 227, 288, 289, 292, 295, 301, 302, 305, 308
+  |  cardinality: 1877101342
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * c_current_cdemo_sk-->[1.0, 1920800.0, 0.0, 4.0, 1939787.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * c_first_sales_date_sk-->[2448998.0, 2452648.0, 0.0, 4.0, 3650.0] ESTIMATE
+  |  * cd_marital_status-->[4.9E-324, 1.7976931348623157E308, 0.0, 1.0, 5.0] ESTIMATE
+  |  * cd_demo_sk-->[1.0, 1920800.0, 0.0, 4.0, 1939787.0] ESTIMATE
+  |  * cd_marital_status-->[4.9E-324, 1.7976931348623157E308, 0.0, 1.0, 5.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  |----22:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 1920800
+  |    
+  20:Project
+  |  output columns:
+  |  1 <-> [1: ss_item_sk, INT, false]
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  7 <-> [7: ss_hdemo_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  10 <-> [10: ss_promo_sk, INT, true]
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  223 <-> [223: c_current_cdemo_sk, INT, true]
+  |  224 <-> [224: c_current_hdemo_sk, INT, true]
+  |  226 <-> [226: c_first_shipto_date_sk, INT, true]
+  |  227 <-> [227: c_first_sales_date_sk, INT, true]
+  |  241 <-> [241: cd_marital_status, CHAR, true]
+  |  288 <-> [288: ca_street_number, VARCHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, VARCHAR, true]
+  |  301 <-> [301: ca_street_number, VARCHAR, true]
+  |  302 <-> [302: ca_street_name, VARCHAR, true]
+  |  305 <-> [305: ca_city, VARCHAR, true]
+  |  308 <-> [308: ca_zip, VARCHAR, true]
+  |  cardinality: 2459355843
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * c_current_cdemo_sk-->[1.0, 1920800.0, 0.03499125, 4.0, 1939787.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * c_first_sales_date_sk-->[2448998.0, 2452648.0, 0.0, 4.0, 3650.0] ESTIMATE
+  |  * cd_marital_status-->[4.9E-324, 1.7976931348623157E308, 0.0, 1.0, 5.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  19:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [6: ss_cdemo_sk, INT, true] = [239: cd_demo_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 5, build_expr = (239: cd_demo_sk), remote = false
+  |  output columns: 1, 3, 7, 9, 10, 12, 13, 20, 223, 224, 226, 227, 241, 288, 289, 292, 295, 301, 302, 305, 308
+  |  cardinality: 2459355843
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_cdemo_sk-->[1.0, 1920800.0, 0.0, 4.0, 1942840.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * c_current_cdemo_sk-->[1.0, 1920800.0, 0.03499125, 4.0, 1939787.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * c_first_sales_date_sk-->[2448998.0, 2452648.0, 0.0, 4.0, 3650.0] ESTIMATE
+  |  * cd_demo_sk-->[1.0, 1920800.0, 0.0, 4.0, 1942840.0] ESTIMATE
+  |  * cd_marital_status-->[4.9E-324, 1.7976931348623157E308, 0.0, 1.0, 5.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  |----18:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 1920800
+  |    
+  16:Project
+  |  output columns:
+  |  1 <-> [1: ss_item_sk, INT, false]
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  6 <-> [6: ss_cdemo_sk, INT, true]
+  |  7 <-> [7: ss_hdemo_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  10 <-> [10: ss_promo_sk, INT, true]
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  223 <-> [223: c_current_cdemo_sk, INT, true]
+  |  224 <-> [224: c_current_hdemo_sk, INT, true]
+  |  226 <-> [226: c_first_shipto_date_sk, INT, true]
+  |  227 <-> [227: c_first_sales_date_sk, INT, true]
+  |  288 <-> [288: ca_street_number, VARCHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, VARCHAR, true]
+  |  301 <-> [301: ca_street_number, CHAR, true]
+  |  302 <-> [302: ca_street_name, VARCHAR, true]
+  |  305 <-> [305: ca_city, VARCHAR, true]
+  |  308 <-> [308: ca_zip, CHAR, true]
+  |  cardinality: 2604793590
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_cdemo_sk-->[1.0, 1920800.0, 0.04500093578341331, 4.0, 1942840.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * c_current_cdemo_sk-->[1.0, 1920800.0, 0.03499125, 4.0, 1939787.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * c_first_sales_date_sk-->[2448998.0, 2452648.0, 0.0, 4.0, 3650.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  15:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [225: c_current_addr_sk, INT, true] = [299: ca_address_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 4, build_expr = (299: ca_address_sk), remote = false
+  |  output columns: 1, 3, 6, 7, 9, 10, 12, 13, 20, 223, 224, 226, 227, 288, 289, 292, 295, 301, 302, 305, 308
+  |  cardinality: 2604793590
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_cdemo_sk-->[1.0, 1920800.0, 0.04500093578341331, 4.0, 1942840.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * c_current_cdemo_sk-->[1.0, 1920800.0, 0.03499125, 4.0, 1939787.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * c_current_addr_sk-->[3.0, 6000000.0, 0.0, 4.0, 5244814.0] ESTIMATE
+  |  * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * c_first_sales_date_sk-->[2448998.0, 2452648.0, 0.0, 4.0, 3650.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  * ca_address_sk-->[3.0, 6000000.0, 0.0, 4.0, 5244814.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  |----14:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 6000000
+  |    
+  12:Project
+  |  output columns:
+  |  1 <-> [1: ss_item_sk, INT, false]
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  6 <-> [6: ss_cdemo_sk, INT, true]
+  |  7 <-> [7: ss_hdemo_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  10 <-> [10: ss_promo_sk, INT, true]
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  223 <-> [223: c_current_cdemo_sk, INT, true]
+  |  224 <-> [224: c_current_hdemo_sk, INT, true]
+  |  225 <-> [225: c_current_addr_sk, INT, true]
+  |  226 <-> [226: c_first_shipto_date_sk, INT, true]
+  |  227 <-> [227: c_first_sales_date_sk, INT, true]
+  |  288 <-> [288: ca_street_number, CHAR, true]
+  |  289 <-> [289: ca_street_name, VARCHAR, true]
+  |  292 <-> [292: ca_city, VARCHAR, true]
+  |  295 <-> [295: ca_zip, CHAR, true]
+  |  cardinality: 2626062164
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_cdemo_sk-->[1.0, 1920800.0, 0.04500093578341331, 4.0, 1942840.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * c_current_cdemo_sk-->[1.0, 1920800.0, 0.03499125, 4.0, 1939787.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * c_current_addr_sk-->[3.0, 6000000.0, 0.0, 4.0, 5244814.0] ESTIMATE
+  |  * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * c_first_sales_date_sk-->[2448998.0, 2452648.0, 0.0, 4.0, 3650.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  11:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [8: ss_addr_sk, INT, true] = [286: ca_address_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 3, build_expr = (286: ca_address_sk), remote = false
+  |  output columns: 1, 3, 6, 7, 9, 10, 12, 13, 20, 223, 224, 225, 226, 227, 288, 289, 292, 295
+  |  cardinality: 2626062164
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_cdemo_sk-->[1.0, 1920800.0, 0.04500093578341331, 4.0, 1942840.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_addr_sk-->[1.0, 6000000.0, 0.0, 4.0, 6048991.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * c_current_cdemo_sk-->[1.0, 1920800.0, 0.03499125, 4.0, 1939787.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * c_current_addr_sk-->[3.0, 6000000.0, 0.0, 4.0, 5244814.0] ESTIMATE
+  |  * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * c_first_sales_date_sk-->[2448998.0, 2452648.0, 0.0, 4.0, 3650.0] ESTIMATE
+  |  * ca_address_sk-->[1.0, 6000000.0, 0.0, 4.0, 6048991.0] ESTIMATE
+  |  * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+  |  * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+  |  * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+  |  * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+  |  
+  |----10:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 6000000
+  |    
+  8:Project
+  |  output columns:
+  |  1 <-> [1: ss_item_sk, INT, false]
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  6 <-> [6: ss_cdemo_sk, INT, true]
+  |  7 <-> [7: ss_hdemo_sk, INT, true]
+  |  8 <-> [8: ss_addr_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  10 <-> [10: ss_promo_sk, INT, true]
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  223 <-> [223: c_current_cdemo_sk, INT, true]
+  |  224 <-> [224: c_current_hdemo_sk, INT, true]
+  |  225 <-> [225: c_current_addr_sk, INT, true]
+  |  226 <-> [226: c_first_shipto_date_sk, INT, true]
+  |  227 <-> [227: c_first_sales_date_sk, INT, true]
+  |  cardinality: 2772246177
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_cdemo_sk-->[1.0, 1920800.0, 0.04500093578341331, 4.0, 1942840.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_addr_sk-->[1.0, 6000000.0, 0.044996645487757815, 4.0, 6048991.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * c_current_cdemo_sk-->[1.0, 1920800.0, 0.03499125, 4.0, 1939787.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * c_current_addr_sk-->[3.0, 6000000.0, 0.0, 4.0, 5244814.0] ESTIMATE
+  |  * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * c_first_sales_date_sk-->[2448998.0, 2452648.0, 0.0, 4.0, 3650.0] ESTIMATE
+  |  
+  7:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [5: ss_customer_sk, INT, true] = [221: c_customer_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 2, build_expr = (221: c_customer_sk), remote = false
+  |  output columns: 1, 3, 6, 7, 8, 9, 10, 12, 13, 20, 223, 224, 225, 226, 227
+  |  cardinality: 2772246177
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1174096865772E7] ESTIMATE
+  |  * ss_cdemo_sk-->[1.0, 1920800.0, 0.04500093578341331, 4.0, 1942840.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_addr_sk-->[1.0, 6000000.0, 0.044996645487757815, 4.0, 6048991.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1174096865772E7] ESTIMATE
+  |  * c_current_cdemo_sk-->[1.0, 1920800.0, 0.03499125, 4.0, 1939787.0] ESTIMATE
+  |  * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+  |  * c_current_addr_sk-->[3.0, 6000000.0, 0.0, 4.0, 5244814.0] ESTIMATE
+  |  * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+  |  * c_first_sales_date_sk-->[2448998.0, 2452648.0, 0.0, 4.0, 3650.0] ESTIMATE
+  |  
+  |----6:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 11174097
+  |       probe runtime filters:
+  |       - filter_id = 4, probe_expr = (225: c_current_addr_sk)
+  |       - filter_id = 6, probe_expr = (223: c_current_cdemo_sk)
+  |       - filter_id = 10, probe_expr = (227: c_first_sales_date_sk)
+  |       - filter_id = 11, probe_expr = (226: c_first_shipto_date_sk)
+  |       - filter_id = 13, probe_expr = (224: c_current_hdemo_sk)
+  |    
+  4:Project
+  |  output columns:
+  |  1 <-> [1: ss_item_sk, INT, false]
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  5 <-> [5: ss_customer_sk, INT, true]
+  |  6 <-> [6: ss_cdemo_sk, INT, true]
+  |  7 <-> [7: ss_hdemo_sk, INT, true]
+  |  8 <-> [8: ss_addr_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  10 <-> [10: ss_promo_sk, INT, true]
+  |  12 <-> [12: ss_wholesale_cost, DECIMAL64(7,2), true]
+  |  13 <-> [13: ss_list_price, DECIMAL64(7,2), true]
+  |  20 <-> [20: ss_coupon_amt, DECIMAL64(7,2), true]
+  |  cardinality: 3106205608
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_customer_sk-->[1.0, 1.2E7, 0.04499698125304584, 4.0, 1.1956817E7] ESTIMATE
+  |  * ss_cdemo_sk-->[1.0, 1920800.0, 0.04500093578341331, 4.0, 1942840.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_addr_sk-->[1.0, 6000000.0, 0.044996645487757815, 4.0, 6048991.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  
+  3:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE)
+  |  equal join conjunct: [1: ss_item_sk, INT, false] = [24: sr_item_sk, INT, false]
+  |  equal join conjunct: [2: ss_ticket_number, INT, false] = [25: sr_ticket_number, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (24: sr_item_sk), remote = false
+  |  - filter_id = 1, build_expr = (25: sr_ticket_number), remote = false
+  |  output columns: 1, 3, 5, 6, 7, 8, 9, 10, 12, 13, 20
+  |  cardinality: 3106205608
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_ticket_number-->[1.0, 2.4E8, 0.0, 4.0, 1.7008E8] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+  |  * ss_customer_sk-->[1.0, 1.2E7, 0.04499698125304584, 4.0, 1.1956817E7] ESTIMATE
+  |  * ss_cdemo_sk-->[1.0, 1920800.0, 0.04500093578341331, 4.0, 1942840.0] ESTIMATE
+  |  * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+  |  * ss_addr_sk-->[1.0, 6000000.0, 0.044996645487757815, 4.0, 6048991.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+  |  * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+  |  * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+  |  * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+  |  * sr_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * sr_ticket_number-->[1.0, 2.4E8, 0.0, 4.0, 1.7008E8] ESTIMATE
+  |  
+  |----2:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [24: sr_item_sk, INT, false], [25: sr_ticket_number, INT, false]
+  |       cardinality: 287999764
+  |       probe runtime filters:
+  |       - filter_id = 9, probe_expr = (24: sr_item_sk)
+  |       - filter_id = 14, probe_expr = (24: sr_item_sk)
+  |    
+  0:OlapScanNode
+     table: store_sales, rollup: store_sales
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14699,14701,14703,14705,14707
+     actualRows=0, avgRowSize=60.0
+     cardinality: 2879987999
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (1: ss_item_sk)
+     - filter_id = 1, probe_expr = (2: ss_ticket_number)
+     - filter_id = 2, probe_expr = (5: ss_customer_sk)
+     - filter_id = 3, probe_expr = (8: ss_addr_sk)
+     - filter_id = 5, probe_expr = (6: ss_cdemo_sk)
+     - filter_id = 9, probe_expr = (1: ss_item_sk)
+     - filter_id = 12, probe_expr = (7: ss_hdemo_sk)
+     - filter_id = 14, probe_expr = (1: ss_item_sk)
+     - filter_id = 15, probe_expr = (10: ss_promo_sk)
+     - filter_id = 16, probe_expr = (9: ss_store_sk)
+     - filter_id = 17, probe_expr = (3: ss_sold_date_sk)
+     column statistics: 
+     * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+     * ss_ticket_number-->[1.0, 2.4E8, 0.0, 4.0, 2.4032288E8] ESTIMATE
+     * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+     * ss_customer_sk-->[1.0, 1.2E7, 0.04499698125304584, 4.0, 1.1956817E7] ESTIMATE
+     * ss_cdemo_sk-->[1.0, 1920800.0, 0.04500093578341331, 4.0, 1942840.0] ESTIMATE
+     * ss_hdemo_sk-->[1.0, 7200.0, 0.044998298272422764, 4.0, 7141.0] ESTIMATE
+     * ss_addr_sk-->[1.0, 6000000.0, 0.044996645487757815, 4.0, 6048991.0] ESTIMATE
+     * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+     * ss_promo_sk-->[1.0, 1500.0, 0.04499917917887129, 4.0, 1512.0] ESTIMATE
+     * ss_wholesale_cost-->[1.0, 100.0, 0.04499681007177697, 8.0, 9982.0] ESTIMATE
+     * ss_list_price-->[1.0, 200.0, 0.04499915278987244, 8.0, 19743.0] ESTIMATE
+     * ss_coupon_amt-->[0.0, 19778.0, 0.04500334759901894, 8.0, 1146241.0] ESTIMATE
+
+PLAN FRAGMENT 5(F36)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 75
+
+  74:OlapScanNode
+     table: income_band, rollup: income_band
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14586,14588,14590,14592,14594
+     actualRows=0, avgRowSize=4.0
+     cardinality: 20
+     column statistics: 
+     * ib_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+
+PLAN FRAGMENT 6(F34)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 71
+
+  70:OlapScanNode
+     table: income_band, rollup: income_band
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14586,14588,14590,14592,14594
+     actualRows=0, avgRowSize=4.0
+     cardinality: 20
+     column statistics: 
+     * ib_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+
+PLAN FRAGMENT 7(F32)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 67
+
+  66:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [114: d_year, INT, true] IN (2000, 1999)
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 723
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 723.2574257425742] ESTIMATE
+     * d_year-->[1999.0, 2000.0, 0.0, 4.0, 2.0] ESTIMATE
+
+PLAN FRAGMENT 8(F30)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 63
+
+  62:OlapScanNode
+     table: store, rollup: store
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14670,14672,14674,14676,14678
+     actualRows=0, avgRowSize=12.873254
+     cardinality: 1002
+     column statistics: 
+     * s_store_sk-->[1.0, 1002.0, 0.0, 4.0, 1003.0] ESTIMATE
+     * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 3.9081836327345307, 10.0] ESTIMATE
+     * s_zip-->[10059.0, 99454.0, 0.006986027944111776, 4.965069860279441, 353.0] ESTIMATE
+
+PLAN FRAGMENT 9(F28)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 59
+
+  58:OlapScanNode
+     table: promotion, rollup: promotion
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14628,14630,14632,14634,14636
+     actualRows=0, avgRowSize=4.0
+     cardinality: 1500
+     column statistics: 
+     * p_promo_sk-->[1.0, 1500.0, 0.0, 4.0, 1512.0] ESTIMATE
+
+PLAN FRAGMENT 10(F26)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 55
+
+  54:Project
+  |  output columns:
+  |  318 <-> [318: i_item_sk, INT, false]
+  |  339 <-> [339: i_product_name, CHAR, true]
+  |  cardinality: 1758
+  |  column statistics: 
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+  |  * i_product_name-->[4.9E-324, 1.7976931348623157E308, 0.00253, 22.830663333333334, 1758.0787309048178] ESTIMATE
+  |  
+  53:OlapScanNode
+     table: item, rollup: item
+     preAggregation: on
+     Predicates: [335: i_color, CHAR, true] IN ('purple', 'burlywood', 'indian', 'spring', 'floral', 'medium'), [323: i_current_price, DECIMAL64(7,2), true] >= 64, [323: i_current_price, DECIMAL64(7,2), true] <= 74, [323: i_current_price, DECIMAL64(7,2), true] >= 65, [323: i_current_price, DECIMAL64(7,2), true] <= 79
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14614,14616,14618,14620,14622
+     actualRows=0, avgRowSize=40.198307
+     cardinality: 1758
+     column statistics: 
+     * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 1758.0787309048178] ESTIMATE
+     * i_current_price-->[65.0, 74.0, 0.0, 8.0, 1758.0787309048178] ESTIMATE
+     * i_color-->[-Infinity, Infinity, 0.0, 5.3676433333333335, 6.0] ESTIMATE
+     * i_product_name-->[4.9E-324, 1.7976931348623157E308, 0.00253, 22.830663333333334, 1758.0787309048178] ESTIMATE
+
+PLAN FRAGMENT 11(F24)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 50
+
+  49:OlapScanNode
+     table: household_demographics, rollup: household_demographics
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14572,14574,14576,14578,14580
+     actualRows=0, avgRowSize=8.0
+     cardinality: 7200
+     probe runtime filters:
+     - filter_id = 19, probe_expr = (282: hd_income_band_sk)
+     column statistics: 
+     * hd_demo_sk-->[1.0, 7200.0, 0.0, 4.0, 7141.0] ESTIMATE
+     * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+
+PLAN FRAGMENT 12(F22)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 46
+
+  45:OlapScanNode
+     table: household_demographics, rollup: household_demographics
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14572,14574,14576,14578,14580
+     actualRows=0, avgRowSize=8.0
+     cardinality: 7200
+     probe runtime filters:
+     - filter_id = 18, probe_expr = (277: hd_income_band_sk)
+     column statistics: 
+     * hd_demo_sk-->[1.0, 7200.0, 0.0, 4.0, 7141.0] ESTIMATE
+     * hd_income_band_sk-->[1.0, 20.0, 0.0, 4.0, 20.0] ESTIMATE
+
+PLAN FRAGMENT 13(F20)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 42
+
+  41:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 73049
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 73941.0] ESTIMATE
+     * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+
+PLAN FRAGMENT 14(F18)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 38
+
+  37:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 73049
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 73941.0] ESTIMATE
+     * d_year-->[1900.0, 2100.0, 0.0, 4.0, 202.0] ESTIMATE
+
+PLAN FRAGMENT 15(F16)
+
+  Input Partition: HASH_PARTITIONED: 44: cs_item_sk
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 34
+
+  33:Project
+  |  output columns:
+  |  44 <-> [44: cs_item_sk, INT, false]
+  |  cardinality: 150565
+  |  column statistics: 
+  |  * cs_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  
+  32:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([106: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true], spark_sum[([107: spark_sum, VARBINARY, true], 0); args: DECIMAL32,TINYINT; result: DECIMAL128(19,2); args nullable: true; result nullable: true]
+  |  group by: [44: cs_item_sk, INT, false]
+  |  having: [106: spark_sum, DECIMAL128(17,2), true] > spark_decimal_check[(2 * [107: spark_sum, DECIMAL128(19,2), true], 2, [107: spark_sum, DECIMAL128(19,2), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(21,2); args nullable: true; result nullable: true]
+  |  cardinality: 150565
+  |  column statistics: 
+  |  * cs_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  31:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [44: cs_item_sk, INT, false]
+     cardinality: 301129
+
+PLAN FRAGMENT 16(F13)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 44: cs_item_sk
+  OutPut Exchange Id: 31
+
+  30:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([69: cs_ext_list_price, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([105: cast, DECIMAL32(9,2), true], 0); args: DECIMAL32,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [44: cs_item_sk, INT, false]
+  |  cardinality: 301129
+  |  column statistics: 
+  |  * cs_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  29:Project
+  |  output columns:
+  |  44 <-> [44: cs_item_sk, INT, false]
+  |  69 <-> [69: cs_ext_list_price, DECIMAL64(7,2), true]
+  |  105 <-> cast(spark_decimal_check[([1038: cast, DECIMAL128(8,2), true] + [1032: cast, DECIMAL128(7,2), true], [1038: cast, DECIMAL128(8,2), true], [1032: cast, DECIMAL128(7,2), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(9,2); args nullable: true; result nullable: true] as DECIMAL32(9,2))
+  |  common expressions:
+  |  1030 <-> cast([101: cr_refunded_cash, DECIMAL64(7,2), true] as DECIMAL128(7,2))
+  |  1031 <-> cast([102: cr_reversed_charge, DECIMAL64(7,2), true] as DECIMAL128(7,2))
+  |  1032 <-> cast([103: cr_store_credit, DECIMAL64(7,2), true] as DECIMAL128(7,2))
+  |  1033 <-> [1030: cast, DECIMAL128(7,2), true]
+  |  1034 <-> [1031: cast, DECIMAL128(7,2), true]
+  |  1035 <-> [1033: cast, DECIMAL128(8,2), true] + [1034: cast, DECIMAL128(8,2), true]
+  |  1036 <-> spark_decimal_check[([1035: add, DECIMAL128(8,2), true], [1030: cast, DECIMAL128(7,2), true], [1031: cast, DECIMAL128(7,2), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(8,2); args nullable: true; result nullable: true]
+  |  1037 <-> cast([1036: spark_decimal_check, DECIMAL128(8,2), true] as DECIMAL32(8,2))
+  |  1038 <-> cast([1037: cast, DECIMAL32(8,2), true] as DECIMAL128(8,2))
+  |  cardinality: 1172138968
+  |  column statistics: 
+  |  * cs_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * cs_ext_list_price-->[1.0, 30000.0, 0.004999749941043643, 8.0, 1148402.0] ESTIMATE
+  |  * cast-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  28:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE)
+  |  equal join conjunct: [44: cs_item_sk, INT, false] = [78: cr_item_sk, INT, false]
+  |  equal join conjunct: [45: cs_order_number, INT, false] = [79: cr_order_number, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 7, build_expr = (78: cr_item_sk), remote = false
+  |  - filter_id = 8, build_expr = (79: cr_order_number), remote = false
+  |  output columns: 44, 69, 101, 102, 103
+  |  cardinality: 1172138968
+  |  column statistics: 
+  |  * cs_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * cs_order_number-->[2.0, 1.6E8, 0.0, 4.0, 9.4102752E7] ESTIMATE
+  |  * cs_ext_list_price-->[1.0, 30000.0, 0.004999749941043643, 8.0, 1148402.0] ESTIMATE
+  |  * cr_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * cr_order_number-->[2.0, 1.6E8, 0.0, 4.0, 9.4102752E7] ESTIMATE
+  |  * cr_refunded_cash-->[0.0, 26955.24, 0.019994839328185975, 8.0, 1091262.0] ESTIMATE
+  |  * cr_reversed_charge-->[0.0, 24033.84, 0.020008888255788206, 8.0, 801102.0] ESTIMATE
+  |  * cr_store_credit-->[0.0, 23215.15, 0.020003707583523617, 8.0, 790192.0] ESTIMATE
+  |  * cast-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----27:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [78: cr_item_sk, INT, false], [79: cr_order_number, INT, false]
+  |       cardinality: 143996756
+  |    
+  25:OlapScanNode
+     table: catalog_sales, rollup: catalog_sales
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14502,14504,14506,14508,14510
+     actualRows=0, avgRowSize=16.0
+     cardinality: 1439980416
+     probe runtime filters:
+     - filter_id = 7, probe_expr = (44: cs_item_sk)
+     - filter_id = 8, probe_expr = (45: cs_order_number)
+     - filter_id = 14, probe_expr = (44: cs_item_sk)
+     column statistics: 
+     * cs_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+     * cs_order_number-->[1.0, 1.6E8, 0.0, 4.0, 1.59210864E8] ESTIMATE
+     * cs_ext_list_price-->[1.0, 30000.0, 0.004999749941043643, 8.0, 1148402.0] ESTIMATE
+
+PLAN FRAGMENT 17(F14)
+
+  Input Partition: RANDOM
+  OutPut Partition: BUCKET_SHUFFLE_HASH_PARTITIONED: 78: cr_item_sk, 79: cr_order_number
+  OutPut Exchange Id: 27
+
+  26:OlapScanNode
+     table: catalog_returns, rollup: catalog_returns
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14488,14490,14492,14494,14496
+     actualRows=0, avgRowSize=32.0
+     cardinality: 143996756
+     probe runtime filters:
+     - filter_id = 14, probe_expr = (78: cr_item_sk)
+     column statistics: 
+     * cr_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+     * cr_order_number-->[2.0, 1.6E8, 0.0, 4.0, 9.4102752E7] ESTIMATE
+     * cr_refunded_cash-->[0.0, 26955.24, 0.019994839328185975, 8.0, 1091262.0] ESTIMATE
+     * cr_reversed_charge-->[0.0, 24033.84, 0.020008888255788206, 8.0, 801102.0] ESTIMATE
+     * cr_store_credit-->[0.0, 23215.15, 0.020003707583523617, 8.0, 790192.0] ESTIMATE
+
+PLAN FRAGMENT 18(F11)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 22
+
+  21:OlapScanNode
+     table: customer_demographics, rollup: customer_demographics
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14544,14546,14548,14550,14552
+     actualRows=0, avgRowSize=5.0
+     cardinality: 1920800
+     column statistics: 
+     * cd_demo_sk-->[1.0, 1920800.0, 0.0, 4.0, 1942840.0] ESTIMATE
+     * cd_marital_status-->[4.9E-324, 1.7976931348623157E308, 0.0, 1.0, 5.0] ESTIMATE
+
+PLAN FRAGMENT 19(F09)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 18
+
+  17:OlapScanNode
+     table: customer_demographics, rollup: customer_demographics
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14544,14546,14548,14550,14552
+     actualRows=0, avgRowSize=5.0
+     cardinality: 1920800
+     column statistics: 
+     * cd_demo_sk-->[1.0, 1920800.0, 0.0, 4.0, 1942840.0] ESTIMATE
+     * cd_marital_status-->[4.9E-324, 1.7976931348623157E308, 0.0, 1.0, 5.0] ESTIMATE
+
+PLAN FRAGMENT 20(F07)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 14
+
+  13:OlapScanNode
+     table: customer_address, rollup: customer_address
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14530,14532,14534,14536,14538
+     actualRows=0, avgRowSize=28.788082
+     cardinality: 6000000
+     column statistics: 
+     * ca_address_sk-->[1.0, 6000000.0, 0.0, 4.0, 6048991.0] ESTIMATE
+     * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+     * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+     * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+     * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+
+PLAN FRAGMENT 21(F05)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 10
+
+  9:OlapScanNode
+     table: customer_address, rollup: customer_address
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14530,14532,14534,14536,14538
+     actualRows=0, avgRowSize=28.788082
+     cardinality: 6000000
+     column statistics: 
+     * ca_address_sk-->[1.0, 6000000.0, 0.0, 4.0, 6048991.0] ESTIMATE
+     * ca_street_number-->[1.0, 999.0, 0.03004, 2.8062226666666668, 1001.0] ESTIMATE
+     * ca_street_name-->[4.9E-324, 1.7976931348623157E308, 0.030017833333333334, 8.449542833333334, 8173.0] ESTIMATE
+     * ca_city-->[4.9E-324, 1.7976931348623157E308, 0.0300415, 8.682715, 975.0] ESTIMATE
+     * ca_zip-->[601.0, 99981.0, 0.030079666666666668, 4.849601666666667, 9253.0] ESTIMATE
+
+PLAN FRAGMENT 22(F03)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 06
+
+  5:OlapScanNode
+     table: customer, rollup: customer
+     preAggregation: on
+     Predicates: [227: c_first_sales_date_sk, INT, true] IS NOT NULL, [226: c_first_shipto_date_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14516,14518,14520,14522,14524
+     actualRows=0, avgRowSize=24.0
+     cardinality: 11174097
+     probe runtime filters:
+     - filter_id = 6, probe_expr = (223: c_current_cdemo_sk)
+     - filter_id = 10, probe_expr = (227: c_first_sales_date_sk)
+     - filter_id = 11, probe_expr = (226: c_first_shipto_date_sk)
+     - filter_id = 13, probe_expr = (224: c_current_hdemo_sk)
+     column statistics: 
+     * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1174096865772E7] ESTIMATE
+     * c_current_cdemo_sk-->[1.0, 1920800.0, 0.03499125, 4.0, 1939787.0] ESTIMATE
+     * c_current_hdemo_sk-->[1.0, 7200.0, 0.034894666666666664, 4.0, 7141.0] ESTIMATE
+     * c_current_addr_sk-->[3.0, 6000000.0, 0.0, 4.0, 5244814.0] ESTIMATE
+     * c_first_shipto_date_sk-->[2449028.0, 2452678.0, 0.0, 4.0, 3646.0] ESTIMATE
+     * c_first_sales_date_sk-->[2448998.0, 2452648.0, 0.0, 4.0, 3650.0] ESTIMATE
+
+PLAN FRAGMENT 23(F01)
+
+  Input Partition: RANDOM
+  OutPut Partition: BUCKET_SHUFFLE_HASH_PARTITIONED: 24: sr_item_sk, 25: sr_ticket_number
+  OutPut Exchange Id: 02
+
+  1:OlapScanNode
+     table: store_returns, rollup: store_returns
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14684,14686,14688,14690,14692
+     actualRows=0, avgRowSize=8.0
+     cardinality: 287999764
+     probe runtime filters:
+     - filter_id = 9, probe_expr = (24: sr_item_sk)
+     - filter_id = 14, probe_expr = (24: sr_item_sk)
+     column statistics: 
+     * sr_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+     * sr_ticket_number-->[1.0, 2.4E8, 0.0, 4.0, 1.7008E8] ESTIMATE

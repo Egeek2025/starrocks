@@ -1,0 +1,780 @@
+<!DOCTYPE html><html><head>  <title>StarRocks Cluster</title>  <meta http-equiv="Content-Type" content="text/html; charset=utf-8" >  <link rel="shortcut icon" href="/static/images?res=favicon.ico">  <link href="/static/css?res=bootstrap.css"   rel="stylesheet" media="screen"/>  <link href="/static/css?res=bootstrap-theme.css"   rel="stylesheet" media="screen"/>  <link href="/static/css?res=datatables_bootstrap.css"     rel="stylesheet" media="screen"/>  <script type="text/javascript" src="/static?res=jquery.js"></script>  <script type="text/javascript" src="/static?res=jquery.dataTables.js"></script>  <script type="text/javascript" src="/static?res=datatables_bootstrap.js"></script>  <script type="text/javascript" src="/static?res=starrocks.js"></script>  <script type="text/javascript">     $(document).ready(function() {       $('#table_id').dataTable({         "aaSorting": [],        "lengthMenu": [[10, 25, 50, 100,-1], [10, 25, 50, 100, "All"]],        "iDisplayLength": 50, });    });     $(document).ready(function () {        var location = window.location.pathname;        var id = location.substring(location.lastIndexOf('/') + 1);        if (id != null || $.trim(id) != "") {           $("#nav_" + id).addClass("active");        }    });  </script>   <style>    body {      padding-top: 60px;    }  </style></head><body>  <nav class="navbar navbar-default navbar-fixed-top" role="navigation">    <div class="container-fluid">    <div class="navbar-header">      <a class="navbar-brand" href="/" style="padding: unset;">        <img alt="StarRocks" style="height: inherit;" src="/static/images?res=starrocks-logo.png">      </a>    </div>    <div>      <ul class="nav navbar-nav" role="tablist"><li id="nav_system"><a href="/system">system</a></li><li id="nav_backend"><a href="/backend">backends</a></li><li id="nav_log"><a href="/log">logs</a></li><li id="nav_query"><a href="/query">queries</a></li><li id="nav_session"><a href="/session">sessions</a></li><li id="nav_variable"><a href="/variable">variables</a></li><li id="nav_ha"><a href="/ha">ha</a></li><li id="nav_proc_profile"><a href="/proc_profile">proc profiles</a></li>      </ul>    </div>  </nav>  <div class="container"><link rel="stylesheet" href="/static?res=collapsible-profile.css"><script type="text/javascript" src="/static?res=collapsible-profile.js"></script><script type="text/javascript" src="/static?res=profile-buttons.js"></script><script type="text/javascript">
+// Global variable to store original profile content
+var originalProfileContent = '';
+</script><div id="profile-buttons-container"></div><script type="text/javascript">
+// Load button HTML template
+fetch('/static?res=profile-buttons.html')
+  .then(response => response.text())
+  .then(html => {
+    document.getElementById('profile-buttons-container').innerHTML = html;
+  })
+  .catch(error => console.error('Error loading buttons:', error));
+</script><pre id='profile'>Query:
+  Summary:
+     - Query ID: 01a2074d-7d93-7bd3-b42d-eceb42a581c1
+     - Start Time: 2026-11-23 07:27:28 (Z)
+     - End Time: 2026-11-23 07:27:40 (Z)
+     - Total: 11s400ms
+     - Query Type: Query
+     - Query State: Finished
+     - StarRocks Version: UNKNOWN-UNKNOWN
+     - User: root
+     - Default Db
+     - Sql Statement: select count(*), sum(v) from od_probe.scan_big
+     - Warehouse: default_warehouse
+     - Sql Dialect: StarRocks
+     - Variables: parallel_fragment_exec_instance_num=1,max_parallel_scan_instance_num=-1,pipeline_dop=0,enable_adaptive_sink_dop=true,enable_runtime_adaptive_dop=false,runtime_profile_report_interval=10,resource_group=default_wg
+     - NonDefaultSessionVariables: {"enable_adaptive_sink_dop":{"defaultValue":false,"actualValue":true},"enable_profile":{"defaultValue":false,"actualValue":true}}
+     - Collect Profile Time: 5ms
+     - IsProfileAsync: true
+  Planner:
+     - -- Parser[1] 0
+     - -- Total[1] 5ms
+     -     -- Analyzer[1] 0
+     -         -- Lock[1] 0
+     -         -- AnalyzeDatabase[1] 0
+     -         -- AnalyzeTemporaryTable[1] 0
+     -         -- AnalyzeTable[1] 0
+     -     -- MVTextRewrite[1] 0
+     -     -- Transformer[1] 0
+     -     -- Optimizer[1] 1ms
+     -         -- MVPreprocess[1] 0
+     -         -- MVTextRewrite[1] 0
+     -         -- RuleBaseOptimize[1] 0
+     -         -- CostBaseOptimize[1] 0
+     -         -- PhysicalRewrite[1] 0
+     -         -- DynamicRewrite[1] 0
+     -         -- PlanValidate[1] 0
+     -             -- TypeChecker[1] 0
+     -             -- ConditionalTypeChecker[1] 0
+     -             -- CTEUniqueChecker[1] 0
+     -             -- InputDependenciesChecker[1] 0
+     -             -- ColumnReuseChecker[1] 0
+     -     -- ExecPlanBuild[1] 0
+     - -- Pending[1] 0
+     - -- Prepare[1] 0
+     - -- Deploy[1] 6ms
+     -     -- DeployLockInternalTime[1] 6ms
+     -         -- DeploySerializeConcurrencyTime[2] 0
+     -         -- DeployStageByStageTime[6] 0
+     -         -- DeployWaitTime[6] 5ms
+     -             -- DeployAsyncSendTime[2] 0
+     - -- DeployScanRanges[1] 0
+     - DeployDataSize: 8004
+    Reason:
+  StatsSource:
+     - scan_big: ANALYZE
+  Execution:
+     - Topology: {"rootId":3,"nodes":[{"id":3,"name":"AGGREGATION","properties":{"sinkIds":[],"displayMem":true},"children":[2]},{"id":2,"name":"EXCHANGE","properties":{"displayMem":true},"children":[1]},{"id":1,"name":"AGGREGATION","properties":{"sinkIds":[2],"displayMem":true},"children":[0]},{"id":0,"name":"OLAP_SCAN","properties":{"displayMem":false},"children":[]}]}
+     - FrontendProfileMergeTime: 2.659ms
+     - QueryAllocatedMemoryUsage: 34.437 GB
+     - QueryCumulativeCpuTime: 3s747ms
+     - QueryCumulativeNetworkTime: 2.183ms
+     - QueryCumulativeOperatorTime: 11s540ms
+     - QueryCumulativeScanTime: 11s367ms
+     - QueryDeallocatedMemoryUsage: 34.429 GB
+     - QueryExecutionWallTime: 11s388ms
+     - QueryPeakMemoryUsagePerNode: 37.261 MB
+     - QueryPeakScheduleTime: 11s382ms
+     - QuerySpillBytes: 0.000 B
+     - QuerySumMemoryUsage: 37.261 MB
+     - ResultDeliverTime: 0ns
+    Fragment 0:
+       - BackendAddresses: od-starrocks-cn.ws.com:9060
+       - InstanceIds: 01a2074d-7d93-7bd3-b42d-eceb42a581c2
+       - EnableEventScheduler: true
+       - BackendNum: 1
+       - BackendProfileMergeTime: 1.799ms
+       - FragmentInstancePrepareTime: 1.384ms
+       - InitialProcessDriverCount: 0
+       - InitialProcessMem: 5.328 GB
+       - InstanceAllocatedMemoryUsage: 1.525 MB
+       - InstanceDeallocatedMemoryUsage: 820.359 KB
+       - InstanceNum: 1
+       - InstancePeakMemoryUsage: 741.680 KB
+       - JITCounter: 0
+       - JITTotalCostTime: 0ns
+       - QueryMemoryLimit: -1.000 B
+      Pipeline (id=0):
+         - IsGroupExecution: false
+         - ActiveTime: 36.147us
+           - __MAX_OF_ActiveTime: 117.329us
+           - __MIN_OF_ActiveTime: 8.488us
+         - BlockByInputEmpty: 7
+           - __MAX_OF_BlockByInputEmpty: 1
+           - __MIN_OF_BlockByInputEmpty: 0
+         - BlockByOutputFull: 0
+         - BlockByPrecondition: 0
+         - DegreeOfParallelism: 16
+         - DriverTotalTime: 11s381ms
+           - __MAX_OF_DriverTotalTime: 11s382ms
+           - __MIN_OF_DriverTotalTime: 11s381ms
+         - PeakDriverQueueSize: 84
+           - __MAX_OF_PeakDriverQueueSize: 12
+           - __MIN_OF_PeakDriverQueueSize: 0
+         - PendingTime: 0ns
+           - InputEmptyTime: 11s381ms
+             - __MAX_OF_InputEmptyTime: 11s381ms
+             - __MIN_OF_InputEmptyTime: 11s380ms
+             - FirstInputEmptyTime: 11s380ms
+               - __MAX_OF_FirstInputEmptyTime: 11s381ms
+               - __MIN_OF_FirstInputEmptyTime: 11s378ms
+             - FollowupInputEmptyTime: 1.044ms
+               - __MAX_OF_FollowupInputEmptyTime: 3.178ms
+               - __MIN_OF_FollowupInputEmptyTime: 0ns
+         - ScheduleCount: 23
+           - __MAX_OF_ScheduleCount: 2
+           - __MIN_OF_ScheduleCount: 1
+         - ScheduleTime: 11s381ms
+           - __MAX_OF_ScheduleTime: 11s381ms
+           - __MIN_OF_ScheduleTime: 11s381ms
+         - TotalDegreeOfParallelism: 16
+         - YieldByLocalWait: 0
+         - YieldByPreempt: 0
+         - YieldByTimeLimit: 0
+        LOCAL_EXCHANGE_SINK (plan_node_id=3):
+          CommonMetrics:
+             - IsSubordinate
+             - OperatorTotalTime: 4.280us
+               - __MAX_OF_OperatorTotalTime: 21.743us
+               - __MIN_OF_OperatorTotalTime: 590ns
+             - OutputChunkBytes: 0.000 B
+             - PullChunkNum: 0
+             - PullRowNum: 0
+             - PullTotalTime: 0ns
+             - PushChunkNum: 16
+               - __MAX_OF_PushChunkNum: 8
+               - __MIN_OF_PushChunkNum: 0
+             - PushRowNum: 16
+               - __MAX_OF_PushRowNum: 8
+               - __MIN_OF_PushRowNum: 0
+             - PushTotalTime: 2.767us
+               - __MAX_OF_PushTotalTime: 12.308us
+               - __MIN_OF_PushTotalTime: 0ns
+          UniqueMetrics:
+             - ShuffleNum: 1
+             - Type: Passthrough
+             - LocalExchangePeakMemoryUsage: 288.000 B
+             - LocalExchangePeakNumRows: 16
+        EXCHANGE_SOURCE (plan_node_id=2):
+          CommonMetrics:
+             - ConjunctsInputRows: 16
+               - __MAX_OF_ConjunctsInputRows: 8
+               - __MIN_OF_ConjunctsInputRows: 1
+             - ConjunctsOutputRows: 16
+               - __MAX_OF_ConjunctsOutputRows: 8
+               - __MIN_OF_ConjunctsOutputRows: 1
+             - ConjunctsTime: 1.796us
+               - __MAX_OF_ConjunctsTime: 4.027us
+               - __MIN_OF_ConjunctsTime: 706ns
+             - JoinRuntimeFilterEvaluate: 0
+             - JoinRuntimeFilterHashTime: 0ns
+             - JoinRuntimeFilterInputRows: 0
+             - JoinRuntimeFilterOutputRows: 0
+             - JoinRuntimeFilterTime: 0ns
+             - OperatorTotalTime: 26.797us
+               - __MAX_OF_OperatorTotalTime: 68.198us
+               - __MIN_OF_OperatorTotalTime: 10.953us
+             - OutputChunkBytes: 272.000 B
+               - __MAX_OF_OutputChunkBytes: 136.000 B
+               - __MIN_OF_OutputChunkBytes: 0.000 B
+             - PullChunkNum: 16
+               - __MAX_OF_PullChunkNum: 8
+               - __MIN_OF_PullChunkNum: 0
+             - PullRowNum: 16
+               - __MAX_OF_PullRowNum: 8
+               - __MIN_OF_PullRowNum: 0
+             - PullTotalTime: 15.162us
+               - __MAX_OF_PullTotalTime: 53.711us
+               - __MIN_OF_PullTotalTime: 0ns
+             - PushChunkNum: 0
+             - PushRowNum: 0
+             - PushTotalTime: 0ns
+             - RuntimeFilterNum: 0
+             - RuntimeInFilterNum: 0
+          UniqueMetrics:
+             - BufferUnplugCount: 1
+               - __MAX_OF_BufferUnplugCount: 1
+               - __MIN_OF_BufferUnplugCount: 0
+             - BytesPassThrough: 592.000 B
+               - __MAX_OF_BytesPassThrough: 592.000 B
+               - __MIN_OF_BytesPassThrough: 0.000 B
+             - BytesReceived: 0.000 B
+             - ClosureBlockCount: 0
+             - ClosureBlockTime: 0ns
+             - DecompressChunkTime: 0ns
+             - DeserializeChunkTime: 0ns
+             - PeakBufferMemoryBytes: 592.000 B
+               - __MAX_OF_PeakBufferMemoryBytes: 592.000 B
+               - __MIN_OF_PeakBufferMemoryBytes: 0.000 B
+             - ReceiverProcessTotalTime: 3.333us
+               - __MAX_OF_ReceiverProcessTotalTime: 33.650us
+               - __MIN_OF_ReceiverProcessTotalTime: 559ns
+             - RequestReceived: 17
+               - __MAX_OF_RequestReceived: 2
+               - __MIN_OF_RequestReceived: 1
+             - WaitLockTime: 0ns
+      Pipeline (id=1):
+         - IsGroupExecution: false
+         - ActiveTime: 195.051us
+         - BlockByInputEmpty: 1
+         - BlockByOutputFull: 0
+         - BlockByPrecondition: 0
+         - DegreeOfParallelism: 1
+         - DriverTotalTime: 11s382ms
+         - PeakDriverQueueSize: 1
+         - PendingTime: 0ns
+           - InputEmptyTime: 11s381ms
+             - FirstInputEmptyTime: 11s378ms
+             - FollowupInputEmptyTime: 3.001ms
+         - ScheduleCount: 2
+         - ScheduleTime: 11s381ms
+         - TotalDegreeOfParallelism: 1
+         - YieldByLocalWait: 0
+         - YieldByPreempt: 0
+         - YieldByTimeLimit: 0
+        AGGREGATE_BLOCKING_SINK (plan_node_id=3):
+          CommonMetrics:
+             - OperatorTotalTime: 95.569us
+             - OutputChunkBytes: 0.000 B
+             - PullChunkNum: 0
+             - PullRowNum: 0
+             - PullTotalTime: 0ns
+             - PushChunkNum: 16
+             - PushRowNum: 16
+             - PushTotalTime: 79.970us
+             - RuntimeFilterNum: 0
+             - RuntimeInFilterNum: 0
+          UniqueMetrics:
+             - AggregateFunctions: count(4: count), sum(5: sum)
+             - AggComputeTime: 58.935us
+             - AggFuncComputeTime: 54.051us
+             - ChunkBufferPeakMem: 0.000 B
+             - ChunkBufferPeakSize: 0
+             - ExprComputeTime: 42.212us
+             - ExprReleaseTime: 11.458us
+             - GetResultsTime: 8.267us
+             - HashTableMemoryUsage: 4.023 KB
+             - HashTableSize: 0
+             - InputRowCount: 16
+             - PassThroughRowCount: 0
+             - ResultAggAppendTime: 0ns
+             - ResultGroupByAppendTime: 0ns
+             - ResultIteratorTime: 0ns
+             - RowsReturned: 0
+             - StateAllocate: 0ns
+             - StateDestroy: 0ns
+             - StreamingTime: 0ns
+             - UdafCacheHitCount: 0
+             - UdafCachePopulateCount: 0
+             - UdafLoadTime: 0ns
+        LOCAL_EXCHANGE_SOURCE (plan_node_id=3):
+          CommonMetrics:
+             - IsSubordinate
+             - OperatorTotalTime: 18.086us
+             - OutputChunkBytes: 272.000 B
+             - PullChunkNum: 16
+             - PullRowNum: 16
+             - PullTotalTime: 12.190us
+             - PushChunkNum: 0
+             - PushRowNum: 0
+             - PushTotalTime: 0ns
+          UniqueMetrics:
+      Pipeline (id=2):
+         - IsGroupExecution: false
+         - ActiveTime: 111.968us
+         - BlockByInputEmpty: 0
+         - BlockByOutputFull: 0
+         - BlockByPrecondition: 0
+         - DegreeOfParallelism: 1
+         - DriverTotalTime: 11s382ms
+         - PeakDriverQueueSize: 0
+         - PendingTime: 0ns
+           - InputEmptyTime: 11s382ms
+             - FirstInputEmptyTime: 11s382ms
+         - ScheduleCount: 1
+         - ScheduleTime: 11s382ms
+         - TotalDegreeOfParallelism: 1
+         - YieldByLocalWait: 0
+         - YieldByPreempt: 0
+         - YieldByTimeLimit: 0
+        RESULT_SINK (plan_node_id=-1):
+          CommonMetrics:
+             - IsFinalSink
+             - OperatorTotalTime: 85.159us
+             - OutputChunkBytes: 0.000 B
+             - PullChunkNum: 0
+             - PullRowNum: 0
+             - PullTotalTime: 0ns
+             - PushChunkNum: 1
+             - PushRowNum: 1
+             - PushTotalTime: 76.858us
+          UniqueMetrics:
+             - SinkType: MYSQL_PROTOCAL
+             - AppendChunkTime: 8.760us
+               - ExprEvalTime: 5.383us
+               - ResultRendTime: 66.565us
+               - TupleConvertTime: 2.423us
+             - NumSentRows: 1
+        CHUNK_ACCUMULATE (plan_node_id=-1):
+          CommonMetrics:
+             - IsSubordinate
+             - OperatorTotalTime: 1.499us
+             - OutputChunkBytes: 17.000 B
+             - PullChunkNum: 1
+             - PullRowNum: 1
+             - PullTotalTime: 252ns
+             - PushChunkNum: 1
+             - PushRowNum: 1
+             - PushTotalTime: 580ns
+          UniqueMetrics:
+        AGGREGATE_BLOCKING_SOURCE (plan_node_id=3):
+          CommonMetrics:
+             - JoinRuntimeFilterEvaluate: 0
+             - JoinRuntimeFilterHashTime: 0ns
+             - JoinRuntimeFilterInputRows: 0
+             - JoinRuntimeFilterOutputRows: 0
+             - JoinRuntimeFilterTime: 0ns
+             - OperatorTotalTime: 30.919us
+             - OutputChunkBytes: 17.000 B
+             - PullChunkNum: 1
+             - PullRowNum: 1
+             - PullTotalTime: 22.709us
+             - PushChunkNum: 0
+             - PushRowNum: 0
+             - PushTotalTime: 0ns
+             - RuntimeFilterNum: 0
+             - RuntimeInFilterNum: 0
+          UniqueMetrics:
+    Fragment 1:
+       - BackendAddresses: od-starrocks-cn.ws.com:9060
+       - InstanceIds: 01a2074d-7d93-7bd3-b42d-eceb42a581c3
+       - EnableEventScheduler: true
+       - BackendNum: 1
+       - BackendProfileMergeTime: 5.564ms
+       - FragmentInstancePrepareTime: 2.416ms
+       - InitialProcessDriverCount: 18
+       - InitialProcessMem: 5.330 GB
+       - InstanceAllocatedMemoryUsage: 34.435 GB
+       - InstanceDeallocatedMemoryUsage: 34.429 GB
+       - InstanceNum: 1
+       - InstancePeakMemoryUsage: 36.561 MB
+       - JITCounter: 0
+       - JITTotalCostTime: 0ns
+       - QueryMemoryLimit: -1.000 B
+      Pipeline (id=0):
+         - IsGroupExecution: false
+         - ActiveTime: 190.012ms
+           - __MAX_OF_ActiveTime: 200.076ms
+           - __MIN_OF_ActiveTime: 182.608ms
+         - BlockByInputEmpty: 29.674K (29674)
+           - __MAX_OF_BlockByInputEmpty: 1.882K (1882)
+           - __MIN_OF_BlockByInputEmpty: 1.822K (1822)
+         - BlockByOutputFull: 0
+         - BlockByPrecondition: 0
+         - DegreeOfParallelism: 16
+         - DriverTotalTime: 11s374ms
+           - __MAX_OF_DriverTotalTime: 11s375ms
+           - __MIN_OF_DriverTotalTime: 11s374ms
+         - OverheadTime: 37.017ms
+           - __MAX_OF_OverheadTime: 41.859ms
+           - __MIN_OF_OverheadTime: 34.899ms
+         - PeakDriverQueueSize: 200
+           - __MAX_OF_PeakDriverQueueSize: 15
+           - __MIN_OF_PeakDriverQueueSize: 10
+         - PendingTime: 0ns
+           - InputEmptyTime: 10s942ms
+             - __MAX_OF_InputEmptyTime: 10s973ms
+             - __MIN_OF_InputEmptyTime: 10s919ms
+             - FirstInputEmptyTime: 33.248ms
+               - __MAX_OF_FirstInputEmptyTime: 42.369ms
+               - __MIN_OF_FirstInputEmptyTime: 22.862ms
+             - FollowupInputEmptyTime: 10s908ms
+               - __MAX_OF_FollowupInputEmptyTime: 10s938ms
+               - __MIN_OF_FollowupInputEmptyTime: 10s879ms
+         - ScheduleCount: 29.731K (29731)
+           - __MAX_OF_ScheduleCount: 1.884K (1884)
+           - __MIN_OF_ScheduleCount: 1.825K (1825)
+         - ScheduleTime: 11s184ms
+           - __MAX_OF_ScheduleTime: 11s192ms
+           - __MIN_OF_ScheduleTime: 11s174ms
+         - TotalDegreeOfParallelism: 16
+         - YieldByLocalWait: 0
+         - YieldByPreempt: 0
+         - YieldByTimeLimit: 18
+           - __MAX_OF_YieldByTimeLimit: 3
+           - __MIN_OF_YieldByTimeLimit: 0
+        AGGREGATE_BLOCKING_SINK (plan_node_id=1):
+          CommonMetrics:
+             - OperatorTotalTime: 108.967ms
+               - __MAX_OF_OperatorTotalTime: 120.390ms
+               - __MIN_OF_OperatorTotalTime: 103.893ms
+             - OutputChunkBytes: 0.000 B
+             - PullChunkNum: 0
+             - PullRowNum: 0
+             - PullTotalTime: 0ns
+             - PushChunkNum: 48.832K (48832)
+               - __MAX_OF_PushChunkNum: 3.052K (3052)
+               - __MIN_OF_PushChunkNum: 3.052K (3052)
+             - PushRowNum: 200.000M (200000000)
+               - __MAX_OF_PushRowNum: 12.500M (12500001)
+               - __MIN_OF_PushRowNum: 12.500M (12499999)
+             - PushTotalTime: 108.923ms
+               - __MAX_OF_PushTotalTime: 120.362ms
+               - __MIN_OF_PushTotalTime: 103.874ms
+             - RuntimeFilterNum: 0
+             - RuntimeInFilterNum: 0
+          UniqueMetrics:
+             - AggregateFunctions: count(*), sum(3: v)
+             - AggComputeTime: 83.798ms
+               - __MAX_OF_AggComputeTime: 96.982ms
+               - __MIN_OF_AggComputeTime: 78.805ms
+             - AggFuncComputeTime: 81.788ms
+               - __MAX_OF_AggFuncComputeTime: 95.188ms
+               - __MIN_OF_AggFuncComputeTime: 76.971ms
+             - ChunkBufferPeakMem: 0.000 B
+             - ChunkBufferPeakSize: 0
+             - ExprComputeTime: 63.391ms
+               - __MAX_OF_ExprComputeTime: 68.426ms
+               - __MIN_OF_ExprComputeTime: 60.077ms
+             - ExprReleaseTime: 21.160ms
+               - __MAX_OF_ExprReleaseTime: 24.168ms
+               - __MIN_OF_ExprReleaseTime: 19.593ms
+             - GetResultsTime: 12.420us
+               - __MAX_OF_GetResultsTime: 18.877us
+               - __MIN_OF_GetResultsTime: 6.810us
+             - HashTableMemoryUsage: 64.375 KB
+               - __MAX_OF_HashTableMemoryUsage: 4.023 KB
+               - __MIN_OF_HashTableMemoryUsage: 4.023 KB
+             - HashTableSize: 0
+             - InputRowCount: 200.000M (200000000)
+               - __MAX_OF_InputRowCount: 12.500M (12500001)
+               - __MIN_OF_InputRowCount: 12.500M (12499999)
+             - PassThroughRowCount: 0
+             - ResultAggAppendTime: 0ns
+             - ResultGroupByAppendTime: 0ns
+             - ResultIteratorTime: 0ns
+             - RowsReturned: 0
+             - StateAllocate: 0ns
+             - StateDestroy: 0ns
+             - StreamingTime: 0ns
+             - UdafCacheHitCount: 0
+             - UdafCachePopulateCount: 0
+             - UdafLoadTime: 0ns
+        CONNECTOR_SCAN (plan_node_id=0):
+          CommonMetrics:
+             - JoinRuntimeFilterEvaluate: 0
+             - JoinRuntimeFilterHashTime: 0ns
+             - JoinRuntimeFilterInputRows: 0
+             - JoinRuntimeFilterOutputRows: 0
+             - JoinRuntimeFilterTime: 0ns
+             - OperatorTotalTime: 44.027ms
+               - __MAX_OF_OperatorTotalTime: 49.889ms
+               - __MIN_OF_OperatorTotalTime: 41.449ms
+             - OutputChunkBytes: 1.676 GB
+               - __MAX_OF_OutputChunkBytes: 107.288 MB
+               - __MIN_OF_OutputChunkBytes: 107.288 MB
+             - PullChunkNum: 48.832K (48832)
+               - __MAX_OF_PullChunkNum: 3.052K (3052)
+               - __MIN_OF_PullChunkNum: 3.052K (3052)
+             - PullRowNum: 200.000M (200000000)
+               - __MAX_OF_PullRowNum: 12.500M (12500001)
+               - __MIN_OF_PullRowNum: 12.500M (12499999)
+             - PullTotalTime: 43.366ms
+               - __MAX_OF_PullTotalTime: 49.262ms
+               - __MIN_OF_PullTotalTime: 40.697ms
+             - PushChunkNum: 0
+             - PushRowNum: 0
+             - PushTotalTime: 0ns
+             - RuntimeFilterNum: 0
+             - RuntimeInFilterNum: 0
+          UniqueMetrics:
+             - AdaptiveIOTasks: True
+             - DataSourceType: LakeDataSource
+             - MorselQueueType: dynamic_morsel_queue
+             - NumHeavyExprs: 0
+             - Rollup: scan_big
+             - SharedScan: False
+             - Table: scan_big
+             - ChunkBufferCapacity: 1.024K (1024)
+             - DefaultChunkBufferCapacity: 1.024K (1024)
+             - IOTaskExecTime: 10s878ms
+               - __MAX_OF_IOTaskExecTime: 11s352ms
+               - __MIN_OF_IOTaskExecTime: 10s652ms
+               - BytesRead: 1.676 GB
+                 - __MAX_OF_BytesRead: 107.288 MB
+                 - __MIN_OF_BytesRead: 107.288 MB
+               - CompressedBytesRead: 22.088 GB
+                 - __MAX_OF_CompressedBytesRead: 1.499 GB
+                 - __MIN_OF_CompressedBytesRead: 1.372 GB
+               - CreateSegmentIter: 17.467ms
+                 - __MAX_OF_CreateSegmentIter: 26.450ms
+                 - __MIN_OF_CreateSegmentIter: 8.367ms
+               - GetDelVec: 0ns
+               - GetDeltaColumnGroup: 0ns
+               - IOStatistics: 
+                 - CompressedBytesReadLocalDisk: 0.000 B
+                 - CompressedBytesReadRemote: 22.088 GB
+                   - __MAX_OF_CompressedBytesReadRemote: 1.499 GB
+                   - __MIN_OF_CompressedBytesReadRemote: 1.372 GB
+                 - CompressedBytesReadRequest: 120.276 MB
+                   - __MAX_OF_CompressedBytesReadRequest: 8.245 MB
+                   - __MIN_OF_CompressedBytesReadRequest: 7.467 MB
+                 - CompressedBytesReadTotal: 22.088 GB
+                   - __MAX_OF_CompressedBytesReadTotal: 1.499 GB
+                   - __MIN_OF_CompressedBytesReadTotal: 1.372 GB
+                 - IOCountLocalDisk: 0
+                 - IOCountRemote: 22.623K (22623)
+                   - __MAX_OF_IOCountRemote: 1.535K (1535)
+                   - __MIN_OF_IOCountRemote: 1.405K (1405)
+                 - IOCountRequest: 24.432K (24432)
+                   - __MAX_OF_IOCountRequest: 1.527K (1527)
+                   - __MIN_OF_IOCountRequest: 1.527K (1527)
+                 - IOCountTotal: 22.623K (22623)
+                   - __MAX_OF_IOCountTotal: 1.535K (1535)
+                   - __MIN_OF_IOCountTotal: 1.405K (1405)
+                 - IOTimeLocalDisk: 0ns
+                 - IOTimeRemote: 10s213ms
+                   - __MAX_OF_IOTimeRemote: 10s750ms
+                   - __MIN_OF_IOTimeRemote: 9s957ms
+                 - IOTimeTotal: 10s393ms
+                   - __MAX_OF_IOTimeTotal: 10s887ms
+                   - __MIN_OF_IOTimeTotal: 10s177ms
+                 - PagesCountLocalDisk: 0
+                 - PagesCountMemory: 0
+                 - PagesCountRemote: 24.432K (24432)
+                   - __MAX_OF_PagesCountRemote: 1.527K (1527)
+                   - __MIN_OF_PagesCountRemote: 1.527K (1527)
+                 - PagesCountTotal: 24.432K (24432)
+                   - __MAX_OF_PagesCountTotal: 1.527K (1527)
+                   - __MIN_OF_PagesCountTotal: 1.527K (1527)
+                 - PrefetchHitCount: 0
+                 - PrefetchPendingTime: 0ns
+                 - PrefetchWaitFinishTime: 0ns
+               - IOTime: 10s393ms
+                 - __MAX_OF_IOTime: 10s887ms
+                 - __MIN_OF_IOTime: 10s177ms
+               - MemAllocFailed: 0
+               - PushdownAccessPaths: 0
+               - PushdownPredicates: 0
+               - RawRowsRead: 200.000M (200000000)
+                 - __MAX_OF_RawRowsRead: 12.500M (12500001)
+                 - __MIN_OF_RawRowsRead: 12.500M (12499999)
+               - ReadPKIndex: 0ns
+               - RowsRead: 200.000M (200000000)
+                 - __MAX_OF_RowsRead: 12.500M (12500001)
+                 - __MIN_OF_RowsRead: 12.500M (12499999)
+               - RuntimeFilterEvalTime: 0ns
+               - RuntimeFilterInputRows: 0
+               - RuntimeFilterOutputRows: 0
+               - SegmentInit: 8.138ms
+                 - __MAX_OF_SegmentInit: 13.194ms
+                 - __MIN_OF_SegmentInit: 5.004ms
+                 - BitmapIndexFilter: 0ns
+                 - BitmapIndexFilterRows: 0
+                 - BitmapIndexIteratorInit: 4.739us
+                   - __MAX_OF_BitmapIndexIteratorInit: 6.363us
+                   - __MIN_OF_BitmapIndexIteratorInit: 3.158us
+                 - BloomFilterFilter: 0ns
+                 - BloomFilterFilterRows: 0
+                 - ColumnIteratorInit: 8.068ms
+                   - __MAX_OF_ColumnIteratorInit: 13.106ms
+                   - __MIN_OF_ColumnIteratorInit: 4.935ms
+                 - GinFilter: 0ns
+                   - GinDictFilter: 0ns
+                   - GinDictNum: 0
+                   - GinFilterRows: 0
+                   - GinNGramDictNum: 0
+                   - GinNGramFilteredDictNum: 0
+                   - GinNgramDictFilter: 0ns
+                   - GinPredicateFilteredDictNum: 0
+                   - GinPrefixFilter: 0ns
+                 - RemainingRowsAfterShortKeyFilter: 200.000M (200000000)
+                   - __MAX_OF_RemainingRowsAfterShortKeyFilter: 12.500M (12500001)
+                   - __MIN_OF_RemainingRowsAfterShortKeyFilter: 12.500M (12499999)
+                 - SegmentMetadataFilterRows: 0
+                 - SegmentRuntimeZoneMapFilterRows: 0
+                 - SegmentZoneMapFilterRows: 0
+                 - SegmentsMetadataFiltered: 0
+                 - ShortKeyFilter: 1.820us
+                   - __MAX_OF_ShortKeyFilter: 3.035us
+                   - __MIN_OF_ShortKeyFilter: 1.113us
+                 - ShortKeyFilterRows: 0
+                 - ShortKeyRangeNumber: 0
+                 - ZoneMapIndexFilter: 2.800us
+                   - __MAX_OF_ZoneMapIndexFilter: 4.111us
+                   - __MIN_OF_ZoneMapIndexFilter: 1.739us
+                 - ZoneMapIndexFilterRows: 0
+               - SegmentRead: 10s674ms
+                 - __MAX_OF_SegmentRead: 11s156ms
+                 - __MIN_OF_SegmentRead: 10s466ms
+                 - BlockFetch: 10s658ms
+                   - __MAX_OF_BlockFetch: 11s141ms
+                   - __MIN_OF_BlockFetch: 10s452ms
+                 - BlockFetchCount: 48.832K (48832)
+                   - __MAX_OF_BlockFetchCount: 3.052K (3052)
+                   - __MIN_OF_BlockFetchCount: 3.052K (3052)
+                 - BlockSeek: 7.296ms
+                   - __MAX_OF_BlockSeek: 10.053ms
+                   - __MIN_OF_BlockSeek: 5.120ms
+                 - BlockSeekCount: 24.416K (24416)
+                   - __MAX_OF_BlockSeekCount: 1.526K (1526)
+                   - __MIN_OF_BlockSeekCount: 1.526K (1526)
+                 - ChunkCopy: 0ns
+                 - DecompressT: 56.548ms
+                   - __MAX_OF_DecompressT: 60.470ms
+                   - __MIN_OF_DecompressT: 54.368ms
+                 - DelVecFilterRows: 0
+                 - PhyRowsetsCount: 16
+                   - __MAX_OF_PhyRowsetsCount: 1
+                   - __MIN_OF_PhyRowsetsCount: 1
+                 - PhySegmentsCount: 16
+                   - __MAX_OF_PhySegmentsCount: 1
+                   - __MIN_OF_PhySegmentsCount: 1
+                 - PredFilter: 0ns
+                 - PredFilterRows: 0
+                 - RowsetsReadCount: 16
+                   - __MAX_OF_RowsetsReadCount: 1
+                   - __MIN_OF_RowsetsReadCount: 1
+                 - SegmentsReadCount: 16
+                   - __MAX_OF_SegmentsReadCount: 1
+                   - __MIN_OF_SegmentsReadCount: 1
+                 - TotalColumnsDataPageCount: 24.416K (24416)
+                   - __MAX_OF_TotalColumnsDataPageCount: 1.526K (1526)
+                   - __MIN_OF_TotalColumnsDataPageCount: 1.526K (1526)
+               - UncompressedBytesRead: 253.350 MB
+                 - __MAX_OF_UncompressedBytesRead: 16.344 MB
+                 - __MIN_OF_UncompressedBytesRead: 15.800 MB
+             - IOTaskWaitTime: 14.381ms
+               - __MAX_OF_IOTaskWaitTime: 20.484ms
+               - __MIN_OF_IOTaskWaitTime: 8.117ms
+             - MorselsCount: 16
+               - __MAX_OF_MorselsCount: 1
+               - __MIN_OF_MorselsCount: 1
+             - PeakChunkBufferMemoryUsage: 2.145 MB
+             - PeakChunkBufferSize: 3
+             - PeakIOTasks: 1
+             - PeakScanTaskQueueSize: 22
+               - __MAX_OF_PeakScanTaskQueueSize: 3
+               - __MIN_OF_PeakScanTaskQueueSize: 0
+             - PrepareChunkSourceTime: 21.453us
+               - __MAX_OF_PrepareChunkSourceTime: 48.726us
+               - __MIN_OF_PrepareChunkSourceTime: 9.491us
+             - ScanTime: 10s892ms
+               - __MAX_OF_ScanTime: 11s367ms
+               - __MIN_OF_ScanTime: 10s666ms
+             - SubmitTaskCount: 1.723K (1723)
+               - __MAX_OF_SubmitTaskCount: 109
+               - __MIN_OF_SubmitTaskCount: 106
+             - SubmitTaskTime: 1.550ms
+               - __MAX_OF_SubmitTaskTime: 1.963ms
+               - __MIN_OF_SubmitTaskTime: 1.388ms
+             - TabletCount: 16
+      Pipeline (id=1):
+         - IsGroupExecution: false
+         - ActiveTime: 218.284us
+           - __MAX_OF_ActiveTime: 381.342us
+           - __MIN_OF_ActiveTime: 72.363us
+         - BlockByInputEmpty: 0
+         - BlockByOutputFull: 0
+         - BlockByPrecondition: 0
+         - DegreeOfParallelism: 16
+         - DriverTotalTime: 11s375ms
+           - __MAX_OF_DriverTotalTime: 11s377ms
+           - __MIN_OF_DriverTotalTime: 11s374ms
+         - PeakDriverQueueSize: 160
+           - __MAX_OF_PeakDriverQueueSize: 15
+           - __MIN_OF_PeakDriverQueueSize: 4
+         - PendingTime: 0ns
+           - InputEmptyTime: 11s374ms
+             - __MAX_OF_InputEmptyTime: 11s374ms
+             - __MIN_OF_InputEmptyTime: 11s374ms
+             - FirstInputEmptyTime: 11s374ms
+               - __MAX_OF_FirstInputEmptyTime: 11s374ms
+               - __MIN_OF_FirstInputEmptyTime: 11s374ms
+         - ScheduleCount: 16
+           - __MAX_OF_ScheduleCount: 1
+           - __MIN_OF_ScheduleCount: 1
+         - ScheduleTime: 11s374ms
+           - __MAX_OF_ScheduleTime: 11s377ms
+           - __MIN_OF_ScheduleTime: 11s374ms
+         - TotalDegreeOfParallelism: 16
+         - YieldByLocalWait: 0
+         - YieldByPreempt: 0
+         - YieldByTimeLimit: 0
+        EXCHANGE_SINK (plan_node_id=2):
+          CommonMetrics:
+             - OperatorTotalTime: 161.876us
+               - __MAX_OF_OperatorTotalTime: 325.978us
+               - __MIN_OF_OperatorTotalTime: 20.261us
+             - OutputChunkBytes: 0.000 B
+             - PullChunkNum: 0
+             - PullRowNum: 0
+             - PullTotalTime: 0ns
+             - PushChunkNum: 16
+               - __MAX_OF_PushChunkNum: 1
+               - __MIN_OF_PushChunkNum: 1
+             - PushRowNum: 16
+               - __MAX_OF_PushRowNum: 1
+               - __MIN_OF_PushRowNum: 1
+             - PushTotalTime: 13.723us
+               - __MAX_OF_PushTotalTime: 20.648us
+               - __MIN_OF_PushTotalTime: 8.488us
+          UniqueMetrics:
+             - ChannelNum: 1
+             - DestFragments: 01a2074d7d937bd3-b42deceb42a581c2
+             - DestID: 2
+             - PartType: UNPARTITIONED
+             - BytesPassThrough: 592.000 B
+               - __MAX_OF_BytesPassThrough: 37.000 B
+               - __MIN_OF_BytesPassThrough: 37.000 B
+             - BytesSent: 0.000 B
+             - BytesUnsent: 0.000 B
+             - CompressTime: 0ns
+             - CompressedBytes: 0.000 B
+             - CompressedInputBytes: 0.000 B
+             - NetworkBandwidth: 0.000 B/sec
+             - NetworkTime: 2.183ms
+             - OverallThroughput: 0.000 B/sec
+             - OverallTime: 2.705ms
+             - PassThroughBufferPeakMemoryUsage: 840.000 B
+             - RawInputBytes: 0.000 B
+             - RequestSent: 0
+             - RequestUnsent: 0
+             - RpcAvgTime: 128.423us
+             - RpcCount: 17
+             - SerializeChunkTime: 0ns
+             - SerializedBytes: 0.000 B
+             - ShuffleChunkAppendCounter: 0
+             - ShuffleChunkAppendTime: 0ns
+             - ShuffleHashTime: 0ns
+             - WaitTime: 2.398ms
+        AGGREGATE_BLOCKING_SOURCE (plan_node_id=1):
+          CommonMetrics:
+             - JoinRuntimeFilterEvaluate: 0
+             - JoinRuntimeFilterHashTime: 0ns
+             - JoinRuntimeFilterInputRows: 0
+             - JoinRuntimeFilterOutputRows: 0
+             - JoinRuntimeFilterTime: 0ns
+             - OperatorTotalTime: 47.339us
+               - __MAX_OF_OperatorTotalTime: 57.149us
+               - __MIN_OF_OperatorTotalTime: 32.721us
+             - OutputChunkBytes: 272.000 B
+               - __MAX_OF_OutputChunkBytes: 17.000 B
+               - __MIN_OF_OutputChunkBytes: 17.000 B
+             - PullChunkNum: 16
+               - __MAX_OF_PullChunkNum: 1
+               - __MIN_OF_PullChunkNum: 1
+             - PullRowNum: 16
+               - __MAX_OF_PullRowNum: 1
+               - __MIN_OF_PullRowNum: 1
+             - PullTotalTime: 44.978us
+               - __MAX_OF_PullTotalTime: 55.514us
+               - __MIN_OF_PullTotalTime: 31.348us
+             - PushChunkNum: 0
+             - PushRowNum: 0
+             - PushTotalTime: 0ns
+             - RuntimeFilterNum: 0
+             - RuntimeInFilterNum: 0
+          UniqueMetrics:
+</pre></div></body></html>

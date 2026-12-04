@@ -1,0 +1,684 @@
+PLAN FRAGMENT 0(F29)
+  Output Exprs:294: cast | 295: count | 296: expr
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  65:Project
+  |  output columns:
+  |  294 <-> [294: cast, INT, true]
+  |  295 <-> [295: count, BIGINT, false]
+  |  296 <-> cast([294: cast, INT, true] as BIGINT) * 50
+  |  limit: 100
+  |  cardinality: 100
+  |  column statistics: 
+  |  * cast-->[0.0, 3488.4974233071575, 1.342552191716453E-6, 4.0, 744849.0] ESTIMATE
+  |  * count-->[0.0, 6505116.706521412, 0.0, 8.0, 744850.0] ESTIMATE
+  |  * expr-->[0.0, 174424.87116535788, 1.3425521917520555E-6, 8.0, 744849.0] ESTIMATE
+  |  
+  64:MERGING-EXCHANGE
+     distribution type: GATHER
+     limit: 100
+     cardinality: 100
+     column statistics: 
+     * cast-->[0.0, 3488.4974233071575, 1.342552191716453E-6, 4.0, 744849.0] ESTIMATE
+     * count-->[0.0, 6505116.706521412, 0.0, 8.0, 744850.0] ESTIMATE
+     * expr-->[0.0, 174424.87116535788, 1.3425521917520555E-6, 8.0, 744849.0] ESTIMATE
+
+PLAN FRAGMENT 1(F28)
+
+  Input Partition: HASH_PARTITIONED: 294: cast
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 64
+
+  63:TOP-N
+  |  order by: [294, INT, true] ASC, [295, BIGINT, false] ASC
+  |  offset: 0
+  |  limit: 100
+  |  cardinality: 100
+  |  column statistics: 
+  |  * cast-->[0.0, 3488.4974233071575, 1.342552191716453E-6, 4.0, 744849.0] ESTIMATE
+  |  * count-->[0.0, 6505116.706521412, 0.0, 8.0, 744850.0] ESTIMATE
+  |  
+  62:AGGREGATE (merge finalize)
+  |  aggregate: count[([295: count, BIGINT, false]); args: ; result: BIGINT; args nullable: true; result nullable: false]
+  |  group by: [294: cast, INT, true]
+  |  cardinality: 744850
+  |  column statistics: 
+  |  * cast-->[0.0, 3488.4974233071575, 1.342552191716453E-6, 4.0, 744849.0] ESTIMATE
+  |  * count-->[0.0, 6505116.706521412, 0.0, 8.0, 744850.0] ESTIMATE
+  |  
+  61:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [294: cast, INT, true]
+     cardinality: 744850
+
+PLAN FRAGMENT 2(F27)
+
+  Input Partition: HASH_PARTITIONED: 122: c_customer_sk
+  OutPut Partition: HASH_PARTITIONED: 294: cast
+  OutPut Exchange Id: 61
+
+  60:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: count[(*); args: ; result: BIGINT; args nullable: false; result nullable: false]
+  |  group by: [294: cast, INT, true]
+  |  cardinality: 744850
+  |  column statistics: 
+  |  * cast-->[0.0, 3488.4974233071575, 1.342552191716453E-6, 4.0, 744849.0] ESTIMATE
+  |  * count-->[0.0, 6505116.706521412, 0.0, 8.0, 744850.0] ESTIMATE
+  |  
+  59:Project
+  |  output columns:
+  |  294 <-> cast([293: sum, DECIMAL128(38,2), true] / 50 as INT)
+  |  cardinality: 6505117
+  |  column statistics: 
+  |  * cast-->[0.0, 3488.4974233071575, 0.04499642951463567, 4.0, 744849.0] ESTIMATE
+  |  
+  58:AGGREGATE (merge finalize)
+  |  aggregate: sum[([293: sum, DECIMAL128(38,2), true]); args: DECIMAL64; result: DECIMAL128(38,2); args nullable: true; result nullable: true]
+  |  group by: [122: c_customer_sk, INT, false]
+  |  cardinality: 6505117
+  |  column statistics: 
+  |  * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 6505116.706521412] ESTIMATE
+  |  * sum-->[0.0, 174424.87116535788, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * cast-->[0.0, 3488.4974233071575, 0.04499642951463567, 4.0, 744849.0] ESTIMATE
+  |  
+  57:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [122: c_customer_sk, INT, false]
+     cardinality: 6505117
+
+PLAN FRAGMENT 3(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 122: c_customer_sk
+  OutPut Exchange Id: 57
+
+  56:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: sum[([155: ss_ext_sales_price, DECIMAL64(7,2), true]); args: DECIMAL64; result: DECIMAL128(38,2); args nullable: true; result nullable: true]
+  |  group by: [122: c_customer_sk, INT, false]
+  |  cardinality: 6505117
+  |  column statistics: 
+  |  * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 6505116.706521412] ESTIMATE
+  |  * sum-->[0.0, 174424.87116535788, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  
+  55:Project
+  |  output columns:
+  |  122 <-> [122: c_customer_sk, INT, false]
+  |  155 <-> [155: ss_ext_sales_price, DECIMAL64(7,2), true]
+  |  cardinality: 1429019272
+  |  column statistics: 
+  |  * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 6505116.706521412] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  
+  54:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [144: ss_customer_sk, INT, true] = [122: c_customer_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 7, build_expr = (122: c_customer_sk), remote = false
+  |  output columns: 122, 155
+  |  cardinality: 1429019272
+  |  column statistics: 
+  |  * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 6505116.706521412] ESTIMATE
+  |  * ss_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 6505116.706521412] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  
+  |----53:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 6505117
+  |    
+  24:Project
+  |  output columns:
+  |  144 <-> [144: ss_customer_sk, INT, true]
+  |  155 <-> [155: ss_ext_sales_price, DECIMAL64(7,2), true]
+  |  cardinality: 2626628037
+  |  column statistics: 
+  |  * ss_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  
+  23:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [142: ss_sold_date_sk, INT, true] = [205: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (205: d_date_sk), remote = false
+  |  output columns: 144, 155
+  |  cardinality: 2626628037
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 1824.0] ESTIMATE
+  |  * ss_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 1824.0] ESTIMATE
+  |  
+  |----22:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 18262
+  |    
+  0:OlapScanNode
+     table: store_sales, rollup: store_sales
+     preAggregation: on
+     Predicates: [144: ss_customer_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14699,14701,14703,14705,14707
+     actualRows=0, avgRowSize=16.0
+     cardinality: 2750397233
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (142: ss_sold_date_sk)
+     - filter_id = 7, probe_expr = (144: ss_customer_sk)
+     column statistics: 
+     * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+     * ss_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+     * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+
+PLAN FRAGMENT 4(F11)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 53
+
+  52:Project
+  |  output columns:
+  |  122 <-> [122: c_customer_sk, INT, false]
+  |  cardinality: 6505117
+  |  column statistics: 
+  |  * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 6505116.706521412] ESTIMATE
+  |  
+  51:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [126: c_current_addr_sk, INT, true] = [163: ca_address_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 6, build_expr = (163: ca_address_sk), remote = false
+  |  output columns: 122
+  |  cardinality: 6505117
+  |  column statistics: 
+  |  * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 6505116.706521412] ESTIMATE
+  |  * c_current_addr_sk-->[3.0, 6000000.0, 0.0, 4.0, 3159085.8494442035] ESTIMATE
+  |  * ca_address_sk-->[3.0, 6000000.0, 0.0, 4.0, 3159085.8494442035] ESTIMATE
+  |  
+  |----50:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 2843177
+  |    
+  44:AGGREGATE (update finalize)
+  |  group by: [122: c_customer_sk, INT, false], [126: c_current_addr_sk, INT, true]
+  |  cardinality: 12000000
+  |  column statistics: 
+  |  * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * c_current_addr_sk-->[3.0, 6000000.0, 0.0, 4.0, 5244814.0] ESTIMATE
+  |  
+  43:Project
+  |  output columns:
+  |  122 <-> [122: c_customer_sk, INT, false]
+  |  126 <-> [126: c_current_addr_sk, INT, true]
+  |  cardinality: 12000000
+  |  column statistics: 
+  |  * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * c_current_addr_sk-->[3.0, 6000000.0, 0.0, 4.0, 5244814.0] ESTIMATE
+  |  
+  42:HASH JOIN
+  |  join op: LEFT SEMI JOIN (BUCKET_SHUFFLE)
+  |  equal join conjunct: [122: c_customer_sk, INT, false] = [70: cs_bill_customer_sk, INT, true]
+  |  build runtime filters:
+  |  - filter_id = 3, build_expr = (70: cs_bill_customer_sk), remote = false
+  |  output columns: 122, 126
+  |  cardinality: 12000000
+  |  column statistics: 
+  |  * cs_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * c_current_addr_sk-->[3.0, 6000000.0, 0.0, 4.0, 5244814.0] ESTIMATE
+  |  
+  |----41:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [70: cs_bill_customer_sk, INT, true]
+  |       cardinality: 34870740
+  |    
+  25:OlapScanNode
+     table: customer, rollup: customer
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14516,14518,14520,14522,14524
+     actualRows=0, avgRowSize=8.0
+     cardinality: 12000000
+     probe runtime filters:
+     - filter_id = 3, probe_expr = (122: c_customer_sk)
+     - filter_id = 6, probe_expr = (126: c_current_addr_sk)
+     column statistics: 
+     * c_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+     * c_current_addr_sk-->[3.0, 6000000.0, 0.0, 4.0, 5244814.0] ESTIMATE
+
+PLAN FRAGMENT 5(F22)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 50
+
+  49:Project
+  |  output columns:
+  |  163 <-> [163: ca_address_sk, INT, false]
+  |  cardinality: 2843177
+  |  column statistics: 
+  |  * ca_address_sk-->[1.0, 6000000.0, 0.0, 4.0, 3159085.8494442035] ESTIMATE
+  |  
+  48:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [170: ca_county, VARCHAR, true] = [199: s_county, VARCHAR, true]
+  |  equal join conjunct: [171: ca_state, CHAR, true] = [200: s_state, CHAR, true]
+  |  build runtime filters:
+  |  - filter_id = 4, build_expr = (199: s_county), remote = false
+  |  - filter_id = 5, build_expr = (200: s_state), remote = false
+  |  output columns: 163
+  |  cardinality: 2843177
+  |  column statistics: 
+  |  * ca_address_sk-->[1.0, 6000000.0, 0.0, 4.0, 3159085.8494442035] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 27.0] ESTIMATE
+  |  * ca_state-->[4.9E-324, 1.7976931348623157E308, 0.029989333333333333, 1.9400213333333334, 51.0] ESTIMATE
+  |  * s_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 14.2624750499002, 27.0] ESTIMATE
+  |  * s_state-->[4.9E-324, 1.7976931348623157E308, 0.0, 1.9900199600798403, 21.0] ESTIMATE
+  |  
+  |----47:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 990
+  |    
+  45:OlapScanNode
+     table: customer_address, rollup: customer_address
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14530,14532,14534,14536,14538
+     actualRows=0, avgRowSize=19.48252
+     cardinality: 6000000
+     probe runtime filters:
+     - filter_id = 4, probe_expr = (170: ca_county)
+     - filter_id = 5, probe_expr = (171: ca_state)
+     column statistics: 
+     * ca_address_sk-->[1.0, 6000000.0, 0.0, 4.0, 6048991.0] ESTIMATE
+     * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0299715, 13.542497333333333, 1824.0] ESTIMATE
+     * ca_state-->[4.9E-324, 1.7976931348623157E308, 0.029989333333333333, 1.9400213333333334, 51.0] ESTIMATE
+
+PLAN FRAGMENT 6(F23)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 47
+
+  46:OlapScanNode
+     table: store, rollup: store
+     preAggregation: on
+     Predicates: [199: s_county, VARCHAR, true] IS NOT NULL, [200: s_state, CHAR, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14670,14672,14674,14676,14678
+     actualRows=0, avgRowSize=16.252495
+     cardinality: 990
+     column statistics: 
+     * s_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 14.2624750499002, 27.0] ESTIMATE
+     * s_state-->[4.9E-324, 1.7976931348623157E308, 0.0, 1.9900199600798403, 21.0] ESTIMATE
+
+PLAN FRAGMENT 7(F16)
+
+  Input Partition: RANDOM
+  OutPut Partition: BUCKET_SHUFFLE_HASH_PARTITIONED: 70: cs_bill_customer_sk
+  OutPut Exchange Id: 41
+
+  40:Project
+  |  output columns:
+  |  70 <-> [70: cs_bill_customer_sk, INT, true]
+  |  cardinality: 34870740
+  |  column statistics: 
+  |  * cs_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  
+  39:HASH JOIN
+  |  join op: LEFT SEMI JOIN (BROADCAST)
+  |  equal join conjunct: [69: cs_sold_date_sk, INT, true] = [94: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 2, build_expr = (94: d_date_sk), remote = true
+  |  output columns: 70
+  |  cardinality: 34870740
+  |  column statistics: 
+  |  * cs_sold_date_sk-->[2450815.0, 2452654.0, 0.0, 3.9999999999999996, 30.135726072607262] ESTIMATE
+  |  * cs_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * d_date_sk-->[2450815.0, 2452654.0, 0.0, 4.0, 30.135726072607262] ESTIMATE
+  |  
+  |----38:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 30
+  |    
+  35:Project
+  |  output columns:
+  |  69 <-> [69: cs_sold_date_sk, INT, true]
+  |  70 <-> [70: cs_bill_customer_sk, INT, true]
+  |  cardinality: 2134075938
+  |  column statistics: 
+  |  * cs_sold_date_sk-->[2450815.0, 2452654.0, 0.0034131648091309235, 3.9999999999999996, 1838.0] ESTIMATE
+  |  * cs_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  
+  34:HASH JOIN
+  |  join op: LEFT SEMI JOIN (BROADCAST)
+  |  equal join conjunct: [71: cs_item_sk, INT, false] = [72: i_item_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 1, build_expr = (72: i_item_sk), remote = true
+  |  output columns: 69, 70
+  |  cardinality: 2134075938
+  |  column statistics: 
+  |  * cs_sold_date_sk-->[2450815.0, 2452654.0, 0.0034131648091309235, 3.9999999999999996, 1838.0] ESTIMATE
+  |  * cs_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * cs_item_sk-->[1.0, 300000.0, 0.0, 4.0, 298537.7844666667] ESTIMATE
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 298537.7844666667] ESTIMATE
+  |  
+  |----33:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 298538
+  |    
+  26:UNION
+  |  output exprs:
+  |      [69, INT, true] | [70, INT, true] | [71, INT, false]
+  |  child exprs:
+  |      [3: cs_sold_date_sk, INT, true] | [6: cs_bill_customer_sk, INT, true] | [1: cs_item_sk, INT, false]
+  |      [37: ws_sold_date_sk, INT, true] | [40: ws_bill_customer_sk, INT, true] | [35: ws_item_sk, INT, false]
+  |  pass-through-operands: all
+  |  cardinality: 2152599056
+  |  column statistics: 
+  |  * cs_sold_date_sk-->[2450815.0, 2452654.0, 0.0034131648091309235, 3.9999999999999996, 1838.0] ESTIMATE
+  |  * cs_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+  |  * cs_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  
+  |----30:EXCHANGE
+  |       distribution type: ROUND_ROBIN
+  |       cardinality: 719820559
+  |       probe runtime filters:
+  |       - filter_id = 1, probe_expr = (35: ws_item_sk)
+  |       - filter_id = 2, probe_expr = (37: ws_sold_date_sk)
+  |    
+  28:EXCHANGE
+     distribution type: ROUND_ROBIN
+     cardinality: 1432778497
+     probe runtime filters:
+     - filter_id = 1, probe_expr = (1: cs_item_sk)
+     - filter_id = 2, probe_expr = (3: cs_sold_date_sk)
+
+PLAN FRAGMENT 8(F19)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 38
+
+  37:Project
+  |  output columns:
+  |  94 <-> [94: d_date_sk, INT, false]
+  |  cardinality: 30
+  |  column statistics: 
+  |  * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 30.135726072607262] ESTIMATE
+  |  
+  36:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [102: d_moy, INT, true] = 12, [100: d_year, INT, true] = 1998
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=12.0
+     cardinality: 30
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 30.135726072607262] ESTIMATE
+     * d_year-->[1998.0, 1998.0, 0.0, 4.0, 30.135726072607262] ESTIMATE
+     * d_moy-->[12.0, 12.0, 0.0, 4.0, 12.0] ESTIMATE
+
+PLAN FRAGMENT 9(F17)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 33
+
+  32:Project
+  |  output columns:
+  |  72 <-> [72: i_item_sk, INT, false]
+  |  cardinality: 298538
+  |  column statistics: 
+  |  * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 298537.7844666667] ESTIMATE
+  |  
+  31:OlapScanNode
+     table: item, rollup: item
+     preAggregation: on
+     Predicates: [84: i_category, CHAR, true] = 'Women', [82: i_class, CHAR, true] = 'maternity'
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14614,14616,14618,14620,14622
+     actualRows=0, avgRowSize=17.659803
+     cardinality: 298538
+     column statistics: 
+     * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 298537.7844666667] ESTIMATE
+     * i_class-->[-Infinity, Infinity, 0.0, 7.770663333333333, 99.0] ESTIMATE
+     * i_category-->[-Infinity, Infinity, 0.0, 5.88914, 10.0] ESTIMATE
+
+PLAN FRAGMENT 10(F14)
+
+  Input Partition: RANDOM
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 30
+
+  29:OlapScanNode
+     table: web_sales, rollup: web_sales
+     preAggregation: on
+     Predicates: [40: ws_bill_customer_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14779,14781,14783,14785,14787
+     actualRows=0, avgRowSize=12.0
+     cardinality: 719820559
+     probe runtime filters:
+     - filter_id = 1, probe_expr = (35: ws_item_sk)
+     - filter_id = 2, probe_expr = (37: ws_sold_date_sk)
+     column statistics: 
+     * ws_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+     * ws_sold_date_sk-->[2450816.0, 2452642.0, 2.4989014727958974E-4, 4.0, 1824.0] ESTIMATE
+     * ws_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1887812E7] ESTIMATE
+
+PLAN FRAGMENT 11(F12)
+
+  Input Partition: RANDOM
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 28
+
+  27:OlapScanNode
+     table: catalog_sales, rollup: catalog_sales
+     preAggregation: on
+     Predicates: [6: cs_bill_customer_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14502,14504,14506,14508,14510
+     actualRows=0, avgRowSize=12.0
+     cardinality: 1432778497
+     probe runtime filters:
+     - filter_id = 1, probe_expr = (1: cs_item_sk)
+     - filter_id = 2, probe_expr = (3: cs_sold_date_sk)
+     column statistics: 
+     * cs_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+     * cs_sold_date_sk-->[2450815.0, 2452654.0, 0.005002377754559684, 4.0, 1838.0] ESTIMATE
+     * cs_bill_customer_sk-->[1.0, 1.2E7, 0.0, 4.0, 1.1956817E7] ESTIMATE
+
+PLAN FRAGMENT 12(F01)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 22
+
+  21:Project
+  |  output columns:
+  |  205 <-> [205: d_date_sk, INT, false]
+  |  cardinality: 18262
+  |  column statistics: 
+  |  * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 18262.25] ESTIMATE
+  |  
+  20:NESTLOOP JOIN
+  |  join op: INNER JOIN
+  |  other join predicates: cast([208: d_month_seq, INT, true] as BIGINT) <= [291: expr, BIGINT, true]
+  |  cardinality: 18262
+  |  column statistics: 
+  |  * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 18262.25] ESTIMATE
+  |  * d_month_seq-->[0.0, 2400.0, 0.0, 4.0, 2408.0] ESTIMATE
+  |  * expr-->[3.0, 2403.0, 0.0, 8.0, 30.135726072607262] ESTIMATE
+  |  
+  |----19:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 1
+  |    
+  11:Project
+  |  output columns:
+  |  205 <-> [205: d_date_sk, INT, false]
+  |  208 <-> [208: d_month_seq, INT, true]
+  |  cardinality: 36525
+  |  column statistics: 
+  |  * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 36524.5] ESTIMATE
+  |  * d_month_seq-->[0.0, 2400.0, 0.0, 4.0, 2408.0] ESTIMATE
+  |  
+  10:NESTLOOP JOIN
+  |  join op: INNER JOIN
+  |  other join predicates: cast([208: d_month_seq, INT, true] as BIGINT) >= [261: expr, BIGINT, true]
+  |  cardinality: 36525
+  |  column statistics: 
+  |  * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 36524.5] ESTIMATE
+  |  * d_month_seq-->[0.0, 2400.0, 0.0, 4.0, 2408.0] ESTIMATE
+  |  * expr-->[1.0, 2401.0, 0.0, 8.0, 30.135726072607262] ESTIMATE
+  |  
+  |----9:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 1
+  |    
+  1:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 73049
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 73941.0] ESTIMATE
+     * d_month_seq-->[0.0, 2400.0, 0.0, 4.0, 2408.0] ESTIMATE
+
+PLAN FRAGMENT 13(F08)
+
+  Input Partition: UNPARTITIONED
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 19
+
+  18:ASSERT NUMBER OF ROWS
+  |  assert number of rows: LE 1
+  |  cardinality: 1
+  |  column statistics: 
+  |  * expr-->[3.0, 2403.0, 0.0, 8.0, 30.135726072607262] ESTIMATE
+  |  
+  17:EXCHANGE
+     distribution type: GATHER
+     cardinality: 30
+
+PLAN FRAGMENT 14(F07)
+
+  Input Partition: HASH_PARTITIONED: 291: expr
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 17
+
+  16:AGGREGATE (merge finalize)
+  |  group by: [291: expr, BIGINT, true]
+  |  cardinality: 30
+  |  column statistics: 
+  |  * expr-->[3.0, 2403.0, 0.0, 8.0, 30.135726072607262] ESTIMATE
+  |  
+  15:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [291: expr, BIGINT, true]
+     cardinality: 30
+
+PLAN FRAGMENT 15(F06)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 291: expr
+  OutPut Exchange Id: 15
+
+  14:AGGREGATE (update serialize)
+  |  STREAMING
+  |  group by: [291: expr, BIGINT, true]
+  |  cardinality: 30
+  |  column statistics: 
+  |  * expr-->[3.0, 2403.0, 0.0, 8.0, 30.135726072607262] ESTIMATE
+  |  
+  13:Project
+  |  output columns:
+  |  291 <-> cast([266: d_month_seq, INT, true] as BIGINT) + 3
+  |  cardinality: 30
+  |  column statistics: 
+  |  * expr-->[3.0, 2403.0, 0.0, 8.0, 30.135726072607262] ESTIMATE
+  |  
+  12:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [269: d_year, INT, true] = 1998, [271: d_moy, INT, true] = 12
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=20.0
+     cardinality: 30
+     column statistics: 
+     * d_month_seq-->[0.0, 2400.0, 0.0, 4.0, 30.135726072607262] ESTIMATE
+     * d_year-->[1998.0, 1998.0, 0.0, 4.0, 30.135726072607262] ESTIMATE
+     * d_moy-->[12.0, 12.0, 0.0, 4.0, 12.0] ESTIMATE
+     * expr-->[3.0, 2403.0, 0.0, 8.0, 30.135726072607262] ESTIMATE
+
+PLAN FRAGMENT 16(F04)
+
+  Input Partition: UNPARTITIONED
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 09
+
+  8:ASSERT NUMBER OF ROWS
+  |  assert number of rows: LE 1
+  |  cardinality: 1
+  |  column statistics: 
+  |  * expr-->[1.0, 2401.0, 0.0, 8.0, 30.135726072607262] ESTIMATE
+  |  
+  7:EXCHANGE
+     distribution type: GATHER
+     cardinality: 30
+
+PLAN FRAGMENT 17(F03)
+
+  Input Partition: HASH_PARTITIONED: 261: expr
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 07
+
+  6:AGGREGATE (merge finalize)
+  |  group by: [261: expr, BIGINT, true]
+  |  cardinality: 30
+  |  column statistics: 
+  |  * expr-->[1.0, 2401.0, 0.0, 8.0, 30.135726072607262] ESTIMATE
+  |  
+  5:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [261: expr, BIGINT, true]
+     cardinality: 30
+
+PLAN FRAGMENT 18(F02)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 261: expr
+  OutPut Exchange Id: 05
+
+  4:AGGREGATE (update serialize)
+  |  STREAMING
+  |  group by: [261: expr, BIGINT, true]
+  |  cardinality: 30
+  |  column statistics: 
+  |  * expr-->[1.0, 2401.0, 0.0, 8.0, 30.135726072607262] ESTIMATE
+  |  
+  3:Project
+  |  output columns:
+  |  261 <-> cast([236: d_month_seq, INT, true] as BIGINT) + 1
+  |  cardinality: 30
+  |  column statistics: 
+  |  * expr-->[1.0, 2401.0, 0.0, 8.0, 30.135726072607262] ESTIMATE
+  |  
+  2:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [239: d_year, INT, true] = 1998, [241: d_moy, INT, true] = 12
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=20.0
+     cardinality: 30
+     column statistics: 
+     * d_month_seq-->[0.0, 2400.0, 0.0, 4.0, 30.135726072607262] ESTIMATE
+     * d_year-->[1998.0, 1998.0, 0.0, 4.0, 30.135726072607262] ESTIMATE
+     * d_moy-->[12.0, 12.0, 0.0, 4.0, 12.0] ESTIMATE
+     * expr-->[1.0, 2401.0, 0.0, 8.0, 30.135726072607262] ESTIMATE

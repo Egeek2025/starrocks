@@ -1,0 +1,5 @@
+select 'f1', from_unixtime(0), from_unixtime(1700000000), from_unixtime(946684800), from_unixtime(-28860), from_unixtime(1700000000, 'yyyyMMdd'), from_unixtime(1700000000, 'yyyy-MM-dd'), from_unixtime(1700000000, 'yyyy-MM-dd HH:mm:ss'), from_unixtime(1700000000, 'yyyyMM'), from_unixtime(1700000000, 'yyyy/MM/dd HH'), from_unixtime(1700000000, 'yyyyMMddHHmmss');
+select 'f2', from_unixtime(-2208988800), from_unixtime(253402300799), from_unixtime(1711846800, 'yyyy-MM-dd HH:mm:ss'), from_unixtime(1699999999 , 'yyyy_MM_dd.HH:mm:ss');
+select 'd1', to_date(from_unixtime(946684800)), to_date('20260105', 'yyyyMMdd'), to_date('2026-01-05', 'yyyy-MM-dd'), to_date('2026-01-05 12:34:56', 'yyyy-MM-dd HH:mm:ss'), to_date('2026/01/05', 'yyyy/MM/dd'), to_date('1988-04-10', 'yyyy-MM-dd');
+select 'd2', to_date('2026-1-5', 'yyyy-MM-dd'), to_date('2026-02-29', 'yyyy-MM-dd'), to_date('20260105xyz', 'yyyyMMdd');
+select 'df', date_format(timestamp'2026-01-05 12:34:56', 'yyyyMMdd'), date_format(timestamp'2026-01-05 12:34:56', 'yyyy-MM-dd HH:mm:ss');

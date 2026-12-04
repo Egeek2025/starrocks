@@ -1,0 +1,581 @@
+PLAN COST
+  CPU: 6.015944590290434E9
+  Memory: 2.4956367300699224E9
+
+PLAN FRAGMENT 0(F15)
+  Output Exprs:93: i_category | 91: i_class | 89: i_brand | 102: i_product_name | 30: d_year | 34: d_qoy | 32: d_moy | 53: s_store_id | 104: sum | 106: rank()
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  35:MERGING-EXCHANGE
+     distribution type: GATHER
+     limit: 100
+     cardinality: 100
+     column statistics: 
+     * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_store_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * rank()-->[-Infinity, 100.0, 0.0, 8.0, 1.0] ESTIMATE
+
+PLAN FRAGMENT 1(F14)
+
+  Input Partition: HASH_PARTITIONED: 93: i_category
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 35
+
+  34:TOP-N
+  |  order by: [93, VARCHAR, true] ASC, [91, VARCHAR, true] ASC, [89, VARCHAR, true] ASC, [102, VARCHAR, true] ASC, [30, INT, true] ASC, [34, INT, true] ASC, [32, INT, true] ASC, [53, VARCHAR, true] ASC, [104, DECIMAL128(38,2), true] ASC, [106, BIGINT, true] ASC
+  |  offset: 0
+  |  hasNullableGenerateChild: true
+  |  limit: 100
+  |  cardinality: 100
+  |  column statistics: 
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, 100.0, 0.0, 8.0, 1.0] ESTIMATE
+  |  
+  33:SELECT
+  |  predicates: 106: rank() <= 100
+  |  cardinality: 3182188
+  |  column statistics: 
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, 100.0, 0.0, 8.0, 1.0] ESTIMATE
+  |  
+  32:ANALYTIC
+  |  functions: [, rank[(); args: ; result: BIGINT; args nullable: false; result nullable: true], ]
+  |  partition by: [93: i_category, VARCHAR, true]
+  |  order by: [104: sum, DECIMAL128(38,2), true] DESC
+  |  window: RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+  |  hasNullableGenerateChild: true
+  |  cardinality: 6364376
+  |  column statistics: 
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, Infinity, 0.0, 8.0, 1.0] ESTIMATE
+  |  
+  31:SORT
+  |  order by: [93, VARCHAR, true] ASC, [104, DECIMAL128(38,2), true] DESC
+  |  analytic partition by: [93: i_category, VARCHAR, true]
+  |  offset: 0
+  |  hasNullableGenerateChild: true
+  |  cardinality: 6364376
+  |  column statistics: 
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  30:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [93: i_category, VARCHAR, true]
+     cardinality: 6364376
+
+PLAN FRAGMENT 2(F13)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 93: i_category
+  OutPut Exchange Id: 30
+
+  29:PARTITION-TOP-N
+  |  type: RANK
+  |  partition by: [93: i_category, CHAR(50), true] 
+  |  partition limit: 100
+  |  order by: [93, VARCHAR, true] ASC, [104, DECIMAL128(38,2), true] DESC
+  |  offset: 0
+  |  hasNullableGenerateChild: true
+  |  cardinality: 6364376
+  |  column statistics: 
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  17:UNION
+  |  output exprs:
+  |      [93, CHAR(50), true] | [91, CHAR(50), true] | [89, CHAR(50), true] | [102, CHAR(50), true] | [30, INT, true] | [34, INT, true] | [32, INT, true] | [53, CHAR(16), true] | [104, DECIMAL128(38,2), true]
+  |  child exprs:
+  |      [108: i_category, VARCHAR, true] | [109: i_class, VARCHAR, true] | [110: i_brand, VARCHAR, true] | [111: i_product_name, VARCHAR, true] | [112: d_year, INT, true] | [113: d_qoy, INT, true] | [114: d_moy, INT, true] | [117: s_store_id, CHAR(16), true] | [116: sum, DECIMAL128(38,2), true]
+  |      [119: i_category, VARCHAR, true] | [120: i_class, VARCHAR, true] | [121: i_brand, VARCHAR, true] | [122: i_product_name, VARCHAR, true] | [123: d_year, INT, true] | [124: d_qoy, INT, true] | [125: d_moy, INT, true] | [126: s_store_id, VARCHAR, false] | [118: sum, DECIMAL128(38,2), true]
+  |  pass-through-operands: all
+  |  hasNullableGenerateChild: true
+  |  cardinality: 6364376
+  |  column statistics: 
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----28:EXCHANGE
+  |       distribution type: ROUND_ROBIN
+  |       cardinality: 1283176
+  |    
+  25:EXCHANGE
+     distribution type: ROUND_ROBIN
+     cardinality: 5081200
+
+PLAN FRAGMENT 3(F11)
+
+  Input Partition: HASH_PARTITIONED: 93: i_category, 91: i_class, 89: i_brand, 102: i_product_name, 30: d_year, 34: d_qoy, 32: d_moy, 53: s_store_id
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 28
+
+  27:Project
+  |  output columns:
+  |  118 <-> [104: sum, DECIMAL128(38,2), true]
+  |  119 <-> [93: i_category, CHAR(50), true]
+  |  120 <-> [91: i_class, CHAR(50), true]
+  |  121 <-> [89: i_brand, CHAR(50), true]
+  |  122 <-> [102: i_product_name, CHAR(50), true]
+  |  123 <-> [30: d_year, INT, true]
+  |  124 <-> [34: d_qoy, INT, true]
+  |  125 <-> [32: d_moy, INT, true]
+  |  126 <-> [53: s_store_id, CHAR(16), true]
+  |  cardinality: 1283176
+  |  column statistics: 
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  26:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [93: i_category, VARCHAR, true], [91: i_class, VARCHAR, true], [89: i_brand, VARCHAR, true], [102: i_product_name, VARCHAR, true], [30: d_year, INT, true], [34: d_qoy, INT, true], [32: d_moy, INT, true], [53: s_store_id, VARCHAR, false]
+     cardinality: 1283176
+
+PLAN FRAGMENT 4(F09)
+
+  Input Partition: HASH_PARTITIONED: 108: i_category, 109: i_class, 110: i_brand, 111: i_product_name, 112: d_year, 113: d_qoy, 114: d_moy, 115: GROUPING_ID
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 25
+
+  24:Project
+  |  output columns:
+  |  108 <-> [108: i_category, VARCHAR, true]
+  |  109 <-> [109: i_class, VARCHAR, true]
+  |  110 <-> [110: i_brand, VARCHAR, true]
+  |  111 <-> [111: i_product_name, VARCHAR, true]
+  |  112 <-> [112: d_year, INT, true]
+  |  113 <-> [113: d_qoy, INT, true]
+  |  114 <-> [114: d_moy, INT, true]
+  |  116 <-> [116: sum, DECIMAL128(38,2), true]
+  |  117 <-> NULL
+  |  hasNullableGenerateChild: true
+  |  cardinality: 5081200
+  |  column statistics: 
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_id-->[-Infinity, Infinity, 1.0, 16.0, 0.0] ESTIMATE
+  |  
+  23:AGGREGATE (merge finalize)
+  |  aggregate: sum[([116: sum, DECIMAL128(38,2), true]); args: DECIMAL128; result: DECIMAL128(38,2); args nullable: true; result nullable: true]
+  |  group by: [108: i_category, VARCHAR, true], [109: i_class, VARCHAR, true], [110: i_brand, VARCHAR, true], [111: i_product_name, VARCHAR, true], [112: d_year, INT, true], [113: d_qoy, INT, true], [114: d_moy, INT, true], [115: GROUPING_ID, BIGINT, false]
+  |  hasNullableGenerateChild: true
+  |  cardinality: 5081200
+  |  column statistics: 
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * GROUPING_ID-->[1.0, 255.0, 0.0, 8.0, 8.0] ESTIMATE
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_id-->[-Infinity, Infinity, 1.0, 16.0, 0.0] ESTIMATE
+  |  
+  22:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [108: i_category, VARCHAR, true], [109: i_class, VARCHAR, true], [110: i_brand, VARCHAR, true], [111: i_product_name, VARCHAR, true], [112: d_year, INT, true], [113: d_qoy, INT, true], [114: d_moy, INT, true], [115: GROUPING_ID, BIGINT, false]
+     cardinality: 7222228
+
+PLAN FRAGMENT 5(F08)
+
+  Input Partition: HASH_PARTITIONED: 93: i_category, 91: i_class, 89: i_brand, 102: i_product_name, 30: d_year, 34: d_qoy, 32: d_moy, 53: s_store_id
+  OutPut Partition: HASH_PARTITIONED: 108: i_category, 109: i_class, 110: i_brand, 111: i_product_name, 112: d_year, 113: d_qoy, 114: d_moy, 115: GROUPING_ID
+  OutPut Exchange Id: 22
+
+  21:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: sum[([107: sum, DECIMAL128(38,2), true]); args: DECIMAL128; result: DECIMAL128(38,2); args nullable: true; result nullable: true]
+  |  group by: [108: i_category, VARCHAR, true], [109: i_class, VARCHAR, true], [110: i_brand, VARCHAR, true], [111: i_product_name, VARCHAR, true], [112: d_year, INT, true], [113: d_qoy, INT, true], [114: d_moy, INT, true], [115: GROUPING_ID, BIGINT, false]
+  |  hasNullableGenerateChild: true
+  |  cardinality: 7222228
+  |  column statistics: 
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * GROUPING_ID-->[1.0, 255.0, 0.0, 8.0, 8.0] ESTIMATE
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  20:REPEAT_NODE
+  |  repeat: repeat 7 lines [[], [108], [108, 109], [108, 109, 110], [108, 109, 110, 111], [112, 108, 109, 110, 111], [112, 113, 108, 109, 110, 111], [112, 113, 114, 108, 109, 110, 111]]
+  |  cardinality: 10265405
+  |  column statistics: 
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * GROUPING_ID-->[1.0, 255.0, 0.0, 8.0, 8.0] ESTIMATE
+  |  
+  19:Project
+  |  output columns:
+  |  107 <-> [104: sum, DECIMAL128(38,2), true]
+  |  108 <-> [93: i_category, CHAR(50), true]
+  |  109 <-> [91: i_class, CHAR(50), true]
+  |  110 <-> [89: i_brand, CHAR(50), true]
+  |  111 <-> [102: i_product_name, CHAR(50), true]
+  |  112 <-> [30: d_year, INT, true]
+  |  113 <-> [34: d_qoy, INT, true]
+  |  114 <-> [32: d_moy, INT, true]
+  |  cardinality: 1283176
+  |  column statistics: 
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  18:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [93: i_category, VARCHAR, true], [91: i_class, VARCHAR, true], [89: i_brand, VARCHAR, true], [102: i_product_name, VARCHAR, true], [30: d_year, INT, true], [34: d_qoy, INT, true], [32: d_moy, INT, true], [53: s_store_id, VARCHAR, false]
+     cardinality: 1283176
+
+PLAN FRAGMENT 6(F07)
+  Output Exprs:30: d_year | 32: d_moy | 34: d_qoy | 53: s_store_id | 89: i_brand | 91: i_class | 93: i_category | 102: i_product_name | 104: sum
+  Input Partition: HASH_PARTITIONED: 93: i_category, 91: i_class, 89: i_brand, 102: i_product_name, 30: d_year, 34: d_qoy, 32: d_moy, 53: s_store_id
+  MultiCastDataSinks:
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 18
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 26
+
+  16:AGGREGATE (merge finalize)
+  |  aggregate: sum[([104: sum, DECIMAL128(38,2), true]); args: DECIMAL64; result: DECIMAL128(38,2); args nullable: true; result nullable: true]
+  |  group by: [93: i_category, VARCHAR, true], [91: i_class, VARCHAR, true], [89: i_brand, VARCHAR, true], [102: i_product_name, VARCHAR, true], [30: d_year, INT, true], [34: d_qoy, INT, true], [32: d_moy, INT, true], [53: s_store_id, VARCHAR, false]
+  |  cardinality: 1283176
+  |  column statistics: 
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  15:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [93: i_category, VARCHAR, true], [91: i_class, VARCHAR, true], [89: i_brand, VARCHAR, true], [102: i_product_name, VARCHAR, true], [30: d_year, INT, true], [34: d_qoy, INT, true], [32: d_moy, INT, true], [53: s_store_id, VARCHAR, false]
+     cardinality: 1823858
+
+PLAN FRAGMENT 7(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 93: i_category, 91: i_class, 89: i_brand, 102: i_product_name, 30: d_year, 34: d_qoy, 32: d_moy, 53: s_store_id
+  OutPut Exchange Id: 15
+
+  14:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: sum[([103: coalesce, DECIMAL64(16,2), true]); args: DECIMAL64; result: DECIMAL128(38,2); args nullable: true; result nullable: true]
+  |  group by: [93: i_category, VARCHAR, true], [91: i_class, VARCHAR, true], [89: i_brand, VARCHAR, true], [102: i_product_name, VARCHAR, true], [30: d_year, INT, true], [34: d_qoy, INT, true], [32: d_moy, INT, true], [53: s_store_id, VARCHAR, false]
+  |  cardinality: 1823858
+  |  column statistics: 
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  13:Project
+  |  output columns:
+  |  30 <-> [30: d_year, INT, true]
+  |  32 <-> [32: d_moy, INT, true]
+  |  34 <-> [34: d_qoy, INT, true]
+  |  53 <-> [53: s_store_id, VARCHAR, false]
+  |  89 <-> [89: i_brand, CHAR, true]
+  |  91 <-> [91: i_class, CHAR, true]
+  |  93 <-> [93: i_category, CHAR, true]
+  |  102 <-> [102: i_product_name, CHAR, true]
+  |  103 <-> coalesce[([14: ss_sales_price, DECIMAL64(7,2), true] * cast([11: ss_quantity, INT, true] as DECIMAL64(9,0)), 0); args: DECIMAL64; result: DECIMAL64(16,2); args nullable: true; result nullable: true]
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * coalesce-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  12:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [1: ss_item_sk, INT, false] = [81: i_item_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 2, build_expr = (81: i_item_sk), remote = false
+  |  output columns: 11, 14, 30, 32, 34, 53, 89, 91, 93, 102
+  |  can local shuffle: true
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * coalesce-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----11:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 18000
+  |    
+  9:Project
+  |  output columns:
+  |  1 <-> [1: ss_item_sk, INT, false]
+  |  11 <-> [11: ss_quantity, INT, true]
+  |  14 <-> [14: ss_sales_price, DECIMAL64(7,2), true]
+  |  30 <-> [30: d_year, INT, true]
+  |  32 <-> [32: d_moy, INT, true]
+  |  34 <-> [34: d_qoy, INT, true]
+  |  53 <-> [53: s_store_id, CHAR, false]
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  8:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [9: ss_store_sk, INT, true] = [52: s_store_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 1, build_expr = (52: s_store_sk), remote = false
+  |  output columns: 1, 11, 14, 30, 32, 34, 53
+  |  can local shuffle: false
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----7:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 12
+  |    
+  5:Project
+  |  output columns:
+  |  1 <-> [1: ss_item_sk, INT, false]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  11 <-> [11: ss_quantity, INT, true]
+  |  14 <-> [14: ss_sales_price, DECIMAL64(7,2), true]
+  |  30 <-> [30: d_year, INT, true]
+  |  32 <-> [32: d_moy, INT, true]
+  |  34 <-> [34: d_qoy, INT, true]
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  4:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [3: ss_sold_date_sk, INT, true] = [24: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (24: d_date_sk), remote = false
+  |  output columns: 1, 9, 11, 14, 30, 32, 34
+  |  can local shuffle: false
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----3:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 18262
+  |    
+  0:OlapScanNode
+     table: store_sales, rollup: store_sales
+     preAggregation: on
+     Predicates: [3: ss_sold_date_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=96/96
+     tabletList=205762,205764,205766,205768,205770,205772,205774,205776,205778,205780 ...
+     actualRows=2880404, avgRowSize=5.0
+     cardinality: 2592364
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (3: ss_sold_date_sk)
+     - filter_id = 1, probe_expr = (9: ss_store_sk)
+     - filter_id = 2, probe_expr = (1: ss_item_sk)
+     column statistics: 
+     * ss_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 8(F05)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 11
+
+  10:OlapScanNode
+     table: item, rollup: item
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=4/4
+     tabletList=205670,205672,205674,205676
+     actualRows=18000, avgRowSize=5.0
+     cardinality: 18000
+     column statistics: 
+     * i_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * i_brand-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * i_class-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 9(F03)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 07
+
+  6:OlapScanNode
+     table: store, rollup: store
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205716,205718,205720,205722,205724
+     actualRows=12, avgRowSize=2.0
+     cardinality: 12
+     column statistics: 
+     * s_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_store_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 10(F01)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 03
+
+  2:Project
+  |  output columns:
+  |  24 <-> [24: d_date_sk, INT, false]
+  |  30 <-> [30: d_year, INT, true]
+  |  32 <-> [32: d_moy, INT, true]
+  |  34 <-> [34: d_qoy, INT, true]
+  |  cardinality: 18262
+  |  column statistics: 
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  1:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [27: d_month_seq, INT, true] >= 1200, [27: d_month_seq, INT, true] <= 1211
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205568,205570,205572,205574,205576
+     actualRows=73049, avgRowSize=5.0
+     cardinality: 18262
+     column statistics: 
+     * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_month_seq-->[1200.0, 1211.0, 0.0, 1.0, 1.0] UNKNOWN
+     * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_moy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_qoy-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN

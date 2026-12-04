@@ -1,0 +1,40 @@
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/11/12 07:59:34 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+SPARK 3.5.2 ansi false
+OK  | select cast(timestamp'2300-01-01 00:00:00' as int), cast(timestamp'2300-01-01 00:00:00' as bigint), cast(timestamp'2300-01-01 00:00:00' as smallint), cast(timestamp'2300-01-01 00:00:00' as tinyint) | int,bigint,smallint,tinyint | [(1823828608, 10413763200, 27264, -128)]
+OK  | select cast(timestamp'1900-01-01 00:00:00' as int), cast(timestamp'1900-01-01 00:00:00' as bigint), cast(timestamp'1900-01-01 00:00:00' as smallint), cast(timestamp'1900-01-01 00:00:00' as tinyint) | int,bigint,smallint,tinyint | [(2085949353, -2209017943, 4009, -87)]
+OK  | select cast(timestamp'2038-01-19 11:14:07' as int), cast(timestamp'2038-01-19 11:14:08' as int), cast(timestamp'1901-12-14 04:45:52' as int), cast(timestamp'1901-12-14 04:45:51' as int) | int,int,int,int | [(2147483647, -2147483648, -2147483648, 2147483647)]
+OK  | select cast(timestamp'1970-01-01 08:02:07' as tinyint), cast(timestamp'1970-01-01 08:02:08' as tinyint), cast(timestamp'1970-01-01 17:06:07' as smallint), cast(timestamp'1970-01-01 17:06:08' as smallint) | tinyint,tinyint,smallint,smallint | [(127, -128, 32767, -32768)]
+OK  | select cast(timestamp'1969-12-31 23:59:59.5' as int), cast(timestamp'1970-01-01 08:00:00.999' as int), cast(timestamp'1970-01-01 07:59:59.999' as bigint) | int,int,bigint | [(-28801, 0, -1)]
+OK  | select cast(date'2026-01-01' as int) | int | [(None,)]
+OK  | select count(*), grouping_id() from (select 1 a) t where 1=0 group by grouping sets (()) | bigint,bigint | []
+OK  | select count(*), grouping_id() from (select 1 a) t group by grouping sets (()) | bigint,bigint | [(1, 0)]
+OK  | select count(*), sum(a), max(a), collect_list(a) from (select 1 a) t where 1=0 group by grouping sets (()) | bigint,bigint,int,array<int> | []
+OK  | select a, count(*) from (select 1 a) t where 1=0 group by a grouping sets (()) | int,bigint | []
+OK  | select 1 where 2 ! in (1) | int | [(1,)]
+OK  | select 1 where 2 ! between 3 and 4 | int | [(1,)]
+OK  | select 1 where 'a' ! like 'b' | int | [(1,)]
+OK  | select 1 where 'a' ! rlike 'b' | int | [(1,)]
+OK  | select 1 where 1 is ! null | int | [(1,)]
+OK  | select 1 where 2 not in (1) | int | [(1,)]
+OK  | select !true, ! (1 = 2), !!true | boolean,boolean,boolean | [(False, True, True)]
+ERR | with t as (select 1 a), u as (with t as (select 2 a) select * from t) select * from u | AnalysisException: [AMBIGUOUS_ALIAS_IN_NESTED_CTE] Name `t` is ambiguous in nested CTE.
+ERR | with t as (select 1 a), u as (with t as (select 2 a) select 3 b) select * from u | AnalysisException: [AMBIGUOUS_ALIAS_IN_NESTED_CTE] Name `t` is ambiguous in nested CTE.
+OK  | with t as (select 1 a) select * from (with t as (select 2 a) select * from t) | int | [(2,)]
+OK  | with t as (select 1 a), T as (select 2 a) select * from t | int | [(2,)]
+OK  | select * from (select 1 A, 2 b) x natural join (select 1 a, 3 c) y | int,int,int,int | [(1, 2, 1, 3)]
+ERR | select 5 << 1, -8 >> 1, -8 >>> 1, 1 << 33, 1 << -1, 1 << 32 | ParseException: 
+ERR | select typeof(cast(1 as tinyint) << 1), cast(64 as tinyint) << 1, typeof(1L << 1), 1L << 63, 1L << 64 | ParseException: 
+ERR | select typeof(5 << cast(1 as bigint)), cast(-8 as smallint) >>> 1, -8L >>> 1 | ParseException: 
+OK  | select shiftleft(5, 1), shiftright(-8, 1), shiftrightunsigned(-8, 1) | int,int,int | [(10, -4, 2147483644)]
+ERR | select 1::string, '1'::int, typeof('1'::int), 'a'::int, '2026-01-01'::date, 1.5::int | ParseException: 
+ERR | select session_user(), current_user() | AnalysisException: [UNRESOLVED_ROUTINE] Cannot resolve function `session_user` on search path [`system`.`builtin`, `system`.`session`, `spark_catalog`.`default`].; line 1 pos 7
+ERR | select session_user | AnalysisException: [UNRESOLVED_COLUMN.WITHOUT_SUGGESTION] A column or function parameter with name `session_user` cannot be resolved. ; line 1 pos 7;
+OK  | select split('abcd', '', 1), split('abcd', '', 2), split('abcd', '', 3), split('abcd', '', 4), split('abcd', '', 5) | array<string>,array<string>,array<string>,array<string>,array<string> | [(['a'], ['a', 'b'], ['a', 'b', 'c'], ['a', 'b', 'c', 'd'], ['a', 'b', 'c', 'd'])]
+OK  | select split('abcd', '', -1), split('abcd', '', 0), split('', '', 2), split('ab', '', 2) | array<string>,array<string>,array<string>,array<string> | [(['a', 'b', 'c', 'd'], ['a', 'b', 'c', 'd'], [''], ['a', 'b'])]
+OK  | select split('a,b,c', ',', 2), split('abcd', '(?=b)', 2) | array<string>,array<string> | [(['a', 'b,c'], ['a', 'bcd'])]
+OK  | select collect_set(x) from values (cast('NaN' as double)), (cast('NaN' as double)), (0.0D), (-0.0D) as t(x) | array<double> | [([0.0, nan, nan],)]
+OK  | select collect_set(x) from values (cast('NaN' as float)), (cast('NaN' as float)), (cast(0.0 as float)), (cast(-0.0 as float)) as t(x) | array<float> | [([0.0, nan, nan],)]
+OK  | select size(collect_set(x)) from values (array(cast('NaN' as double))), (array(cast('NaN' as double))) as t(x) | int | [(1,)]
+OK  | select cast(0.1 + 0.2 as string), cast(1e16 as string), cast(cast(0.1 as float) as string), cast(1.0e-5 as string), cast(123456789.123 as string) | string,string,string,string,string | [('0.3', '1.0E16', '0.1', '1.0E-5', '123456789.123')]

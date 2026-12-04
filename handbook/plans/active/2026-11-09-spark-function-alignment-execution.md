@@ -229,7 +229,7 @@ B 的结构性风险:漏映射等于静默走 SR 语义。
 
 ## 修订记录
 
-2026-11-09 评审(onedata unified-udf 需求负责人会话,Opus 5.5;评审原文在 onedata 仓库 `.scratch/unified-udf/research/review-spark-alignment-execution.md`、`to-char-date-format-alignment.md`):
+2026-11-09 评审(onedata unified-udf 需求负责人会话,Opus 5.5;评审原文在 `handbook/plans/active/2026-11-09-spark-function-alignment-research/review-spark-alignment-execution.md`、`to-char-date-format-alignment.md`(2026-11-12 从 onedata 仓库迁入)):
 
 - §2.1 删除空 needle 分支:原方案"`1 < pos ≤ len` 返回 pos"与实测不符,照做会引入缺陷。
 - §2.2 改为 BE `spark_split_part`:FE 的 `if`+`raise_error` 会让查询必然报错,NULL part 处理也不对。

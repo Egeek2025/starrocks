@@ -68,11 +68,31 @@ SET sql_dialect = 'spark';
 
 当 StarRocks 有等价实现但行为不完全相同时，方言采用 StarRocks 语义，不会修改 StarRocks 引擎：
 
-- **DECIMAL 精度和小数位**：对于不带参数的 `DECIMAL`，Spark 默认为 `DECIMAL(10,0)`，并使用 Spark 的规则推导中间精度和小数位。方言采用 StarRocks 的精度、小数位和算术规则，因此中间类型和舍入结果可能不同。
+- **DECIMAL 精度和小数位**：对于不带参数的 `DECIMAL`，Spark 默认为 `DECIMAL(10,0)`，并使用 Spark 的规则推导中间精度和小数位。方言采用 StarRocks 的精度、小数位和算术规则，因此中间类型和舍入结果可能不同。`avg`、`ceil` 和 `floor` 的返回类型是例外，见[按 Spark 求值的函数](#按-spark-求值的函数)。
 - **Cast 宽松程度**：方言采用 StarRocks 的类型转换和隐式转换规则。`spark_ansi_enabled` 仅把 ANSI 模式映射到 `sql_mode` 的溢出和除零位；不会模拟 Spark 的严格 ANSI cast 行为。
 - **TIMESTAMP 精度和时区**：`TIMESTAMP`、`TIMESTAMP_LTZ` 和 `TIMESTAMP_NTZ` 映射为 `DATETIME`，后者不带时区。小数秒精度遵循 StarRocks 的 `DATETIME` 类型，而不是 Spark 固定的微秒精度。依赖会话时区的转换使用 `time_zone` 变量；不会保留 Spark 的时间戳瞬时语义。
 - **`hash` 和 `xxhash64`**：直接拒绝，而不是以不同的值执行，因为 Spark 使用 seed 42 及其自身的类型规则。
 - **`array_intersect`**：两者都返回去重后的公共元素并保留 NULL，但 Spark 不定义元素顺序，StarRocks 也不保留第一个数组的顺序。
 - **`version()`**：返回 StarRocks 版本号，而不是 Spark 版本号。
 
-`collect_list` 和 `collect_set` 由原生 `spark_collect_list`、`spark_collect_set` 聚合实现：丢弃 NULL 值，空组或全 NULL 组返回空数组，与 Spark 一致。其它 Spark 语义的后端函数（`spark_*`）尚未实现；需要这类函数的功能会被拒绝并给出原因，绝不会以静默不同的语义执行。
+## 按 Spark 求值的函数
+
+下列函数无法用 StarRocks 表达式精确复现，方言改为调用一个实现 Spark 规则的后端函数。同名函数在其它方言中保持 StarRocks 行为。`spark_*` 是内部后端内置函数：`SHOW FUNCTIONS` 只列出用户定义函数，因此它们出现在 `EXPLAIN` 和查询 profile 中；它们的参数和返回类型不是稳定接口，只应通过 Spark 方言调用。
+
+- `collect_list` 和 `collect_set`（`spark_collect_list`、`spark_collect_set`）：丢弃 NULL 值，空组或全 NULL 组返回空数组。
+- `DECIMAL` 参数的 `avg`：结果为 `DECIMAL(min(p + 4, 38), min(s + 4, 38))`，只在最后一步除法按 HALF_UP 舍入一次。其它参数类型仍使用 StarRocks 的聚合。
+- `DECIMAL` 参数的 `avg` 和 `sum` 溢出时返回 `NULL`：累加器类型为 `DECIMAL(min(p + 10, 38), s)`，装不下的和在 partial/final 两阶段聚合中始终保持 `NULL`；`avg` 在累加和装不进该类型，或舍入后的商装不进其结果类型时返回 `NULL`。`sum` 返回 `DECIMAL(min(p + 10, 38), s)`；空组或全 NULL 组对两者都返回 `NULL`。
+- `DECIMAL` 参数的 `ceil` 和 `floor`：结果为 `DECIMAL(min(p - s + 1, 38), 0)`，小数位为 0 时为 `DECIMAL(p, 0)`，按参数自身的精度计算，而不是经过 HALF_EVEN 的 cast。`DOUBLE` 参数走 `spark_ceil_double` / `spark_floor_double`：`NaN` 返回 `0`，超出范围的值饱和到 `BIGINT` 边界，与 Spark 一致。
+- `sqrt`、`asin`、`acos`、`sin`、`cos`、`tan`、`atan`、`sinh`、`cosh`、`tanh`、`cbrt`、`exp`、`pow` / `power`、`atan2`、`cot`、`log(base, value)`、`log2` 以及 `sign` / `signum`：这些函数把 `NaN` 和 `±Infinity` 当作值（`sqrt(-1)` 为 `NaN`，`exp(710)` 为 `Infinity`，`cot(0)` 为 `Infinity`，`log2(0)` 和 `log2(-1)` 为 `NULL`，`log(1, 2)` 为 `Infinity`，`sign(NaN)` 为 `NaN`），而 StarRocks 函数在这些边界返回 `NULL`。`ln` 和 `log10` 已经一致，保持原生函数。
+- `split_part`：空分隔符不切分，因此 part 为 `1` 或 `-1` 时返回原串，其它 part 返回 `''`；part 为 `0` 在运行期报错，任一参数为 NULL 返回 NULL。
+- 带格式串的 `date_format`、`from_unixtime`、`to_date`、`to_timestamp`、`to_unix_timestamp` 和 `unix_timestamp`：按 LEGACY parser 策略下的 `java.text.SimpleDateFormat` 格式化和解析，包括 `S`（小数秒位数）、`u` / `D` / `F` / `W` / `Y` / `w`、`a` / `h` / `k` / `K` 以及 `z` / `Z` / `X` 这些模式字母。常量格式串如果能精确对应 MySQL 格式，仍保留原生函数，因此分区列上的 `date_format` 依然可以用于分区裁剪。
+- 数字参数的 `to_char` 和 `to_varchar`：按 Spark 的数字格式（`0 9 . D , G $ S MI PR`）格式化，格式无法表示该数值时每个数字位输出 `#`（例如 `##.#`）。与 Spark 3.5 一致，只接受数字参数：日期、时间戳或二进制参数在分析期报错。
+
+这些函数的以下差异作为接受项：
+
+- 格式串是列时逐行编译；不支持的格式字母按 Spark 的方式报错。
+- `z` 模式字母输出会话时区的缩写，取自平台的时区数据库；除部署约定的时区外，缩写可能与 Java 输出的不同，并且 `zzzz` 输出的是缩写而不是 Java 的长时区名。
+- `S` 模式字母是毫秒数，并按字母个数补零，与 Spark 的 LEGACY parser 一致，因此 `...123456` 的 `DATETIME` 值在 `ss.SSSSSS` 下输出 `.000123`，而不是 `.123456`。
+- `DECIMAL256` 参数的 `to_char` 被拒绝，因为 Spark 3.5 没有该类型。
+- 组合式 Spark 函数改写 `acosh`、`asinh`、`atanh`、`expm1`、`log1p`、`sec`、`csc` 和 `hypot` 在后端执行 Spark 3.5.2 的公式，现已与 Spark 的 `NaN`、`±Infinity` 和定义域边界结果一致（`acosh(0.5)` 为 `NaN`，`atanh(1)` 为 `Infinity`，`expm1(710)` 为 `Infinity`，`sec(NaN)` 为 `NaN`，`csc(0)` 为 `Infinity`，`hypot(Infinity, NaN)` 为 `Infinity`，`log1p(x)` 在 `x <= -1` 时为 `NULL`）。`NaN` 的比较、排序和分组语义（D1 第二级）未实现，因此 `NaN = NaN` 仍为假，`NaN` 也不会按最大值排序。
+- 默认的 StarRocks 方言保留自身类型（`sign` 返回 `FLOAT`，`DECIMAL` 的 `ceil` / `floor` 返回 `BIGINT`）。在 Spark 方言下，返回类型与 Spark 3.5.2 一致：`sign` 对任何参数类型都返回 `DOUBLE`，整数参数的 `ceil` / `floor` 返回 `BIGINT`，`DECIMAL` 参数按 Spark 的精度和小数位规则处理（例如 `ceil(1.5)` 为 `DECIMAL(2,0)`，`ceil(DECIMAL(10,2))` 为 `DECIMAL(9,0)`）。

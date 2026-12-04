@@ -1,0 +1,313 @@
+0	NaN NaN 0.0 -0.0
+1	-0.0 0.0
+2	0.0 -0.0
+3	-0.0
+4	0.0
+5	-0.0 -0.0
+6	NaN
+7	NaN NaN
+8	NaN NaN NaN
+9	NaN 1.5 NaN 1.5
+10	Infinity Infinity -Infinity -Infinity
+11	1.5 2.0 1.5 -1.5 2.0
+12	-0.0 NaN 0.0 NaN -0.0 1.5
+13	1.5 -Infinity Infinity 0.0
+14	Infinity NaN
+15	-0.0 -0.0 2.0 NaN -Infinity 0.0 NaN -1.5
+16	-Infinity 0.0 1.5 -1.5 1.5 0.0 -Infinity
+17	-1.5 Infinity Infinity -1.5 Infinity NaN -1.5
+18	-0.0 Infinity
+19	NaN -0.0 0.0 2.0 1.5 -1.5 -Infinity 0.0
+20	NaN 0.0 0.0 NaN
+21	-Infinity 1.5
+22	1.5 -0.0 -1.5 0.0 Infinity -Infinity -Infinity Infinity
+23	1.5 -0.0 -1.5
+24	2.0 Infinity
+25	NaN 0.0 NaN 2.0 -1.5
+26	NaN 2.0 0.0 Infinity 0.0 -1.5
+27	NaN -1.5 1.5 0.0 2.0 Infinity
+28	1.5 -Infinity -0.0
+29	-0.0 NaN 2.0
+30	0.0 -Infinity
+31	0.0
+32	0.0 1.5 -Infinity -1.5 1.5 2.0
+33	-1.5 -0.0
+34	-0.0 1.5 0.0 -1.5 -1.5 Infinity NaN -0.0
+35	Infinity 1.5 1.5 NaN 0.0
+36	-0.0 Infinity
+37	Infinity -1.5 -Infinity -0.0
+38	0.0 1.5 1.5 1.5 1.5 NaN NaN -1.5
+39	NaN -Infinity -0.0 -1.5 Infinity
+40	-1.5 1.5 NaN 1.5 2.0 0.0
+41	2.0 NaN
+42	-Infinity -Infinity 2.0 NaN 1.5
+43	NaN -1.5 Infinity
+44	1.5 1.5 Infinity -1.5 -1.5 NaN 1.5 -0.0
+45	NaN Infinity -0.0
+46	-1.5 NaN Infinity -1.5 1.5 -Infinity 1.5 0.0
+47	-Infinity 1.5 0.0 Infinity Infinity
+48	-0.0
+49	NaN NaN -1.5 1.5
+50	2.0 NaN -1.5
+51	NaN -1.5
+52	2.0 1.5
+53	2.0 0.0 2.0 NaN
+54	-1.5 -Infinity -0.0
+55	0.0 0.0 NaN -1.5 -Infinity -Infinity
+56	2.0
+57	Infinity NaN NaN Infinity 0.0 1.5 0.0
+58	NaN -Infinity -1.5 -0.0 NaN
+59	-Infinity 2.0 1.5 NaN Infinity 0.0 NaN
+60	Infinity -1.5 2.0 -Infinity 1.5 2.0
+61	1.5 1.5 NaN
+62	1.5 -0.0 -Infinity -1.5
+63	Infinity -Infinity 1.5
+64	Infinity
+65	0.0 -Infinity Infinity
+66	NaN Infinity 0.0 Infinity -Infinity 2.0
+67	-0.0 1.5 -0.0 Infinity 0.0 0.0
+68	-Infinity -1.5 0.0 NaN 2.0 -1.5 NaN
+69	-Infinity -Infinity 1.5 -0.0 0.0 -0.0 1.5
+70	0.0 Infinity Infinity 2.0
+71	2.0 2.0 NaN 0.0
+72	1.5 -0.0 Infinity -1.5 2.0 NaN
+73	Infinity -1.5 -Infinity Infinity
+74	-Infinity 2.0 -1.5 -1.5 1.5 1.5 Infinity Infinity
+75	-0.0 2.0 1.5 NaN NaN Infinity NaN 0.0
+76	-0.0 -1.5 -1.5 -Infinity -0.0
+77	1.5 2.0 0.0 -Infinity 0.0 -0.0 -Infinity -Infinity
+78	-Infinity -Infinity Infinity -Infinity 0.0 -1.5 1.5
+79	NaN -1.5 -Infinity -Infinity 2.0 -Infinity
+80	-Infinity 0.0 0.0 -0.0
+81	0.0 -1.5 -0.0 2.0 -1.5 2.0 0.0 -Infinity
+82	0.0 NaN 1.5 -Infinity 0.0 NaN 2.0
+83	1.5 1.5 -0.0 -1.5 0.0
+84	NaN 2.0
+85	-0.0 0.0 Infinity 1.5
+86	-1.5 2.0 2.0 Infinity -0.0 NaN -0.0
+87	1.5
+88	Infinity NaN 1.5 -Infinity 2.0 0.0 1.5 -1.5
+89	NaN -Infinity Infinity Infinity 2.0 2.0 Infinity
+90	-Infinity
+91	2.0 Infinity
+92	-Infinity NaN Infinity -Infinity
+93	Infinity -0.0
+94	-Infinity -1.5 2.0 -1.5 -0.0 -Infinity
+95	1.5 -0.0 Infinity Infinity
+96	1.5 NaN 0.0 NaN -Infinity Infinity
+97	2.0
+98	NaN Infinity -Infinity
+99	-0.0 -0.0 0.0 -1.5 1.5 0.0 Infinity -Infinity
+100	-1.5 0.0 Infinity
+101	-Infinity 0.0 Infinity -Infinity
+102	-Infinity 2.0 1.5 Infinity -1.5 Infinity -0.0
+103	-1.5 NaN
+104	1.5 0.0
+105	-1.5
+106	1.5 -Infinity -1.5 0.0 Infinity NaN -1.5 NaN
+107	2.0 1.5
+108	-0.0 -0.0 2.0 NaN
+109	-Infinity 1.5 NaN 2.0 0.0 NaN -Infinity
+110	0.0 NaN -1.5 -1.5
+111	-Infinity Infinity -1.5 1.5 NaN
+112	-0.0 -0.0 1.5 1.5
+113	1.5 Infinity 1.5 1.5 NaN -0.0 2.0 Infinity
+114	0.0 2.0 2.0 Infinity Infinity
+115	0.0 -1.5 Infinity -1.5 1.5
+116	2.0 1.5 Infinity -Infinity NaN 0.0 Infinity
+117	-Infinity -1.5 Infinity -1.5 2.0 -0.0
+118	-1.5 NaN -0.0 2.0 NaN -0.0 -1.5 0.0
+119	-Infinity NaN 2.0 -0.0
+120	-Infinity 0.0 NaN 1.5 Infinity 1.5
+121	2.0 -0.0 0.0 1.5
+122	1.5 2.0 2.0 -1.5
+123	-Infinity -1.5 NaN -Infinity -1.5 -0.0
+124	NaN 2.0 NaN 2.0 1.5 -0.0 NaN
+125	0.0 -0.0
+126	2.0 0.0 2.0 2.0 2.0
+127	1.5 Infinity NaN 1.5
+128	1.5 -1.5 NaN 1.5 1.5 2.0 NaN 1.5
+129	2.0
+130	Infinity NaN 0.0 NaN Infinity -Infinity 2.0 NaN
+131	-0.0 -1.5 -Infinity -0.0 -1.5 NaN 1.5
+132	NaN NaN -1.5 2.0 1.5 1.5 -0.0
+133	0.0
+134	-1.5 Infinity -1.5 0.0 NaN
+135	NaN 1.5
+136	-0.0 NaN
+137	-Infinity 0.0 NaN
+138	Infinity -Infinity 1.5 -0.0 -1.5 0.0 NaN
+139	0.0 -1.5 0.0 -Infinity 2.0 Infinity 1.5
+140	0.0 0.0 2.0 -0.0 1.5
+141	NaN NaN 1.5
+142	0.0 -Infinity 1.5 -1.5
+143	-0.0 -0.0 -0.0 2.0 1.5 -Infinity
+144	Infinity Infinity Infinity 0.0 0.0 0.0
+145	-Infinity NaN NaN 2.0 -1.5 1.5 -1.5 2.0
+146	Infinity 1.5 1.5 0.0
+147	-Infinity 1.5 -Infinity -Infinity -0.0 NaN
+148	-0.0 2.0 -0.0 Infinity 1.5
+149	Infinity 2.0 0.0
+150	Infinity 1.5
+151	-1.5 NaN NaN
+152	1.5
+153	-0.0 2.0 Infinity -0.0 0.0
+154	-0.0 0.0
+155	2.0 -Infinity -0.0 -1.5
+156	1.5 0.0 -Infinity 1.5 -Infinity -1.5 NaN -Infinity
+157	1.5 -0.0 -Infinity NaN 0.0 1.5
+158	2.0 -Infinity -0.0 -Infinity 2.0 1.5 NaN
+159	-0.0 0.0 -Infinity -1.5
+160	Infinity -0.0 NaN
+161	-0.0 -Infinity 2.0 2.0 NaN -Infinity -0.0 Infinity
+162	-1.5 Infinity Infinity Infinity Infinity
+163	0.0 Infinity NaN 0.0 NaN NaN NaN
+164	2.0 2.0 -0.0 -1.5 -0.0 2.0 0.0
+165	1.5
+166	-Infinity 0.0 NaN NaN 1.5 1.5 -Infinity -0.0
+167	-1.5 0.0 -Infinity -0.0 1.5 0.0 -Infinity 2.0
+168	NaN
+169	-0.0
+170	NaN 1.5 -1.5
+171	-Infinity 2.0 0.0 NaN 1.5 -Infinity 2.0
+172	-1.5 NaN -0.0 -0.0
+173	-Infinity 0.0 -1.5 1.5 -0.0
+174	-Infinity
+175	-Infinity -1.5 0.0 -1.5
+176	NaN 1.5 -1.5 -1.5 -1.5 0.0 Infinity
+177	-0.0 -0.0 -Infinity -1.5 -Infinity -0.0 -1.5
+178	-1.5 Infinity -Infinity Infinity -1.5 NaN -Infinity
+179	NaN 2.0 2.0 NaN 1.5 Infinity 2.0
+180	-0.0 2.0 0.0 NaN
+181	-1.5 NaN NaN
+182	2.0 0.0 2.0
+183	NaN 2.0
+184	NaN Infinity -Infinity 2.0 Infinity 2.0 -1.5
+185	Infinity -0.0 1.5 -0.0 -Infinity
+186	-0.0 1.5 -1.5 NaN
+187	NaN Infinity
+188	-1.5 Infinity -0.0 -1.5
+189	0.0 -1.5 NaN 1.5 -Infinity NaN -Infinity
+190	NaN -0.0 -1.5 Infinity
+191	NaN 1.5 -0.0 -1.5 Infinity -0.0 2.0
+192	-Infinity 0.0 Infinity NaN NaN
+193	NaN 1.5 2.0
+194	-1.5 2.0 Infinity 0.0 -0.0
+195	NaN Infinity 1.5 2.0 -1.5 Infinity -1.5 2.0
+196	1.5 -Infinity -Infinity -Infinity NaN Infinity
+197	Infinity -Infinity NaN -Infinity
+198	2.0
+199	-0.0 Infinity -Infinity 1.5 -0.0
+200	NaN Infinity 2.0 -1.5 0.0 -0.0
+201	2.0 0.0 -1.5
+202	2.0 -0.0 -Infinity
+203	-1.5 2.0 -0.0
+204	2.0 2.0 Infinity 0.0 -0.0 2.0
+205	-1.5 2.0 2.0 2.0 -0.0 0.0
+206	2.0 2.0 -Infinity 1.5 -0.0
+207	NaN 0.0 1.5
+208	2.0
+209	0.0 -Infinity -0.0 -0.0 2.0 0.0 1.5 -1.5
+210	2.0 Infinity 0.0 1.5 0.0 2.0
+211	NaN -Infinity -Infinity
+212	2.0 2.0 -1.5
+213	NaN -0.0 0.0 2.0 2.0 -0.0
+214	-0.0 -0.0 1.5 -1.5 Infinity
+215	Infinity 0.0 -Infinity -1.5 -Infinity 1.5 -0.0
+216	Infinity
+217	1.5 0.0
+218	0.0 Infinity -0.0 NaN 2.0 0.0 -1.5 -0.0
+219	NaN
+220	0.0 Infinity -Infinity 2.0
+221	Infinity Infinity NaN 1.5 Infinity -Infinity NaN
+222	2.0 NaN -0.0 -Infinity -Infinity 2.0 -1.5 -1.5
+223	1.5 -1.5 2.0
+224	0.0 -1.5 -Infinity 0.0 Infinity
+225	1.5 -Infinity 2.0 NaN -0.0 -1.5
+226	-1.5 2.0 -Infinity -1.5 -0.0
+227	2.0 2.0 -1.5 0.0 2.0 1.5
+228	-0.0 -0.0 1.5
+229	1.5 1.5 -Infinity NaN 1.5
+230	-Infinity 0.0
+231	NaN -1.5 -Infinity Infinity 0.0
+232	Infinity -Infinity Infinity 0.0 -1.5
+233	-Infinity -1.5 Infinity 1.5 1.5
+234	-1.5 -1.5 0.0 1.5 Infinity
+235	-1.5 NaN -0.0 -Infinity Infinity
+236	1.5 1.5 0.0
+237	NaN Infinity 0.0
+238	-1.5
+239	2.0 0.0
+240	-1.5 0.0 NaN -1.5 1.5 Infinity -Infinity 0.0
+241	-Infinity -1.5 Infinity -0.0 -1.5
+242	Infinity Infinity 0.0 -0.0
+243	2.0 2.0 2.0 -0.0 -Infinity
+244	0.0 -1.5 1.5 -1.5
+245	-1.5 -Infinity -0.0 2.0 NaN -1.5 1.5 -1.5
+246	2.0 -0.0 Infinity -0.0 2.0 0.0
+247	-Infinity NaN Infinity 2.0
+248	2.0 0.0 NaN 0.0 0.0
+249	-1.5 1.5 -1.5 NaN
+250	0.0 1.5 -Infinity NaN 1.5 NaN NaN -1.5
+251	NaN
+252	NaN 0.0 Infinity 2.0 0.0 NaN 2.0
+253	-Infinity
+254	-0.0
+255	Infinity 1.5 NaN Infinity NaN
+256	-1.5
+257	NaN Infinity
+258	2.0 Infinity Infinity 0.0 NaN 0.0 -Infinity
+259	-Infinity
+260	2.0
+261	-1.5 2.0 -1.5 NaN 1.5 1.5 Infinity
+262	NaN 1.5 2.0 -1.5 0.0 -Infinity -1.5
+263	NaN 0.0 0.0 1.5
+264	NaN Infinity 1.5
+265	-1.5 0.0
+266	-1.5
+267	-0.0 -Infinity -1.5 NaN
+268	1.5 2.0 1.5 -Infinity 1.5 NaN 1.5
+269	Infinity -1.5 -1.5 -1.5 -0.0 2.0 1.5
+270	-1.5 -1.5 Infinity
+271	-0.0 0.0 2.0 0.0 -1.5 2.0
+272	-0.0 -Infinity 0.0 1.5 NaN Infinity Infinity
+273	2.0 2.0 -0.0 -Infinity
+274	0.0 1.5 2.0 1.5
+275	NaN -0.0 0.0 -0.0 NaN
+276	1.5 1.5 1.5 NaN 0.0 0.0 1.5 -1.5
+277	-1.5 0.0
+278	1.5 0.0 1.5 -1.5 -0.0
+279	NaN
+280	0.0 Infinity 1.5 2.0
+281	-0.0 2.0
+282	-0.0 NaN
+283	0.0 2.0 -Infinity -Infinity -0.0 -Infinity
+284	-Infinity -0.0 0.0 2.0 Infinity NaN -0.0
+285	-0.0 1.5 -1.5 -0.0 0.0 NaN 1.5 1.5
+286	2.0 0.0 1.5 -1.5 -0.0 -1.5
+287	1.5
+288	-0.0 -1.5 -0.0 2.0 NaN
+289	NaN 2.0
+290	Infinity 2.0 2.0
+291	-Infinity 1.5 Infinity -0.0
+292	-1.5
+293	-0.0 Infinity
+294	2.0 2.0 -0.0 1.5 NaN 2.0
+295	0.0 -Infinity -Infinity
+296	-0.0 1.5 0.0 Infinity -1.5 -0.0 Infinity 2.0
+297	-0.0 Infinity -0.0 2.0
+298	NaN -Infinity NaN -Infinity -0.0 0.0 1.5 0.0
+299	-0.0 NaN 0.0 Infinity 1.5 Infinity
+300	-1.5 -1.5
+301	1.5 1.5 -0.0 Infinity
+302	-1.5 0.0 2.0 -1.5 NaN -1.5 NaN
+303	Infinity
+304	-0.0 Infinity -Infinity 0.0 2.0 -1.5 0.0 -0.0
+305	-Infinity 0.0 1.5 2.0 0.0
+306	Infinity 2.0 0.0 1.5 0.0 NaN 2.0 2.0
+307	0.0
+308	-0.0 2.0
+309	-0.0 NaN -1.5
+310	-1.5
+311	-1.5
+312	1.5

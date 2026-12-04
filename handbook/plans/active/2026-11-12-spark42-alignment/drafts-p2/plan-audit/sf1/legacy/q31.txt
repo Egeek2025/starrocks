@@ -1,0 +1,836 @@
+PLAN COST
+  CPU: 1.4798890921960673E9
+  Memory: 3.102275654338301E8
+
+PLAN FRAGMENT 0(F27)
+  Output Exprs:200: ca_county | 171: d_year | 565: spark_decimal_divide | 566: spark_decimal_divide | 567: spark_decimal_divide | 568: spark_decimal_divide
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  60:MERGING-EXCHANGE
+     distribution type: GATHER
+     cardinality: 196940
+     column statistics: 
+     * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+     * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+     * d_qoy-->[3.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+     * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 1(F26)
+
+  Input Partition: HASH_PARTITIONED: 406: ca_county
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 60
+
+  59:SORT
+  |  order by: [200, VARCHAR(30), true] ASC
+  |  offset: 0
+  |  cardinality: 196940
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[3.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  58:Project
+  |  output columns:
+  |  171 <-> [171: d_year, INT, true]
+  |  200 <-> [200: ca_county, VARCHAR(30), true]
+  |  565 <-> spark_decimal_divide[([488: spark_sum, DECIMAL128(17,2), true], [412: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true]
+  |  566 <-> spark_decimal_divide[([271: spark_sum, DECIMAL128(17,2), true], [206: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true]
+  |  567 <-> spark_decimal_divide[([564: spark_sum, DECIMAL128(17,2), true], [488: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true]
+  |  568 <-> spark_decimal_divide[([336: spark_sum, DECIMAL128(17,2), true], [271: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true]
+  |  cardinality: 196940
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  57:HASH JOIN
+  |  join op: INNER JOIN (PARTITIONED)
+  |  equal join conjunct: [406: ca_county, VARCHAR(30), true] = [558: ca_county, VARCHAR(30), true]
+  |  other join predicates: if[([488: spark_sum, DECIMAL128(17,2), true] > 0, spark_decimal_divide[([564: spark_sum, DECIMAL128(17,2), true], [488: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(37,20); args nullable: true; result nullable: true] > if[([271: spark_sum, DECIMAL128(17,2), true] > 0, spark_decimal_divide[([336: spark_sum, DECIMAL128(17,2), true], [271: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(37,20); args nullable: true; result nullable: true]
+  |  build runtime filters:
+  |  - filter_id = 8, build_expr = (558: ca_county), remote = true
+  |  output columns: 171, 200, 206, 271, 336, 412, 488, 564
+  |  can local shuffle: false
+  |  cardinality: 196940
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[3.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----56:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [558: ca_county, VARCHAR(30), true]
+  |       cardinality: 196744
+  |    
+  52:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [406: ca_county, VARCHAR(30), true]
+     cardinality: 393879
+
+PLAN FRAGMENT 2(F24)
+
+  Input Partition: HASH_PARTITIONED: 135: ca_county, 110: d_qoy, 106: d_year
+  OutPut Partition: HASH_PARTITIONED: 558: ca_county
+  OutPut Exchange Id: 56
+
+  55:SELECT
+  |  predicates: 533: d_qoy = 3, 529: d_year = 2000
+  |  cardinality: 196744
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[3.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  54:Project
+  |  output columns:
+  |  529 <-> [106: d_year, INT, true]
+  |  533 <-> [110: d_qoy, INT, true]
+  |  558 <-> [135: ca_county, VARCHAR(30), true]
+  |  564 <-> [141: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 196744
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[3.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  53:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [135: ca_county, VARCHAR(30), true], [110: d_qoy, INT, true], [106: d_year, INT, true]
+     cardinality: 196744
+
+PLAN FRAGMENT 3(F16)
+
+  Input Partition: HASH_PARTITIONED: 200: ca_county
+  OutPut Partition: HASH_PARTITIONED: 406: ca_county
+  OutPut Exchange Id: 52
+
+  51:Project
+  |  output columns:
+  |  171 <-> [171: d_year, INT, true]
+  |  200 <-> [200: ca_county, VARCHAR(30), true]
+  |  206 <-> [206: spark_sum, DECIMAL128(17,2), true]
+  |  271 <-> [271: spark_sum, DECIMAL128(17,2), true]
+  |  336 <-> [336: spark_sum, DECIMAL128(17,2), true]
+  |  406 <-> [406: ca_county, VARCHAR(30), true]
+  |  412 <-> [412: spark_sum, DECIMAL128(17,2), true]
+  |  488 <-> [488: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 393879
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  50:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [406: ca_county, VARCHAR(30), true] = [482: ca_county, VARCHAR(30), true]
+  |  other join predicates: if[([412: spark_sum, DECIMAL128(17,2), true] > 0, spark_decimal_divide[([488: spark_sum, DECIMAL128(17,2), true], [412: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(37,20); args nullable: true; result nullable: true] > if[([206: spark_sum, DECIMAL128(17,2), true] > 0, spark_decimal_divide[([271: spark_sum, DECIMAL128(17,2), true], [206: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(37,20); args nullable: true; result nullable: true]
+  |  build runtime filters:
+  |  - filter_id = 7, build_expr = (482: ca_county), remote = true
+  |  output columns: 171, 200, 206, 271, 336, 406, 412, 488
+  |  can local shuffle: true
+  |  cardinality: 393879
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[2.0, 2.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----49:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [482: ca_county, VARCHAR(30), true]
+  |       cardinality: 196744
+  |    
+  45:Project
+  |  output columns:
+  |  171 <-> [171: d_year, INT, true]
+  |  200 <-> [200: ca_county, VARCHAR(30), true]
+  |  206 <-> [206: spark_sum, DECIMAL128(17,2), true]
+  |  271 <-> [271: spark_sum, DECIMAL128(17,2), true]
+  |  336 <-> [336: spark_sum, DECIMAL128(17,2), true]
+  |  406 <-> [406: ca_county, VARCHAR(30), true]
+  |  412 <-> [412: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 787759
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  44:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [200: ca_county, VARCHAR(30), true] = [406: ca_county, VARCHAR(30), true]
+  |  build runtime filters:
+  |  - filter_id = 6, build_expr = (406: ca_county), remote = true
+  |  output columns: 171, 200, 206, 271, 336, 406, 412
+  |  can local shuffle: false
+  |  cardinality: 787759
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 1.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----43:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [406: ca_county, VARCHAR(30), true]
+  |       cardinality: 196744
+  |       probe runtime filters:
+  |       - filter_id = 7, probe_expr = (406: ca_county)
+  |    
+  39:Project
+  |  output columns:
+  |  171 <-> [171: d_year, INT, true]
+  |  200 <-> [200: ca_county, VARCHAR(30), true]
+  |  206 <-> [206: spark_sum, DECIMAL128(17,2), true]
+  |  271 <-> [271: spark_sum, DECIMAL128(17,2), true]
+  |  336 <-> [336: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 787759
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  38:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [265: ca_county, VARCHAR(30), true] = [330: ca_county, VARCHAR(30), true]
+  |  build runtime filters:
+  |  - filter_id = 5, build_expr = (330: ca_county), remote = true
+  |  output columns: 171, 200, 206, 271, 336
+  |  can local shuffle: false
+  |  cardinality: 787759
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[3.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----37:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [330: ca_county, VARCHAR(30), true]
+  |       cardinality: 787759
+  |    
+  33:Project
+  |  output columns:
+  |  171 <-> [171: d_year, INT, true]
+  |  200 <-> [200: ca_county, VARCHAR(30), true]
+  |  206 <-> [206: spark_sum, DECIMAL128(17,2), true]
+  |  265 <-> [265: ca_county, VARCHAR(30), true]
+  |  271 <-> [271: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 787759
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  32:HASH JOIN
+  |  join op: INNER JOIN (PARTITIONED)
+  |  equal join conjunct: [200: ca_county, VARCHAR(30), true] = [265: ca_county, VARCHAR(30), true]
+  |  build runtime filters:
+  |  - filter_id = 4, build_expr = (265: ca_county), remote = true
+  |  output columns: 171, 200, 206, 265, 271
+  |  can local shuffle: false
+  |  cardinality: 787759
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 1.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[2.0, 2.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----31:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [265: ca_county, VARCHAR(30), true]
+  |       cardinality: 787759
+  |       probe runtime filters:
+  |       - filter_id = 5, probe_expr = (265: ca_county)
+  |       - filter_id = 6, probe_expr = (265: ca_county)
+  |       - filter_id = 7, probe_expr = (265: ca_county)
+  |    
+  27:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [200: ca_county, VARCHAR(30), true]
+     cardinality: 787759
+     probe runtime filters:
+     - filter_id = 5, probe_expr = (200: ca_county)
+     - filter_id = 6, probe_expr = (200: ca_county)
+     - filter_id = 7, probe_expr = (200: ca_county)
+
+PLAN FRAGMENT 4(F21)
+
+  Input Partition: HASH_PARTITIONED: 135: ca_county, 110: d_qoy, 106: d_year
+  OutPut Partition: HASH_PARTITIONED: 482: ca_county
+  OutPut Exchange Id: 49
+
+  48:SELECT
+  |  predicates: 457: d_qoy = 2, 453: d_year = 2000
+  |  cardinality: 196744
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[2.0, 2.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  47:Project
+  |  output columns:
+  |  453 <-> [106: d_year, INT, true]
+  |  457 <-> [110: d_qoy, INT, true]
+  |  482 <-> [135: ca_county, VARCHAR(30), true]
+  |  488 <-> [141: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 196744
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[2.0, 2.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  46:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [135: ca_county, VARCHAR(30), true], [110: d_qoy, INT, true], [106: d_year, INT, true]
+     cardinality: 196744
+     probe runtime filters:
+     - filter_id = 8, probe_expr = (135: ca_county)
+
+PLAN FRAGMENT 5(F19)
+
+  Input Partition: HASH_PARTITIONED: 135: ca_county, 110: d_qoy, 106: d_year
+  OutPut Partition: HASH_PARTITIONED: 406: ca_county
+  OutPut Exchange Id: 43
+
+  42:SELECT
+  |  predicates: 381: d_qoy = 1, 377: d_year = 2000
+  |  cardinality: 196744
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 1.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  41:Project
+  |  output columns:
+  |  377 <-> [106: d_year, INT, true]
+  |  381 <-> [110: d_qoy, INT, true]
+  |  406 <-> [135: ca_county, VARCHAR(30), true]
+  |  412 <-> [141: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 196744
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 1.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  40:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [135: ca_county, VARCHAR(30), true], [110: d_qoy, INT, true], [106: d_year, INT, true]
+     cardinality: 196744
+     probe runtime filters:
+     - filter_id = 7, probe_expr = (135: ca_county)
+     - filter_id = 8, probe_expr = (135: ca_county)
+
+PLAN FRAGMENT 6(F17)
+
+  Input Partition: HASH_PARTITIONED: 59: ca_county, 34: d_qoy, 30: d_year
+  OutPut Partition: HASH_PARTITIONED: 330: ca_county
+  OutPut Exchange Id: 37
+
+  36:SELECT
+  |  predicates: 305: d_qoy = 3, 301: d_year = 2000
+  |  cardinality: 787759
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[3.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  35:Project
+  |  output columns:
+  |  301 <-> [30: d_year, INT, true]
+  |  305 <-> [34: d_qoy, INT, true]
+  |  330 <-> [59: ca_county, VARCHAR(30), true]
+  |  336 <-> [65: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 787759
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[3.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  34:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [59: ca_county, VARCHAR(30), true], [34: d_qoy, INT, true], [30: d_year, INT, true]
+     cardinality: 787759
+
+PLAN FRAGMENT 7(F14)
+
+  Input Partition: HASH_PARTITIONED: 59: ca_county, 34: d_qoy, 30: d_year
+  OutPut Partition: HASH_PARTITIONED: 265: ca_county
+  OutPut Exchange Id: 31
+
+  30:SELECT
+  |  predicates: 240: d_qoy = 2, 236: d_year = 2000
+  |  cardinality: 787759
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[2.0, 2.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  29:Project
+  |  output columns:
+  |  236 <-> [30: d_year, INT, true]
+  |  240 <-> [34: d_qoy, INT, true]
+  |  265 <-> [59: ca_county, VARCHAR(30), true]
+  |  271 <-> [65: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 787759
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[2.0, 2.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  28:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [59: ca_county, VARCHAR(30), true], [34: d_qoy, INT, true], [30: d_year, INT, true]
+     cardinality: 787759
+     probe runtime filters:
+     - filter_id = 5, probe_expr = (59: ca_county)
+     - filter_id = 6, probe_expr = (59: ca_county)
+     - filter_id = 7, probe_expr = (59: ca_county)
+     - filter_id = 8, probe_expr = (59: ca_county)
+
+PLAN FRAGMENT 8(F12)
+
+  Input Partition: HASH_PARTITIONED: 59: ca_county, 34: d_qoy, 30: d_year
+  OutPut Partition: HASH_PARTITIONED: 200: ca_county
+  OutPut Exchange Id: 27
+
+  26:SELECT
+  |  predicates: 175: d_qoy = 1, 171: d_year = 2000
+  |  cardinality: 787759
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 1.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  25:Project
+  |  output columns:
+  |  171 <-> [30: d_year, INT, true]
+  |  175 <-> [34: d_qoy, INT, true]
+  |  200 <-> [59: ca_county, VARCHAR(30), true]
+  |  206 <-> [65: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 787759
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 1.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  24:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [59: ca_county, VARCHAR(30), true], [34: d_qoy, INT, true], [30: d_year, INT, true]
+     cardinality: 787759
+     probe runtime filters:
+     - filter_id = 4, probe_expr = (59: ca_county)
+     - filter_id = 5, probe_expr = (59: ca_county)
+     - filter_id = 6, probe_expr = (59: ca_county)
+     - filter_id = 7, probe_expr = (59: ca_county)
+     - filter_id = 8, probe_expr = (59: ca_county)
+
+PLAN FRAGMENT 9(F11)
+  Output Exprs:106: d_year | 110: d_qoy | 135: ca_county | 141: spark_sum
+  Input Partition: HASH_PARTITIONED: 135: ca_county, 110: d_qoy, 106: d_year
+  MultiCastDataSinks:
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 40
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 46
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 53
+
+  23:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([141: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |  group by: [135: ca_county, VARCHAR(30), true], [110: d_qoy, INT, true], [106: d_year, INT, true]
+  |  cardinality: 196744
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  22:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [135: ca_county, VARCHAR(30), true], [110: d_qoy, INT, true], [106: d_year, INT, true]
+     cardinality: 356904
+
+PLAN FRAGMENT 10(F06)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 135: ca_county, 110: d_qoy, 106: d_year
+  OutPut Exchange Id: 22
+
+  21:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([89: ws_ext_sales_price, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [135: ca_county, VARCHAR(30), true], [110: d_qoy, INT, true], [106: d_year, INT, true]
+  |  cardinality: 356904
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  20:Project
+  |  output columns:
+  |  89 <-> [89: ws_ext_sales_price, DECIMAL64(7,2), true]
+  |  106 <-> [106: d_year, INT, true]
+  |  110 <-> [110: d_qoy, INT, true]
+  |  135 <-> [135: ca_county, VARCHAR(30), true]
+  |  cardinality: 647446
+  |  column statistics: 
+  |  * ws_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  19:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [74: ws_bill_addr_sk, INT, true] = [128: ca_address_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 3, build_expr = (128: ca_address_sk), remote = false
+  |  output columns: 89, 106, 110, 135
+  |  can local shuffle: true
+  |  cardinality: 647446
+  |  column statistics: 
+  |  * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----18:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 50000
+  |    
+  16:Project
+  |  output columns:
+  |  74 <-> [74: ws_bill_addr_sk, INT, true]
+  |  89 <-> [89: ws_ext_sales_price, DECIMAL64(7,2), true]
+  |  106 <-> [106: d_year, INT, true]
+  |  110 <-> [110: d_qoy, INT, true]
+  |  cardinality: 647446
+  |  column statistics: 
+  |  * ws_bill_addr_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  15:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [68: ws_sold_date_sk, INT, true] = [100: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 2, build_expr = (100: d_date_sk), remote = false
+  |  output columns: 74, 89, 106, 110
+  |  can local shuffle: false
+  |  cardinality: 647446
+  |  column statistics: 
+  |  * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_bill_addr_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----14:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 36525
+  |    
+  12:OlapScanNode
+     table: web_sales, rollup: web_sales
+     preAggregation: on
+     Predicates: [68: ws_sold_date_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=32/32
+     tabletList=206010,206012,206014,206016,206018,206020,206022,206024,206026,206028 ...
+     actualRows=719384, avgRowSize=3.0
+     cardinality: 647446
+     probe runtime filters:
+     - filter_id = 2, probe_expr = (68: ws_sold_date_sk)
+     - filter_id = 3, probe_expr = (74: ws_bill_addr_sk)
+     column statistics: 
+     * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ws_bill_addr_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ws_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 11(F09)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 18
+
+  17:OlapScanNode
+     table: customer_address, rollup: customer_address
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=4/4
+     tabletList=205548,205550,205552,205554
+     actualRows=50000, avgRowSize=2.0
+     cardinality: 50000
+     column statistics: 
+     * ca_address_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 12(F07)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 14
+
+  13:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [106: d_year, INT, true] = 2000, (([110: d_qoy, INT, true] = 3) OR ([110: d_qoy, INT, true] = 2)) OR ([110: d_qoy, INT, true] = 1), [110: d_qoy, INT, true] IN (3, 2, 1)
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205568,205570,205572,205574,205576
+     actualRows=73049, avgRowSize=3.0
+     cardinality: 36525
+     column statistics: 
+     * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+     * d_qoy-->[1.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 13(F05)
+  Output Exprs:30: d_year | 34: d_qoy | 59: ca_county | 65: spark_sum
+  Input Partition: HASH_PARTITIONED: 59: ca_county, 34: d_qoy, 30: d_year
+  MultiCastDataSinks:
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 24
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 28
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 34
+
+  11:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([65: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |  group by: [59: ca_county, VARCHAR(30), true], [34: d_qoy, INT, true], [30: d_year, INT, true]
+  |  cardinality: 787759
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  10:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [59: ca_county, VARCHAR(30), true], [34: d_qoy, INT, true], [30: d_year, INT, true]
+     cardinality: 1429040
+
+PLAN FRAGMENT 14(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 59: ca_county, 34: d_qoy, 30: d_year
+  OutPut Exchange Id: 10
+
+  9:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([16: ss_ext_sales_price, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [59: ca_county, VARCHAR(30), true], [34: d_qoy, INT, true], [30: d_year, INT, true]
+  |  cardinality: 1429040
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  8:Project
+  |  output columns:
+  |  16 <-> [16: ss_ext_sales_price, DECIMAL64(7,2), true]
+  |  30 <-> [30: d_year, INT, true]
+  |  34 <-> [34: d_qoy, INT, true]
+  |  59 <-> [59: ca_county, VARCHAR(30), true]
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  7:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [8: ss_addr_sk, INT, true] = [52: ca_address_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 1, build_expr = (52: ca_address_sk), remote = false
+  |  output columns: 16, 30, 34, 59
+  |  can local shuffle: true
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----6:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 50000
+  |    
+  4:Project
+  |  output columns:
+  |  8 <-> [8: ss_addr_sk, INT, true]
+  |  16 <-> [16: ss_ext_sales_price, DECIMAL64(7,2), true]
+  |  30 <-> [30: d_year, INT, true]
+  |  34 <-> [34: d_qoy, INT, true]
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_addr_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  3:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [3: ss_sold_date_sk, INT, true] = [24: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (24: d_date_sk), remote = false
+  |  output columns: 8, 16, 30, 34
+  |  can local shuffle: false
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_addr_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_qoy-->[1.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----2:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 36525
+  |    
+  0:OlapScanNode
+     table: store_sales, rollup: store_sales
+     preAggregation: on
+     Predicates: [3: ss_sold_date_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=96/96
+     tabletList=205762,205764,205766,205768,205770,205772,205774,205776,205778,205780 ...
+     actualRows=2880404, avgRowSize=3.0
+     cardinality: 2592364
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (3: ss_sold_date_sk)
+     - filter_id = 1, probe_expr = (8: ss_addr_sk)
+     column statistics: 
+     * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_addr_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 15(F03)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 06
+
+  5:OlapScanNode
+     table: customer_address, rollup: customer_address
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=4/4
+     tabletList=205548,205550,205552,205554
+     actualRows=50000, avgRowSize=2.0
+     cardinality: 50000
+     column statistics: 
+     * ca_address_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ca_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 16(F01)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 02
+
+  1:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [30: d_year, INT, true] = 2000, (([34: d_qoy, INT, true] = 3) OR ([34: d_qoy, INT, true] = 2)) OR ([34: d_qoy, INT, true] = 1), [34: d_qoy, INT, true] IN (3, 2, 1)
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205568,205570,205572,205574,205576
+     actualRows=73049, avgRowSize=3.0
+     cardinality: 36525
+     column statistics: 
+     * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+     * d_qoy-->[1.0, 3.0, 0.0, 1.0, 1.0] UNKNOWN

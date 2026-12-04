@@ -1,0 +1,10 @@
+create temporary view sp as select * from values (1, 'a,b,c', 2), (2, 'a,b,c', -1), (3, 'a,b,c', 5), (4, 'a,b,c', 0), (5, cast(null as string), 1), (6, 'x', cast(null as int)) as sp(id, s, n);
+select 'q1', id, split_part(s, ',', n) from sp where n <> 0 or n is null order by id;
+select 'q2', id from sp where n <> 0 and split_part(s, ',', n) = 'c' order by id;
+select 'q3', id, if(n = 0, 'z', split_part(s, ',', n)) from sp order by id;
+select 'q4', id, case when n = 0 then 'zero' else split_part(s, ',', n) end from sp order by id;
+select 'q5', id, coalesce(split_part(s, ',', n), 'null') from sp where id <> 4 order by id;
+select 'q6', split_part('a,b,c', '', 1), split_part('a,b,c', '', 2), split_part('a,b,c', ',', -3), split_part('a,b,c', ',', -4);
+select 'q7', id, split_part(s, ',', n) from sp order by id;
+select 'q8', id, split_part(s, ',', id - id) from sp order by id;
+select 'q9', count(*) from sp where split_part(s, ',', n) = 'b';

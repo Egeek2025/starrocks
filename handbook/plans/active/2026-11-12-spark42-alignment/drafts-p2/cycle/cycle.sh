@@ -1,0 +1,465 @@
+#!/bin/bash
+# 修复轮的固定入口(N71):同步、FE/BE 单测、checkstyle、撤改即失败、构建发布包、部署、test/sql。
+# 在 dev03 上执行;除 sync 外每一步都在 hpdev 上跑(ssh),日志写 hpdev:$CY/<步骤>.log。
+# 不要绕过本脚本自己拼 mvn / rsync / run-be-ut / docker 命令;缺步骤就 STOP 报给需求负责人。
+#
+#   cycle.sh sync [--check]          把 SYNC_BASE 之后的改动(含其后的提交,如 12.P 用 git am 打的补丁)和未跟踪的文件同步到 hpdev 树
+#                                     (超过 50MB 就 STOP),再逐个核对 sha256
+#   cycle.sh fe-ut "<类,类,...>" <tag>  在 r5b-ut-branch 里以 app 身份跑 run-fe-ut.sh --test
+#   cycle.sh checkstyle               fe-core 的 checkstyle(mvn validate)
+#   cycle.sh revert "<类,...>" [项]   toggle-fixes.py、-c、-e、-f、-g、-h 与 -j off -> 这些类必须都有失败 -> on -> REVERTED 为空 -> sync --check
+#                                     给了项(如 E2、"F1 F3"、G4、"H1 H3"、J9 或 "J1 J5")时只撤 toggle-fixes-e.py / -f.py / -g.py / -h.py / -j.py 的这些项,其余轮不动
+#   cycle.sh be-ut "<gtest_filter>" <tag>  在 r5b-ut-branch 里跑 run-be-ut.sh(Release,-j 48)
+#   cycle.sh revert-be "<gtest_filter>" <F/H/I项>  toggle-fixes-f.py / -h.py / -i.py off 这些项(如 F6、H8、I1 或 "H8 H9")-> be-ut 必须有 FAILED -> on -> REVERTED 为空 -> sync --check
+#   cycle.sh build <name>             一次性容器里 build.sh --fe --be --output 到 <树>/output-<name>,再放进 tpcds stage/<name>(带 MANIFEST)
+#                                     不写 <树>/output(集群正在用它)
+#   cycle.sh deploy <name>            只能在需求负责人回复"同意部署 <name>"之后:tpcds/02-swap.sh <name>(docker restart,不删容器)
+#   cycle.sh sql <用例目录或文件>      dev03 上的 sql-tester 对 hpdev 集群跑 test/sql
+#   cycle.sh query <native|legacy|ansi> <sql 文件> [库]  在 hpdev 集群上执行一个 SQL 文件(EXPLAIN 或实跑),库默认 tpcds_sf100,打印用时
+#   cycle.sh status                   hpdev 上有无构建/测试在跑、集群当前的 sha、od-runtime-collector 插件是否装在集群上
+#
+#   插件 contrib/od-runtime-collector(第 12 批,audit-b12.md):
+#   cycle.sh plugin-deps              只读:hpdev 上 FE lib 里有没有 fe-core/fe-spi jar,maven(nexus settings)能否解析插件的全部依赖和插件
+#   cycle.sh plugin-ut "<类,...>" <tag>  在 r5b-ut-branch 里跑插件模块的 mvn test(只跑这些类)
+#   cycle.sh plugin-revert "<类,...>" <K项>  toggle-fixes-k.py off 这些项(如 K1 或 "K5 K8")-> plugin-ut 这些类必须都有失败 -> on -> REVERTED 为空 -> sync --check
+#   cycle.sh plugin-build <name>      在 r5b-ut-branch 里 mvn package(不跑单测),zip 放进 $W/plugin-stage/<name>,打印 sha256
+#   cycle.sh plugin-k0-pack <name> [k0b|sr1|sr2]  K0b 包(sr1/sr2:只出一份 od-runtime-collector-<sr1|sr2>.zip,到 $PLAN/b12/<sr1|sr2>-pack/)(audit-b12 B.5、B.9 Q-K0b-2):在 r5b-ut-branch 里 test-compile 并拷出测试依赖,打 K0 驱动包
+#                                     k0-driver.tgz(test-classes、classes、lib/*.jar,在 FE 容器里用 java 运行);以 plugin-stage/<name> 的 zip
+#                                     为底只换配置,出 od-runtime-collector-k0b.zip、-k0b-sa-absent.zip;逐个打印 sha256 与大小,任一超过
+#                                     50MB 就 STOP;scp 回 $PLAN/b12/k0b-pack/(目录须为空),再核对两边 sha256
+#   cycle.sh plugin-install <name> [k0]  只能在 notes-b12 里出现"同意安装 <name>"之后:zip 拷进 hpdev-fe 容器,INSTALL PLUGIN,打印 SHOW PLUGINS
+#                                     带 k0 时 zip 副本里的配置换成 $PLAN/b12/od-runtime-collector-k0.conf(K0 探针开、抓样本、k0_user 以服务账号执行)
+#   cycle.sh plugin-k0 <场景|setup|collect|teardown>  K0 驱动(插件 test 目录的 K0Driver)对集群上的探针跑场景,报告在 hpdev:$W/k0/out;
+#                                     setup 建 K0 用户/库/令牌,collect 把 k0-samples 和报告拷回 $PLAN/b12/k0-samples,teardown 删掉它们
+#   cycle.sh plugin-uninstall         UNINSTALL PLUGIN od_runtime_collector,删 plugin_dir 下的插件目录和容器里的 zip,打印状态
+#   cycle.sh plugin-fetch <stage 名> <本机目录> [sha256 前缀]  把 plugin-stage/<stage 名>/od-runtime-collector.zip(基础 zip)
+#                                     取回本机目录(先 sync --check;超过 50MB、目标已有同名文件就 STOP;两边 sha256 一致才算成功),
+#                                     打印 sha256、字节数和 zip 里 plugin.properties 的 name/version/classname
+#   cycle.sh plugin-prune [--delete]  只读:列出 hpdev 插件目录 src/ 下本机已不存在的文件(sync 不删 hpdev 上的文件)和清单号;
+#                                     --delete 只能在 notes-b12 里出现"同意清理 <清单号>"之后，只删这份清单里的文件，删完再列一次
+set -uo pipefail
+REPO=/home/app/workspaces/starrocks/sr-worktrees/port41
+PLAN=handbook/plans/active/2026-11-12-spark42-alignment/drafts-p2
+HT=/usr/local/devstack/workspaces/starrocks/port41          # hpdev 源码树(r5b-ut-branch 挂成 /workspace)
+W=/usr/local/devstack/tpcds-ab; CY=$W/cycle                  # 日志;stage 目录与 tpcds 共用
+C=r5b-ut-branch
+SETTINGS=/m2/repository/.r5b-settings.xml
+LIMIT_MB=50
+PREFIXES='^(fe/|gensrc/|java-extensions/|be/src/|be/test/|contrib/od-runtime-collector/|'"$PLAN"'/plan-audit/toggle-fixes(-[cefghijk])?\.py$)'   # test/sql 与文档在 dev03 上用,不传
+PM=contrib/od-runtime-collector; PN=od_runtime_collector     # 插件模块目录、插件名(plugin.properties 的 name)
+# hpdev 树对应的提交(12.P 之前的 HEAD):sync 传它之后改过的文件,所以 HEAD 之上新增的提交(git am 的补丁)也会传过去。
+# 只有在 hpdev 树整体换到另一个提交之后才改它;它不是 HEAD 的祖先就 STOP
+SYNC_BASE=9c0ebc018b034952d9c803bcb68c964d948fa6bc
+# 发布版需要 starcache 4.1.7,镜像里是 4.1.4,一次性构建容器用这个目录覆盖
+STARCACHE=/usr/local/devstack/workspaces/starrocks/starcache-4.1.7
+PST=$W/plugin-stage                                          # 插件 zip 的 stage(与 FE 的 stage 分开)
+FE_C=hpdev-fe                                                # 集群 FE 容器(tpcds/config.sh 的 CLUSTER_CONTAINERS)
+MQ=(mysql -h 200.100.152.126 -P 9030 -uroot --batch)        # 与 query 子命令同一个 FE
+stop() { echo "STOP: $*"; exit 4; }
+hp() { ssh hpdev "$@" 2>&1 | grep -v '^UOS Server'; return "${PIPESTATUS[0]}"; }
+busy_check() {   # hpdev 上不能同时有别的构建、单测或 TPC-DS
+    # ALLOW_BUSY=1(人 2026-11-21 定"不跑性能测试就没事"):只拦本项目自己的构建/单测/TPC-DS,
+    # 放行别的项目的 mvn(surefire/classworlds);query 子命令要计时，不受 ALLOW_BUSY 影响
+    local pat='surefire|classworlds|run-be-ut|run-fe-ut|build\.sh|starrocks_test|tpcds-ab/bin|spark-shell'
+    [ "${ALLOW_BUSY:-0}" = 1 ] && [ "${cmd:-}" != query ] && pat='run-be-ut|run-fe-ut|build\.sh|starrocks_test|tpcds-ab/bin'
+    local b; b=$(hp "ps -eo pid,etime,args | grep -E '$pat' | grep -v grep")
+    [ -z "$b" ] || { echo "$b"; stop "hpdev 上还有构建/测试在跑(上面),等它结束或报给需求负责人"; }
+}
+changed_list() {
+    cd "$REPO" || exit 4
+    git merge-base --is-ancestor "$SYNC_BASE" HEAD \
+        || { echo "STOP: SYNC_BASE ${SYNC_BASE:0:11} 不是 HEAD 的祖先(分支被改写过?),报给需求负责人" >&2; exit 4; }   # stdout 进了列表文件
+    { git diff --name-only "$SYNC_BASE"; git ls-files -o --exclude-standard; } | grep -E "$PREFIXES" | grep -v "^$PM/target/" | sort -u
+}
+plugin_state() {   # 集群 FE 上插件的一行状态,没装时打印 not installed
+    local r; r=$("${MQ[@]}" -e 'show plugins' 2>&1) || { echo "plugin $PN: FE 不可达 ($r)"; return 0; }
+    r=$(awk -F'\t' -v n="$PN" '$1 == n' <<< "$r")
+    [ -n "$r" ] && echo "plugin $PN: $r" || echo "plugin $PN: not installed"
+}
+plugin_mvn() {     # $1 = 日志名,其余 = mvn 参数;在 r5b-ut-branch 的 /workspace/$PM 里以 app 身份跑
+    local log=$1; shift
+    hp "docker exec -u 1026:1026 -e HOME=/tmp $C timeout -k 60 3600 bash -c \"cd /workspace/$PM && mvn -B -s $SETTINGS $*\" \
+        < /dev/null > $CY/$log.log 2>&1; echo rc=\$?" | tail -1
+}
+cmd=${1:-}; shift || true
+ssh hpdev "mkdir -p $CY" >/dev/null 2>&1
+case "$cmd" in
+  sync)
+    L=$(mktemp); changed_list > "$L"
+    gone=$(cd "$REPO" && while read -r f; do [ -e "$f" ] || echo "$f"; done < "$L")
+    [ -z "$gone" ] || { echo "$gone"; stop "这些文件在本机被删除,脚本不在 hpdev 上删文件,报给需求负责人"; }
+    n=$(wc -l < "$L"); mb=$(cd "$REPO" && xargs -d '\n' -r du -cb < "$L" | tail -1 | awk '{printf "%d", $1/1048576}')
+    echo "files $n, total ${mb}MB"
+    if [ "${1:-}" != "--check" ]; then
+        [ "$mb" -le "$LIMIT_MB" ] || stop "超过 ${LIMIT_MB}MB,不传;打包交人"
+        rsync -rlp --checksum --files-from="$L" "$REPO"/ "hpdev:$HT/" || stop "rsync 失败"
+    fi
+    (cd "$REPO" && xargs -d '\n' -r sha256sum < "$L") > "$L.local"
+    scp -q "$L" "hpdev:$CY/sync.list"
+    hp "cd $HT && xargs -d '\n' -r sha256sum < $CY/sync.list" > "$L.remote"
+    if diff "$L.local" "$L.remote" > "$L.diff"; then echo "SYNC OK: $n 个文件两边 sha256 一致"; else cat "$L.diff"; stop "两边不一致"; fi
+    ;;
+  fe-ut)
+    classes=${1:?类列表}; tag=${2:?tag}; busy_check
+    echo "fe-ut $tag 开始 $(date '+%F %T'),日志 hpdev:$CY/fe-ut-$tag.log"
+    hp "docker exec -u 1026:1026 -e HOME=/tmp -e CUSTOM_MVN='mvn -B -s $SETTINGS ${FE_UT_EXTRA:-}' $C timeout -k 60 10800 \
+        bash -c \"cd /workspace && ./run-fe-ut.sh --test '$classes'\" < /dev/null > $CY/fe-ut-$tag.log 2>&1; echo rc=\$?" | tail -1
+    hp "grep -E 'Tests run:.* -+ in |^\[(INFO|ERROR)\] Tests run:|BUILD (SUCCESS|FAILURE)|ERROR\] (Failures|Errors|  )' $CY/fe-ut-$tag.log | sed 's/^\[[A-Z]*\] //' | tail -60"
+    ;;
+  checkstyle)
+    busy_check
+    hp "docker exec -u 1026:1026 -e HOME=/tmp $C timeout -k 60 3600 bash -c 'cd /workspace/fe && mvn -B -s $SETTINGS -pl fe-core validate' < /dev/null > $CY/checkstyle.log 2>&1; echo rc=\$?; grep -E 'Checkstyle violations|BUILD' $CY/checkstyle.log"
+    ;;
+  revert)
+    classes=${1:?类列表}; items=${2:-}
+    [[ $items =~ ^([EFGHJ][0-9]+( [EFGHJ][0-9]+)*)?$ ]] || stop "项只能是 E1 F2 G3 H4 J5 这样的名字,多项用空格分开"
+    eitems=$(tr ' ' '\n' <<< "$items" | grep '^E' | tr '\n' ' ' | sed 's/ $//')
+    fitems=$(tr ' ' '\n' <<< "$items" | grep '^F' | tr '\n' ' ' | sed 's/ $//')
+    gitems=$(tr ' ' '\n' <<< "$items" | grep '^G' | tr '\n' ' ' | sed 's/ $//')
+    hitems=$(tr ' ' '\n' <<< "$items" | grep '^H' | tr '\n' ' ' | sed 's/ $//')
+    jitems=$(tr ' ' '\n' <<< "$items" | grep '^J' | tr '\n' ' ' | sed 's/ $//')
+    if [ -n "$items" ]; then
+        if [ -n "$eitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-e.py off $eitems" || stop "toggle off 失败"; fi
+        if [ -n "$fitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-f.py off $fitems" || stop "toggle off 失败"; fi
+        if [ -n "$gitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-g.py off $gitems" || stop "toggle off 失败"; fi
+        if [ -n "$hitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-h.py off $hitems" || stop "toggle off 失败"; fi
+        if [ -n "$jitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-j.py off $jitems" || stop "toggle off 失败"; fi
+    else
+        hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes.py off && python3 $PLAN/plan-audit/toggle-fixes-c.py off && python3 $PLAN/plan-audit/toggle-fixes-e.py off && python3 $PLAN/plan-audit/toggle-fixes-f.py off && python3 $PLAN/plan-audit/toggle-fixes-g.py off && python3 $PLAN/plan-audit/toggle-fixes-h.py off && python3 $PLAN/plan-audit/toggle-fixes-j.py off" || stop "toggle off 失败"
+    fi
+    FE_UT_EXTRA=-Dcheckstyle.skip "$0" fe-ut "$classes" revert   # 撤改状态下 import 未使用会被 checkstyle 拦住，红跑跳过 checkstyle(与 C 轮口径一致)
+    if [ -n "$items" ]; then
+        if [ -n "$jitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-j.py on $jitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
+        if [ -n "$hitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-h.py on $hitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
+        if [ -n "$gitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-g.py on $gitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
+        if [ -n "$fitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-f.py on $fitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
+        if [ -n "$eitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-e.py on $eitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
+    else
+        hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-j.py on && python3 $PLAN/plan-audit/toggle-fixes-h.py on && python3 $PLAN/plan-audit/toggle-fixes-g.py on && python3 $PLAN/plan-audit/toggle-fixes-f.py on && python3 $PLAN/plan-audit/toggle-fixes-e.py on && python3 $PLAN/plan-audit/toggle-fixes.py on && python3 $PLAN/plan-audit/toggle-fixes-c.py on" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"
+    fi
+    ok=1
+    for c in ${classes//,/ }; do
+        line=$(hp "grep -E 'Tests run:.* -+ in .*\\.$c\$' $CY/fe-ut-revert.log | tail -1")
+        f=$(sed -nE 's/.*Failures: ([0-9]+), Errors: ([0-9]+).*/\1 \2/p' <<< "$line")
+        if [ -n "$f" ] && [ "$(awk '{print $1+$2}' <<< "$f")" -gt 0 ]; then echo "RED  $c"; else echo "NOT RED  $c  ($line)"; ok=0; fi
+    done
+    r=$(hp "cd $HT && grep -rln REVERTED fe/fe-core/src fe/fe-grammar-spark/src be/src 2>/dev/null")
+    [ -z "$r" ] || { echo "$r"; stop "还有 REVERTED 残留"; }
+    "$0" sync --check || stop "toggle on 之后 hpdev 树和本机不一致"
+    [ $ok = 1 ] && echo "REVERT OK: 撤改后全部变红,恢复后与本机一致" || stop "有类在撤改后没有变红"
+    ;;
+  revert-be)
+    filter=${1:?gtest_filter}; beitems=${2:?F、H 或 I 项}
+    [[ $beitems =~ ^[FHI][0-9]+( [FHI][0-9]+)*$ ]] || stop "只能是 F6、H8、I1 这样的 F、H 或 I 项,多项用空格分开"
+    fitems=$(tr ' ' '\n' <<< "$beitems" | grep '^F' | tr '\n' ' ' | sed 's/ $//')
+    hitems=$(tr ' ' '\n' <<< "$beitems" | grep '^H' | tr '\n' ' ' | sed 's/ $//')
+    iitems=$(tr ' ' '\n' <<< "$beitems" | grep '^I' | tr '\n' ' ' | sed 's/ $//')
+    if [ -n "$fitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-f.py off $fitems" || stop "toggle off 失败"; fi
+    if [ -n "$hitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-h.py off $hitems" || stop "toggle off 失败"; fi
+    if [ -n "$iitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-i.py off $iitems" || stop "toggle off 失败"; fi
+    "$0" be-ut "$filter" revert-be
+    if [ -n "$iitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-i.py on $iitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
+    if [ -n "$hitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-h.py on $hitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
+    if [ -n "$fitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-f.py on $fitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
+    red=$(hp "grep -cE '^\\[  FAILED  \\] [A-Za-z]' $CY/be-ut-revert-be.log")
+    r=$(hp "cd $HT && grep -rln REVERTED fe/fe-core/src fe/fe-grammar-spark/src be/src 2>/dev/null")
+    [ -z "$r" ] || { echo "$r"; stop "还有 REVERTED 残留"; }
+    "$0" sync --check || stop "toggle on 之后 hpdev 树和本机不一致"
+    [ "${red:-0}" -gt 0 ] && echo "REVERT-BE OK: 撤改后有 $red 行 FAILED,恢复后与本机一致" || stop "撤改后 be-ut 没有失败"
+    ;;
+  plugin-deps)
+    busy_check
+    hp "ls -l $HT/output/fe/lib/fe-core-4.1.jar $HT/output/fe/lib/fe-spi-4.1.jar $HT/output/fe/lib/fe-parser-4.1.jar \
+        $HT/output/fe/lib/fe-type-4.1.jar $HT/output/fe/lib/xnio-api-3.8.16.Final.jar 2>&1; \
+        for a in io/grpc/grpc-netty-shaded/1.76.0 io/grpc/protoc-gen-grpc-java/1.76.0 com/google/protobuf/protoc/3.25.5 \
+            com/google/protobuf/protobuf-java/3.25.5 org/apache/kafka/kafka-clients/3.9.1 org/apache/logging/log4j/log4j-api/2.19.0 \
+            org/junit/jupiter/junit-jupiter/5.10.2 org/xolstice/maven/plugins/protobuf-maven-plugin/0.6.1 kr/motd/maven/os-maven-plugin/1.7.1 \
+            org/apache/maven/plugins/maven-shade-plugin/3.5.1 org/apache/maven/plugins/maven-assembly-plugin/3.6.0 \
+            org/apache/maven/plugins/maven-compiler-plugin/3.13.0 org/apache/maven/plugins/maven-surefire-plugin/3.2.5; do \
+          if [ -d /usr/local/devstack/maven/repository/\$a ]; then echo \"m2 HAVE \$a\"; else echo \"m2 MISSING \$a\"; fi; done"
+    echo "plugin-deps: mvn 解析(nexus),日志 hpdev:$CY/plugin-deps.log"
+    plugin_mvn plugin-deps dependency:resolve dependency:resolve-plugins
+    hp "grep -E 'BUILD|Could not resolve|Could not transfer|Non-resolvable|ERROR' $CY/plugin-deps.log | head -30"
+    # protoc 与 grpc 的代码生成器是带 classifier 的可执行文件,resolve-plugins 不管它们
+    for a in com.google.protobuf:protoc:3.25.5:exe:linux-x86_64 io.grpc:protoc-gen-grpc-java:1.76.0:exe:linux-x86_64; do
+        plugin_mvn plugin-deps-exe dependency:get "-Dartifact=$a" -Dtransitive=false
+        echo "$a: $(hp "grep -E 'BUILD (SUCCESS|FAILURE)' $CY/plugin-deps-exe.log | tail -1")"
+    done
+    ;;
+  plugin-ut)
+    classes=${1:?类列表}; tag=${2:?tag}; busy_check
+    echo "plugin-ut $tag 开始 $(date '+%F %T'),日志 hpdev:$CY/plugin-ut-$tag.log"
+    plugin_mvn "plugin-ut-$tag" test "-Dtest='$classes'" -Dsurefire.failIfNoSpecifiedTests=false
+    hp "grep -E 'Tests run:|BUILD|ERROR\\]' $CY/plugin-ut-$tag.log | tail -30"
+    ;;
+  plugin-revert)
+    classes=${1:?类列表}; kitems=${2:?K 项}
+    [[ $kitems =~ ^K[0-9]+( K[0-9]+)*$ ]] || stop "只能是 K1、\"K5 K8\" 这样的 K 项,多项用空格分开"
+    busy_check   # 撤改之前先查:plugin-ut 里的检查失败时树会停在撤改状态
+    hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-k.py off $kitems" || stop "toggle off 失败"
+    "$0" plugin-ut "$classes" revert
+    hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-k.py on $kitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"
+    ok=1
+    for c in ${classes//,/ }; do
+        line=$(hp "grep -E 'Tests run:.* -+ in .*\\.$c\$' $CY/plugin-ut-revert.log | tail -1")
+        f=$(sed -nE 's/.*Failures: ([0-9]+), Errors: ([0-9]+).*/\1 \2/p' <<< "$line")
+        if [ -n "$f" ] && [ "$(awk '{print $1+$2}' <<< "$f")" -gt 0 ]; then echo "RED  $c"; else echo "NOT RED  $c  ($line)"; ok=0; fi
+    done
+    r=$(hp "cd $HT && grep -rln REVERTED $PM/src $PM/proto 2>/dev/null")
+    [ -z "$r" ] || { echo "$r"; stop "还有 REVERTED 残留"; }
+    "$0" sync --check || stop "toggle on 之后 hpdev 树和本机不一致"
+    [ $ok = 1 ] && echo "PLUGIN-REVERT OK: 撤改后全部变红,恢复后与本机一致" || stop "有类在撤改后没有变红"
+    ;;
+  plugin-build)
+    name=${1:?name}; [[ $name =~ ^[a-z0-9-]+$ ]] || stop "name 只能是小写字母、数字、-"
+    hp "[ ! -e $PST/$name ]" || stop "plugin-stage/$name 已存在,换个名字"
+    busy_check; "$0" sync --check || stop "先 sync"
+    echo "plugin-build $name 开始 $(date '+%F %T'),日志 hpdev:$CY/plugin-build-$name.log"
+    plugin_mvn "plugin-build-$name" clean package -DskipTests
+    hp "set -o pipefail; Z=$HT/$PM/target/od-runtime-collector.zip; [ -f \$Z ] || { echo 'BUILD FAILED: 没有 zip'; exit 4; }
+        S=$PST/$name; mkdir -p \$S; cp \$Z \$S/; cd \$S
+        unzip -l od-runtime-collector.zip > CONTENTS; sha256sum od-runtime-collector.zip > SHA256
+        echo \"uncommitted on $(git -C "$REPO" rev-parse --short HEAD)\" > .commit
+        unzip -p od-runtime-collector.zip od-runtime-collector.jar > jar.tmp && unzip -l jar.tmp > JAR-CONTENTS; rm -f jar.tmp
+        echo \"unrelocated \$(grep -cE ' (io/grpc|io/netty|io/perfmark|com/google|org/apache/kafka)/' JAR-CONTENTS) (期望 0)\"
+        echo \"fe classes \$(grep -cE ' com/starrocks/' JAR-CONTENTS) (期望 0)\"
+        cat CONTENTS; echo \"zip \$(cut -c1-16 SHA256) \$S/od-runtime-collector.zip\"" \
+      || stop "构建失败,看 hpdev:$CY/plugin-build-$name.log"
+    ;;
+  plugin-k0-pack)
+    name=${1:?name}; [[ $name =~ ^[a-z0-9-]+$ ]] || stop "name 只能是小写字母、数字、-"
+    set=${2:-k0b}; [[ $set =~ ^(k0b|sr1|sr2)$ ]] || stop "第二个参数只能是 k0b(默认)、sr1 或 sr2"
+    if [ "$set" != k0b ]; then   # SR1/SR2(audit-b12 第 8、10 节):一份 zip,配置不带 od.k0.*(插件拒绝这些键)
+        confs=(od-runtime-collector-$set.conf); PD=$set-pack
+    else
+        confs=(od-runtime-collector-k0b.conf od-runtime-collector-k0b-sa-absent.conf); PD=k0b-pack
+    fi
+    zips=(); pairs=""
+    for c in "${confs[@]}"; do z=${c%.conf}.zip; zips+=("$z"); pairs+="('$c', '$PD/$z'), "; done
+    hp "[ -f $PST/$name/od-runtime-collector.zip ]" || stop "plugin-stage/$name 没有 zip,先 plugin-build $name"
+    LP="$REPO/$PLAN/b12/$PD"
+    [ -z "$(ls -A "$LP" 2>/dev/null)" ] || stop "$PLAN/b12/$PD 不是空的,先把旧包移走(不覆盖)"
+    for c in "${confs[@]}"; do
+        [ -f "$REPO/$PLAN/b12/$c" ] || stop "缺 $PLAN/b12/$c"
+    done
+    busy_check; "$0" sync --check || stop "先 sync"
+    echo "plugin-k0-pack $name 开始 $(date '+%F %T'),日志 hpdev:$CY/plugin-k0-pack-$name.log"
+    # 不 clean:只编译 main/test 并拷出测试类路径上的依赖(FE 的 system jar 不拷,FE 容器里已有、驱动也不用)
+    r=$(plugin_mvn "plugin-k0-pack-$name" test-compile \
+        org.apache.maven.plugins:maven-dependency-plugin:3.6.1:copy-dependencies -DincludeScope=test \
+        -DexcludeGroupIds=com.starrocks,org.jboss.xnio -DoutputDirectory=target/k0-driver-lib)
+    [ "$r" = "rc=0" ] || stop "test-compile/copy-dependencies 失败($r),看 hpdev:$CY/plugin-k0-pack-$name.log"
+    P=$PST/$name/$PD
+    (cd "$REPO/$PLAN/b12" && scp -q "${confs[@]}" "hpdev:$PST/$name/") || stop "$set 配置传不过去"
+    hp "set -eo pipefail; rm -rf $P; mkdir -p $P/drv/lib; T=$HT/$PM/target
+        [ -d \$T/test-classes/com/onedata/sr/collector ] && [ -f \$T/test-classes/com/onedata/sr/collector/K0Driver.class ] \
+            || { echo 'STOP: test-classes 里没有 K0Driver.class'; exit 4; }
+        ls \$T/k0-driver-lib/*.jar > /dev/null || { echo 'STOP: 没有拷出依赖'; exit 4; }
+        cp -r \$T/test-classes \$T/classes $P/drv/ && cp \$T/k0-driver-lib/*.jar $P/drv/lib/
+        tar -C $P/drv -czf $P/k0-driver.tgz . && rm -rf $P/drv
+        cd $PST/$name && python3 -c \"import zipfile
+for conf, dst in ($pairs):
+    zi = zipfile.ZipFile('od-runtime-collector.zip'); zo = zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED); n = 0
+    for i in zi.infolist():
+        if i.filename == 'od-runtime-collector.conf':
+            zo.writestr(i, open(conf, 'rb').read()); n += 1
+        else:
+            zo.writestr(i, zi.read(i.filename))
+    zo.close()
+    assert n == 1, (dst, 'od-runtime-collector.conf entries', n)
+\"
+        cd $P && echo \"base \$(sha256sum ../od-runtime-collector.zip | cut -c1-64) ../od-runtime-collector.zip\"
+        for f in k0-driver.tgz ${zips[*]}; do
+            echo \"\$(sha256sum \$f | cut -c1-64) \$(stat -c %s \$f) bytes \$f\"
+        done
+        tar -tzf k0-driver.tgz | grep -c '^./lib/.*\\.jar\$' | sed 's/^/driver lib jars: /'
+        big=\$(find . -maxdepth 1 -type f -size +50M); [ -z \"\$big\" ] || { echo \"STOP: 超过 50MB: \$big\"; exit 5; }
+        sha256sum k0-driver.tgz ${zips[*]} > SHA256" \
+      || stop "打包失败或超过 ${LIMIT_MB}MB(原文见上),没有往回传"
+    srcs=("hpdev:$P/k0-driver.tgz" "hpdev:$P/SHA256"); for z in "${zips[@]}"; do srcs+=("hpdev:$P/$z"); done
+    mkdir -p "$LP" && scp -q "${srcs[@]}" "$LP/" || stop "scp 失败"
+    (cd "$LP" && sha256sum -c SHA256) || stop "拷回后 sha256 不一致"
+    echo "plugin-k0-pack $name $set OK: $PLAN/b12/$PD/ (k0-driver.tgz ${zips[*]} SHA256)"
+    ;;
+  plugin-install)
+    name=${1:?name}; conf=${2:-}; [ -z "$conf" ] || [ "$conf" = k0 ] || stop "第二个参数只能是 k0"
+    grep -qE "同意安装 $name([^a-z0-9-]|\$)" "$REPO/$PLAN/notes-b12.md" || stop "notes-b12 里还没有\"同意安装 $name\",不能安装"
+    hp "[ -f $PST/$name/od-runtime-collector.zip ]" || stop "plugin-stage/$name 没有 zip,先 plugin-build"
+    plugin_state | grep -q 'not installed' || { plugin_state; stop "插件已经装着(或 FE 不可达),先 plugin-uninstall"; }
+    zc=/tmp/od-runtime-collector-$name.zip; src=$PST/$name/od-runtime-collector.zip
+    if [ "$conf" = k0 ]; then   # 不改 stage 里的 zip:在副本里换配置
+        scp -q "$REPO/$PLAN/b12/od-runtime-collector-k0.conf" "hpdev:$PST/$name/k0.conf" || stop "k0.conf 传不过去"
+        hp "cd $PST/$name && cp od-runtime-collector.zip od-runtime-collector-k0.zip && python3 -c \"import zipfile,shutil
+src='od-runtime-collector.zip'; dst='od-runtime-collector-k0.zip'
+zi=zipfile.ZipFile(src); zo=zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED)
+[zo.writestr(i, open('k0.conf','rb').read() if i.filename=='od-runtime-collector.conf' else zi.read(i.filename)) for i in zi.infolist()]
+zo.close()\" && sha256sum od-runtime-collector-k0.zip | cut -c1-16" || stop "k0 zip 副本做不出来"
+        src=$PST/$name/od-runtime-collector-k0.zip
+    fi
+    hp "docker cp $src $FE_C:$zc && docker exec $FE_C sha256sum $zc | cut -c1-16" || stop "docker cp 失败"
+    "${MQ[@]}" -e "INSTALL PLUGIN FROM \"$zc\"" || stop "INSTALL PLUGIN 失败,原文见上;插件没有装上"
+    plugin_state
+    ;;
+  plugin-k0)
+    sc=${1:?场景,或 setup/collect/teardown}; K=$W/k0
+    case "$sc" in
+      setup)
+        # K0 的账号、库和令牌:服务账号 onedata-sr(原生用户,口令随机且丢弃,入口用令牌代替口令),库 k0db。
+        # 插件只用 EXECUTE AS EXTERNAL USER(D1208),目标是目录用户,不建 k0_user/k0_denied、不授 IMPERSONATE;
+        # hpdev 没有 LDAP 集成,补丁 0002 的目录守卫一定拒绝,k0_user 经 K0 专用开关以 onedata-sr 执行,所以库权限给 onedata-sr。
+        # 令牌写进 FE 容器(0400)和 K0 驱动读的文件。
+        pw=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+        "${MQ[@]}" -e "CREATE DATABASE IF NOT EXISTS k0db;
+            CREATE USER IF NOT EXISTS 'onedata-sr'@'%' IDENTIFIED BY '$pw';
+            GRANT ALL ON DATABASE k0db TO 'onedata-sr'@'%'; GRANT ALL ON ALL TABLES IN DATABASE k0db TO 'onedata-sr'@'%';" \
+          || stop "建 K0 账号失败,原文见上"
+        # 令牌在 hpdev 上生成,只经文件和标准输入传递,不出现在任何命令行里
+        hp "set -e; mkdir -p $K $HT/$PM/target; umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n' > $K/token; echo >> $K/token
+            cp $K/token $HT/$PM/target/k0-token
+            docker exec -i $FE_C bash -c 'mkdir -p /opt/od-k0 && umask 077 && cat > /opt/od-k0/od-exec.token && chmod 400 /opt/od-k0/od-exec.token' < $K/token
+            docker exec $FE_C ls -l /opt/od-k0
+            docker exec $FE_C sh -c 'ps -eo user,args | grep -m1 [S]tarRocksFE | cut -c1-40'" || stop "写令牌失败"
+        echo "上面两行:令牌文件属主须与 FE 进程用户一致(0400),不一致就 STOP"
+        echo "K0 setup OK(令牌不打印)"
+        ;;
+      collect)
+        pd=$("${MQ[@]}" -N -e "ADMIN SHOW FRONTEND CONFIG LIKE 'plugin_dir'" | awk -F'\t' '{print $3}')
+        [[ $pd == /* ]] || stop "取不到 plugin_dir($pd)"
+        ts=$(date +%Y%m%d-%H%M%S)
+        hp "mkdir -p $K && docker exec $FE_C tar -C $pd/$PN -czf - k0-samples > $K/samples-$ts.tgz && tar -C $K -czf $K/out-$ts.tgz out 2>/dev/null; ls -l $K/samples-$ts.tgz $K/out-$ts.tgz" || stop "取样本失败"
+        mb=$(hp "du -cm $K/samples-$ts.tgz $K/out-$ts.tgz | tail -1 | cut -f1")
+        [ "${mb:-99}" -le "$LIMIT_MB" ] || stop "样本 ${mb}MB 超过 ${LIMIT_MB}MB,不传;打包交人"
+        mkdir -p "$REPO/$PLAN/b12/k0-samples" && scp -q "hpdev:$K/samples-$ts.tgz" "hpdev:$K/out-$ts.tgz" "$REPO/$PLAN/b12/k0-samples/" \
+          && echo "拷回 $PLAN/b12/k0-samples/{samples,out}-$ts.tgz" || stop "scp 失败"
+        ;;
+      teardown)
+        # k0_user/k0_denied 是 12.P 之前的 setup 建的,保留删除以清掉旧环境
+        "${MQ[@]}" -e "DROP USER IF EXISTS 'k0_user'@'%'; DROP USER IF EXISTS 'k0_denied'@'%'; DROP USER IF EXISTS 'onedata-sr'@'%';
+            DROP DATABASE IF EXISTS k0db FORCE;" || echo "删 K0 账号/库有报错(原文见上),继续"
+        hp "rm -f $K/token $HT/$PM/target/k0-token; docker exec $FE_C rm -rf /opt/od-k0; echo teardown done"
+        ;;
+      *)
+        [[ $sc =~ ^[a-z,]+$ ]] || stop "场景只能是小写字母和逗号(见 K0Driver.ALL,或 all)"
+        plugin_state | grep -q 'not installed' && stop "插件没装,先 plugin-install <name> k0"
+        busy_check
+        hp "rm -rf $K/out && mkdir -p $K/out"
+        echo "plugin-k0 $sc 开始 $(date '+%F %T'),日志 hpdev:$CY/plugin-k0-$sc.log,报告 hpdev:$K/out"
+        plugin_mvn "plugin-k0-${sc//,/_}" test -Dtest=K0Driver -Dsurefire.failIfNoSpecifiedTests=false "-Dod.k0.scenario=$sc" \
+            -Dod.k0.target=200.100.152.126:9070 -Dod.k0.token_file=/workspace/$PM/target/k0-token -Dod.k0.out=/workspace/$PM/target/k0-out
+        hp "cp -r $HT/$PM/target/k0-out/. $K/out/ 2>/dev/null; for f in $K/out/*.txt; do echo \"== \$f\"; head -c 6000 \$f; done"
+        ;;
+    esac
+    ;;
+  plugin-uninstall)
+    "${MQ[@]}" -e "UNINSTALL PLUGIN $PN" || echo "UNINSTALL PLUGIN 报错(原文见上),继续清理"
+    pd=$("${MQ[@]}" -N -e "ADMIN SHOW FRONTEND CONFIG LIKE 'plugin_dir'" | awk -F'\t' '{print $3}')
+    [[ $pd == /* ]] || stop "取不到 plugin_dir($pd),没有清理"
+    hp "docker exec $FE_C bash -c 'rm -rf \"$pd/$PN\" /tmp/od-runtime-collector-*.zip; ls -ld \"$pd/$PN\" 2>&1 | head -1'"
+    plugin_state
+    ;;
+  be-ut)
+    filter=${1:?gtest_filter}; tag=${2:?tag}; busy_check
+    echo "be-ut $tag 开始 $(date '+%F %T'),日志 hpdev:$CY/be-ut-$tag.log"
+    hp "docker exec $C timeout -k 60 14400 bash -c \"cd /workspace && BUILD_TYPE=Release ./run-be-ut.sh -j 48 --without-debug-symbol-split --gtest_filter='$filter'\" < /dev/null > $CY/be-ut-$tag.log 2>&1; echo rc=\$?" | tail -1
+    hp "grep -E '^\[  (PASSED|FAILED)  \]|tests? ran|FAILED TEST' $CY/be-ut-$tag.log | tail -40"
+    ;;
+  build)
+    name=${1:?name}; [[ $name =~ ^[a-z0-9-]+$ ]] || stop "name 只能是小写字母、数字、-"
+    [ "$name" != v0 ] && [ "$name" != v1 ] || stop "不能覆盖已有的 v0/v1"
+    hp "[ ! -e $W/stage/$name ]" || stop "stage/$name 已存在,换个名字"
+    busy_check; "$0" sync --check || stop "先 sync"
+    echo "build $name 开始 $(date '+%F %T'),日志 hpdev:$CY/build-$name.log"
+    hp "set -o pipefail; . /usr/local/devstack/hpdev-scripts/config.sh; mapfile -t m < <(docker_common)
+        docker run --rm --network host \"\${m[@]}\" -v $STARCACHE:/var/local/thirdparty/installed/starcache:ro \$IMAGE bash -c 'cd /workspace && export STARROCKS_HOME=/workspace && . ./env.sh && \
+          ./build.sh --fe --be -j 96 --output /workspace/output-$name/; rc=\$?; chown -R 1026:1026 /workspace/output-$name /workspace/fe /workspace/be/build_Release /workspace/gensrc 2>/dev/null; exit \$rc' \
+          < /dev/null > $CY/build-$name.log 2>&1 || { echo BUILD FAILED; exit 4; }
+        S=$W/stage/$name; mkdir -p \$S; cp -a $HT/output-$name/fe/lib \$S/fe-lib; cp $HT/output-$name/be/lib/starrocks_be \$S/starrocks_be
+        (cd \$S && find fe-lib -type f | sort | xargs sha256sum && sha256sum starrocks_be) > \$S/MANIFEST
+        echo \"uncommitted on $(git -C "$REPO" rev-parse --short HEAD)\" > \$S/.commit
+        for f in fe-lib/fe-core-4.1.jar fe-lib/fe-grammar-spark-4.1.jar starrocks_be; do echo \"\$(grep \" \$f\$\" \$S/MANIFEST | cut -c1-16) \$f\"; done" \
+      || stop "构建失败,看 hpdev:$CY/build-$name.log"
+    ;;
+  deploy)
+    name=${1:?name}
+    hp "[ -f $W/stage/$name/MANIFEST ]" || stop "stage/$name 没有 MANIFEST,先 build"
+    hp "$W/bin/02-swap.sh $name"
+    ;;
+  sql)
+    t=${1:?用例}; . "$REPO/$PLAN/wp7-fe/lib-sql.sh"
+    log=$SQ/cycle-$(basename "$t").log; sqlrun "$t" 1 "$log"; sqlsum "$log"; sqlfails "$log"
+    ;;
+  query)
+    mode=${1:?native|legacy|ansi}; f=${2:?sql 文件}; db=${3:-tpcds_sf100}; [ -f "$f" ] || stop "没有 $f"
+    case "$mode" in
+      native) pre="" ;;
+      legacy) pre="set sql_dialect='spark'; set spark_version='3.5'; set spark_ansi_enabled=false; " ;;
+      ansi)   pre="set sql_dialect='spark'; set spark_version='4.2'; set spark_ansi_enabled=true; " ;;
+      *) stop "mode 只能是 native/legacy/ansi" ;;
+    esac
+    t0=$(date +%s.%N)
+    { echo "$pre"; cat "$f"; } | mysql -h 200.100.152.126 -P 9030 -uroot -D "$db" --batch; rc=$?
+    echo "rc=$rc elapsed $(echo "$(date +%s.%N) - $t0" | bc) s"
+    ;;
+  status)
+    hp "ps -eo pid,etime,args | grep -E 'surefire|classworlds|run-be-ut|run-fe-ut|build\.sh|starrocks_test|tpcds-ab/bin|spark-shell' | grep -v grep | cut -c1-150; \
+        echo cluster fe-core \$(sha256sum $HT/output/fe/lib/fe-core-4.1.jar | cut -c1-16) be \$(sha256sum $HT/output/be/lib/starrocks_be | cut -c1-16); ls $W/stage"
+    plugin_state
+    ;;
+  plugin-fetch)
+    # 第 12 批部署交付(audit-b12 10.10):只取基础 zip,不碰 k0-pack 换过配置的副本;不覆盖本机已有的文件
+    name=${1:?stage 名}; dst=${2:?本机目标目录}; want=${3:-}
+    [[ $name =~ ^[a-z0-9-]+$ ]] || stop "stage 名只能是小写字母、数字、-"
+    [[ $dst == /* ]] || stop "目标目录要写绝对路径: $dst"
+    [ -z "$want" ] || [[ $want =~ ^[0-9a-f]{8,64}$ ]] || stop "sha256 前缀只能是 8–64 位小写十六进制"
+    z=$PST/$name/od-runtime-collector.zip; f=od-runtime-collector.zip
+    hp "[ -f $z ]" || stop "plugin-stage/$name 没有 $f,先 plugin-build $name"
+    "$0" sync --check || stop "sync --check 不通过:stage 里的 zip 不能证明对应本机现在的源码"
+    info=$(hp "stat -c %s $z && sha256sum $z | cut -c1-64") || stop "读不到 $z 的大小和 sha256"
+    bytes=$(sed -n 1p <<< "$info"); rsha=$(sed -n 2p <<< "$info")
+    [[ $bytes =~ ^[0-9]+$ && $rsha =~ ^[0-9a-f]{64}$ ]] || stop "hpdev 上的大小或 sha256 读不出来: $info"
+    echo "hpdev $z: $bytes bytes, sha256 $rsha"
+    [ "$bytes" -le $((LIMIT_MB * 1048576)) ] || stop "zip 超过 ${LIMIT_MB}MB,不传;打包交人"
+    [ -z "$want" ] || [[ $rsha == "$want"* ]] || stop "sha256 不是期望的 $want…"
+    hp "python3 -c \"import zipfile
+z = zipfile.ZipFile('$z'); n = [i for i in z.namelist() if i.split('/')[-1] == 'plugin.properties']
+assert len(n) == 1, ('plugin.properties entries', n)
+p = dict(l.split('=', 1) for l in z.read(n[0]).decode('utf-8').splitlines() if '=' in l and not l.lstrip().startswith('#'))
+for k in ('name', 'version', 'classname'):
+    print('plugin.properties %s=%s' % (k, p.get(k, '<missing>').strip()))
+\"" || stop "zip 里的 plugin.properties 读不出来"
+    mkdir -p "$dst" || stop "建不了目录 $dst"
+    [ ! -e "$dst/$f" ] || stop "$dst/$f 已经存在，不覆盖(先移走)"
+    [ ! -e "$dst/$f.part" ] || stop "$dst/$f.part 已经存在(上次没传完?),先移走"
+    scp -q "hpdev:$z" "$dst/$f.part" || stop "scp 失败"
+    lsha=$(sha256sum "$dst/$f.part" | cut -c1-64); lbytes=$(stat -c %s "$dst/$f.part")
+    if [ "$lsha" != "$rsha" ] || [ "$lbytes" != "$bytes" ]; then
+        echo "local $lbytes bytes, sha256 $lsha"; stop "拷回后与 hpdev 不一致，本机的 $f.part 留着待查"
+    fi
+    mv -n "$dst/$f.part" "$dst/$f" && [ ! -e "$dst/$f.part" ] || stop "改名失败($dst/$f.part)"
+    echo "PLUGIN-FETCH OK: $dst/$f $lbytes bytes, sha256 $lsha(与 hpdev 一致)"
+    ;;
+  plugin-prune)
+    # SR2 第 5 项(audit-b12 10.4):sync 只传不删，本机删掉的插件文件(OdExecProbeService.java、K0Samples.java)还留在 hpdev。
+    # 只比较插件模块的 src/(不碰 target/ 和别的目录);清单号是清单内容的 sha256 前 12 位，清单变了号就变，旧的同意不能用
+    mode=${1:-}; [ -z "$mode" ] || [ "$mode" = --delete ] || stop "参数只能是 --delete"
+    loc=$(mktemp); rem=$(mktemp)
+    (cd "$REPO/$PM" && find src -type f | LC_ALL=C sort) > "$loc"
+    hp "cd $HT/$PM && find src -type f | LC_ALL=C sort" > "$rem" || stop "读不到 hpdev 的插件目录"
+    stale=$(LC_ALL=C comm -13 "$loc" "$rem")
+    [ -n "$stale" ] || { echo "PRUNE OK: hpdev 插件目录里没有本机已删的文件"; exit 0; }
+    echo "$stale" | sed 's/^/STALE /'
+    id=$(printf '%s\n' "$stale" | sha256sum | cut -c1-12)
+    echo "PRUNE LIST $(printf '%s\n' "$stale" | wc -l) 个文件，清单号 $id"
+    [ "$mode" = --delete ] || { echo "只读，没有删除。要删：先在 notes-b12 记\"同意清理 $id\",再跑 plugin-prune --delete"; exit 0; }
+    grep -qE "同意清理 $id([^0-9a-f]|\$)" "$REPO/$PLAN/notes-b12.md" || stop "notes-b12 里还没有\"同意清理 $id\",不删"
+    busy_check
+    while read -r f; do
+        case "$f" in src/*) ;; *) stop "清单里有 src/ 以外的路径: $f" ;; esac
+        case "$f" in *..*) stop "清单里有 ..: $f" ;; esac
+    done <<< "$stale"
+    printf '%s\n' "$stale" > "$loc.del"; scp -q "$loc.del" "hpdev:$CY/prune.list" || stop "清单传不过去"
+    hp "cd $HT/$PM && xargs -d '\n' -r rm -v -- < $CY/prune.list" || stop "删除失败(原文见上)"
+    "$0" plugin-prune
+    ;;
+  *) sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

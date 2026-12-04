@@ -1,0 +1,340 @@
+PLAN COST
+  CPU: 3.989786199240001E8
+  Memory: 1.9072349623999998E7
+
+PLAN FRAGMENT 0(F10)
+  Output Exprs:96: c_last_name | 95: c_first_name | 94: c_salutation | 97: c_preferred_cust_flag | 2: ss_ticket_number | 86: count
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  25:MERGING-EXCHANGE
+     distribution type: GATHER
+     cardinality: 100000
+     column statistics: 
+     * ss_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * count-->[1.0, 5.0, 0.0, 8.0, 714520.2172500001] ESTIMATE
+     * c_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_salutation-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 1(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 25
+
+  24:SORT
+  |  order by: [86, BIGINT, false] DESC, [96, VARCHAR, true] ASC
+  |  offset: 0
+  |  cardinality: 100000
+  |  column statistics: 
+  |  * ss_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * count-->[1.0, 5.0, 0.0, 8.0, 714520.2172500001] ESTIMATE
+  |  * c_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_salutation-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  23:Project
+  |  output columns:
+  |  2 <-> [2: ss_ticket_number, INT, false]
+  |  86 <-> [86: count, BIGINT, false]
+  |  94 <-> [94: c_salutation, CHAR, true]
+  |  95 <-> [95: c_first_name, CHAR, true]
+  |  96 <-> [96: c_last_name, CHAR, true]
+  |  97 <-> [97: c_preferred_cust_flag, CHAR, true]
+  |  cardinality: 100000
+  |  column statistics: 
+  |  * ss_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * count-->[1.0, 5.0, 0.0, 8.0, 714520.2172500001] ESTIMATE
+  |  * c_salutation-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  22:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE)
+  |  equal join conjunct: [87: c_customer_sk, INT, false] = [5: ss_customer_sk, INT, true]
+  |  build runtime filters:
+  |  - filter_id = 3, build_expr = (5: ss_customer_sk), remote = false
+  |  output columns: 2, 86, 94, 95, 96, 97
+  |  can local shuffle: false
+  |  cardinality: 100000
+  |  column statistics: 
+  |  * ss_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * count-->[1.0, 5.0, 0.0, 8.0, 714520.2172500001] ESTIMATE
+  |  * c_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_salutation-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----21:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [5: ss_customer_sk, INT, true]
+  |       cardinality: 2
+  |    
+  0:OlapScanNode
+     table: customer, rollup: customer
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=8/8
+     tabletList=205530,205532,205534,205536,205538,205540,205542,205544
+     actualRows=100000, avgRowSize=5.0
+     cardinality: 100000
+     probe runtime filters:
+     - filter_id = 3, probe_expr = (87: c_customer_sk)
+     column statistics: 
+     * c_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_salutation-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 2(F08)
+
+  Input Partition: HASH_PARTITIONED: 2: ss_ticket_number, 5: ss_customer_sk
+  OutPut Partition: BUCKET_SHUFFLE_HASH_PARTITIONED: 5: ss_customer_sk
+  OutPut Exchange Id: 21
+
+  20:AGGREGATE (merge finalize)
+  |  aggregate: count[([86: count, BIGINT, false]); args: ; result: BIGINT; args nullable: true; result nullable: false]
+  |  group by: [2: ss_ticket_number, INT, false], [5: ss_customer_sk, INT, true]
+  |  having: [86: count, BIGINT, false] >= 1, [86: count, BIGINT, false] <= 5
+  |  group by min-max stats:
+  |  - 1:240000
+  |  - 1:100000
+  |  cardinality: 2
+  |  column statistics: 
+  |  * ss_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * count-->[1.0, 5.0, 0.0, 8.0, 714520.2172500001] ESTIMATE
+  |  
+  19:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [2: ss_ticket_number, INT, false], [5: ss_customer_sk, INT, true]
+     cardinality: 1360991
+
+PLAN FRAGMENT 3(F01)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 2: ss_ticket_number, 5: ss_customer_sk
+  OutPut Exchange Id: 19
+
+  18:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: count[(*); args: ; result: BIGINT; args nullable: false; result nullable: false]
+  |  group by: [2: ss_ticket_number, INT, false], [5: ss_customer_sk, INT, true]
+  |  group by min-max stats:
+  |  - 1:240000
+  |  - 1:100000
+  |  cardinality: 1360991
+  |  column statistics: 
+  |  * ss_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * count-->[-Infinity, Infinity, 0.0, 8.0, 1.0] ESTIMATE
+  |  
+  17:Project
+  |  output columns:
+  |  2 <-> [2: ss_ticket_number, INT, false]
+  |  5 <-> [5: ss_customer_sk, INT, true]
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  16:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [9: ss_store_sk, INT, true] = [52: s_store_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 2, build_expr = (52: s_store_sk), remote = false
+  |  output columns: 2, 5
+  |  can local shuffle: true
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----15:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 6
+  |    
+  12:Project
+  |  output columns:
+  |  2 <-> [2: ss_ticket_number, INT, false]
+  |  5 <-> [5: ss_customer_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  11:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [7: ss_hdemo_sk, INT, true] = [81: hd_demo_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 1, build_expr = (81: hd_demo_sk), remote = false
+  |  output columns: 2, 5, 9
+  |  can local shuffle: false
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----10:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 900
+  |    
+  6:Project
+  |  output columns:
+  |  2 <-> [2: ss_ticket_number, INT, false]
+  |  5 <-> [5: ss_customer_sk, INT, true]
+  |  7 <-> [7: ss_hdemo_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_hdemo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  5:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [3: ss_sold_date_sk, INT, true] = [24: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (24: d_date_sk), remote = false
+  |  output columns: 2, 5, 7, 9
+  |  can local shuffle: false
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_hdemo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----4:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 9131
+  |    
+  1:OlapScanNode
+     table: store_sales, rollup: store_sales
+     preAggregation: on
+     Predicates: [3: ss_sold_date_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=96/96
+     tabletList=205762,205764,205766,205768,205770,205772,205774,205776,205778,205780 ...
+     actualRows=2880404, avgRowSize=5.0
+     cardinality: 2592364
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (3: ss_sold_date_sk)
+     - filter_id = 1, probe_expr = (7: ss_hdemo_sk)
+     - filter_id = 2, probe_expr = (9: ss_store_sk)
+     column statistics: 
+     * ss_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_hdemo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 4(F06)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 15
+
+  14:Project
+  |  output columns:
+  |  52 <-> [52: s_store_sk, INT, false]
+  |  cardinality: 6
+  |  column statistics: 
+  |  * s_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  13:OlapScanNode
+     table: store, rollup: store
+     preAggregation: on
+     Predicates: [75: s_county, VARCHAR(30), true] IN ('Williamson County', 'Franklin Parish', 'Bronx County', 'Orange County')
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205716,205718,205720,205722,205724
+     actualRows=12, avgRowSize=2.0
+     cardinality: 6
+     column statistics: 
+     * s_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 5(F04)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 10
+
+  9:SELECT
+  |  predicates: if(85: hd_vehicle_count > 0, spark_divide(CAST(84: hd_dep_count AS DOUBLE), CAST(85: hd_vehicle_count AS DOUBLE), 0), NULL) > 1.0
+  |  cardinality: 900
+  |  column statistics: 
+  |  * hd_demo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * hd_buy_potential-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * hd_dep_count-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * hd_vehicle_count-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  8:Project
+  |  output columns:
+  |  81 <-> [81: hd_demo_sk, INT, false]
+  |  84 <-> [84: hd_dep_count, INT, true]
+  |  85 <-> [85: hd_vehicle_count, INT, true]
+  |  cardinality: 1800
+  |  column statistics: 
+  |  * hd_demo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * hd_dep_count-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * hd_vehicle_count-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  7:OlapScanNode
+     table: household_demographics, rollup: household_demographics
+     preAggregation: on
+     Predicates: [83: hd_buy_potential, CHAR, true] IN ('>10000', 'unknown'), [85: hd_vehicle_count, INT, true] > 0
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205580,205582,205584,205586,205588
+     actualRows=7200, avgRowSize=4.0
+     cardinality: 1800
+     column statistics: 
+     * hd_demo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * hd_buy_potential-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * hd_dep_count-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * hd_vehicle_count-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 6(F02)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 04
+
+  3:Project
+  |  output columns:
+  |  24 <-> [24: d_date_sk, INT, false]
+  |  cardinality: 9131
+  |  column statistics: 
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  2:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [33: d_dom, INT, true] >= 1, [33: d_dom, INT, true] <= 2, [30: d_year, INT, true] IN (1999, 2000, 2001)
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205568,205570,205572,205574,205576
+     actualRows=73049, avgRowSize=3.0
+     cardinality: 9131
+     column statistics: 
+     * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_year-->[1999.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+     * d_dom-->[1.0, 2.0, 0.0, 1.0, 1.0] UNKNOWN

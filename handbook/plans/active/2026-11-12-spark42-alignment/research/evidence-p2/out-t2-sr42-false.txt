@@ -1,0 +1,68 @@
+SQL> select typeof('1'+1), '1'+1, typeof('1'+1.5), '1'+1.5, typeof('1'+1.5D), typeof('1'*2L)
+typeof((1 + 1))	(1 + 1)	typeof((1 + 1.5))	(1 + 1.5)	typeof((1 + 1.5))	typeof((1 * 2))
+double	2.0	double	2.5	double	double
+SQL> select typeof('1.5'+1), '1.5'+1
+typeof((1.5 + 1))	(1.5 + 1)
+double	2.5
+SQL> select typeof(1 = '1.5'), 1 = '1.5', 1 = '1', 1.5 = '1.5'
+typeof((1 = 1.5))	(1 = 1.5)	(1 = 1)	(1.5 = 1.5)
+boolean	0	1	1
+SQL> select 1 in ('x'), 1 in ('1'), '1' in (1, 2), typeof(1) from (select 1) t
+(1 IN (x))	(1 IN (1))	(1 IN (1, 2))	typeof(1)
+NULL	1	1	tinyint
+SQL> select date'2026-01-01' = '2026-01-01', date'2026-01-01' > '2025-12-31', timestamp'2026-01-01 00:00:00' = '2026-01-01'
+(DATE '2026-01-01' = 2026-01-01)	(DATE '2026-01-01' > 2025-12-31)	(TIMESTAMP '2026-01-01 00:00:00' = 2026-01-01)
+1	1	1
+SQL> select true = 1, true = 0, true = 2, typeof(true = 1)
+(true = 1)	(true = 0)	(true = 2)	typeof((true = 1))
+1	0	0	boolean
+SQL> select true = 'true', 'true' = true
+(true = true)	(true = true)
+NULL	NULL
+SQL> select typeof(nvl('1', 1)), nvl('1', 1), typeof(nvl(1, '1')), typeof(coalesce('1', 2)), typeof(coalesce(1, 2L, 1.5))
+typeof(nvl(1, 1))	nvl(1, 1)	typeof(nvl(1, 1))	typeof(coalesce(1, 2))	typeof(coalesce(1, 2, 1.5))
+string	1	string	string	decimal(20,1)
+SQL> select typeof(if(true, '1', 2)), typeof(case when true then '1' else 2 end), typeof(nvl2(null, '1', 2)), typeof(nullif('1', 1))
+typeof((IF(true, 1, 2)))	typeof(CASE WHEN true THEN 1 ELSE 2 END)	typeof(nvl2(NULL, 1, 2))	typeof(nullif(1, 1))
+string	string	string	string
+SQL> select typeof(array(1, '1')), typeof(array(1, 2L, 1.5)), typeof(array(1, 1.5D)), typeof(map(1, 'a', 2L, 'b')), typeof(array(date'2026-01-01', '2026-01-02'))
+typeof(array(1, 1))	typeof(array(1, 2, 1.5))	typeof(array(1, 1.5))	typeof(map(1, a, 2, b))	typeof(array(DATE '2026-01-01', 2026-01-02))
+array<string>	array<decimal(20,1)>	array<double>	map<bigint,string>	array<string>
+SQL> select typeof(greatest(1, '2')), greatest(1, '2'), typeof(least(1, 2.5)), typeof(greatest(date'2026-01-01', '2026-01-02'))
+typeof(greatest(1, 2))	greatest(1, 2)	typeof(least(1, 2.5))	typeof(greatest(DATE '2026-01-01', 2026-01-02))
+string	2	decimal(4,1)	string
+SQL> select typeof(concat(1, 2)), concat(1, 2), typeof(concat('a', 1, true)), concat('a', 1, true), concat('a', date'2026-01-01')
+typeof(concat(1, 2))	concat(1, 2)	typeof(concat(a, 1, true))	concat(a, 1, true)	concat(a, DATE '2026-01-01')
+string	12	string	a1true	a2026-01-01
+SQL> select typeof(date_add('2026-01-01', 1)), typeof(date_add('2026-01-01', '1')), date_add('2026-01-01', '1')
+typeof(date_add(2026-01-01, 1))	typeof(date_add(2026-01-01, 1))	date_add(2026-01-01, 1)
+date	date	2026-01-02
+SQL> select typeof(1 + 1.5), typeof(cast(1 as tinyint) + cast(1 as smallint)), typeof(1L + 1.5D), typeof(1.5 * 2.25), typeof(cast(1 as decimal(38,0)) + 1.5)
+typeof((1 + 1.5))	typeof((CAST(1 AS TINYINT) + CAST(1 AS SMALLINT)))	typeof((1 + 1.5))	typeof((1.5 * 2.25))	typeof((CAST(1 AS DECIMAL(38,0)) + 1.5))
+decimal(11,1)	int	double	decimal(5,3)	decimal(38,1)
+SQL> select typeof(case when true then 1 else 1.5 end), typeof(case when true then 1L else 1.5 end), typeof(case when true then 1 else null end)
+typeof(CASE WHEN true THEN 1 ELSE 1.5 END)	typeof(CASE WHEN true THEN 1 ELSE 1.5 END)	typeof(CASE WHEN true THEN 1 ELSE NULL END)
+decimal(4,1)	decimal(20,1)	tinyint
+SQL> select typeof(1 / 2), 1 / 2, typeof(1 div 2), typeof(5 % 2), typeof('5' % 2), typeof(1.5 / 2)
+typeof((1 / 2))	(1 / 2)	typeof((1 div 2))	typeof((5 % 2))	typeof((5 % 2))	typeof((1.5 / 2))
+double	0.5	tinyint	tinyint	double	decimal(38,7)
+SQL> select typeof(-'1'), typeof(abs('-1'))
+typeof((- 1))	typeof(abs(-1))
+double	double
+SQL> select 'a' + 1
+(a + 1)
+NULL
+SQL> select 1 = 'abc'
+(1 = abc)
+NULL
+SQL> select nvl('a', 1)
+nvl(a, 1)
+a
+SQL> select array(1, 'a')
+array(1, a)
+["1","a"]
+SQL> select true = 1.5
+(true = 1.5)
+0
+SQL> select date'2026-01-01' + '1'
+ERROR 1064 (HY000) at line 1: Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "date_add('2026-01-01', '1')" due to data type mismatch: The second parameter requires the ("INT" or "SMALLINT" or "TINYINT") type, however "'1'" has the type "DOUBLE"..

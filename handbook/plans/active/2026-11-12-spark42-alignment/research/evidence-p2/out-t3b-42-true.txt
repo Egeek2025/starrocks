@@ -1,0 +1,16 @@
+SPARK 4.2.0 ansi true
+OK  | select try_divide(1, 0) | double | [(None,)]
+OK  | select try_mod(5, 0) | int | [(None,)]
+OK  | select try_element_at(array(1), 5) | int | [(None,)]
+OK  | select try_to_number('x', '99') | decimal(2,0) | [(None,)]
+OK  | select try_parse_url('http://a b', 'HOST') | string | [(None,)]
+OK  | select try_make_timestamp(2026, 13, 1, 0, 0, 0) | timestamp | [(None,)]
+OK  | select try_to_date('x') | date | [(None,)]
+OK  | select try_to_timestamp('x') | timestamp | [(None,)]
+OK  | select try_divide(5L, 0L), try_divide(1.5, 0) | double,decimal(7,6) | [(None, None)]
+ERR | select sum(x) from values (9223372036854775807L), (1L) t(x) | ArithmeticException: [ARITHMETIC_OVERFLOW] overflow. Use 'try_add' to tolerate overflow and return NULL instead. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error. SQLSTATE: 22003
+ERR | select elt(5, 'a', 'b') | ArrayIndexOutOfBoundsException: [INVALID_ARRAY_INDEX] The index 5 is out of bounds. The array has 2 elements. Use the SQL function `get()` to tolerate accessing element at invalid index and return NULL instead. SQLSTATE: 22003
+ERR | select parse_url('http://a b', 'HOST') | IllegalArgumentException: [INVALID_URL] The url is invalid: http://a b. Use `try_parse_url` to tolerate invalid URL and return NULL instead. SQLSTATE: 22P02
+ERR | select sum(x) from values (cast(99999999999999999999999999999999999999 as decimal(38,0))), (cast(1 as decimal(38,0))) t(x) | ArithmeticException: [NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION]  100000000000000000000000000000000000000 cannot be represented as Decimal(38, 0). If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error, and return NULL instead. SQLSTATE: 22003
+ERR | select avg(x) from values (cast(99999999999999999999999999999999999999 as decimal(38,0))), (cast(99999999999999999999999999999999999999 as decimal(38,0))) t(x) | ArithmeticException: [NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION]  99999999999999999999999999999999999999.000000000000000000000000000000000000000 cannot be represented as Decimal(38, 4). If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error, and retur
+OK  | select try_sum(x) from values (cast(99999999999999999999999999999999999999 as decimal(38,0))), (cast(1 as decimal(38,0))) t(x) | decimal(38,0) | [(None,)]

@@ -1,0 +1,7 @@
+# fault injection: wrong mode against the oracle must FAIL
+ts mode=42 vs spark-352: 7021 rows differ
+shift: no version dependent mode (see the mutation line below)
+split mode=42 vs spark-352: 524 rows differ
+cset_double mode=42 vs spark-352: 139 rows differ
+cset_double mode=35 vs spark-42: 139 rows differ
+mutation: shift mask 30/62 instead of 31/63: 6368 rows differ

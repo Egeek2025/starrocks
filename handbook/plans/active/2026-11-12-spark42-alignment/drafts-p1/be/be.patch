@@ -1,0 +1,1317 @@
+diff --git a/be/src/exprs/agg/array_agg.h b/be/src/exprs/agg/array_agg.h
+index 2c1272cda39..d0eb35d5637 100644
+--- a/be/src/exprs/agg/array_agg.h
++++ b/be/src/exprs/agg/array_agg.h
+@@ -14,6 +14,8 @@
+ 
+ #pragma once
+ 
++#include <algorithm>
++
+ #include "column/array_column.h"
+ #include "column/column_helper.h"
+ #include "column/hash_set.h"
+@@ -22,6 +24,7 @@
+ #include "exec/sorting/sorting.h"
+ #include "exprs/agg/aggregate.h"
+ #include "exprs/function_context.h"
++#include "exprs/spark_dialect_kernels.h"
+ #include "runtime/mem_pool.h"
+ #include "runtime/runtime_state.h"
+ #include "types/logical_type.h"
+@@ -302,7 +305,16 @@ struct ArrayAggAggregateStateV2 {
+         for (auto i = 0; i < ctx->get_arg_types().size(); ++i) {
+             data_columns.emplace_back(ctx->create_column(*ctx->get_arg_type(i), true));
+         }
+-        DCHECK(data_columns.size() == ctx->get_is_asc_order().size() + 1);
++        // spark_collect_set has a trailing constant parameter that is not collected, see keep_value_column_only()
++        DCHECK(data_columns.size() >= ctx->get_is_asc_order().size() + 1);
++    }
++
++    // spark_collect_set(x, dedup_nan): the second argument is a constant parameter the aggregate reads from the
++    // function context. Only the value is collected and serialized (the intermediate type is struct<array<T>>).
++    void keep_value_column_only() const {
++        if (data_columns.size() > 1) {
++            data_columns.resize(1);
++        }
+     }
+ 
+     void update(const Column& column, size_t index, size_t offset, size_t count) {
+@@ -379,6 +391,9 @@ public:
+     void create(FunctionContext* ctx, AggDataPtr __restrict ptr) const override {
+         auto* state = new (ptr) AggState;
+         state->initialize(ctx);
++        if constexpr (IsSet) {
++            state->keep_value_column_only();
++        }
+     }
+ 
+     void update(FunctionContext* ctx, const Column** columns, AggDataPtr __restrict state,
+@@ -390,7 +405,9 @@ public:
+                 return;
+             }
+         }
+-        for (auto i = 0; i < ctx->get_num_args(); ++i) {
++        // only the columns the state keeps: a constant parameter is not collected, see keep_value_column_only()
++        const size_t num_state_columns = std::min<size_t>(ctx->get_num_args(), this->data(state).data_columns.size());
++        for (size_t i = 0; i < num_state_columns; ++i) {
+             if (UNLIKELY(columns[i]->size() <= row_num)) {
+                 ctx->set_error(std::string(get_name() + "'s update row number overflow").c_str(), false);
+                 return;
+@@ -515,7 +532,12 @@ public:
+         // IsSet marks spark_collect_set, whose dedup is implicit in the function rather than requested by a SQL
+         // DISTINCT clause, so it does not depend on the thrift is_distinct flag.
+         Buffer<bool> duplicated_flags;
+-        if (IsSet || ctx->get_is_distinct()) {
++        const FloatingSetMode floating_mode = floating_set_mode(ctx);
++        if (floating_mode.applies) {
++            // collect_set over FLOAT/DOUBLE: -0.0 equals 0.0 and the NaN rule of the Spark version, which the
++            // byte wise fnv hash and the NaN-as-zero comparison of the generic path below cannot express.
++            mark_floating_set_duplicates(ctx, *res, elem_size, floating_mode.dedup_nan, &duplicated_flags);
++        } else if (IsSet || ctx->get_is_distinct()) {
+             duplicated_flags.resize(elem_size);
+             bool is_duplicated = false;
+             phmap::flat_hash_set<uint32_t> sets;
+@@ -559,11 +581,16 @@ public:
+             elem_size = res_num;
+         }
+         auto* elements_col = array_col->elements_column_raw_ptr();
++        const size_t elements_before = elements_col->size();
+         if (index.empty()) {
+             elements_col->append(*res, 0, elem_size);
+         } else {
+             elements_col->append_selective(*res, index);
+         }
++        if (floating_mode.applies && floating_mode.dedup_nan) {
++            // Spark 4.2 returns the normalized element: -0.0 as 0.0 and the canonical NaN
++            normalize_floating_elements(ctx, elements_col, elements_before);
++        }
+         // for window function, we can not clear State::data_columns, since its data are used to produce
+         // result,for an example: array_agg(c) over(partition by a order by b)
+         if constexpr (!std::is_same_v<AggState, ArrayAggWindowStateV2>) {
+@@ -612,6 +639,9 @@ public:
+ 
+     void reset(FunctionContext* ctx, const Columns& args, AggDataPtr __restrict state) const override {
+         this->data(state).reset(ctx);
++        if constexpr (IsSet) {
++            this->data(state).keep_value_column_only();
++        }
+     }
+ 
+     void get_values(FunctionContext* ctx, ConstAggDataPtr __restrict state, Column* dst, size_t start,
+@@ -650,6 +680,64 @@ public:
+     // A skip-NULL aggregate always emits an array (at least an empty one) and never NULL.
+     bool is_result_non_nullable() const override { return SkipNull; }
+ 
++private:
++    // spark_collect_set(x[, dedup_nan]) with x FLOAT or DOUBLE. dedup_nan is a constant BOOLEAN parameter that
++    // the FE passes as the second argument: false (Spark 3.5, also when the argument is absent) keeps every NaN,
++    // true (Spark 4.2) keeps one. -0.0 and 0.0 are one element in both. See spark_kernels::mark_floating_duplicates.
++    struct FloatingSetMode {
++        bool applies = false;
++        bool dedup_nan = false;
++    };
++
++    static FloatingSetMode floating_set_mode(FunctionContext* ctx) {
++        FloatingSetMode mode;
++        if constexpr (IsSet) {
++            const LogicalType type = ctx->get_arg_type(0)->type;
++            if (type != TYPE_DOUBLE && type != TYPE_FLOAT) {
++                return mode;
++            }
++            mode.applies = true;
++            if (ctx->get_num_args() > 1) {
++                ColumnPtr flag = ctx->get_constant_column(1);
++                if (flag != nullptr && !flag->only_null()) {
++                    mode.dedup_nan = ColumnHelper::get_const_value<TYPE_BOOLEAN>(flag);
++                }
++            }
++        }
++        return mode;
++    }
++
++    static void mark_floating_set_duplicates(FunctionContext* ctx, const Column& values, size_t count, bool dedup_nan,
++                                             Buffer<bool>* duplicated) {
++        duplicated->resize(count);
++        const Column* data = ColumnHelper::get_data_column(&values);
++        if (ctx->get_arg_type(0)->type == TYPE_DOUBLE) {
++            spark_kernels::mark_floating_duplicates<double, phmap::flat_hash_set<uint64_t>>(
++                    down_cast<const DoubleColumn*>(data)->immutable_data().data(), count, dedup_nan,
++                    duplicated->data());
++        } else {
++            spark_kernels::mark_floating_duplicates<float, phmap::flat_hash_set<uint64_t>>(
++                    down_cast<const FloatColumn*>(data)->immutable_data().data(), count, dedup_nan,
++                    duplicated->data());
++        }
++    }
++
++    static void normalize_floating_elements(FunctionContext* ctx, Column* elements, size_t from) {
++        Column* data = ColumnHelper::get_data_column(elements);
++        if (ctx->get_arg_type(0)->type == TYPE_DOUBLE) {
++            auto& values = down_cast<DoubleColumn*>(data)->get_data();
++            for (size_t i = from; i < values.size(); ++i) {
++                values[i] = spark_kernels::normalize_floating(values[i]);
++            }
++        } else {
++            auto& values = down_cast<FloatColumn*>(data)->get_data();
++            for (size_t i = from; i < values.size(); ++i) {
++                values[i] = spark_kernels::normalize_floating(values[i]);
++            }
++        }
++    }
++
++public:
+     // V2 support order by
+     std::string get_name() const override {
+         if constexpr (SkipNull) {
+diff --git a/be/src/exprs/agg/factory/aggregate_resolver_others.cpp b/be/src/exprs/agg/factory/aggregate_resolver_others.cpp
+index 39ef046ccc3..c1e6d378ceb 100644
+--- a/be/src/exprs/agg/factory/aggregate_resolver_others.cpp
++++ b/be/src/exprs/agg/factory/aggregate_resolver_others.cpp
+@@ -172,6 +172,9 @@ void AggregateFuncResolver::register_others() {
+     // Spark collect_list/collect_set: NULL values are dropped and an empty or all-NULL group returns an empty
+     // array. They use the same V2 (struct of arrays) intermediate representation as array_agg2, so they support
+     // scalar and complex argument types as well as the window form.
++    // spark_collect_set accepts an optional second argument, the constant BOOLEAN dedup_nan (Spark 4.2: all NaN are
++    // one element). General mappings are keyed by name only, so the registration is the same for one and two
++    // arguments; the aggregate itself ignores the extra argument as a value (ArrayAggAggregateStateV2).
+     add_general_mapping_notnull(
+             "spark_collect_list", false,
+             AggregateFactory::MakeSparkCollectAggregateFunctionV2<ArrayAggAggregateStateV2, false>());
+diff --git a/be/src/exprs/math_functions.cpp b/be/src/exprs/math_functions.cpp
+index b040b583e3d..9d6a57b81fc 100644
+--- a/be/src/exprs/math_functions.cpp
++++ b/be/src/exprs/math_functions.cpp
+@@ -29,6 +29,7 @@
+ #include "exprs/expr.h"
+ #include "exprs/function_helper.h"
+ #include "exprs/math_functions.h"
++#include "exprs/spark_dialect_kernels.h"
+ #include "runtime/datetime_value.h"
+ #include "runtime/runtime_state.h"
+ #include "util/murmur_hash3.h"
+@@ -771,6 +772,66 @@ template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_DOUBLE>(FunctionCont
+ template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_DECIMAL32>(FunctionContext*, const Columns&);
+ template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_DECIMAL64>(FunctionContext*, const Columns&);
+ template StatusOr<ColumnPtr> MathFunctions::spark_pmod<TYPE_DECIMAL128>(FunctionContext*, const Columns&);
++
++// ====== Spark dialect shiftleft / shiftright / shiftrightunsigned (phase 1, V8) ======
++namespace {
++
++enum class SparkShift { LEFT, RIGHT, RIGHT_UNSIGNED };
++
++template <LogicalType Type, SparkShift Kind>
++StatusOr<ColumnPtr> spark_shift(const Columns& columns) {
++    static_assert(Type == TYPE_INT || Type == TYPE_BIGINT);
++    DCHECK_EQ(columns.size(), 2);
++    using CppType = RunTimeCppType<Type>;
++    if (columns[0]->only_null() || columns[1]->only_null()) {
++        return ColumnHelper::create_const_null_column(columns[0]->size());
++    }
++    const size_t num_rows = columns[0]->size();
++    const bool all_const = ColumnHelper::is_all_const(columns);
++    ColumnViewer<Type> values(columns[0]);
++    ColumnViewer<TYPE_INT> distances(columns[1]);
++    ColumnBuilder<Type> builder(num_rows);
++    for (size_t row = 0; row < num_rows; ++row) {
++        if (values.is_null(row) || distances.is_null(row)) {
++            builder.append_null();
++            continue;
++        }
++        const CppType value = values.value(row);
++        const int32_t distance = distances.value(row);
++        if constexpr (Kind == SparkShift::LEFT) {
++            builder.append(spark_kernels::shift_left<CppType>(value, distance));
++        } else if constexpr (Kind == SparkShift::RIGHT) {
++            builder.append(spark_kernels::shift_right<CppType>(value, distance));
++        } else {
++            builder.append(spark_kernels::shift_right_unsigned<CppType>(value, distance));
++        }
++    }
++    return builder.build(all_const);
++}
++
++} // namespace
++
++template <LogicalType Type>
++StatusOr<ColumnPtr> MathFunctions::spark_shift_left(FunctionContext* context, const Columns& columns) {
++    return spark_shift<Type, SparkShift::LEFT>(columns);
++}
++
++template <LogicalType Type>
++StatusOr<ColumnPtr> MathFunctions::spark_shift_right(FunctionContext* context, const Columns& columns) {
++    return spark_shift<Type, SparkShift::RIGHT>(columns);
++}
++
++template <LogicalType Type>
++StatusOr<ColumnPtr> MathFunctions::spark_shift_right_unsigned(FunctionContext* context, const Columns& columns) {
++    return spark_shift<Type, SparkShift::RIGHT_UNSIGNED>(columns);
++}
++
++template StatusOr<ColumnPtr> MathFunctions::spark_shift_left<TYPE_INT>(FunctionContext*, const Columns&);
++template StatusOr<ColumnPtr> MathFunctions::spark_shift_left<TYPE_BIGINT>(FunctionContext*, const Columns&);
++template StatusOr<ColumnPtr> MathFunctions::spark_shift_right<TYPE_INT>(FunctionContext*, const Columns&);
++template StatusOr<ColumnPtr> MathFunctions::spark_shift_right<TYPE_BIGINT>(FunctionContext*, const Columns&);
++template StatusOr<ColumnPtr> MathFunctions::spark_shift_right_unsigned<TYPE_INT>(FunctionContext*, const Columns&);
++template StatusOr<ColumnPtr> MathFunctions::spark_shift_right_unsigned<TYPE_BIGINT>(FunctionContext*, const Columns&);
+ template <LogicalType Type>
+ StatusOr<ColumnPtr> MathFunctions::spark_decimal_to_integral(FunctionContext* context, const Columns& columns) {
+     static_assert(Type == TYPE_TINYINT || Type == TYPE_SMALLINT || Type == TYPE_INT || Type == TYPE_BIGINT);
+diff --git a/be/src/exprs/math_functions.h b/be/src/exprs/math_functions.h
+index be184b1a6cd..c2d1e61b160 100644
+--- a/be/src/exprs/math_functions.h
++++ b/be/src/exprs/math_functions.h
+@@ -292,6 +292,18 @@ public:
+      * @return: Type
+      */
+     DEFINE_VECTORIZED_FN_TEMPLATE(spark_decimal_to_integral);
++    /**
++     * Spark dialect shiftleft / shiftright / shiftrightunsigned (phase 1, V8; also the target of the 4.2 operators
++     * <<, >> and >>>): Java's <<, >> and >>> on int and long. The shift distance is masked with 31 (INT) or 63
++     * (BIGINT), so 1 << 33 is 2 and 1 << -1 is -2147483648; >>> shifts in zeros. TINYINT/SMALLINT operands are
++     * widened to INT by the FE, the distance is converted to INT by the FE. NULL when an argument is NULL.
++     * `Type` is TYPE_INT or TYPE_BIGINT.
++     * @param columns: [Type, INT]
++     * @return: Type
++     */
++    DEFINE_VECTORIZED_FN_TEMPLATE(spark_shift_left);
++    DEFINE_VECTORIZED_FN_TEMPLATE(spark_shift_right);
++    DEFINE_VECTORIZED_FN_TEMPLATE(spark_shift_right_unsigned);
+ 
+     /**
+     * @param: [DoubleColumn, IntColumn]
+diff --git a/be/src/exprs/regexp_split.cpp b/be/src/exprs/regexp_split.cpp
+index 53c053d6488..85ffaf93d17 100644
+--- a/be/src/exprs/regexp_split.cpp
++++ b/be/src/exprs/regexp_split.cpp
+@@ -67,7 +67,10 @@ void RegexpSplit::set(const char* pos, const char* end) {
+ // Get the next token, if any, or return false.
+ bool RegexpSplit::get(const char*& token_begin, const char*& token_end) {
+     if (!_re2) {
+-        if (_pos == _end) {
++        // _pos is nullptr after the token that took the rest of the string (max_splits reached). Without the
++        // check the next call read from a null pointer and, since nullptr != _end, never ended: the empty
++        // regex with a limit (regexp_split('abcd', '', 2)) grew the result until the query ran out of memory.
++        if (!_pos || _pos == _end) {
+             return false;
+         }
+ 
+diff --git a/be/src/exprs/regexp_split.h b/be/src/exprs/regexp_split.h
+index 41e479dc909..5dc8ac0e6c7 100644
+--- a/be/src/exprs/regexp_split.h
++++ b/be/src/exprs/regexp_split.h
+@@ -28,8 +28,8 @@ public:
+     bool get(const char*& token_begin, const char*& token_end);
+ 
+ private:
+-    const char* _pos;
+-    const char* _end;
++    const char* _pos = nullptr;
++    const char* _end = nullptr;
+ 
+     std::int32_t _max_splits;
+     std::vector<Match> _matches;
+diff --git a/be/src/exprs/spark_date_functions.cpp b/be/src/exprs/spark_date_functions.cpp
+index 6671f5e7914..26ee9486ef6 100644
+--- a/be/src/exprs/spark_date_functions.cpp
++++ b/be/src/exprs/spark_date_functions.cpp
+@@ -33,6 +33,7 @@
+ #include "column/column_helper.h"
+ #include "column/column_viewer.h"
+ #include "common/status.h"
++#include "exprs/spark_dialect_kernels.h"
+ #include "runtime/datetime_value.h"
+ #include "runtime/runtime_state.h"
+ #include "types/date_value.h"
+@@ -1673,6 +1674,54 @@ StatusOr<ColumnPtr> SparkDateFunctions::unix_timestamp_date(FunctionContext* con
+     return builder.build(all_const);
+ }
+ 
++// CAST(TIMESTAMP AS TINYINT/SMALLINT/INT/BIGINT) of the Spark dialect (phase 1, V1). The number of seconds is
++// Math.floorDiv(micros, 1000000) of the session wall clock, exactly the value of unix_timestamp(DATETIME)
++// (the same pre-transition rule in a DST gap or overlap, checked against Spark 3.5.2/4.2.0 for Asia/Shanghai:
++// 1986-05-04 02:30 -> 515529000, 1986-09-14 01:30 -> 527013000, 1940-06-01 00:30 -> -933665400). A DATETIME
++// fraction is never negative, so the whole second wall clock alone gives the floor.
++// null_on_overflow=false (Spark 3.5): the low bits of the target width. true (Spark 4.2): NULL when the seconds
++// do not fit. BIGINT has no overflow. A NULL argument gives NULL. See spark_dialect_kernels.h.
++template <LogicalType Type>
++StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_integral(FunctionContext* context, const Columns& columns) {
++    if (columns.size() != 2) {
++        return Status::InvalidArgument("spark_timestamp_to_integral requires 2 arguments");
++    }
++    using CppType = RunTimeCppType<Type>;
++    const cctz::time_zone timezone = session_timezone(context);
++    ColumnViewer<TYPE_DATETIME> values(columns[0]);
++    ColumnViewer<TYPE_BOOLEAN> null_on_overflow(columns[1]);
++    const auto [all_const, num_rows] = ColumnHelper::num_packed_rows(columns);
++    ColumnBuilder<Type> builder(num_rows);
++    for (size_t row = 0; row < num_rows; ++row) {
++        if (values.is_null(row) || null_on_overflow.is_null(row)) {
++            builder.append_null();
++            continue;
++        }
++        int year = 0;
++        int month = 0;
++        int day = 0;
++        int hour = 0;
++        int minute = 0;
++        int second = 0;
++        int microsecond = 0;
++        values.value(row).to_timestamp(&year, &month, &day, &hour, &minute, &second, &microsecond);
++        const int64_t seconds = spark_wall_clock_epoch_seconds(
++                cctz::civil_second(year, month, day, hour, minute, second), timezone);
++        CppType value{};
++        if (!spark_kernels::timestamp_seconds_to_integral<CppType>(seconds, null_on_overflow.value(row), &value)) {
++            builder.append_null();
++            continue;
++        }
++        builder.append(value);
++    }
++    return builder.build(all_const);
++}
++
++template StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_integral<TYPE_TINYINT>(FunctionContext*, const Columns&);
++template StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_integral<TYPE_SMALLINT>(FunctionContext*, const Columns&);
++template StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_integral<TYPE_INT>(FunctionContext*, const Columns&);
++template StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_integral<TYPE_BIGINT>(FunctionContext*, const Columns&);
++
+ StatusOr<ColumnPtr> SparkDateFunctions::unix_timestamp_default_format(FunctionContext* context,
+                                                                      const Columns& columns) {
+     if (columns.size() != 1) {
+diff --git a/be/src/exprs/spark_date_functions.h b/be/src/exprs/spark_date_functions.h
+index df8a70854eb..75b072b6959 100644
+--- a/be/src/exprs/spark_date_functions.h
++++ b/be/src/exprs/spark_date_functions.h
+@@ -71,6 +71,11 @@ public:
+     // spark_from_unixtime(BIGINT[, VARCHAR]) -> VARCHAR: negative seconds allowed, default 'yyyy-MM-dd HH:mm:ss'.
+     DEFINE_VECTORIZED_FN(from_unixtime);
+     DEFINE_VECTORIZED_FN(months_between);
++    // spark_timestamp_to_tinyint/smallint/int/bigint(DATETIME, BOOLEAN null_on_overflow) -> `Type`: CAST(TIMESTAMP AS
++    // integral). Seconds of the session wall clock as an instant, floored; the low bits of the target width when
++    // null_on_overflow is false (Spark 3.5), NULL when the value does not fit when it is true (Spark 4.2).
++    // BIGINT is the number of seconds, the flag has no effect on it.
++    DEFINE_VECTORIZED_FN_TEMPLATE(timestamp_to_integral);
+ };
+ 
+ } // namespace starrocks
+diff --git a/be/src/exprs/spark_dialect_kernels.h b/be/src/exprs/spark_dialect_kernels.h
+new file mode 100644
+index 00000000000..c56e5fc74d2
+--- /dev/null
++++ b/be/src/exprs/spark_dialect_kernels.h
+@@ -0,0 +1,184 @@
++// Copyright 2021-present StarRocks, Inc. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     https://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++#pragma once
++
++// Scalar kernels of the Spark dialect functions of phase 1 (spark 4.2 alignment). The file has no StarRocks
++// dependency on purpose: the column plumbing lives in the callers, the arithmetic lives here, so the same bytes
++// can be compiled by a plain g++ and compared with Spark itself (drafts-p1/be/harness).
++
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++#include <limits>
++#include <type_traits>
++#include <unordered_set>
++
++namespace starrocks::spark_kernels {
++
++// ------------------------------------------------------------------------------------------------
++// CAST(TIMESTAMP AS TINYINT/SMALLINT/INT/BIGINT)
++// ------------------------------------------------------------------------------------------------
++
++// `seconds` is Math.floorDiv(epoch micros, 1000000) of the session wall clock. A DATETIME fraction is never
++// negative, so it is the epoch second of the whole-second wall clock.
++//
++// Spark 3.5 (and 4.2 with null_on_overflow=false) keeps the low bits: long.toInt / toShort / toByte.
++// Spark 4.2 returns NULL when the value does not fit the target type (Cast.castToByte & co. in non-ANSI mode).
++// BIGINT is the number of seconds in both versions.
++template <typename T>
++inline bool timestamp_seconds_to_integral(int64_t seconds, bool null_on_overflow, T* out) {
++    static_assert(std::is_integral_v<T> && std::is_signed_v<T> && sizeof(T) <= sizeof(int64_t));
++    if constexpr (sizeof(T) < sizeof(int64_t)) {
++        if (null_on_overflow && (seconds < std::numeric_limits<T>::min() || seconds > std::numeric_limits<T>::max())) {
++            return false;
++        }
++    }
++    // Two's complement truncation (modulo 2^N since C++20).
++    *out = static_cast<T>(seconds);
++    return true;
++}
++
++// ------------------------------------------------------------------------------------------------
++// shiftleft / shiftright / shiftrightunsigned: java's <<, >>, >>> on int and long
++// ------------------------------------------------------------------------------------------------
++
++// The shift distance is masked with 31 (int) or 63 (long), like the JVM does. The operations are done in the
++// unsigned type to stay clear of undefined behaviour for a negative left operand.
++template <typename T>
++inline T shift_left(T value, int32_t distance) {
++    static_assert(std::is_same_v<T, int32_t> || std::is_same_v<T, int64_t>);
++    using U = std::make_unsigned_t<T>;
++    constexpr int32_t mask = sizeof(T) * 8 - 1;
++    return static_cast<T>(static_cast<U>(value) << (distance & mask));
++}
++
++// Arithmetic shift (sign extending), the same as `value >> n` of gcc/clang/msvc and, since C++20, the standard.
++template <typename T>
++inline T shift_right(T value, int32_t distance) {
++    static_assert(std::is_same_v<T, int32_t> || std::is_same_v<T, int64_t>);
++    constexpr int32_t mask = sizeof(T) * 8 - 1;
++    return static_cast<T>(value >> (distance & mask));
++}
++
++template <typename T>
++inline T shift_right_unsigned(T value, int32_t distance) {
++    static_assert(std::is_same_v<T, int32_t> || std::is_same_v<T, int64_t>);
++    using U = std::make_unsigned_t<T>;
++    constexpr int32_t mask = sizeof(T) * 8 - 1;
++    return static_cast<T>(static_cast<U>(value) >> (distance & mask));
++}
++
++// ------------------------------------------------------------------------------------------------
++// split(str, '', limit): UTF8String.split / splitLegacyTruncate
++// ------------------------------------------------------------------------------------------------
++
++// UTF8String.numBytesForFirstByte: the length is derived from the lead byte only. A continuation byte
++// (0x80-0xBF) and the impossible lead bytes 0xF8-0xFF count as one byte.
++inline size_t spark_utf8_char_length(unsigned char lead) {
++    if (lead < 0xC0) return 1;
++    if (lead < 0xE0) return 2;
++    if (lead < 0xF0) return 3;
++    if (lead < 0xF8) return 4;
++    return 1;
++}
++
++// The empty regular expression: Spark does not use java.util.regex for it but cuts the string into characters.
++//   * "" -> one empty token.
++//   * limit <= 0 or limit > number of characters: one token per character.
++//   * 0 < limit <= number of characters:
++//       legacy_truncate (Spark 3.5, spark.sql.legacy.truncateForEmptyRegexSplit=true in 4.x):
++//           the first `limit` characters, the rest of the string is dropped;
++//       otherwise (Spark 4.2): the first limit-1 characters and the rest of the string as the last token.
++// `emit(const char*, size_t)` is called for each token in order. A truncated multi byte character at the end of
++// the string is clamped to the bytes that exist (the JVM would read past the array).
++template <typename Emit>
++inline void split_empty_regex(const char* data, size_t size, int32_t limit, bool legacy_truncate, Emit&& emit) {
++    if (size == 0) {
++        emit(data, static_cast<size_t>(0));
++        return;
++    }
++    size_t num_chars = 0;
++    for (size_t pos = 0; pos < size; pos += spark_utf8_char_length(static_cast<unsigned char>(data[pos]))) {
++        ++num_chars;
++    }
++    const size_t token_count =
++            (limit <= 0 || static_cast<int64_t>(limit) > static_cast<int64_t>(num_chars)) ? num_chars : limit;
++    const size_t single_chars = legacy_truncate ? token_count : token_count - 1;
++    size_t pos = 0;
++    for (size_t i = 0; i < single_chars; ++i) {
++        size_t len = spark_utf8_char_length(static_cast<unsigned char>(data[pos]));
++        if (len > size - pos) {
++            len = size - pos;
++        }
++        emit(data + pos, len);
++        pos += len;
++    }
++    if (!legacy_truncate) {
++        emit(data + pos, size - pos);
++    }
++}
++
++// ------------------------------------------------------------------------------------------------
++// collect_set over FLOAT / DOUBLE
++// ------------------------------------------------------------------------------------------------
++
++template <typename T>
++inline uint64_t floating_bits(T value) {
++    static_assert(std::is_floating_point_v<T>);
++    using U = std::conditional_t<sizeof(T) == sizeof(uint64_t), uint64_t, uint32_t>;
++    static_assert(sizeof(T) == sizeof(U));
++    U bits;
++    __builtin_memcpy(&bits, &value, sizeof(T));
++    return bits;
++}
++
++// NormalizeFloatingNumbers.DOUBLE_NORMALIZER / FLOAT_NORMALIZER: -0.0 becomes 0.0 and every NaN becomes the
++// canonical NaN (0x7ff8000000000000 / 0x7fc00000, Java's Double.NaN / Float.NaN).
++template <typename T>
++inline T normalize_floating(T value) {
++    if (std::isnan(value)) {
++        return std::numeric_limits<T>::quiet_NaN();
++    }
++    if (value == T(0)) {
++        return T(0);
++    }
++    return value;
++}
++
++// Marks the duplicates of collect_set over FLOAT/DOUBLE: duplicated[i] = true when row i repeats an earlier row.
++//   * -0.0 and 0.0 are the same element in both Spark versions (the first one in a Spark 3.5 set, the
++//     normalized 0.0 in Spark 4.2).
++//   * dedup_nan = false (Spark 3.5): a NaN never equals anything, itself included, so every NaN is kept. Spark 3.5
++//     collects into a scala mutable.HashSet[Any] of boxed Double and boxed NaN != NaN.
++//   * dedup_nan = true (Spark 4.2): CollectSet keys float/double by the bits of the normalized value, so all NaNs
++//     are one element.
++// `Set` is std::unordered_set<uint64_t> or any set with insert().second.
++template <typename T, typename Set = std::unordered_set<uint64_t>>
++inline void mark_floating_duplicates(const T* data, size_t count, bool dedup_nan, bool* duplicated) {
++    Set seen;
++    seen.reserve(count);
++    for (size_t i = 0; i < count; ++i) {
++        const T value = data[i];
++        if (std::isnan(value)) {
++            if (!dedup_nan) {
++                duplicated[i] = false;
++                continue;
++            }
++        }
++        duplicated[i] = !seen.insert(floating_bits(normalize_floating(value))).second;
++    }
++}
++
++} // namespace starrocks::spark_kernels
+diff --git a/be/src/exprs/string_functions.cpp b/be/src/exprs/string_functions.cpp
+index 167d39c9074..8a77ea4f79d 100644
+--- a/be/src/exprs/string_functions.cpp
++++ b/be/src/exprs/string_functions.cpp
+@@ -49,6 +49,7 @@
+ #include "exprs/binary_function.h"
+ #include "exprs/math_functions.h"
+ #include "exprs/regexp_split.h"
++#include "exprs/spark_dialect_kernels.h"
+ #include "exprs/unary_function.h"
+ #include "gutil/strings/fastmem.h"
+ #include "gutil/strings/strip.h"
+@@ -4287,6 +4288,68 @@ StatusOr<ColumnPtr> StringFunctions::regexp_split(FunctionContext* context, cons
+     return regexp_split_general(context, options, columns);
+ }
+ 
++// Spark dialect split(str, regex, limit, legacy_truncate), see the declaration. The constant regex is compiled by
++// regexp_extract_prepare (non longest match, dot matches newline); an empty regex never reaches RE2.
++StatusOr<ColumnPtr> StringFunctions::spark_split(FunctionContext* context, const Columns& columns) {
++    DCHECK_EQ(columns.size(), 4);
++    RETURN_IF_COLUMNS_ONLY_NULL(columns);
++    auto* state = reinterpret_cast<StringFunctionsState*>(context->get_function_state(FunctionContext::THREAD_LOCAL));
++    if (state == nullptr || !state->const_pattern) {
++        return Status::InvalidArgument("spark_split requires a constant regular expression");
++    }
++    // the empty regex is cut by the kernel, RE2 is only used for a non empty one
++    re2::RE2* const_re = state->pattern.empty() ? nullptr : state->regex.get();
++
++    ColumnViewer<TYPE_VARCHAR> texts(columns[0]);
++    ColumnViewer<TYPE_INT> limits(columns[2]);
++    ColumnViewer<TYPE_BOOLEAN> legacy_truncates(columns[3]);
++    const auto [all_const, num_rows] = ColumnHelper::num_packed_rows(columns);
++
++    auto str_col = BinaryColumn::create();
++    auto offset_col = UInt32Column::create();
++    auto null_col = NullColumn::create();
++    offset_col->append(0);
++    uint32_t index = 0;
++    RegexpSplit splitter;
++    for (size_t row = 0; row < num_rows; ++row) {
++        if (texts.is_null(row) || limits.is_null(row) || legacy_truncates.is_null(row)) {
++            offset_col->append(index);
++            null_col->append(1);
++            continue;
++        }
++        null_col->append(0);
++        const Slice value = texts.value(row);
++        const int32_t limit = limits.value(row);
++        if (const_re == nullptr) {
++            spark_kernels::split_empty_regex(value.get_data(), value.get_size(), limit,
++                                             legacy_truncates.value(row) != 0, [&](const char* data, size_t size) {
++                                                 str_col->append(Slice(data, size));
++                                                 index += 1;
++                                             });
++        } else {
++            const char* token_begin = nullptr;
++            const char* token_end = nullptr;
++            // RegexpSplit counts max_split as the number of tokens, -1 is unlimited
++            splitter.init(const_re, limit > 0 ? limit : -1);
++            splitter.set(value.get_data(), value.get_data() + value.get_size());
++            while (splitter.get(token_begin, token_end)) {
++                str_col->append(Slice(token_begin, token_end - token_begin));
++                index += 1;
++            }
++        }
++        offset_col->append(index);
++    }
++
++    const size_t token_count = str_col->size();
++    auto array = ArrayColumn::create(NullableColumn::create(std::move(str_col), NullColumn::create(token_count, 0)),
++                                     std::move(offset_col));
++    if (all_const) {
++        return ConstColumn::create(NullableColumn::create(std::move(array), std::move(null_col)),
++                                   columns[0]->size());
++    }
++    return NullableColumn::create(std::move(array), std::move(null_col));
++}
++
+ Status StringFunctions::regexp_count_prepare(FunctionContext* context, FunctionContext::FunctionStateScope scope) {
+     if (scope != FunctionContext::FRAGMENT_LOCAL) {
+         return Status::OK();
+diff --git a/be/src/exprs/string_functions.h b/be/src/exprs/string_functions.h
+index 8d9bd377ef7..67e6382ac6c 100644
+--- a/be/src/exprs/string_functions.h
++++ b/be/src/exprs/string_functions.h
+@@ -478,6 +478,21 @@ public:
+      */
+     DEFINE_VECTORIZED_FN(regexp_split);
+ 
++    /**
++     * Spark dialect split(str, regex, limit) (phase 1, V9). The regular expression is a constant (checked by the
++     * FE); it is prepared by regexp_extract_prepare and released by regexp_close like regexp_split's.
++     *   - limit <= 0: no limit (Spark turns limit 0 into -1, so trailing empty tokens are kept).
++     *   - a non empty regex is applied with RE2 and RegexpSplit (remaining difference from java.util.regex:
++     *     RE2 syntax, and a zero width match does not split).
++     *   - the empty regex cuts the string into UTF-8 characters, see spark_kernels::split_empty_regex:
++     *     "" -> [""]; limit > 0 and legacy_truncate=true (Spark 3.5): the first `limit` characters;
++     *     legacy_truncate=false (Spark 4.2): the first limit-1 characters and the rest as the last token.
++     * NULL when any argument is NULL.
++     * @param columns: [VARCHAR str, VARCHAR regex, INT limit, BOOLEAN legacy_truncate]
++     * @return: ARRAY<VARCHAR>
++     */
++    DEFINE_VECTORIZED_FN(spark_split);
++
+     /**
+      * @param: [string_value, pattern_value]
+      * @paramType: [BinaryColumn, BinaryColumn]
+diff --git a/be/test/CMakeLists.txt b/be/test/CMakeLists.txt
+index 6ef7c094a3d..ba4ea50cd23 100644
+--- a/be/test/CMakeLists.txt
++++ b/be/test/CMakeLists.txt
+@@ -222,6 +222,7 @@ set(EXEC_FILES
+         ./exprs/table_function/multi_unnest_core_test.cpp
+         ./exprs/null_if_expr_test.cpp
+         ./exprs/percentile_functions_test.cpp
++        ./exprs/regexp_split_test.cpp
+         ./exprs/spark_ceil_floor_test.cpp
+         ./exprs/spark_date_functions_test.cpp
+         ./exprs/spark_math_functions_test.cpp
+diff --git a/be/test/exprs/agg/aggregate_test.cpp b/be/test/exprs/agg/aggregate_test.cpp
+index 9fa222088da..5661670bc0f 100644
+--- a/be/test/exprs/agg/aggregate_test.cpp
++++ b/be/test/exprs/agg/aggregate_test.cpp
+@@ -15,8 +15,12 @@
+ #include <gtest/gtest.h>
+ 
+ #include <algorithm>
++#include <bit>
+ #include <cmath>
++#include <limits>
+ #include <memory>
++#include <optional>
++#include <vector>
+ 
+ #include "exprs/agg/base_aggregate_test.h"
+ 
+@@ -2411,6 +2415,144 @@ TEST_F(AggregateTest, test_spark_collect_list_and_set) {
+     }
+ }
+ 
++namespace {
++
++// Runs spark_collect_set(x[, dedup_nan]) over FLOAT/DOUBLE rows the way the engine does: one partial state per group
++// (serialized and merged when there are several, or when `through_merge`), a constant BOOLEAN second argument when
++// `dedup_nan` is given. NULL rows are std::nullopt. Returns the elements of the result array.
++template <LogicalType LT>
++std::vector<RunTimeCppType<LT>> collect_set_floating(
++        const std::vector<std::vector<std::optional<RunTimeCppType<LT>>>>& groups, std::optional<bool> dedup_nan,
++        bool through_merge = false) {
++    using T = RunTimeCppType<LT>;
++    auto value_type = TypeDescriptor::from_logical_type(LT);
++    auto return_type = TypeDescriptor::from_logical_type(TYPE_ARRAY);
++    return_type.children.emplace_back(value_type);
++    auto array_type = TypeDescriptor::from_logical_type(TYPE_ARRAY);
++    array_type.children.emplace_back(value_type);
++    TypeDescriptor struct_type;
++    struct_type.type = LogicalType::TYPE_STRUCT;
++    struct_type.children.emplace_back(array_type);
++    struct_type.field_names.emplace_back("col");
++
++    std::vector<TypeDescriptor> arg_types{value_type};
++    if (dedup_nan.has_value()) {
++        arg_types.emplace_back(TypeDescriptor::from_logical_type(TYPE_BOOLEAN));
++    }
++    std::unique_ptr<RuntimeState> runtime_state = std::make_unique<RuntimeState>();
++    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(arg_types, return_type));
++    ctx->set_runtime_state(runtime_state.get());
++    ColumnPtr flag;
++    if (dedup_nan.has_value()) {
++        // the FE passes the flag as a constant second argument; the aggregate reads it from the function context
++        flag = ColumnHelper::create_const_column<TYPE_BOOLEAN>(*dedup_nan, 1);
++        ctx->set_constant_columns(Columns{ColumnPtr(), flag});
++    }
++    const AggregateFunction* func = get_aggregate_function("spark_collect_set", LT, TYPE_ARRAY, false);
++
++    auto final_state = ManagedAggrState::create(ctx.get(), func);
++    for (const auto& rows : groups) {
++        MutableColumnPtr input = ColumnHelper::create_column(value_type, true);
++        for (const auto& row : rows) {
++            input->append_datum(row.has_value() ? Datum(*row) : Datum());
++        }
++        const Column* raw_columns[2] = {input.get(), flag.get()};
++        auto partial = ManagedAggrState::create(ctx.get(), func);
++        func->update_batch_single_state(ctx.get(), input->size(), raw_columns, partial->state());
++        if (groups.size() == 1 && !through_merge) {
++            MutableColumnPtr result = ColumnHelper::create_column(return_type, false);
++            func->finalize_to_column(ctx.get(), partial->state(), result.get());
++            auto* array = down_cast<ArrayColumn*>(result.get());
++            const auto* data = down_cast<const FixedLengthColumn<T>*>(
++                    ColumnHelper::get_data_column(array->elements_column_raw_ptr()));
++            return std::vector<T>(data->get_data().begin(), data->get_data().end());
++        }
++        // the intermediate state is struct<array<T>>: the constant parameter is not part of it
++        MutableColumnPtr serialized = ColumnHelper::create_column(struct_type, true);
++        func->serialize_to_column(ctx.get(), partial->state(), serialized.get());
++        func->merge_batch_single_state(ctx.get(), final_state->state(), serialized.get(), 0, serialized->size());
++    }
++    MutableColumnPtr result = ColumnHelper::create_column(return_type, false);
++    func->finalize_to_column(ctx.get(), final_state->state(), result.get());
++    auto* array = down_cast<ArrayColumn*>(result.get());
++    const auto* data =
++            down_cast<const FixedLengthColumn<T>*>(ColumnHelper::get_data_column(array->elements_column_raw_ptr()));
++    return std::vector<T>(data->get_data().begin(), data->get_data().end());
++}
++
++// Compares the bit patterns: 0.0 == -0.0 and NaN != NaN would hide exactly what these tests are about.
++template <typename T>
++void expect_same_bits(const std::vector<T>& expected, const std::vector<T>& actual, const char* what) {
++    using Bits = std::conditional_t<sizeof(T) == 8, uint64_t, uint32_t>;
++    ASSERT_EQ(expected.size(), actual.size()) << what;
++    for (size_t i = 0; i < expected.size(); ++i) {
++        EXPECT_EQ(std::bit_cast<Bits>(expected[i]), std::bit_cast<Bits>(actual[i])) << what << " element " << i;
++    }
++}
++
++template <LogicalType LT>
++void check_spark_collect_set_floating() {
++    using T = RunTimeCppType<LT>;
++    using Rows = std::vector<std::optional<T>>;
++    const T nan = std::numeric_limits<T>::quiet_NaN();
++    const T negative_nan = -std::numeric_limits<T>::quiet_NaN();
++    const T inf = std::numeric_limits<T>::infinity();
++    const T zero = T(0);
++    const T negative_zero = -T(0);
++    ASSERT_TRUE(std::signbit(negative_zero));
++    ASSERT_TRUE(std::signbit(negative_nan));
++    ASSERT_FALSE(std::signbit(nan));
++
++    // research/evidence-p1/expected.md V9: collect_set over (NaN, NaN, 0.0, -0.0)
++    const Rows evidence = {nan, nan, zero, negative_zero};
++    // Spark 3.5.2: [0.0, NaN, NaN] (a NaN is never equal to anything, -0.0 equals 0.0)
++    expect_same_bits<T>({nan, nan, zero}, collect_set_floating<LT>({evidence}, false), "3.5 evidence");
++    // a call without the second argument is the 3.5 behaviour
++    expect_same_bits<T>({nan, nan, zero}, collect_set_floating<LT>({evidence}, std::nullopt), "no dedup_nan argument");
++    // Spark 4.2.0: [0.0, NaN]
++    expect_same_bits<T>({nan, zero}, collect_set_floating<LT>({evidence}, true), "4.2 evidence");
++
++    // -0.0 and 0.0 are one element; 3.5 keeps the first one as it came, 4.2 returns the normalized 0.0
++    expect_same_bits<T>({negative_zero}, collect_set_floating<LT>({Rows{negative_zero, zero}}, false),
++                        "-0.0 first, 3.5");
++    expect_same_bits<T>({zero}, collect_set_floating<LT>({Rows{zero, negative_zero}}, false), "0.0 first, 3.5");
++    expect_same_bits<T>({zero}, collect_set_floating<LT>({Rows{negative_zero, zero}}, true), "-0.0 first, 4.2");
++    expect_same_bits<T>({zero}, collect_set_floating<LT>({Rows{negative_zero}}, true), "only -0.0, 4.2");
++    expect_same_bits<T>({negative_zero}, collect_set_floating<LT>({Rows{negative_zero, negative_zero}}, false),
++                        "only -0.0, 3.5");
++
++    // every NaN bit pattern is one NaN in 4.2 (the canonical one comes back), none is merged in 3.5
++    expect_same_bits<T>({nan}, collect_set_floating<LT>({Rows{negative_nan, nan}}, true), "NaN payloads, 4.2");
++    expect_same_bits<T>({negative_nan, nan}, collect_set_floating<LT>({Rows{negative_nan, nan}}, false),
++                        "NaN payloads, 3.5");
++    // a NaN is not 0.0 (the generic comparison of the engine treats NaN as 0, the hash is what kept them apart)
++    expect_same_bits<T>({nan, zero}, collect_set_floating<LT>({Rows{nan, zero}}, false), "NaN and 0.0, 3.5");
++    expect_same_bits<T>({zero, nan}, collect_set_floating<LT>({Rows{zero, nan, zero}}, true), "NaN and 0.0, 4.2");
++
++    // NULLs are dropped, ordinary values and infinities are deduplicated as before
++    const Rows ordinary = {T(1.5), std::nullopt, T(2), T(1.5), inf, inf, -inf, std::nullopt};
++    expect_same_bits<T>({T(1.5), T(2), inf, -inf}, collect_set_floating<LT>({ordinary}, false), "ordinary, 3.5");
++    expect_same_bits<T>({T(1.5), T(2), inf, -inf}, collect_set_floating<LT>({ordinary}, true), "ordinary, 4.2");
++    expect_same_bits<T>({}, collect_set_floating<LT>({Rows{std::nullopt, std::nullopt}}, true), "all NULL");
++
++    // the partial states of several tasks are merged before the dedup: the intermediate is struct<array<T>>
++    expect_same_bits<T>({negative_zero, nan, nan},
++                        collect_set_floating<LT>({Rows{negative_zero}, Rows{zero, nan, nan}}, false), "merge, 3.5");
++    expect_same_bits<T>({zero, nan}, collect_set_floating<LT>({Rows{negative_zero}, Rows{zero, nan, nan}}, true),
++                        "merge, 4.2");
++    expect_same_bits<T>({zero, nan}, collect_set_floating<LT>({evidence}, true, /*through_merge=*/true),
++                        "single state through serialize and merge, 4.2");
++}
++
++} // namespace
++
++// Phase 1 V9 / r2 N-I10: collect_set over FLOAT and DOUBLE. The engine hashes the bytes of the value, so 0.0 and -0.0
++// were two elements, and it compares NaN as 0. The aggregate now takes an optional constant BOOLEAN dedup_nan.
++TEST_F(AggregateTest, test_spark_collect_set_floating_point) {
++    check_spark_collect_set_floating<TYPE_DOUBLE>();
++    check_spark_collect_set_floating<TYPE_FLOAT>();
++}
++
+ TEST_F(AggregateTest, test_group_concatV2) {
+     std::vector<TypeDescriptor> arg_types = {TypeDescriptor::from_logical_type(TYPE_VARCHAR),
+                                              TypeDescriptor::from_logical_type(TYPE_VARCHAR),
+diff --git a/be/test/exprs/regexp_split_test.cpp b/be/test/exprs/regexp_split_test.cpp
+new file mode 100644
+index 00000000000..d17feff1c62
+--- /dev/null
++++ b/be/test/exprs/regexp_split_test.cpp
+@@ -0,0 +1,96 @@
++// Copyright 2021-present StarRocks, Inc. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     https://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++#include "exprs/regexp_split.h"
++
++#include <gtest/gtest.h>
++
++#include <string>
++#include <vector>
++
++namespace starrocks {
++
++namespace {
++
++// Collects the tokens of RegexpSplit without a regex (the empty pattern). The token count is capped and a token
++// that starts at nullptr is reported, so that the endless loop of r2 N-I9 fails an assertion instead of running
++// the test process out of memory.
++struct SplitResult {
++    std::vector<std::string> tokens;
++    bool terminated = true;
++};
++
++SplitResult split_empty_pattern(const std::string& value, int32_t max_splits) {
++    SplitResult result;
++    RegexpSplit splitter;
++    splitter.init(nullptr, max_splits);
++    splitter.set(value.data(), value.data() + value.size());
++    const char* token_begin = nullptr;
++    const char* token_end = nullptr;
++    while (splitter.get(token_begin, token_end)) {
++        if (token_begin == nullptr || result.tokens.size() >= 100) {
++            result.terminated = false;
++            break;
++        }
++        result.tokens.emplace_back(token_begin, token_end - token_begin);
++    }
++    return result;
++}
++
++} // namespace
++
++// r2 N-I9: regexp_split('abcd', '', 2) took the rest of the string as the last token, set _pos to nullptr and the
++// next get() neither returned false (nullptr != _end) nor moved forward, until the query exceeded its memory limit
++// ("try consume 140737488355328"). Every limit smaller than the number of characters hit it.
++TEST(RegexpSplitTest, emptyPatternEndsAfterTheLimitedToken) {
++    struct Case {
++        std::string value;
++        int32_t max_splits;
++        std::vector<std::string> expected;
++    };
++    const std::vector<Case> cases = {
++            {"abcd", 1, {"abcd"}},
++            {"abcd", 2, {"a", "bcd"}},
++            {"abcd", 3, {"a", "b", "cd"}},
++            {"abcd", 4, {"a", "b", "c", "d"}},
++            {"abcd", 5, {"a", "b", "c", "d"}},
++            {"abcd", -1, {"a", "b", "c", "d"}},
++            {"ab", 2, {"a", "b"}},
++            {"a", 1, {"a"}},
++            {"a", 2, {"a"}},
++    };
++    for (const auto& c : cases) {
++        const SplitResult result = split_empty_pattern(c.value, c.max_splits);
++        EXPECT_TRUE(result.terminated) << "'" << c.value << "' limit " << c.max_splits << " did not end";
++        EXPECT_EQ(c.expected, result.tokens) << "'" << c.value << "' limit " << c.max_splits;
++    }
++}
++
++// The empty input yields no token here; spark_split handles the empty string (one empty token) itself.
++TEST(RegexpSplitTest, emptyPatternOfAnEmptyString) {
++    const SplitResult result = split_empty_pattern("", 2);
++    EXPECT_TRUE(result.terminated);
++    EXPECT_TRUE(result.tokens.empty());
++}
++
++// get() without set() must not read through an uninitialized pointer.
++TEST(RegexpSplitTest, getBeforeSetReturnsFalse) {
++    RegexpSplit splitter;
++    splitter.init(nullptr, 2);
++    const char* token_begin = nullptr;
++    const char* token_end = nullptr;
++    EXPECT_FALSE(splitter.get(token_begin, token_end));
++}
++
++} // namespace starrocks
+diff --git a/be/test/exprs/spark_date_functions_test.cpp b/be/test/exprs/spark_date_functions_test.cpp
+index 730fdd64e8a..2b81992cce0 100644
+--- a/be/test/exprs/spark_date_functions_test.cpp
++++ b/be/test/exprs/spark_date_functions_test.cpp
+@@ -84,6 +84,8 @@ TimestampValue ts(int year, int month, int day, int hour = 0, int minute = 0, in
+     return TimestampValue::create(year, month, day, hour, minute, second, microsecond);
+ }
+ 
++const std::optional<int64_t> kNullResult = std::nullopt;
++
+ ColumnPtr constant(ColumnPtr data, size_t size) {
+     return ConstColumn::create(std::move(data), size);
+ }
+@@ -183,6 +185,20 @@ protected:
+         return result.value()->get(0).get_int64();
+     }
+ 
++    // spark_timestamp_to_<Type>(value, null_on_overflow); std::nullopt is NULL.
++    template <LogicalType Type>
++    std::optional<int64_t> cast_of(const TimestampValue& value, bool null_on_overflow) {
++        Columns columns;
++        columns.emplace_back(datetime_column({value}));
++        columns.emplace_back(constant(boolean_column({null_on_overflow}), 1));
++        auto result = SparkDateFunctions::timestamp_to_integral<Type>(ctx(), columns);
++        EXPECT_TRUE(result.ok()) << result.status();
++        if (!result.ok() || result.value()->is_null(0)) {
++            return std::nullopt;
++        }
++        return result.value()->get(0).template get<RunTimeCppType<Type>>();
++    }
++
+     std::optional<int64_t> unix_of(SparkFn fn, ColumnPtr input) {
+         Columns columns;
+         columns.emplace_back(std::move(input));
+@@ -634,6 +650,120 @@ TEST_F(SparkDateFunctionsTest, unixTimestampDaylightSavingFollowsJava) {
+     EXPECT_EQ(253402271999, unix_of(SparkDateFunctions::unix_timestamp_datetime, datetime_column({ts(9999, 12, 31, 23, 59, 59)})));
+ }
+ 
++// CAST(TIMESTAMP AS integral), spark.sql.ansi.enabled=false, session time zone Asia/Shanghai. Expected values are
++// the Spark 3.5.2 (null_on_overflow=false) and Spark 4.2.0 (true) results of research/evidence-p1/expected.md V1
++// and of drafts-p1/be/harness (oracle-*.out); the harness compares the same kernel with 7030 more seconds values.
++TEST_F(SparkDateFunctionsTest, timestampToIntegralKeepsLowBitsInSpark35) {
++    // 2300-01-01 00:00:00 is 10413763200 s
++    EXPECT_EQ(1823828608, cast_of<TYPE_INT>(ts(2300, 1, 1), false));
++    EXPECT_EQ(10413763200, cast_of<TYPE_BIGINT>(ts(2300, 1, 1), false));
++    EXPECT_EQ(27264, cast_of<TYPE_SMALLINT>(ts(2300, 1, 1), false));
++    EXPECT_EQ(-128, cast_of<TYPE_TINYINT>(ts(2300, 1, 1), false));
++    // 1900-01-01 00:00:00 is -2209017943 s (local mean time +08:05:43)
++    EXPECT_EQ(2085949353, cast_of<TYPE_INT>(ts(1900, 1, 1), false));
++    EXPECT_EQ(-2209017943, cast_of<TYPE_BIGINT>(ts(1900, 1, 1), false));
++    EXPECT_EQ(4009, cast_of<TYPE_SMALLINT>(ts(1900, 1, 1), false));
++    EXPECT_EQ(-87, cast_of<TYPE_TINYINT>(ts(1900, 1, 1), false));
++    // the int boundaries wrap
++    EXPECT_EQ(2147483647, cast_of<TYPE_INT>(ts(2038, 1, 19, 11, 14, 7), false));
++    EXPECT_EQ(-2147483648, cast_of<TYPE_INT>(ts(2038, 1, 19, 11, 14, 8), false));
++    EXPECT_EQ(-2147483648, cast_of<TYPE_INT>(ts(1901, 12, 14, 4, 45, 52), false));
++    EXPECT_EQ(2147483647, cast_of<TYPE_INT>(ts(1901, 12, 14, 4, 45, 51), false));
++    // tinyint and smallint boundaries
++    EXPECT_EQ(127, cast_of<TYPE_TINYINT>(ts(1970, 1, 1, 8, 2, 7), false));
++    EXPECT_EQ(-128, cast_of<TYPE_TINYINT>(ts(1970, 1, 1, 8, 2, 8), false));
++    EXPECT_EQ(32767, cast_of<TYPE_SMALLINT>(ts(1970, 1, 1, 17, 6, 7), false));
++    EXPECT_EQ(-32768, cast_of<TYPE_SMALLINT>(ts(1970, 1, 1, 17, 6, 8), false));
++}
++
++TEST_F(SparkDateFunctionsTest, timestampToIntegralIsNullWhenOutOfRangeInSpark42) {
++    EXPECT_EQ(kNullResult, cast_of<TYPE_INT>(ts(2300, 1, 1), true));
++    EXPECT_EQ(10413763200, cast_of<TYPE_BIGINT>(ts(2300, 1, 1), true));
++    EXPECT_EQ(kNullResult, cast_of<TYPE_SMALLINT>(ts(2300, 1, 1), true));
++    EXPECT_EQ(kNullResult, cast_of<TYPE_TINYINT>(ts(2300, 1, 1), true));
++    EXPECT_EQ(kNullResult, cast_of<TYPE_INT>(ts(1900, 1, 1), true));
++    EXPECT_EQ(-2209017943, cast_of<TYPE_BIGINT>(ts(1900, 1, 1), true));
++    EXPECT_EQ(kNullResult, cast_of<TYPE_SMALLINT>(ts(1900, 1, 1), true));
++    EXPECT_EQ(kNullResult, cast_of<TYPE_TINYINT>(ts(1900, 1, 1), true));
++    // last value that fits / first value that does not
++    EXPECT_EQ(2147483647, cast_of<TYPE_INT>(ts(2038, 1, 19, 11, 14, 7), true));
++    EXPECT_EQ(kNullResult, cast_of<TYPE_INT>(ts(2038, 1, 19, 11, 14, 8), true));
++    EXPECT_EQ(-2147483648, cast_of<TYPE_INT>(ts(1901, 12, 14, 4, 45, 52), true));
++    EXPECT_EQ(kNullResult, cast_of<TYPE_INT>(ts(1901, 12, 14, 4, 45, 51), true));
++    EXPECT_EQ(127, cast_of<TYPE_TINYINT>(ts(1970, 1, 1, 8, 2, 7), true));
++    EXPECT_EQ(kNullResult, cast_of<TYPE_TINYINT>(ts(1970, 1, 1, 8, 2, 8), true));
++    EXPECT_EQ(32767, cast_of<TYPE_SMALLINT>(ts(1970, 1, 1, 17, 6, 7), true));
++    EXPECT_EQ(kNullResult, cast_of<TYPE_SMALLINT>(ts(1970, 1, 1, 17, 6, 8), true));
++}
++
++TEST_F(SparkDateFunctionsTest, timestampToIntegralFloorsTheFraction) {
++    // Math.floorDiv(micros, 1000000): a fraction never moves the value down past the second it belongs to
++    EXPECT_EQ(-28801, cast_of<TYPE_INT>(ts(1969, 12, 31, 23, 59, 59, 500000), false));
++    EXPECT_EQ(0, cast_of<TYPE_INT>(ts(1970, 1, 1, 8, 0, 0, 999000), false));
++    EXPECT_EQ(-1, cast_of<TYPE_BIGINT>(ts(1970, 1, 1, 7, 59, 59, 999000), false));
++    EXPECT_EQ(-28801, cast_of<TYPE_INT>(ts(1969, 12, 31, 23, 59, 59, 500000), true));
++    EXPECT_EQ(0, cast_of<TYPE_INT>(ts(1970, 1, 1, 8, 0, 0, 999000), true));
++}
++
++// The wall clock to instant rule is the one of unix_timestamp(DATETIME): ZonedDateTime.ofLocal (a gap moves
++// forward, an overlap takes the earlier offset). Spark 3.5.2 and 4.2.0 give the same for the TIMESTAMP literals.
++TEST_F(SparkDateFunctionsTest, timestampToIntegralDaylightSavingFollowsJava) {
++    EXPECT_EQ(515529000, cast_of<TYPE_BIGINT>(ts(1986, 5, 4, 2, 30), false));  // gap
++    EXPECT_EQ(527013000, cast_of<TYPE_BIGINT>(ts(1986, 9, 14, 1, 30), false)); // overlap
++    EXPECT_EQ(-933665400, cast_of<TYPE_BIGINT>(ts(1940, 6, 1, 0, 30), false));
++    EXPECT_EQ(515529000,
++              unix_of(SparkDateFunctions::unix_timestamp_datetime, datetime_column({ts(1986, 5, 4, 2, 30)})));
++}
++
++TEST_F(SparkDateFunctionsTest, timestampToIntegralNullsAndConstants) {
++    Columns columns;
++    columns.emplace_back(
++            datetime_column({ts(1970, 1, 1, 8, 0, 5), ts(1970, 1, 1, 8), ts(1970, 1, 1, 8, 2, 8)}, {0, 1, 0}));
++    columns.emplace_back(constant(boolean_column({1}), 3));
++    auto result = SparkDateFunctions::timestamp_to_integral<TYPE_TINYINT>(ctx(), columns);
++    ASSERT_TRUE(result.ok()) << result.status();
++    ASSERT_EQ(3, result.value()->size());
++    EXPECT_EQ(5, result.value()->get(0).get_int8());
++    EXPECT_TRUE(result.value()->is_null(1)); // NULL input
++    EXPECT_TRUE(result.value()->is_null(2)); // 128 does not fit a TINYINT in Spark 4.2
++
++    // a NULL flag is NULL, a non constant flag is read per row
++    Columns per_row;
++    per_row.emplace_back(datetime_column({ts(2300, 1, 1), ts(2300, 1, 1), ts(2300, 1, 1)}));
++    per_row.emplace_back(boolean_column({0, 1, 0}, {0, 0, 1}));
++    auto mixed = SparkDateFunctions::timestamp_to_integral<TYPE_SMALLINT>(ctx(), per_row);
++    ASSERT_TRUE(mixed.ok()) << mixed.status();
++    EXPECT_EQ(27264, mixed.value()->get(0).get_int16());
++    EXPECT_TRUE(mixed.value()->is_null(1));
++    EXPECT_TRUE(mixed.value()->is_null(2));
++
++    // an all constant call stays constant
++    Columns all_const;
++    all_const.emplace_back(constant(datetime_column({ts(2300, 1, 1)}), 4));
++    all_const.emplace_back(constant(boolean_column({0}), 4));
++    auto folded = SparkDateFunctions::timestamp_to_integral<TYPE_INT>(ctx(), all_const);
++    ASSERT_TRUE(folded.ok()) << folded.status();
++    EXPECT_TRUE(folded.value()->is_constant());
++    EXPECT_EQ(4, folded.value()->size());
++    EXPECT_EQ(1823828608, folded.value()->get(3).get_int32());
++
++    Columns wrong_arity;
++    wrong_arity.emplace_back(datetime_column({ts(2300, 1, 1)}));
++    EXPECT_FALSE(SparkDateFunctions::timestamp_to_integral<TYPE_INT>(ctx(), wrong_arity).ok());
++}
++
++// Without a runtime state (a unit test context, or an operator that has none) the session time zone is UTC.
++TEST(SparkDateFunctionsNoStateTest, timestampToIntegralFallsBackToUtc) {
++    std::unique_ptr<FunctionContext> no_state(FunctionContext::create_test_context());
++    Columns columns;
++    columns.emplace_back(datetime_column({ts(1970, 1, 1, 0, 0, 1), ts(1969, 12, 31, 23, 59, 59)}));
++    columns.emplace_back(constant(boolean_column({0}), 2));
++    auto result = SparkDateFunctions::timestamp_to_integral<TYPE_INT>(no_state.get(), columns);
++    ASSERT_TRUE(result.ok()) << result.status();
++    EXPECT_EQ(1, result.value()->get(0).get_int32());
++    EXPECT_EQ(-1, result.value()->get(1).get_int32());
++}
++
+ TEST_F(SparkDateFunctionsTest, unixTimestampOneStringArgument) {
+     EXPECT_EQ(-28860, unix_of(SparkDateFunctions::unix_timestamp_default_format, string_column({"1969-12-31 23:59:00.5"})));
+     EXPECT_FALSE(unix_of(SparkDateFunctions::unix_timestamp_default_format, string_column({"bad"})).has_value());
+diff --git a/be/test/exprs/spark_math_functions_test.cpp b/be/test/exprs/spark_math_functions_test.cpp
+index 0f4e08077bb..d1b9451fd4d 100644
+--- a/be/test/exprs/spark_math_functions_test.cpp
++++ b/be/test/exprs/spark_math_functions_test.cpp
+@@ -307,4 +307,67 @@ TEST(SparkDecimalToIntegralTest, truncatesAndWrapsLikeSpark) {
+     EXPECT_EQ(std::optional<int32_t>(0), row_of<int32_t>(int_edge, 0));
+ }
+ 
++// shiftleft / shiftright / shiftrightunsigned (also the 4.2 operators): Java's <<, >>, >>>. Expected values are the
++// Spark 3.5.2 / 4.2.0 results of research/evidence-p1/expected.md V8 and of drafts-p1/be/harness (oracle-*.out, which
++// the harness compares with the same kernel on 12690 more operand pairs).
++template <LogicalType Type>
++void expect_shift(SparkFn fn, const std::vector<std::optional<RunTimeCppType<Type>>>& values,
++                  const std::vector<std::optional<int32_t>>& distances,
++                  const std::vector<std::optional<RunTimeCppType<Type>>>& expected) {
++    using CppType = RunTimeCppType<Type>;
++    auto result = call(fn, type_of(Type), type_of(TYPE_INT), type_of(Type), column_of<Type>(values),
++                       column_of<TYPE_INT>(distances));
++    ASSERT_EQ(expected.size(), result->size());
++    for (size_t row = 0; row < expected.size(); ++row) {
++        EXPECT_EQ(expected[row], row_of<CppType>(result, row)) << "row " << row;
++    }
++}
++
++TEST(SparkMathShiftTest, intShiftsFollowJava) {
++    const std::vector<std::optional<int32_t>> values = {5, -8, -8, 1, 1, 1, 1, 2147483647, -2147483648, -2147483648};
++    const std::vector<std::optional<int32_t>> distances = {1, 1, 33, 33, 32, -1, 31, 1, 31, 32};
++    expect_shift<TYPE_INT>(MathFunctions::spark_shift_left<TYPE_INT>, values, distances,
++                           {10, -16, -16, 2, 1, -2147483648, -2147483648, -2, 0, -2147483648});
++    expect_shift<TYPE_INT>(MathFunctions::spark_shift_right<TYPE_INT>, values, distances,
++                           {2, -4, -4, 0, 1, 0, 0, 1073741823, -1, -2147483648});
++    // shiftrightunsigned(-8, 1) is 2147483644, not 124 (a TINYINT shift) as the StarRocks function gave
++    expect_shift<TYPE_INT>(MathFunctions::spark_shift_right_unsigned<TYPE_INT>, values, distances,
++                           {2, 2147483644, 2147483644, 0, 1, 0, 0, 1073741823, 1, -2147483648});
++}
++
++TEST(SparkMathShiftTest, bigintShiftsFollowJava) {
++    const int64_t min = std::numeric_limits<int64_t>::min();
++    const int64_t max = std::numeric_limits<int64_t>::max();
++    const std::vector<std::optional<int64_t>> values = {1, 1, 1, -8, max, max, min, min, min};
++    const std::vector<std::optional<int32_t>> distances = {63, 64, 65, 1, 1, 63, 63, 64, -1};
++    expect_shift<TYPE_BIGINT>(MathFunctions::spark_shift_left<TYPE_BIGINT>, values, distances,
++                              {min, 1, 2, -16, -2, min, 0, min, 0});
++    expect_shift<TYPE_BIGINT>(MathFunctions::spark_shift_right<TYPE_BIGINT>, values, distances,
++                              {0, 1, 0, -4, 4611686018427387903LL, 0, -1, min, -1});
++    expect_shift<TYPE_BIGINT>(MathFunctions::spark_shift_right_unsigned<TYPE_BIGINT>, values, distances,
++                              {0, 1, 0, 9223372036854775804LL, 4611686018427387903LL, 0, 1, min, 1});
++}
++
++TEST(SparkMathShiftTest, nullsAndConstants) {
++    // NULL value or NULL distance is NULL
++    expect_shift<TYPE_INT>(MathFunctions::spark_shift_left<TYPE_INT>, {1, std::nullopt, 3}, {1, 1, std::nullopt},
++                           {2, std::nullopt, std::nullopt});
++    // a constant distance (the usual case: `x << 2`) and a constant value
++    auto constant_distance =
++            call(MathFunctions::spark_shift_right_unsigned<TYPE_INT>, type_of(TYPE_INT), type_of(TYPE_INT),
++                 type_of(TYPE_INT), column_of<TYPE_INT>({-8, 16}), ColumnHelper::create_const_column<TYPE_INT>(1, 2));
++    EXPECT_EQ(std::optional<int32_t>(2147483644), row_of<int32_t>(constant_distance, 0));
++    EXPECT_EQ(std::optional<int32_t>(8), row_of<int32_t>(constant_distance, 1));
++    auto all_const = call(MathFunctions::spark_shift_left<TYPE_BIGINT>, type_of(TYPE_BIGINT), type_of(TYPE_INT),
++                          type_of(TYPE_BIGINT), ColumnHelper::create_const_column<TYPE_BIGINT>(1, 3),
++                          ColumnHelper::create_const_column<TYPE_INT>(64, 3));
++    EXPECT_TRUE(all_const->is_constant());
++    EXPECT_EQ(std::optional<int64_t>(1), row_of<int64_t>(all_const, 2));
++    auto null_distance = call(MathFunctions::spark_shift_left<TYPE_INT>, type_of(TYPE_INT), type_of(TYPE_INT),
++                              type_of(TYPE_INT), column_of<TYPE_INT>({1, 2}),
++                              ColumnHelper::create_const_null_column(2));
++    EXPECT_TRUE(null_distance->is_null(0));
++    EXPECT_TRUE(null_distance->is_null(1));
++}
++
+ } // namespace starrocks
+diff --git a/be/test/exprs/spark_string_functions_test.cpp b/be/test/exprs/spark_string_functions_test.cpp
+index 2aa9d3efd80..6ed93b6b1b7 100644
+--- a/be/test/exprs/spark_string_functions_test.cpp
++++ b/be/test/exprs/spark_string_functions_test.cpp
+@@ -370,4 +370,116 @@ TEST_F(SparkStringFunctionsTest, digitModeMustBeAKnownConstant) {
+     Columns null_mode{values, ColumnHelper::create_const_null_column(1)};
+     EXPECT_FALSE(SparkStringFunctions::double_to_string(ctx.get(), null_mode).ok());
+ }
++namespace {
++
++// Runs StringFunctions::spark_split the way the BE does: prepare with the constant columns, call, close.
++// `limits` and `strings` may be constant or not, the regex and the flag are constants.
++StatusOr<ColumnPtr> run_spark_split(const ColumnPtr& strings, const std::string& regex, const ColumnPtr& limits,
++                                    bool legacy_truncate) {
++    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context());
++    Columns columns{strings, make_const_string(regex, strings->size()), limits,
++                    ColumnHelper::create_const_column<TYPE_BOOLEAN>(legacy_truncate, strings->size())};
++    ctx->set_constant_columns(columns);
++    EXPECT_TRUE(StringFunctions::regexp_extract_prepare(ctx.get(), FunctionContext::THREAD_LOCAL).ok());
++    auto result = StringFunctions::spark_split(ctx.get(), columns);
++    EXPECT_TRUE(StringFunctions::regexp_close(ctx.get(), FunctionContext::THREAD_LOCAL).ok());
++    return result;
++}
++
++std::string split_one(const std::string& value, const std::string& regex, int32_t limit, bool legacy_truncate) {
++    auto result = run_spark_split(make_string_column({value}), regex,
++                                  ColumnHelper::create_const_column<TYPE_INT>(limit, 1), legacy_truncate);
++    EXPECT_TRUE(result.ok()) << result.status();
++    return result.ok() ? result.value()->debug_item(0) : "ERROR";
++}
++
++} // namespace
++
++// split('abcd', '', n), research/evidence-p1/expected.md V9 (Spark 3.5.2 = legacy_truncate; Spark 4.2.0 = not).
++// r2 N-I9: all of these ran the BE out of memory before (RegexpSplit never ended for the empty regex).
++TEST(SparkSplitTest, emptyRegexKeepsTheFirstLimitCharactersInSpark35) {
++    EXPECT_EQ("['a']", split_one("abcd", "", 1, true));
++    EXPECT_EQ("['a','b']", split_one("abcd", "", 2, true));
++    EXPECT_EQ("['a','b','c']", split_one("abcd", "", 3, true));
++    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", 4, true));
++    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", 5, true));
++    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", -1, true));
++    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", 0, true));
++    EXPECT_EQ("['']", split_one("", "", 2, true));
++    EXPECT_EQ("['a','b']", split_one("ab", "", 2, true));
++}
++
++TEST(SparkSplitTest, emptyRegexKeepsTheRestInTheLastTokenInSpark42) {
++    EXPECT_EQ("['abcd']", split_one("abcd", "", 1, false));
++    EXPECT_EQ("['a','bcd']", split_one("abcd", "", 2, false));
++    EXPECT_EQ("['a','b','cd']", split_one("abcd", "", 3, false));
++    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", 4, false));
++    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", 5, false));
++    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", -1, false));
++    EXPECT_EQ("['a','b','c','d']", split_one("abcd", "", 0, false));
++    EXPECT_EQ("['']", split_one("", "", 2, false));
++    EXPECT_EQ("['a','b']", split_one("ab", "", 2, false));
++}
++
++// The empty regex cuts UTF-8 characters, not bytes (harness: 1676 strings/limits against UTF8String.split).
++TEST(SparkSplitTest, emptyRegexCutsCharactersNotBytes) {
++    EXPECT_EQ("['你','好']", split_one("你好世界", "", 2, true));
++    EXPECT_EQ("['你','好世界']", split_one("你好世界", "", 2, false));
++    EXPECT_EQ("['😀','x']", split_one("😀x", "", 2, false));
++    EXPECT_EQ("['😀']", split_one("😀x", "", 1, true));
++    EXPECT_EQ("['😀x']", split_one("😀x", "", 1, false));
++}
++
++TEST(SparkSplitTest, nonEmptyRegexUsesTheLimitAsTheNumberOfTokens) {
++    EXPECT_EQ("['a','b,c']", split_one("a,b,c", ",", 2, true));
++    EXPECT_EQ("['a','b,c']", split_one("a,b,c", ",", 2, false));
++    EXPECT_EQ("['a,b,c']", split_one("a,b,c", ",", 1, false));
++    EXPECT_EQ("['a','b','c']", split_one("a,b,c", ",", -1, false));
++    EXPECT_EQ("['a','b','c']", split_one("a,b,c", ",", 0, false));
++    EXPECT_EQ("['a','b','c']", split_one("a,b,c", ",", 100, false));
++    // limit 0 is -1 in Spark, so the trailing empty tokens are kept
++    EXPECT_EQ("['a','b','']", split_one("a,b,", ",", 0, false));
++    EXPECT_EQ("['','a','','b','']", split_one(",a,,b,", ",", -1, true));
++    EXPECT_EQ("['']", split_one("", ",", -1, false));
++    EXPECT_EQ("['a','b','c']", split_one("a;b,c", "[,;]", 5, false));
++}
++
++TEST(SparkSplitTest, nullsAndConstantInputs) {
++    // a NULL string or a NULL limit is NULL
++    auto result = run_spark_split(make_string_column({std::string("a,b"), std::nullopt, std::string("c")}), ",",
++                                  ColumnHelper::create_const_column<TYPE_INT>(2, 3), false);
++    ASSERT_TRUE(result.ok()) << result.status();
++    EXPECT_EQ("['a','b']", result.value()->debug_item(0));
++    EXPECT_EQ("NULL", result.value()->debug_item(1));
++    EXPECT_EQ("['c']", result.value()->debug_item(2));
++    ColumnBuilder<TYPE_INT> limits(3);
++    limits.append(1);
++    limits.append_null();
++    limits.append(2);
++    auto per_row = run_spark_split(make_string_column({std::string("a,b"), std::string("a,b"), std::string("a,b")}),
++                                   ",", limits.build(false), false);
++    ASSERT_TRUE(per_row.ok()) << per_row.status();
++    EXPECT_EQ("['a,b']", per_row.value()->debug_item(0));
++    EXPECT_EQ("NULL", per_row.value()->debug_item(1));
++    EXPECT_EQ("['a','b']", per_row.value()->debug_item(2));
++    // all constant: one value, constant result
++    auto folded = run_spark_split(make_const_string("abcd", 3), "", ColumnHelper::create_const_column<TYPE_INT>(2, 3),
++                                  false);
++    ASSERT_TRUE(folded.ok()) << folded.status();
++    EXPECT_TRUE(folded.value()->is_constant());
++    EXPECT_EQ(3, folded.value()->size());
++    EXPECT_EQ("['a','bcd']", folded.value()->debug_item(2));
++}
++
++TEST(SparkSplitTest, regexMustBeConstant) {
++    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context());
++    Columns columns{make_string_column({std::string("a,b")}), make_string_column({std::string(",")}),
++                    ColumnHelper::create_const_column<TYPE_INT>(2, 1),
++                    ColumnHelper::create_const_column<TYPE_BOOLEAN>(false, 1)};
++    ctx->set_constant_columns(columns);
++    ASSERT_TRUE(StringFunctions::regexp_extract_prepare(ctx.get(), FunctionContext::THREAD_LOCAL).ok());
++    EXPECT_FALSE(StringFunctions::spark_split(ctx.get(), columns).ok());
++    ASSERT_TRUE(StringFunctions::regexp_close(ctx.get(), FunctionContext::THREAD_LOCAL).ok());
++}
++
+ } // namespace starrocks

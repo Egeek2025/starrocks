@@ -1,0 +1,1421 @@
+PLAN COST
+  CPU: 5.438178045462601E9
+  Memory: 7.010836855566969E8
+
+PLAN FRAGMENT 0(F41)
+  Output Exprs:735: c_customer_id | 736: c_first_name | 737: c_last_name | 738: c_preferred_cust_flag
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  81:MERGING-EXCHANGE
+     distribution type: GATHER
+     limit: 100
+     cardinality: 100
+     column statistics: 
+     * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:160237]] ESTIMATE
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 1(F36)
+
+  Input Partition: HASH_PARTITIONED: 487: c_customer_id
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 81
+
+  80:TOP-N
+  |  order by: [735, VARCHAR, false] ASC, [736, VARCHAR, true] ASC, [737, VARCHAR, true] ASC, [738, VARCHAR, true] ASC
+  |  offset: 0
+  |  limit: 100
+  |  cardinality: 100
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:160237]] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  79:Project
+  |  output columns:
+  |  735 <-> [735: c_customer_id, VARCHAR, false]
+  |  736 <-> [736: c_first_name, VARCHAR, true]
+  |  737 <-> [737: c_last_name, VARCHAR, true]
+  |  738 <-> [738: c_preferred_cust_flag, VARCHAR, true]
+  |  cardinality: 320794
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  78:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [487: c_customer_id, VARCHAR, false] = [1479: c_customer_id, VARCHAR, false]
+  |  other join predicates: if[([991: spark_sum, DECIMAL128(24,6), true] > 0, spark_decimal_divide[([1239: spark_sum, DECIMAL128(24,6), true], [991: spark_sum, DECIMAL128(24,6), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(38,14); args nullable: true; result nullable: true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(38,14); args nullable: true; result nullable: true] > if[([1487: spark_sum, DECIMAL128(24,6), true] > 0, spark_decimal_divide[([1735: spark_sum, DECIMAL128(24,6), true], [1487: spark_sum, DECIMAL128(24,6), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(38,14); args nullable: true; result nullable: true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(38,14); args nullable: true; result nullable: true]
+  |  build runtime filters:
+  |  - filter_id = 10, build_expr = (1479: c_customer_id), remote = true
+  |  output columns: 735, 736, 737, 738
+  |  can local shuffle: false
+  |  cardinality: 320794
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:160237]] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----77:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [1479: c_customer_id, VARCHAR, false]
+  |       cardinality: 160237
+  |    
+  73:Project
+  |  output columns:
+  |  487 <-> [487: c_customer_id, VARCHAR, false]
+  |  735 <-> [735: c_customer_id, VARCHAR, false]
+  |  736 <-> [736: c_first_name, VARCHAR, true]
+  |  737 <-> [737: c_last_name, VARCHAR, true]
+  |  738 <-> [738: c_preferred_cust_flag, VARCHAR, true]
+  |  991 <-> [991: spark_sum, DECIMAL128(24,6), true]
+  |  1239 <-> [1239: spark_sum, DECIMAL128(24,6), true]
+  |  1735 <-> [1735: spark_sum, DECIMAL128(24,6), true]
+  |  cardinality: 641588
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  72:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [487: c_customer_id, VARCHAR, false] = [1727: c_customer_id, VARCHAR, false]
+  |  build runtime filters:
+  |  - filter_id = 9, build_expr = (1727: c_customer_id), remote = true
+  |  output columns: 487, 735, 736, 737, 738, 991, 1239, 1735
+  |  can local shuffle: false
+  |  cardinality: 641588
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2002.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:320475]] ESTIMATE
+  |  
+  |----71:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [1727: c_customer_id, VARCHAR, false]
+  |       cardinality: 320475
+  |       probe runtime filters:
+  |       - filter_id = 10, probe_expr = (1727: c_customer_id)
+  |    
+  67:Project
+  |  output columns:
+  |  487 <-> [487: c_customer_id, VARCHAR, false]
+  |  735 <-> [735: c_customer_id, VARCHAR, false]
+  |  736 <-> [736: c_first_name, VARCHAR, true]
+  |  737 <-> [737: c_last_name, VARCHAR, true]
+  |  738 <-> [738: c_preferred_cust_flag, VARCHAR, true]
+  |  991 <-> [991: spark_sum, DECIMAL128(24,6), true]
+  |  1239 <-> [1239: spark_sum, DECIMAL128(24,6), true]
+  |  cardinality: 641588
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  66:HASH JOIN
+  |  join op: INNER JOIN (PARTITIONED)
+  |  equal join conjunct: [487: c_customer_id, VARCHAR, false] = [983: c_customer_id, VARCHAR, false]
+  |  other join predicates: if[([991: spark_sum, DECIMAL128(24,6), true] > 0, spark_decimal_divide[([1239: spark_sum, DECIMAL128(24,6), true], [991: spark_sum, DECIMAL128(24,6), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(38,14); args nullable: true; result nullable: true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(38,14); args nullable: true; result nullable: true] > if[([495: spark_sum, DECIMAL128(24,6), true] > 0, spark_decimal_divide[([743: spark_sum, DECIMAL128(24,6), true], [495: spark_sum, DECIMAL128(24,6), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(38,14); args nullable: true; result nullable: true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(38,14); args nullable: true; result nullable: true]
+  |  build runtime filters:
+  |  - filter_id = 8, build_expr = (983: c_customer_id), remote = true
+  |  output columns: 487, 735, 736, 737, 738, 991, 1239
+  |  can local shuffle: false
+  |  cardinality: 641588
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[c:321094]] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----65:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [983: c_customer_id, VARCHAR, false]
+  |       cardinality: 321094
+  |       probe runtime filters:
+  |       - filter_id = 9, probe_expr = (983: c_customer_id)
+  |       - filter_id = 10, probe_expr = (983: c_customer_id)
+  |    
+  61:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [487: c_customer_id, VARCHAR, false]
+     cardinality: 1283176
+     probe runtime filters:
+     - filter_id = 9, probe_expr = (487: c_customer_id)
+     - filter_id = 10, probe_expr = (487: c_customer_id)
+
+PLAN FRAGMENT 2(F39)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 1479: c_customer_id
+  OutPut Exchange Id: 77
+
+  76:SELECT
+  |  predicates: 1488: expr = 'w', 1486: d_year = 2001, 1487: spark_sum > 0
+  |  cardinality: 160237
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:160237]] ESTIMATE
+  |  
+  75:Project
+  |  output columns:
+  |  1479 <-> [239: c_customer_id, CHAR(16), false]
+  |  1486 <-> [246: d_year, INT, true]
+  |  1487 <-> [247: spark_sum, DECIMAL128(24,6), true]
+  |  1488 <-> [248: expr, VARCHAR, false]
+  |  cardinality: 160237
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:160237]] ESTIMATE
+  |  
+  74:EXCHANGE
+     distribution type: SHUFFLE
+     cardinality: 1684375
+
+PLAN FRAGMENT 3(F37)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 1727: c_customer_id
+  OutPut Exchange Id: 71
+
+  70:SELECT
+  |  predicates: 1736: expr = 'w', 1734: d_year = 2002
+  |  cardinality: 320475
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2002.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2002.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:320475]] ESTIMATE
+  |  
+  69:Project
+  |  output columns:
+  |  1727 <-> [239: c_customer_id, CHAR(16), false]
+  |  1734 <-> [246: d_year, INT, true]
+  |  1735 <-> [247: spark_sum, DECIMAL128(24,6), true]
+  |  1736 <-> [248: expr, VARCHAR, false]
+  |  cardinality: 320475
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2002.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:320475]] ESTIMATE
+  |  
+  68:EXCHANGE
+     distribution type: SHUFFLE
+     cardinality: 1684375
+     probe runtime filters:
+     - filter_id = 10, probe_expr = (239: c_customer_id)
+
+PLAN FRAGMENT 4(F34)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 983: c_customer_id
+  OutPut Exchange Id: 65
+
+  64:SELECT
+  |  predicates: 992: expr = 'c', 990: d_year = 2001, 991: spark_sum > 0
+  |  cardinality: 321094
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[c:321094]] ESTIMATE
+  |  
+  63:Project
+  |  output columns:
+  |  983 <-> [239: c_customer_id, CHAR(16), false]
+  |  990 <-> [246: d_year, INT, true]
+  |  991 <-> [247: spark_sum, DECIMAL128(24,6), true]
+  |  992 <-> [248: expr, VARCHAR, false]
+  |  cardinality: 321094
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[c:321094]] ESTIMATE
+  |  
+  62:EXCHANGE
+     distribution type: SHUFFLE
+     cardinality: 1684375
+     probe runtime filters:
+     - filter_id = 9, probe_expr = (239: c_customer_id)
+     - filter_id = 10, probe_expr = (239: c_customer_id)
+
+PLAN FRAGMENT 5(F30)
+
+  Input Partition: HASH_PARTITIONED: 735: c_customer_id
+  OutPut Partition: HASH_PARTITIONED: 487: c_customer_id
+  OutPut Exchange Id: 61
+
+  60:Project
+  |  output columns:
+  |  487 <-> [487: c_customer_id, VARCHAR, false]
+  |  495 <-> [495: spark_sum, DECIMAL128(24,6), true]
+  |  735 <-> [735: c_customer_id, VARCHAR, false]
+  |  736 <-> [736: c_first_name, VARCHAR, true]
+  |  737 <-> [737: c_last_name, VARCHAR, true]
+  |  738 <-> [738: c_preferred_cust_flag, VARCHAR, true]
+  |  743 <-> [743: spark_sum, DECIMAL128(24,6), true]
+  |  1239 <-> [1239: spark_sum, DECIMAL128(24,6), true]
+  |  cardinality: 1283176
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  59:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [487: c_customer_id, VARCHAR, false] = [1231: c_customer_id, VARCHAR, false]
+  |  build runtime filters:
+  |  - filter_id = 7, build_expr = (1231: c_customer_id), remote = true
+  |  output columns: 487, 495, 735, 736, 737, 738, 743, 1239
+  |  can local shuffle: true
+  |  cardinality: 1283176
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2002.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[c:642187]] ESTIMATE
+  |  
+  |----58:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [1231: c_customer_id, VARCHAR, false]
+  |       cardinality: 642187
+  |    
+  54:Project
+  |  output columns:
+  |  487 <-> [487: c_customer_id, VARCHAR, false]
+  |  495 <-> [495: spark_sum, DECIMAL128(24,6), true]
+  |  735 <-> [735: c_customer_id, VARCHAR, false]
+  |  736 <-> [736: c_first_name, VARCHAR, true]
+  |  737 <-> [737: c_last_name, VARCHAR, true]
+  |  738 <-> [738: c_preferred_cust_flag, VARCHAR, true]
+  |  743 <-> [743: spark_sum, DECIMAL128(24,6), true]
+  |  cardinality: 1283176
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  53:HASH JOIN
+  |  join op: INNER JOIN (PARTITIONED)
+  |  equal join conjunct: [735: c_customer_id, VARCHAR, false] = [487: c_customer_id, VARCHAR, false]
+  |  build runtime filters:
+  |  - filter_id = 6, build_expr = (487: c_customer_id), remote = true
+  |  output columns: 487, 495, 735, 736, 737, 738, 743
+  |  can local shuffle: false
+  |  cardinality: 1283176
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:641588]] ESTIMATE
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2002.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:1283176]] ESTIMATE
+  |  
+  |----52:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [487: c_customer_id, VARCHAR, false]
+  |       cardinality: 641588
+  |       probe runtime filters:
+  |       - filter_id = 7, probe_expr = (487: c_customer_id)
+  |    
+  48:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [735: c_customer_id, VARCHAR, false]
+     cardinality: 1283176
+     probe runtime filters:
+     - filter_id = 7, probe_expr = (735: c_customer_id)
+
+PLAN FRAGMENT 6(F31)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 1231: c_customer_id
+  OutPut Exchange Id: 58
+
+  57:SELECT
+  |  predicates: 1240: expr = 'c', 1238: d_year = 2002
+  |  cardinality: 642187
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2002.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2002.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[c:642187]] ESTIMATE
+  |  
+  56:Project
+  |  output columns:
+  |  1231 <-> [239: c_customer_id, CHAR(16), false]
+  |  1238 <-> [246: d_year, INT, true]
+  |  1239 <-> [247: spark_sum, DECIMAL128(24,6), true]
+  |  1240 <-> [248: expr, VARCHAR, false]
+  |  cardinality: 642187
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2002.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[c:642187]] ESTIMATE
+  |  
+  55:EXCHANGE
+     distribution type: SHUFFLE
+     cardinality: 1684375
+     probe runtime filters:
+     - filter_id = 8, probe_expr = (239: c_customer_id)
+     - filter_id = 9, probe_expr = (239: c_customer_id)
+     - filter_id = 10, probe_expr = (239: c_customer_id)
+
+PLAN FRAGMENT 7(F28)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 487: c_customer_id
+  OutPut Exchange Id: 52
+
+  51:SELECT
+  |  predicates: 496: expr = 's', 494: d_year = 2001, 495: spark_sum > 0
+  |  cardinality: 641588
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:641588]] ESTIMATE
+  |  
+  50:Project
+  |  output columns:
+  |  487 <-> [239: c_customer_id, CHAR(16), false]
+  |  494 <-> [246: d_year, INT, true]
+  |  495 <-> [247: spark_sum, DECIMAL128(24,6), true]
+  |  496 <-> [248: expr, VARCHAR, false]
+  |  cardinality: 641588
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:641588]] ESTIMATE
+  |  
+  49:EXCHANGE
+     distribution type: SHUFFLE
+     cardinality: 1684375
+     probe runtime filters:
+     - filter_id = 7, probe_expr = (239: c_customer_id)
+     - filter_id = 8, probe_expr = (239: c_customer_id)
+     - filter_id = 9, probe_expr = (239: c_customer_id)
+     - filter_id = 10, probe_expr = (239: c_customer_id)
+
+PLAN FRAGMENT 8(F26)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 735: c_customer_id
+  OutPut Exchange Id: 48
+
+  47:SELECT
+  |  predicates: 744: expr = 's', 742: d_year = 2002
+  |  cardinality: 1283176
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2002.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2002.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:1283176]] ESTIMATE
+  |  
+  46:Project
+  |  output columns:
+  |  735 <-> [239: c_customer_id, CHAR(16), false]
+  |  736 <-> [240: c_first_name, CHAR(20), true]
+  |  737 <-> [241: c_last_name, CHAR(30), true]
+  |  738 <-> [242: c_preferred_cust_flag, CHAR(1), true]
+  |  742 <-> [246: d_year, INT, true]
+  |  743 <-> [247: spark_sum, DECIMAL128(24,6), true]
+  |  744 <-> [248: expr, VARCHAR, false]
+  |  cardinality: 1283176
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2002.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:1283176]] ESTIMATE
+  |  
+  45:EXCHANGE
+     distribution type: SHUFFLE
+     cardinality: 1684375
+     probe runtime filters:
+     - filter_id = 6, probe_expr = (239: c_customer_id)
+     - filter_id = 7, probe_expr = (239: c_customer_id)
+     - filter_id = 8, probe_expr = (239: c_customer_id)
+     - filter_id = 9, probe_expr = (239: c_customer_id)
+     - filter_id = 10, probe_expr = (239: c_customer_id)
+
+PLAN FRAGMENT 9(F25)
+  Output Exprs:239: c_customer_id | 240: c_first_name | 241: c_last_name | 242: c_preferred_cust_flag | 246: d_year | 247: spark_sum | 248: expr
+  Input Partition: RANDOM
+  MultiCastDataSinks:
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 45
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 49
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 55
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 62
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 68
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 74
+
+  0:UNION
+  |  output exprs:
+  |      [239, CHAR(16), false] | [240, CHAR(20), true] | [241, CHAR(30), true] | [242, CHAR(1), true] | [246, INT, true] | [247, DECIMAL128(24,6), true] | [248, VARCHAR, false]
+  |  child exprs:
+  |      [2: c_customer_id, VARCHAR, false] | [9: c_first_name, VARCHAR, true] | [10: c_last_name, VARCHAR, true] | [11: c_preferred_cust_flag, VARCHAR, true] | [48: d_year, INT, true] | [71: spark_sum, DECIMAL128(24,6), true] | [72: expr, VARCHAR, false]
+  |      [74: c_customer_id, VARCHAR, false] | [81: c_first_name, VARCHAR, true] | [82: c_last_name, VARCHAR, true] | [83: c_preferred_cust_flag, VARCHAR, true] | [131: d_year, INT, true] | [154: spark_sum, DECIMAL128(24,6), true] | [155: expr, VARCHAR, false]
+  |      [157: c_customer_id, VARCHAR, false] | [164: c_first_name, VARCHAR, true] | [165: c_last_name, VARCHAR, true] | [166: c_preferred_cust_flag, VARCHAR, true] | [214: d_year, INT, true] | [237: spark_sum, DECIMAL128(24,6), true] | [238: expr, VARCHAR, false]
+  |  pass-through-operands: all
+  |  cardinality: 1684375
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:962381][c:481640][w:240355]] ESTIMATE
+  |  
+  |----29:EXCHANGE
+  |       distribution type: ROUND_ROBIN
+  |       cardinality: 481640
+  |    
+  |----44:EXCHANGE
+  |       distribution type: ROUND_ROBIN
+  |       cardinality: 240355
+  |    
+  14:EXCHANGE
+     distribution type: ROUND_ROBIN
+     cardinality: 962381
+
+PLAN FRAGMENT 10(F23)
+
+  Input Partition: HASH_PARTITIONED: 157: c_customer_id, 164: c_first_name, 165: c_last_name, 166: c_preferred_cust_flag, 170: c_birth_country, 171: c_login, 172: c_email_address, 214: d_year
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 44
+
+  43:Project
+  |  output columns:
+  |  157 <-> [157: c_customer_id, VARCHAR, false]
+  |  164 <-> [164: c_first_name, VARCHAR, true]
+  |  165 <-> [165: c_last_name, VARCHAR, true]
+  |  166 <-> [166: c_preferred_cust_flag, VARCHAR, true]
+  |  214 <-> [214: d_year, INT, true]
+  |  237 <-> [237: spark_sum, DECIMAL128(24,6), true]
+  |  238 <-> 'w'
+  |  cardinality: 240355
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:240355]] ESTIMATE
+  |  
+  42:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([237: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(24,6); args nullable: true; result nullable: true]
+  |  group by: [157: c_customer_id, VARCHAR, false], [164: c_first_name, VARCHAR, true], [165: c_last_name, VARCHAR, true], [166: c_preferred_cust_flag, VARCHAR, true], [170: c_birth_country, VARCHAR(20), true], [171: c_login, VARCHAR, true], [172: c_email_address, VARCHAR, true], [214: d_year, INT, true]
+  |  having: ([214: d_year, INT, true] = 2002) OR (([214: d_year, INT, true] = 2001) AND ([237: spark_sum, DECIMAL128(24,6), true] > 0))
+  |  cardinality: 240355
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[w:240355]] ESTIMATE
+  |  
+  41:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [157: c_customer_id, VARCHAR, false], [164: c_first_name, VARCHAR, true], [165: c_last_name, VARCHAR, true], [166: c_preferred_cust_flag, VARCHAR, true], [170: c_birth_country, VARCHAR(20), true], [171: c_login, VARCHAR, true], [172: c_email_address, VARCHAR, true], [214: d_year, INT, true]
+     cardinality: 455510
+
+PLAN FRAGMENT 11(F20)
+
+  Input Partition: HASH_PARTITIONED: 179: ws_bill_customer_sk
+  OutPut Partition: HASH_PARTITIONED: 157: c_customer_id, 164: c_first_name, 165: c_last_name, 166: c_preferred_cust_flag, 170: c_birth_country, 171: c_login, 172: c_email_address, 214: d_year
+  OutPut Exchange Id: 41
+
+  40:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([236: spark_decimal_divide, DECIMAL64(14,6), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [157: c_customer_id, VARCHAR, false], [164: c_first_name, VARCHAR, true], [165: c_last_name, VARCHAR, true], [166: c_preferred_cust_flag, VARCHAR, true], [170: c_birth_country, VARCHAR(20), true], [171: c_login, VARCHAR, true], [172: c_email_address, VARCHAR, true], [214: d_year, INT, true]
+  |  cardinality: 455510
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  39:Project
+  |  output columns:
+  |  157 <-> [157: c_customer_id, VARCHAR, false]
+  |  164 <-> [164: c_first_name, VARCHAR, true]
+  |  165 <-> [165: c_last_name, VARCHAR, true]
+  |  166 <-> [166: c_preferred_cust_flag, VARCHAR, true]
+  |  170 <-> [170: c_birth_country, VARCHAR(20), true]
+  |  171 <-> [171: c_login, VARCHAR, true]
+  |  172 <-> [172: c_email_address, VARCHAR, true]
+  |  214 <-> [214: d_year, INT, true]
+  |  236 <-> spark_decimal_divide[(cast(cast(spark_decimal_check[([1784: cast, DECIMAL128(9,2), true] + [1772: cast, DECIMAL128(7,2), true], [1784: cast, DECIMAL128(9,2), true], [1772: cast, DECIMAL128(7,2), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(10,2); args nullable: true; result nullable: true] as DECIMAL64(10,2)) as DECIMAL128(10,2)), 2, 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL64(14,6); args nullable: true; result nullable: true]
+  |  common expressions:
+  |  1769 <-> cast([199: ws_ext_list_price, DECIMAL64(7,2), true] as DECIMAL128(7,2))
+  |  1770 <-> cast([198: ws_ext_wholesale_cost, DECIMAL64(7,2), true] as DECIMAL128(7,2))
+  |  1771 <-> cast([196: ws_ext_discount_amt, DECIMAL64(7,2), true] as DECIMAL128(7,2))
+  |  1772 <-> cast([197: ws_ext_sales_price, DECIMAL64(7,2), true] as DECIMAL128(7,2))
+  |  1773 <-> [1769: cast, DECIMAL128(7,2), true]
+  |  1774 <-> [1770: cast, DECIMAL128(7,2), true]
+  |  1775 <-> [1771: cast, DECIMAL128(7,2), true]
+  |  1776 <-> [1773: cast, DECIMAL128(8,2), true] - [1774: cast, DECIMAL128(8,2), true]
+  |  1777 <-> spark_decimal_check[([1776: subtract, DECIMAL128(8,2), true], [1769: cast, DECIMAL128(7,2), true], [1770: cast, DECIMAL128(7,2), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(8,2); args nullable: true; result nullable: true]
+  |  1778 <-> cast([1777: spark_decimal_check, DECIMAL128(8,2), true] as DECIMAL32(8,2))
+  |  1779 <-> cast([1778: cast, DECIMAL32(8,2), true] as DECIMAL128(8,2))
+  |  1780 <-> [1779: cast, DECIMAL128(8,2), true]
+  |  1781 <-> [1780: cast, DECIMAL128(9,2), true] - [1775: cast, DECIMAL128(9,2), true]
+  |  1782 <-> spark_decimal_check[([1781: subtract, DECIMAL128(9,2), true], [1779: cast, DECIMAL128(8,2), true], [1771: cast, DECIMAL128(7,2), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(9,2); args nullable: true; result nullable: true]
+  |  1783 <-> cast([1782: spark_decimal_check, DECIMAL128(9,2), true] as DECIMAL32(9,2))
+  |  1784 <-> cast([1783: cast, DECIMAL32(9,2), true] as DECIMAL128(9,2))
+  |  cardinality: 647446
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  38:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [176: ws_sold_date_sk, INT, true] = [208: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 5, build_expr = (208: d_date_sk), remote = true
+  |  output columns: 157, 164, 165, 166, 170, 171, 172, 196, 197, 198, 199, 214
+  |  can local shuffle: true
+  |  cardinality: 647446
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_discount_amt-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_wholesale_cost-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_list_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----37:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 73049
+  |    
+  35:Project
+  |  output columns:
+  |  157 <-> [157: c_customer_id, CHAR, false]
+  |  164 <-> [164: c_first_name, CHAR, true]
+  |  165 <-> [165: c_last_name, CHAR, true]
+  |  166 <-> [166: c_preferred_cust_flag, CHAR, true]
+  |  170 <-> [170: c_birth_country, VARCHAR(20), true]
+  |  171 <-> [171: c_login, CHAR, true]
+  |  172 <-> [172: c_email_address, CHAR, true]
+  |  176 <-> [176: ws_sold_date_sk, INT, true]
+  |  196 <-> [196: ws_ext_discount_amt, DECIMAL64(7,2), true]
+  |  197 <-> [197: ws_ext_sales_price, DECIMAL64(7,2), true]
+  |  198 <-> [198: ws_ext_wholesale_cost, DECIMAL64(7,2), true]
+  |  199 <-> [199: ws_ext_list_price, DECIMAL64(7,2), true]
+  |  cardinality: 647446
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_discount_amt-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_wholesale_cost-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_list_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  34:HASH JOIN
+  |  join op: INNER JOIN (PARTITIONED)
+  |  equal join conjunct: [179: ws_bill_customer_sk, INT, true] = [156: c_customer_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 4, build_expr = (156: c_customer_sk), remote = true
+  |  output columns: 157, 164, 165, 166, 170, 171, 172, 176, 196, 197, 198, 199
+  |  can local shuffle: false
+  |  cardinality: 647446
+  |  column statistics: 
+  |  * c_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_bill_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_discount_amt-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_wholesale_cost-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_list_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----33:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [156: c_customer_sk, INT, false]
+  |       cardinality: 100000
+  |    
+  31:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [179: ws_bill_customer_sk, INT, true]
+     cardinality: 647446
+     probe runtime filters:
+     - filter_id = 5, probe_expr = (176: ws_sold_date_sk)
+
+PLAN FRAGMENT 12(F21)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 37
+
+  36:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [214: d_year, INT, true] IN (2002, 2001)
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205568,205570,205572,205574,205576
+     actualRows=73049, avgRowSize=2.0
+     cardinality: 73049
+     column statistics: 
+     * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 13(F18)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 156: c_customer_sk
+  OutPut Exchange Id: 33
+
+  32:OlapScanNode
+     table: customer, rollup: customer
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=8/8
+     tabletList=205530,205532,205534,205536,205538,205540,205542,205544
+     actualRows=100000, avgRowSize=8.0
+     cardinality: 100000
+     column statistics: 
+     * c_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 14(F16)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 179: ws_bill_customer_sk
+  OutPut Exchange Id: 31
+
+  30:OlapScanNode
+     table: web_sales, rollup: web_sales
+     preAggregation: on
+     Predicates: [179: ws_bill_customer_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=32/32
+     tabletList=206010,206012,206014,206016,206018,206020,206022,206024,206026,206028 ...
+     actualRows=719384, avgRowSize=6.0
+     cardinality: 647446
+     probe runtime filters:
+     - filter_id = 4, probe_expr = (179: ws_bill_customer_sk)
+     - filter_id = 5, probe_expr = (176: ws_sold_date_sk)
+     column statistics: 
+     * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ws_bill_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ws_ext_discount_amt-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ws_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ws_ext_wholesale_cost-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ws_ext_list_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 15(F14)
+
+  Input Partition: HASH_PARTITIONED: 74: c_customer_id, 81: c_first_name, 82: c_last_name, 83: c_preferred_cust_flag, 87: c_birth_country, 88: c_login, 89: c_email_address, 131: d_year
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 29
+
+  28:Project
+  |  output columns:
+  |  74 <-> [74: c_customer_id, VARCHAR, false]
+  |  81 <-> [81: c_first_name, VARCHAR, true]
+  |  82 <-> [82: c_last_name, VARCHAR, true]
+  |  83 <-> [83: c_preferred_cust_flag, VARCHAR, true]
+  |  131 <-> [131: d_year, INT, true]
+  |  154 <-> [154: spark_sum, DECIMAL128(24,6), true]
+  |  155 <-> 'c'
+  |  cardinality: 481640
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[c:481640]] ESTIMATE
+  |  
+  27:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([154: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(24,6); args nullable: true; result nullable: true]
+  |  group by: [74: c_customer_id, VARCHAR, false], [81: c_first_name, VARCHAR, true], [82: c_last_name, VARCHAR, true], [83: c_preferred_cust_flag, VARCHAR, true], [87: c_birth_country, VARCHAR(20), true], [88: c_login, VARCHAR, true], [89: c_email_address, VARCHAR, true], [131: d_year, INT, true]
+  |  having: ([131: d_year, INT, true] = 2002) OR (([131: d_year, INT, true] = 2001) AND ([154: spark_sum, DECIMAL128(24,6), true] > 0))
+  |  cardinality: 481640
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[c:481640]] ESTIMATE
+  |  
+  26:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [74: c_customer_id, VARCHAR, false], [81: c_first_name, VARCHAR, true], [82: c_last_name, VARCHAR, true], [83: c_preferred_cust_flag, VARCHAR, true], [87: c_birth_country, VARCHAR(20), true], [88: c_login, VARCHAR, true], [89: c_email_address, VARCHAR, true], [131: d_year, INT, true]
+     cardinality: 912781
+
+PLAN FRAGMENT 16(F11)
+
+  Input Partition: HASH_PARTITIONED: 96: cs_bill_customer_sk
+  OutPut Partition: HASH_PARTITIONED: 74: c_customer_id, 81: c_first_name, 82: c_last_name, 83: c_preferred_cust_flag, 87: c_birth_country, 88: c_login, 89: c_email_address, 131: d_year
+  OutPut Exchange Id: 26
+
+  25:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([153: spark_decimal_divide, DECIMAL64(14,6), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [74: c_customer_id, VARCHAR, false], [81: c_first_name, VARCHAR, true], [82: c_last_name, VARCHAR, true], [83: c_preferred_cust_flag, VARCHAR, true], [87: c_birth_country, VARCHAR(20), true], [88: c_login, VARCHAR, true], [89: c_email_address, VARCHAR, true], [131: d_year, INT, true]
+  |  cardinality: 912781
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  24:Project
+  |  output columns:
+  |  74 <-> [74: c_customer_id, VARCHAR, false]
+  |  81 <-> [81: c_first_name, VARCHAR, true]
+  |  82 <-> [82: c_last_name, VARCHAR, true]
+  |  83 <-> [83: c_preferred_cust_flag, VARCHAR, true]
+  |  87 <-> [87: c_birth_country, VARCHAR(20), true]
+  |  88 <-> [88: c_login, VARCHAR, true]
+  |  89 <-> [89: c_email_address, VARCHAR, true]
+  |  131 <-> [131: d_year, INT, true]
+  |  153 <-> spark_decimal_divide[(cast(cast(spark_decimal_check[([1768: cast, DECIMAL128(9,2), true] + [1756: cast, DECIMAL128(7,2), true], [1768: cast, DECIMAL128(9,2), true], [1756: cast, DECIMAL128(7,2), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(10,2); args nullable: true; result nullable: true] as DECIMAL64(10,2)) as DECIMAL128(10,2)), 2, 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL64(14,6); args nullable: true; result nullable: true]
+  |  common expressions:
+  |  1760 <-> [1757: cast, DECIMAL128(8,2), true] - [1758: cast, DECIMAL128(8,2), true]
+  |  1761 <-> spark_decimal_check[([1760: subtract, DECIMAL128(8,2), true], [1753: cast, DECIMAL128(7,2), true], [1754: cast, DECIMAL128(7,2), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(8,2); args nullable: true; result nullable: true]
+  |  1762 <-> cast([1761: spark_decimal_check, DECIMAL128(8,2), true] as DECIMAL32(8,2))
+  |  1763 <-> cast([1762: cast, DECIMAL32(8,2), true] as DECIMAL128(8,2))
+  |  1764 <-> [1763: cast, DECIMAL128(8,2), true]
+  |  1765 <-> [1764: cast, DECIMAL128(9,2), true] - [1759: cast, DECIMAL128(9,2), true]
+  |  1766 <-> spark_decimal_check[([1765: subtract, DECIMAL128(9,2), true], [1763: cast, DECIMAL128(8,2), true], [1755: cast, DECIMAL128(7,2), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(9,2); args nullable: true; result nullable: true]
+  |  1767 <-> cast([1766: spark_decimal_check, DECIMAL128(9,2), true] as DECIMAL32(9,2))
+  |  1768 <-> cast([1767: cast, DECIMAL32(9,2), true] as DECIMAL128(9,2))
+  |  1753 <-> cast([116: cs_ext_list_price, DECIMAL64(7,2), true] as DECIMAL128(7,2))
+  |  1754 <-> cast([115: cs_ext_wholesale_cost, DECIMAL64(7,2), true] as DECIMAL128(7,2))
+  |  1755 <-> cast([113: cs_ext_discount_amt, DECIMAL64(7,2), true] as DECIMAL128(7,2))
+  |  1756 <-> cast([114: cs_ext_sales_price, DECIMAL64(7,2), true] as DECIMAL128(7,2))
+  |  1757 <-> [1753: cast, DECIMAL128(7,2), true]
+  |  1758 <-> [1754: cast, DECIMAL128(7,2), true]
+  |  1759 <-> [1755: cast, DECIMAL128(7,2), true]
+  |  cardinality: 1297393
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  23:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [93: cs_sold_date_sk, INT, true] = [125: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 3, build_expr = (125: d_date_sk), remote = true
+  |  output columns: 74, 81, 82, 83, 87, 88, 89, 113, 114, 115, 116, 131
+  |  can local shuffle: true
+  |  cardinality: 1297393
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ext_discount_amt-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ext_wholesale_cost-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ext_list_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----22:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 73049
+  |    
+  20:Project
+  |  output columns:
+  |  74 <-> [74: c_customer_id, CHAR, false]
+  |  81 <-> [81: c_first_name, CHAR, true]
+  |  82 <-> [82: c_last_name, CHAR, true]
+  |  83 <-> [83: c_preferred_cust_flag, CHAR, true]
+  |  87 <-> [87: c_birth_country, VARCHAR(20), true]
+  |  88 <-> [88: c_login, CHAR, true]
+  |  89 <-> [89: c_email_address, CHAR, true]
+  |  93 <-> [93: cs_sold_date_sk, INT, true]
+  |  113 <-> [113: cs_ext_discount_amt, DECIMAL64(7,2), true]
+  |  114 <-> [114: cs_ext_sales_price, DECIMAL64(7,2), true]
+  |  115 <-> [115: cs_ext_wholesale_cost, DECIMAL64(7,2), true]
+  |  116 <-> [116: cs_ext_list_price, DECIMAL64(7,2), true]
+  |  cardinality: 1297393
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ext_discount_amt-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ext_wholesale_cost-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ext_list_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  19:HASH JOIN
+  |  join op: INNER JOIN (PARTITIONED)
+  |  equal join conjunct: [96: cs_bill_customer_sk, INT, true] = [73: c_customer_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 2, build_expr = (73: c_customer_sk), remote = true
+  |  output columns: 74, 81, 82, 83, 87, 88, 89, 93, 113, 114, 115, 116
+  |  can local shuffle: false
+  |  cardinality: 1297393
+  |  column statistics: 
+  |  * c_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_bill_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ext_discount_amt-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ext_wholesale_cost-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ext_list_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----18:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [73: c_customer_sk, INT, false]
+  |       cardinality: 100000
+  |    
+  16:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [96: cs_bill_customer_sk, INT, true]
+     cardinality: 1297393
+     probe runtime filters:
+     - filter_id = 3, probe_expr = (93: cs_sold_date_sk)
+
+PLAN FRAGMENT 17(F12)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 22
+
+  21:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [131: d_year, INT, true] IN (2002, 2001)
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205568,205570,205572,205574,205576
+     actualRows=73049, avgRowSize=2.0
+     cardinality: 73049
+     column statistics: 
+     * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 18(F09)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 73: c_customer_sk
+  OutPut Exchange Id: 18
+
+  17:OlapScanNode
+     table: customer, rollup: customer
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=8/8
+     tabletList=205530,205532,205534,205536,205538,205540,205542,205544
+     actualRows=100000, avgRowSize=8.0
+     cardinality: 100000
+     column statistics: 
+     * c_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 19(F07)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 96: cs_bill_customer_sk
+  OutPut Exchange Id: 16
+
+  15:OlapScanNode
+     table: catalog_sales, rollup: catalog_sales
+     preAggregation: on
+     Predicates: [96: cs_bill_customer_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=64/64
+     tabletList=205400,205402,205404,205406,205408,205410,205412,205414,205416,205418 ...
+     actualRows=1441548, avgRowSize=6.0
+     cardinality: 1297393
+     probe runtime filters:
+     - filter_id = 2, probe_expr = (96: cs_bill_customer_sk)
+     - filter_id = 3, probe_expr = (93: cs_sold_date_sk)
+     column statistics: 
+     * cs_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cs_bill_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cs_ext_discount_amt-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cs_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cs_ext_wholesale_cost-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cs_ext_list_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 20(F05)
+
+  Input Partition: HASH_PARTITIONED: 2: c_customer_id, 9: c_first_name, 10: c_last_name, 11: c_preferred_cust_flag, 15: c_birth_country, 16: c_login, 17: c_email_address, 48: d_year
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 14
+
+  13:Project
+  |  output columns:
+  |  2 <-> [2: c_customer_id, VARCHAR, false]
+  |  9 <-> [9: c_first_name, VARCHAR, true]
+  |  10 <-> [10: c_last_name, VARCHAR, true]
+  |  11 <-> [11: c_preferred_cust_flag, VARCHAR, true]
+  |  48 <-> [48: d_year, INT, true]
+  |  71 <-> [71: spark_sum, DECIMAL128(24,6), true]
+  |  72 <-> 's'
+  |  cardinality: 962381
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:962381]] ESTIMATE
+  |  
+  12:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([71: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(24,6); args nullable: true; result nullable: true]
+  |  group by: [2: c_customer_id, VARCHAR, false], [9: c_first_name, VARCHAR, true], [10: c_last_name, VARCHAR, true], [11: c_preferred_cust_flag, VARCHAR, true], [15: c_birth_country, VARCHAR(20), true], [16: c_login, VARCHAR, true], [17: c_email_address, VARCHAR, true], [48: d_year, INT, true]
+  |  having: ([48: d_year, INT, true] = 2002) OR (([48: d_year, INT, true] = 2001) AND ([71: spark_sum, DECIMAL128(24,6), true] > 0))
+  |  cardinality: 962381
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[2001.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * expr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] MCV: [[s:962381]] ESTIMATE
+  |  
+  11:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [2: c_customer_id, VARCHAR, false], [9: c_first_name, VARCHAR, true], [10: c_last_name, VARCHAR, true], [11: c_preferred_cust_flag, VARCHAR, true], [15: c_birth_country, VARCHAR(20), true], [16: c_login, VARCHAR, true], [17: c_email_address, VARCHAR, true], [48: d_year, INT, true]
+     cardinality: 1823858
+
+PLAN FRAGMENT 21(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 2: c_customer_id, 9: c_first_name, 10: c_last_name, 11: c_preferred_cust_flag, 15: c_birth_country, 16: c_login, 17: c_email_address, 48: d_year
+  OutPut Exchange Id: 11
+
+  10:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([70: spark_decimal_divide, DECIMAL64(14,6), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [2: c_customer_id, VARCHAR, false], [9: c_first_name, VARCHAR, true], [10: c_last_name, VARCHAR, true], [11: c_preferred_cust_flag, VARCHAR, true], [15: c_birth_country, VARCHAR(20), true], [16: c_login, VARCHAR, true], [17: c_email_address, VARCHAR, true], [48: d_year, INT, true]
+  |  cardinality: 1823858
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  9:Project
+  |  output columns:
+  |  2 <-> [2: c_customer_id, VARCHAR, false]
+  |  9 <-> [9: c_first_name, VARCHAR, true]
+  |  10 <-> [10: c_last_name, VARCHAR, true]
+  |  11 <-> [11: c_preferred_cust_flag, VARCHAR, true]
+  |  15 <-> [15: c_birth_country, VARCHAR(20), true]
+  |  16 <-> [16: c_login, VARCHAR, true]
+  |  17 <-> [17: c_email_address, VARCHAR, true]
+  |  48 <-> [48: d_year, INT, true]
+  |  70 <-> spark_decimal_divide[(cast(cast(spark_decimal_check[([1752: cast, DECIMAL128(9,2), true] + [1740: cast, DECIMAL128(7,2), true], [1752: cast, DECIMAL128(9,2), true], [1740: cast, DECIMAL128(7,2), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(10,2); args nullable: true; result nullable: true] as DECIMAL64(10,2)) as DECIMAL128(10,2)), 2, 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL64(14,6); args nullable: true; result nullable: true]
+  |  common expressions:
+  |  1737 <-> cast([36: ss_ext_list_price, DECIMAL64(7,2), true] as DECIMAL128(7,2))
+  |  1738 <-> cast([35: ss_ext_wholesale_cost, DECIMAL64(7,2), true] as DECIMAL128(7,2))
+  |  1739 <-> cast([33: ss_ext_discount_amt, DECIMAL64(7,2), true] as DECIMAL128(7,2))
+  |  1740 <-> cast([34: ss_ext_sales_price, DECIMAL64(7,2), true] as DECIMAL128(7,2))
+  |  1741 <-> [1737: cast, DECIMAL128(7,2), true]
+  |  1742 <-> [1738: cast, DECIMAL128(7,2), true]
+  |  1743 <-> [1739: cast, DECIMAL128(7,2), true]
+  |  1744 <-> [1741: cast, DECIMAL128(8,2), true] - [1742: cast, DECIMAL128(8,2), true]
+  |  1745 <-> spark_decimal_check[([1744: subtract, DECIMAL128(8,2), true], [1737: cast, DECIMAL128(7,2), true], [1738: cast, DECIMAL128(7,2), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(8,2); args nullable: true; result nullable: true]
+  |  1746 <-> cast([1745: spark_decimal_check, DECIMAL128(8,2), true] as DECIMAL32(8,2))
+  |  1747 <-> cast([1746: cast, DECIMAL32(8,2), true] as DECIMAL128(8,2))
+  |  1748 <-> [1747: cast, DECIMAL128(8,2), true]
+  |  1749 <-> [1748: cast, DECIMAL128(9,2), true] - [1743: cast, DECIMAL128(9,2), true]
+  |  1750 <-> spark_decimal_check[([1749: subtract, DECIMAL128(9,2), true], [1747: cast, DECIMAL128(8,2), true], [1739: cast, DECIMAL128(7,2), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(9,2); args nullable: true; result nullable: true]
+  |  1751 <-> cast([1750: spark_decimal_check, DECIMAL128(9,2), true] as DECIMAL32(9,2))
+  |  1752 <-> cast([1751: cast, DECIMAL32(9,2), true] as DECIMAL128(9,2))
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  8:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [21: ss_sold_date_sk, INT, true] = [42: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 1, build_expr = (42: d_date_sk), remote = false
+  |  output columns: 2, 9, 10, 11, 15, 16, 17, 33, 34, 35, 36, 48
+  |  can local shuffle: true
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_ext_discount_amt-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_ext_wholesale_cost-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_ext_list_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_divide-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----7:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 73049
+  |    
+  5:Project
+  |  output columns:
+  |  2 <-> [2: c_customer_id, CHAR, false]
+  |  9 <-> [9: c_first_name, CHAR, true]
+  |  10 <-> [10: c_last_name, CHAR, true]
+  |  11 <-> [11: c_preferred_cust_flag, CHAR, true]
+  |  15 <-> [15: c_birth_country, VARCHAR(20), true]
+  |  16 <-> [16: c_login, CHAR, true]
+  |  17 <-> [17: c_email_address, CHAR, true]
+  |  21 <-> [21: ss_sold_date_sk, INT, true]
+  |  33 <-> [33: ss_ext_discount_amt, DECIMAL64(7,2), true]
+  |  34 <-> [34: ss_ext_sales_price, DECIMAL64(7,2), true]
+  |  35 <-> [35: ss_ext_wholesale_cost, DECIMAL64(7,2), true]
+  |  36 <-> [36: ss_ext_list_price, DECIMAL64(7,2), true]
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_ext_discount_amt-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_ext_wholesale_cost-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_ext_list_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  4:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [23: ss_customer_sk, INT, true] = [1: c_customer_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (1: c_customer_sk), remote = false
+  |  output columns: 2, 9, 10, 11, 15, 16, 17, 21, 33, 34, 35, 36
+  |  can local shuffle: false
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * c_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_ext_discount_amt-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_ext_wholesale_cost-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_ext_list_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----3:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 100000
+  |    
+  1:OlapScanNode
+     table: store_sales, rollup: store_sales
+     preAggregation: on
+     Predicates: [23: ss_customer_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=96/96
+     tabletList=205762,205764,205766,205768,205770,205772,205774,205776,205778,205780 ...
+     actualRows=2880404, avgRowSize=6.0
+     cardinality: 2592364
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (23: ss_customer_sk)
+     - filter_id = 1, probe_expr = (21: ss_sold_date_sk)
+     column statistics: 
+     * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_ext_discount_amt-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_ext_wholesale_cost-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_ext_list_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 22(F03)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 07
+
+  6:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [48: d_year, INT, true] IN (2002, 2001)
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205568,205570,205572,205574,205576
+     actualRows=73049, avgRowSize=2.0
+     cardinality: 73049
+     column statistics: 
+     * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_year-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 23(F01)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 03
+
+  2:OlapScanNode
+     table: customer, rollup: customer
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=8/8
+     tabletList=205530,205532,205534,205536,205538,205540,205542,205544
+     actualRows=100000, avgRowSize=8.0
+     cardinality: 100000
+     column statistics: 
+     * c_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_customer_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_first_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_last_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_preferred_cust_flag-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_birth_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_login-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * c_email_address-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN

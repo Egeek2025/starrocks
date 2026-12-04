@@ -1,0 +1,108 @@
+===== backup 2026-11-19 22:44:07
+204M	/usr/local/devstack/tpcds-ab/upgrade/meta-backup-20261119-224407
+===== u1 2026-11-19 22:44:08
+on v0 (初版 19dcb0cfb24): FE_CORE 908ccdbac392a5a5 BE 4e0f59b9e6944d7d BE_ALIVE true
+PROC Thu Nov 19 22:44:32 2026 /opt/sr/be/lib/starrocks_be
+PROC Thu Nov 19 22:44:43 2026 /usr/java/jdk-17.0.17/bin/java -Dlo
+dup	1	2024-01-05	1.25	a
+dup	1	2024-02-11	3.10	c
+dup	2	2024-01-20	-2.75	b
+dup	3	2024-02-10	10.00	NULL
+dup	4	2024-02-28	NULL	d
+agg	1	3.50
+agg	2	-1.25
+uniq	1	z
+uniq	2	y
+pk	1	11
+pk	2	20
+vn1	1	4.35	2	2.17500000
+vn1	2	-2.75	1	-2.75000000
+vn1	3	10.00	1	10.00000000
+vn1	4	NULL	1	NULL
+vn2	1	0.41666667	1.25	1	none	z	11
+vn2	1	1.03333333	0.10	3	none	z	11
+vn2	2	-0.91666667	-2.75	-2	b	y	20
+vn2	3	3.33333333	1.00	10	NULL	NULL	NULL
+vn2	4	NULL	NULL	NULL	d	NULL	NULL
+mvn1	1	4.35	2
+mvn1	2	-2.75	1
+mvn1	3	10.00	1
+mvn1	4	NULL	1
+mvn1-active	true	ASYNC
+partitions	2
+===== u2 2026-11-19 22:46:51
+on g1fix (g1fix): FE_CORE 9ea863b540734650 BE 97d7043306eb9a2e BE_ALIVE true
+PROC Thu Nov 19 22:47:10 2026 /opt/sr/be/lib/starrocks_be
+PROC Thu Nov 19 22:47:21 2026 /usr/java/jdk-17.0.17/bin/java -Dlo
+PASS u2 原生对象
+PASS u2 tpcds 与库数
+PASS u2 SHOW CREATE 不变
+PASS u2 物化视图改写命中 mvn1
+01a1f448-b437-7594-af3d-b18bf0ad14f7
+after-write	1	4.35	2
+after-write	2	-2.75	1
+after-write	3	10.00	1
+after-write	4	NULL	1
+after-write	5	7.00	1
+01a1f448-ba01-7695-b588-5f8d0556fe12
+PASS u2 写入并删除后原生对象复原
+vs1-type	decimal(13,8)	decimal(3,2)	decimal(7,1)	decimal(7,2)	tinyint	bigint
+vs1	1	0.41666667	1.25	1.3	-1.25	7	7
+vs1	2	-0.39285714	-2.75	-2.8	2.75	-8	-8
+vs1	3	NULL	NULL	NULL	NULL	9	9
+mvs1	1	1.250000	1.25
+mvs1	2	-2.750000	-2.75
+mvs1	3	NULL	NULL
+mvs1-active	true
+vs1-native	1	0.41666667	1.25	1.3	-1.25	7	7
+vs1-native	2	-0.39285714	-2.75	-2.8	2.75	-8	-8
+vs1-native	3	NULL	NULL	NULL	NULL	9	9
+===== u3 2026-11-19 22:49:31
+on g1fix (g1fix): FE_CORE 9ea863b540734650 BE 97d7043306eb9a2e BE_ALIVE true
+PROC Thu Nov 19 22:49:50 2026 /opt/sr/be/lib/starrocks_be
+PROC Thu Nov 19 22:50:00 2026 /usr/java/jdk-17.0.17/bin/java -Dlo
+PASS u3 原生对象
+PASS u3 Spark 对象
+PASS u3 tpcds 与库数
+===== u4 2026-11-19 22:52:07
+on v0 (初版 19dcb0cfb24): FE_CORE 908ccdbac392a5a5 BE 4e0f59b9e6944d7d BE_ALIVE true
+PROC Thu Nov 19 22:52:26 2026 /opt/sr/be/lib/starrocks_be
+PROC Thu Nov 19 22:52:37 2026 /usr/java/jdk-17.0.17/bin/java -Dlo
+PASS u4 回退后原生对象
+PASS u4 tpcds 与库数
+NOTE u4 Spark 对象在 v0 上的表现(不判):
+ERROR 1064 (HY000) at line 1: Getting analyzing error. Detail message: View upg_s.vs1 references invalid table(s) or column(s) or function(s) or definer/invoker of view lack rights to use them: Getting analyzing error from line 1, column 34 to line 1, column 140. Detail message: No matching function with signature: spark_decimal_divide(decimal(7, 2), decimal(5, 0), tinyint(4))...
+SemanticException: Getting analyzing error from line 1, column 34 to line 1, column 140. Detail message: No matching function with signature: spark_decimal_divide(decimal(7, 2), decimal(5, 0), tinyint(4))..
+1	1.250000	1.25
+2	-2.750000	-2.75
+3	NULL	NULL
+mvs1	true	
+===== u5 2026-11-19 22:54:44
+on g1fix (g1fix): FE_CORE 9ea863b540734650 BE 97d7043306eb9a2e BE_ALIVE true
+PROC Thu Nov 19 22:55:03 2026 /opt/sr/be/lib/starrocks_be
+PROC Thu Nov 19 22:55:13 2026 /usr/java/jdk-17.0.17/bin/java -Dlo
+PASS u5 原生对象
+PASS u5 Spark 对象
+PASS u5 tpcds 与库数
+PASS u5 Spark 物化视图能刷新
+PASS u5 刷新后 Spark 对象
+===== u6 2026-11-19 22:57:22
+on f1fix (f1fix): FE_CORE 96723c5e4a8ce252 BE 97d7043306eb9a2e BE_ALIVE true
+PROC Thu Nov 19 22:57:41 2026 /opt/sr/be/lib/starrocks_be
+PROC Thu Nov 19 22:57:51 2026 /usr/java/jdk-17.0.17/bin/java -Dlo
+NOTE f1fix 上的旧视图:
+vo1-type	decimal(13,8)	double	decimal(38,1)	decimal(16,2)	tinyint	int
+vo1	1	0.41666667	1.25	1.3	-1.25	7	7
+vo1	2	-0.39285714	-2.75	-2.8	2.75	-8	-8
+vo1	3	NULL	NULL	NULL	NULL	9	9
+on g1fix (g1fix): FE_CORE 9ea863b540734650 BE 97d7043306eb9a2e BE_ALIVE true
+PROC Thu Nov 19 23:00:17 2026 /opt/sr/be/lib/starrocks_be
+PROC Thu Nov 19 23:00:28 2026 /usr/java/jdk-17.0.17/bin/java -Dlo
+NOTE 升级到 g1fix 后，未重建的旧视图:
+vo1-type	decimal(13,8)	double	decimal(38,1)	decimal(16,2)	tinyint	int
+vo1	1	0.41666667	1.25	1.3	-1.25	7	7
+vo1	2	-0.39285714	-2.75	-2.8	2.75	-8	-8
+vo1	3	NULL	NULL	NULL	NULL	9	9
+PASS u6 重建后的旧视图与新建视图一致
+PASS u6 原生对象
+===== end 2026-11-19 23:02:35 RESULT: PASS

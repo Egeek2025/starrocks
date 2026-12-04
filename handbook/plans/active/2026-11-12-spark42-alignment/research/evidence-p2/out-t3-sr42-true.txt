@@ -1,0 +1,146 @@
+SQL> select 2147483647 + 1
+(2147483647 + 1)
+2147483648
+SQL> select -2147483648 - 1
+(-2147483648 - 1)
+-2147483649
+SQL> select 2147483647 * 2
+(2147483647 * 2)
+4294967294
+SQL> select 9223372036854775807L + 1
+(9223372036854775807 + 1)
+-9223372036854775808
+SQL> select -(-2147483648)
+(- -2147483648)
+2147483648
+SQL> select abs(-2147483648)
+abs(-2147483648)
+2147483648
+SQL> select cast(127 as tinyint) + cast(1 as tinyint)
+(CAST(127 AS TINYINT) + CAST(1 AS TINYINT))
+128
+SQL> select 1 / 0
+(1 / 0)
+NULL
+SQL> select 1.5 / 0
+(1.5 / 0)
+NULL
+SQL> select 1 div 0
+(1 div 0)
+NULL
+SQL> select -9223372036854775808L div -1
+(-9223372036854775808 div -1)
+-9223372036854775808
+SQL> select 5 % 0
+(5 % 0)
+NULL
+SQL> select pmod(5, 0)
+pmod(5, 0)
+NULL
+SQL> select 1.0D / 0
+(1.0 / 0)
+NULL
+SQL> select cast(99999999999999999999999999999999999999 as decimal(38,0)) + 1
+(CAST(99999999999999999999999999999999999999 AS DECIMAL(38,0)) + 1)
+100000000000000000000000000000000000000
+SQL> select cast(123.45 as decimal(4,2))
+CAST(123.45 AS DECIMAL(4,2))
+123.45
+SQL> select cast('a' as int)
+ERROR 1064 (HY000) at line 1: Getting analyzing error from line 1, column 7 to line 1, column 22. Detail message: Spark ANSI mode: invalid value 'a' for CAST AS int(11).
+SQL> select cast('1.5' as int)
+ERROR 1064 (HY000) at line 1: Getting analyzing error from line 1, column 7 to line 1, column 24. Detail message: Spark ANSI mode: invalid value '1.5' for CAST AS int(11).
+SQL> select cast('a' as double)
+CAST(a AS DOUBLE)
+NULL
+SQL> select cast('a' as decimal(10,2))
+CAST(a AS DECIMAL(10,2))
+NULL
+SQL> select cast('2026-13-01' as date)
+CAST(2026-13-01 AS DATE)
+NULL
+SQL> select cast('x' as timestamp)
+CAST(x AS TIMESTAMP)
+NULL
+SQL> select cast('maybe' as boolean)
+CAST(maybe AS BOOLEAN)
+NULL
+SQL> select cast(300 as tinyint)
+CAST(300 AS TINYINT)
+NULL
+SQL> select cast(3e10 as int)
+CAST(3.0E10 AS INT)
+NULL
+SQL> select cast(1e40 as float)
+CAST(1.0E40 AS FLOAT)
+Infinity
+SQL> select sum(x) from values (9223372036854775807L), (1L) t(x)
+sum(x)
+-9223372036854775808
+SQL> select avg(x) from values (9223372036854775807L), (9223372036854775807L) t(x)
+avg(x)
+9.223372036854776e+18
+SQL> select array(1,2)[5]
+[1, 2][5]
+NULL
+SQL> select element_at(array(1,2), 5)
+element_at(array(1, 2), 5)
+NULL
+SQL> select element_at(array(1,2), 0)
+ERROR 1064 (HY000) at line 1: Getting analyzing error. Detail message: element_at: the index 0 is invalid, SQL array indices start at 1.
+SQL> select elt(5, 'a', 'b')
+elt(5, a, b)
+NULL
+SQL> select map('a', 1)['b']
+map{'a':1}['b']
+NULL
+SQL> select element_at(map('a', 1), 'b')
+element_at(map(a, 1), b)
+NULL
+SQL> select size(null)
+ERROR 1064 (HY000) at line 1: Getting analyzing error. Detail message: size() needs an array or a map, got NULL.
+SQL> select to_date('2026-13-01')
+to_date(2026-13-01)
+NULL
+SQL> select to_timestamp('x')
+to_timestamp(x)
+NULL
+SQL> select unix_timestamp('x', 'yyyy-MM-dd')
+unix_timestamp(x, yyyy-MM-dd)
+NULL
+SQL> select to_unix_timestamp('x', 'yyyy-MM-dd')
+to_unix_timestamp(x, yyyy-MM-dd)
+NULL
+SQL> select make_date(2026, 13, 1)
+make_date(2026, 13, 1)
+NULL
+SQL> select parse_url('http://a b', 'HOST')
+parse_url(http://a b, HOST)
+a b
+SQL> select conv('ffffffffffffffffffff', 16, 10)
+conv(ffffffffffffffffffff, 16, 10)
+18446744073709551615
+SQL> select round(2147483647, -1)
+round(2147483647, -1)
+2147483650
+SQL> select null in ()
+ERROR 1064 (HY000) at line 1: Spark parser parse sql error: [com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 15. Detail message: Syntax error at or near '(' (mismatched input '(' expecting {<EOF>, ';'}).], and StarRocks parser also can not parse: [com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 16. Detail message: No viable statement for input 'in ()'.]
+SQL> select 1 in ()
+ERROR 1064 (HY000) at line 1: Spark parser parse sql error: [com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 12. Detail message: Syntax error at or near '(' (mismatched input '(' expecting {<EOF>, ';'}).], and StarRocks parser also can not parse: [com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 13. Detail message: No viable statement for input 'in ()'.]
+SQL> select try_add(2147483647, 1), try_subtract(-2147483648, 1), try_multiply(2147483647, 2)
+ERROR 1064 (HY000) at line 1: Getting analyzing error. Detail message: Function try_add is not supported in the Spark dialect: try_add (NULL on overflow) is not supported.
+SQL> select try_divide(1, 0), try_mod(5, 0), try_element_at(array(1), 5)
+try_divide(1, 0)	try_mod(5, 0)	try_element_at(array(1), 5)
+NULL	NULL	NULL
+SQL> select try_sum(x) from values (9223372036854775807L), (1L) t(x)
+ERROR 1064 (HY000) at line 1: Getting analyzing error. Detail message: Function try_sum is not supported in the Spark dialect: try_sum (NULL on overflow) is not supported.
+SQL> select try_avg(x) from values (9223372036854775807L), (9223372036854775807L) t(x)
+try_avg(x)
+9.223372036854776e+18
+SQL> select try_to_number('x', '99'), try_parse_url('http://a b', 'HOST'), try_make_timestamp(2026, 13, 1, 0, 0, 0)
+ERROR 1064 (HY000) at line 1: Getting analyzing error from line 1, column 33 to line 1, column 67. Detail message: Spark 4.2 function is not supported yet: try_parse_url.
+SQL> select try_to_date('x'), try_to_timestamp('x')
+ERROR 1064 (HY000) at line 1: Getting analyzing error from line 1, column 7 to line 1, column 22. Detail message: Spark 4.2 function is not supported yet: try_to_date.
+SQL> select typeof(2147483647 + 1), typeof(cast(1 as tinyint) + cast(1 as tinyint))
+typeof((2147483647 + 1))	typeof((CAST(1 AS TINYINT) + CAST(1 AS TINYINT)))
+bigint	smallint

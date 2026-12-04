@@ -55,3 +55,39 @@ D 候选(待向 D1120–D1149 落号，等人宣布拷问结束):版本开关模
 
 ## 待写清单
 D 候选:ANSI 版本无关、三块范围、惰性求值语义、错误文本格式。术语候选:可能报错表达式、惰性求值(条件表达式按行求值)。
+
+# 子议题：对齐 Databricks CREATE TEMPORARY TABLE(2026-11-21 起)
+
+调研见 `research/temp-table-dbr.md`。
+
+已定方案(人原话):"用方案B,fork 基于 4.2,3。5"。
+- 人会 fork Spark 并对齐这套语义;
+- Spark 方言在 3.5 和 4.2 两个版本都默认支持，不加开关。
+
+号段：主会话 2026-11-21 分配 Q1745–Q1760、D1165–D1176,只用于这条线。TT1–TT9 依次对应 Q1745–Q1753。
+
+## 第 1 轮(2026-11-21):已发 Q1745–Q1753,人答"按推荐"(2026-11-21),全部按推荐定
+- Q1745 语法范围;Q1746 禁用子句报错;Q1747 DELETE;Q1748 UPDATE/MERGE;Q1749 7 天上限;Q1750 CTAS 复用;Q1751 带库名引用跳过临时表;Q1752 测试参照;Q1753 批次。
+
+## 已定(第 1 轮，全部按推荐)
+- **Q1745 语法**:
+  - 建表：支持 `CREATE TEMP|TEMPORARY TABLE`,形式有列定义、AS query、AS VALUES 三种;
+  - 替换：支持 `[CREATE OR] REPLACE TEMP|TEMPORARY TABLE`;
+  - 删除：支持 `DROP TEMP|TEMPORARY TABLE [IF EXISTS]`;
+  - `IF NOT EXISTS` 保留，和 REPLACE 一起用时报错。
+- **Q1746**:出现以下子句时明确报错，报错信息里写出子句名:USING、LOCATION、PARTITIONED BY、CLUSTER BY、OPTIONS/TBLPROPERTIES,以及带库名的建表。
+- **Q1747**:对临时表执行 DELETE 时报错，与 Databricks 一致。
+- **Q1748**:对临时表执行 UPDATE 或 MERGE,这一期都报错，并写进已知差异;等主键表的能力有了再补。
+- **Q1749**:不做 7 天上限，写进已知差异。
+- **Q1750**:CTAS 沿用 Spark 方言现有的 CTAS 翻译，只额外加一个临时标记。
+- **Q1751**:Spark 方言里，带库名的引用不解析到临时表，与 Databricks 一致;实现方式是加一行钩子。
+- **Q1752**:期望值先按 Databricks 文档写;fork 出来后接入 harness 复测，结果以 fork 为准。
+- **Q1753**:作为二期第 11 批，只改 FE。
+
+## 待定问题(前沿)
+无待定问题。人 2026-11-21 宣布"拷问结束"。
+
+## 落盘(2026-11-21,拷问结束后)
+- Q1745 到 Q1753 依次落盘为 D1165 到 D1173,内容和上面"已定"一节逐条对应。
+- 方案 B,两版都支持，记为 D1174。
+- 施工说明在 `drafts-p2/batch11-temp-table.md`。

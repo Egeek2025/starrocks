@@ -1,0 +1,200 @@
+<!DOCTYPE html><html><head>  <title>StarRocks Cluster</title>  <meta http-equiv="Content-Type" content="text/html; charset=utf-8" >  <link rel="shortcut icon" href="/static/images?res=favicon.ico">  <link href="/static/css?res=bootstrap.css"   rel="stylesheet" media="screen"/>  <link href="/static/css?res=bootstrap-theme.css"   rel="stylesheet" media="screen"/>  <link href="/static/css?res=datatables_bootstrap.css"     rel="stylesheet" media="screen"/>  <script type="text/javascript" src="/static?res=jquery.js"></script>  <script type="text/javascript" src="/static?res=jquery.dataTables.js"></script>  <script type="text/javascript" src="/static?res=datatables_bootstrap.js"></script>  <script type="text/javascript" src="/static?res=starrocks.js"></script>  <script type="text/javascript">     $(document).ready(function() {       $('#table_id').dataTable({         "aaSorting": [],        "lengthMenu": [[10, 25, 50, 100,-1], [10, 25, 50, 100, "All"]],        "iDisplayLength": 50, });    });     $(document).ready(function () {        var location = window.location.pathname;        var id = location.substring(location.lastIndexOf('/') + 1);        if (id != null || $.trim(id) != "") {           $("#nav_" + id).addClass("active");        }    });  </script>   <style>    body {      padding-top: 60px;    }  </style></head><body>  <nav class="navbar navbar-default navbar-fixed-top" role="navigation">    <div class="container-fluid">    <div class="navbar-header">      <a class="navbar-brand" href="/" style="padding: unset;">        <img alt="StarRocks" style="height: inherit;" src="/static/images?res=starrocks-logo.png">      </a>    </div>    <div>      <ul class="nav navbar-nav" role="tablist"><li id="nav_system"><a href="/system">system</a></li><li id="nav_backend"><a href="/backend">backends</a></li><li id="nav_log"><a href="/log">logs</a></li><li id="nav_query"><a href="/query">queries</a></li><li id="nav_session"><a href="/session">sessions</a></li><li id="nav_variable"><a href="/variable">variables</a></li><li id="nav_ha"><a href="/ha">ha</a></li><li id="nav_proc_profile"><a href="/proc_profile">proc profiles</a></li>      </ul>    </div>  </nav>  <div class="container"><link rel="stylesheet" href="/static?res=collapsible-profile.css"><script type="text/javascript" src="/static?res=collapsible-profile.js"></script><script type="text/javascript" src="/static?res=profile-buttons.js"></script><script type="text/javascript">
+// Global variable to store original profile content
+var originalProfileContent = '';
+</script><div id="profile-buttons-container"></div><script type="text/javascript">
+// Load button HTML template
+fetch('/static?res=profile-buttons.html')
+  .then(response => response.text())
+  .then(html => {
+    document.getElementById('profile-buttons-container').innerHTML = html;
+  })
+  .catch(error => console.error('Error loading buttons:', error));
+</script><pre id='profile'>Query:
+  Summary:
+     - Query ID: 01a20404-02aa-7f12-9a5b-fa59b8eb3258
+     - Start Time: 2026-11-22 16:08:21 (Z)
+     - End Time: 2026-11-22 16:08:41 (Z)
+     - Total: 20s91ms
+     - Query Type: Query
+     - Query State: Running
+     - StarRocks Version: UNKNOWN-UNKNOWN
+     - User: root
+     - Default Db
+     - Sql Statement: SELECT count(*) FROM TABLE(generate_series(1, 10000000000))
+     - Warehouse: default_warehouse
+     - Sql Dialect: StarRocks
+     - Variables: parallel_fragment_exec_instance_num=1,max_parallel_scan_instance_num=-1,pipeline_dop=0,enable_adaptive_sink_dop=true,enable_runtime_adaptive_dop=false,runtime_profile_report_interval=10,resource_group=default_wg
+     - NonDefaultSessionVariables: {"enable_adaptive_sink_dop":{"defaultValue":false,"actualValue":true},"enable_profile":{"defaultValue":false,"actualValue":true}}
+  Planner:
+  Execution:
+     - Topology: {"rootId":3,"nodes":[{"id":3,"name":"AGGREGATION","properties":{"sinkIds":[],"displayMem":true},"children":[2]},{"id":2,"name":"TABLE_FUNCTION","properties":{"displayMem":false},"children":[1]},{"id":1,"name":"PROJECT","properties":{"displayMem":false},"children":[0]},{"id":0,"name":"UNION","properties":{"displayMem":false},"children":[]}]}
+     - FrontendProfileMergeTime: 900.214us
+     - QueryAllocatedMemoryUsage: 55.295 GB
+     - QueryCumulativeCpuTime: 9s600ms
+     - QueryCumulativeNetworkTime: 0ns
+     - QueryCumulativeOperatorTime: 8s476ms
+     - QueryCumulativeScanTime: 0ns
+     - QueryDeallocatedMemoryUsage: 55.295 GB
+     - QueryExecutionWallTime: 10s96ms
+     - QueryPeakMemoryUsagePerNode: 281.469 KB
+     - QueryPeakScheduleTime: 10s94ms
+     - QuerySpillBytes: 0.000 B
+     - QuerySumMemoryUsage: 281.469 KB
+     - ResultDeliverTime: 0ns
+    Fragment 0:
+       - BackendAddresses: od-starrocks-cn.ws.com:9060
+       - InstanceIds: 01a20404-02aa-7f12-9a5b-fa59b8eb3259
+       - EnableEventScheduler: true
+       - BackendNum: 1
+       - BackendProfileMergeTime: 646.908us
+       - InitialProcessDriverCount: 0
+       - InitialProcessMem: 444.511 MB
+       - InstanceAllocatedMemoryUsage: 55.295 GB
+       - InstanceDeallocatedMemoryUsage: 55.295 GB
+       - InstanceNum: 1
+       - InstancePeakMemoryUsage: 275.734 KB
+       - JITCounter: 0
+       - JITTotalCostTime: 0ns
+       - QueryMemoryLimit: -1.000 B
+      Pipeline (id=0):
+         - IsGroupExecution: false
+         - ActiveTime: 10s93ms
+         - BlockByInputEmpty: 0
+         - BlockByOutputFull: 0
+         - BlockByPrecondition: 0
+         - DegreeOfParallelism: 1
+         - DriverTotalTime: 10s94ms
+         - OverheadTime: 10s93ms
+         - PeakDriverQueueSize: 0
+         - ScheduleCount: 96
+         - ScheduleTime: 1.817ms
+         - TotalDegreeOfParallelism: 1
+         - YieldByLocalWait: 0
+         - YieldByPreempt: 0
+         - YieldByTimeLimit: 96
+        AGGREGATE_BLOCKING_SINK (plan_node_id=3):
+          CommonMetrics:
+             - OperatorTotalTime: 949.584ms
+             - OutputChunkBytes: 0.000 B
+             - PullChunkNum: 0
+             - PullRowNum: 0
+             - PullTotalTime: 0ns
+             - PushChunkNum: 902.548K (902548)
+             - PushRowNum: 3.697B (3696836608)
+             - PushTotalTime: 949.584ms
+          UniqueMetrics:
+             - AggregateFunctions: count(*)
+             - AggComputeTime: 505.119ms
+             - AggFuncComputeTime: 293.001ms
+             - ChunkBufferPeakMem: 0.000 B
+             - ChunkBufferPeakSize: 0
+             - ExprComputeTime: 89.076ms
+             - ExprReleaseTime: 62.245ms
+             - GetResultsTime: 0ns
+             - HashTableSize: 0
+             - InputRowCount: 0
+             - PassThroughRowCount: 0
+             - ResultAggAppendTime: 0ns
+             - ResultGroupByAppendTime: 0ns
+             - ResultIteratorTime: 0ns
+             - RowsReturned: 0
+             - StateAllocate: 0ns
+             - StateDestroy: 0ns
+             - StreamingTime: 0ns
+             - UdafCacheHitCount: 0
+             - UdafCachePopulateCount: 0
+             - UdafLoadTime: 0ns
+        TABLE_FUNCTION (plan_node_id=2):
+          CommonMetrics:
+             - OperatorTotalTime: 7s526ms
+             - OutputChunkBytes: 27.544 GB
+             - PullChunkNum: 902.548K (902548)
+             - PullRowNum: 3.697B (3696836608)
+             - PullTotalTime: 7s526ms
+             - PushChunkNum: 1
+             - PushRowNum: 1
+             - PushTotalTime: 2.095us
+          UniqueMetrics:
+             - TableFunctionExecCount: 902.548K (902548)
+             - TableFunctionExecTime: 5s178ms
+        PROJECT (plan_node_id=1):
+          CommonMetrics:
+             - OperatorTotalTime: 18.041us
+             - OutputChunkBytes: 24.000 B
+             - PullChunkNum: 1
+             - PullRowNum: 1
+             - PullTotalTime: 367ns
+             - PushChunkNum: 1
+             - PushRowNum: 1
+             - PushTotalTime: 17.526us
+          UniqueMetrics:
+             - CommonSubExprComputeTime: 85ns
+             - ExprComputeTime: 6.599us
+        UNION_CONST_SOURCE (plan_node_id=0):
+          CommonMetrics:
+             - OperatorTotalTime: 19.924us
+             - OutputChunkBytes: 2.000 B
+             - PullChunkNum: 1
+             - PullRowNum: 1
+             - PullTotalTime: 19.739us
+             - PushChunkNum: 0
+             - PushRowNum: 0
+             - PushTotalTime: 0ns
+          UniqueMetrics:
+      Pipeline (id=1):
+         - IsGroupExecution: false
+         - ActiveTime: 0ns
+         - BlockByInputEmpty: 0
+         - BlockByOutputFull: 0
+         - BlockByPrecondition: 0
+         - DegreeOfParallelism: 1
+         - DriverTotalTime: 10s94ms
+         - PeakDriverQueueSize: 0
+         - ScheduleCount: 0
+         - ScheduleTime: 10s94ms
+         - TotalDegreeOfParallelism: 1
+         - YieldByLocalWait: 0
+         - YieldByPreempt: 0
+         - YieldByTimeLimit: 0
+        RESULT_SINK (plan_node_id=-1):
+          CommonMetrics:
+             - IsFinalSink
+             - OperatorTotalTime: 0ns
+             - OutputChunkBytes: 0.000 B
+             - PullChunkNum: 0
+             - PullRowNum: 0
+             - PullTotalTime: 0ns
+             - PushChunkNum: 0
+             - PushRowNum: 0
+             - PushTotalTime: 0ns
+          UniqueMetrics:
+             - SinkType: MYSQL_PROTOCAL
+             - AppendChunkTime: 0ns
+               - ExprEvalTime: 0ns
+               - ResultRendTime: 0ns
+               - TupleConvertTime: 0ns
+             - NumSentRows: 0
+        CHUNK_ACCUMULATE (plan_node_id=-1):
+          CommonMetrics:
+             - IsSubordinate
+             - OperatorTotalTime: 0ns
+             - OutputChunkBytes: 0.000 B
+             - PullChunkNum: 0
+             - PullRowNum: 0
+             - PullTotalTime: 0ns
+             - PushChunkNum: 0
+             - PushRowNum: 0
+             - PushTotalTime: 0ns
+          UniqueMetrics:
+        AGGREGATE_BLOCKING_SOURCE (plan_node_id=3):
+          CommonMetrics:
+             - OperatorTotalTime: 0ns
+             - OutputChunkBytes: 0.000 B
+             - PullChunkNum: 0
+             - PullRowNum: 0
+             - PullTotalTime: 0ns
+             - PushChunkNum: 0
+             - PushRowNum: 0
+             - PushTotalTime: 0ns
+          UniqueMetrics:
+</pre></div></body></html>

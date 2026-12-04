@@ -1,0 +1,16 @@
+SPARK 3.5.2 ansi false
+OK  | select try_divide(1, 0) | double | [(None,)]
+ERR | select try_mod(5, 0) | AnalysisException: [UNRESOLVED_ROUTINE] Cannot resolve function `try_mod` on search path [`system`.`builtin`, `system`.`session`, `spark_catalog`.`default`].; line 1 pos 7
+OK  | select try_element_at(array(1), 5) | int | [(None,)]
+OK  | select try_to_number('x', '99') | decimal(2,0) | [(None,)]
+ERR | select try_parse_url('http://a b', 'HOST') | AnalysisException: [UNRESOLVED_ROUTINE] Cannot resolve function `try_parse_url` on search path [`system`.`builtin`, `system`.`session`, `spark_catalog`.`default`].; line 1 pos 7
+ERR | select try_make_timestamp(2026, 13, 1, 0, 0, 0) | AnalysisException: [UNRESOLVED_ROUTINE] Cannot resolve function `try_make_timestamp` on search path [`system`.`builtin`, `system`.`session`, `spark_catalog`.`default`].; line 1 pos 7
+ERR | select try_to_date('x') | AnalysisException: [UNRESOLVED_ROUTINE] Cannot resolve function `try_to_date` on search path [`system`.`builtin`, `system`.`session`, `spark_catalog`.`default`].; line 1 pos 7
+OK  | select try_to_timestamp('x') | timestamp | [(None,)]
+OK  | select try_divide(5L, 0L), try_divide(1.5, 0) | double,decimal(7,6) | [(None, None)]
+OK  | select sum(x) from values (9223372036854775807L), (1L) t(x) | bigint | [(-9223372036854775808,)]
+OK  | select elt(5, 'a', 'b') | string | [(None,)]
+OK  | select parse_url('http://a b', 'HOST') | string | [(None,)]
+OK  | select sum(x) from values (cast(99999999999999999999999999999999999999 as decimal(38,0))), (cast(1 as decimal(38,0))) t(x) | decimal(38,0) | [(None,)]
+OK  | select avg(x) from values (cast(99999999999999999999999999999999999999 as decimal(38,0))), (cast(99999999999999999999999999999999999999 as decimal(38,0))) t(x) | decimal(38,4) | [(None,)]
+OK  | select try_sum(x) from values (cast(99999999999999999999999999999999999999 as decimal(38,0))), (cast(1 as decimal(38,0))) t(x) | decimal(38,0) | [(None,)]

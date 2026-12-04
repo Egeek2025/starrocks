@@ -1,0 +1,560 @@
+PLAN FRAGMENT 0(F16)
+  Output Exprs:138: substring | 135: avg | 136: spark_avg | 137: spark_avg
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  36:MERGING-EXCHANGE
+     distribution type: GATHER
+     limit: 100
+     cardinality: 64
+     column statistics: 
+     * r_reason_desc-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.046153846153846, 64.0] ESTIMATE
+     * avg-->[1.0, 100.0, 2.496957029366885E-4, 8.0, 64.0] ESTIMATE
+     * spark_avg-->[0.0, 26992.92, 0.045008396261193545, 8.0, 64.0] ESTIMATE
+     * spark_avg-->[0.5, 100.0, 0.04498663162323837, 8.0, 64.0] ESTIMATE
+     * substring-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.046153846153846, 64.0] ESTIMATE
+
+PLAN FRAGMENT 1(F15)
+
+  Input Partition: HASH_PARTITIONED: 134: r_reason_desc
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 36
+
+  35:TOP-N
+  |  order by: [138, VARCHAR, true] ASC, [135, DOUBLE, true] ASC, [136, DECIMAL128(11,6), true] ASC, [137, DECIMAL128(11,6), true] ASC
+  |  offset: 0
+  |  limit: 100
+  |  cardinality: 64
+  |  column statistics: 
+  |  * r_reason_desc-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.046153846153846, 64.0] ESTIMATE
+  |  * avg-->[1.0, 100.0, 2.496957029366885E-4, 8.0, 64.0] ESTIMATE
+  |  * spark_avg-->[0.0, 26992.92, 0.045008396261193545, 8.0, 64.0] ESTIMATE
+  |  * spark_avg-->[0.5, 100.0, 0.04498663162323837, 8.0, 64.0] ESTIMATE
+  |  * substring-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.046153846153846, 64.0] ESTIMATE
+  |  
+  34:Project
+  |  output columns:
+  |  135 <-> [135: avg, DOUBLE, true]
+  |  136 <-> [136: spark_avg, DECIMAL128(11,6), true]
+  |  137 <-> [137: spark_avg, DECIMAL128(11,6), true]
+  |  138 <-> substring[([134: r_reason_desc, VARCHAR, true], 1, 20); args: VARCHAR,INT,INT; result: VARCHAR; args nullable: true; result nullable: true]
+  |  cardinality: 64
+  |  column statistics: 
+  |  * avg-->[1.0, 100.0, 2.496957029366885E-4, 8.0, 64.0] ESTIMATE
+  |  * spark_avg-->[0.0, 26992.92, 0.045008396261193545, 8.0, 64.0] ESTIMATE
+  |  * spark_avg-->[0.5, 100.0, 0.04498663162323837, 8.0, 64.0] ESTIMATE
+  |  * substring-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.046153846153846, 64.0] ESTIMATE
+  |  
+  33:AGGREGATE (merge finalize)
+  |  aggregate: avg[([135: avg, VARBINARY, true]); args: INT; result: DOUBLE; args nullable: true; result nullable: true], spark_avg[([136: spark_avg, VARBINARY, true], 1); args: DECIMAL64,TINYINT; result: DECIMAL128(11,6); args nullable: true; result nullable: true], spark_avg[([137: spark_avg, VARBINARY, true], 1); args: DECIMAL64,TINYINT; result: DECIMAL128(11,6); args nullable: true; result nullable: true]
+  |  group by: [134: r_reason_desc, VARCHAR, true]
+  |  cardinality: 64
+  |  column statistics: 
+  |  * r_reason_desc-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.046153846153846, 64.0] ESTIMATE
+  |  * avg-->[1.0, 100.0, 2.496957029366885E-4, 8.0, 64.0] ESTIMATE
+  |  * spark_avg-->[0.0, 26992.92, 0.045008396261193545, 8.0, 64.0] ESTIMATE
+  |  * spark_avg-->[0.5, 100.0, 0.04498663162323837, 8.0, 64.0] ESTIMATE
+  |  * substring-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.046153846153846, 64.0] ESTIMATE
+  |  
+  32:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [134: r_reason_desc, VARCHAR, true]
+     cardinality: 64
+
+PLAN FRAGMENT 2(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 134: r_reason_desc
+  OutPut Exchange Id: 32
+
+  31:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: avg[([19: ws_quantity, INT, true]); args: INT; result: VARBINARY; args nullable: true; result nullable: true], spark_avg[([55: wr_refunded_cash, DECIMAL64(7,2), true], 1); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_avg[([53: wr_fee, DECIMAL64(7,2), true], 1); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [134: r_reason_desc, VARCHAR, true]
+  |  cardinality: 64
+  |  column statistics: 
+  |  * r_reason_desc-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.046153846153846, 64.0] ESTIMATE
+  |  * avg-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 64.0] ESTIMATE
+  |  * spark_avg-->[0.0, 26992.92, 0.045008396261193545, 8.0, 64.0] ESTIMATE
+  |  * spark_avg-->[0.5, 100.0, 0.04498663162323837, 8.0, 64.0] ESTIMATE
+  |  
+  30:Project
+  |  output columns:
+  |  19 <-> [19: ws_quantity, INT, true]
+  |  53 <-> [53: wr_fee, DECIMAL64(7,2), true]
+  |  55 <-> [55: wr_refunded_cash, DECIMAL64(7,2), true]
+  |  134 <-> [134: r_reason_desc, VARCHAR, true]
+  |  cardinality: 45218
+  |  column statistics: 
+  |  * ws_quantity-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 100.0] ESTIMATE
+  |  * wr_fee-->[0.5, 100.0, 0.04498663162323837, 8.0, 10035.0] ESTIMATE
+  |  * wr_refunded_cash-->[0.0, 26992.92, 0.045008396261193545, 8.0, 45218.02567344196] ESTIMATE
+  |  * r_reason_desc-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.046153846153846, 64.0] ESTIMATE
+  |  
+  29:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [14: ws_web_page_sk, INT, true] = [59: wp_web_page_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 9, build_expr = (59: wp_web_page_sk), remote = true
+  |  output columns: 19, 53, 55, 134
+  |  cardinality: 45218
+  |  column statistics: 
+  |  * ws_quantity-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 100.0] ESTIMATE
+  |  * wr_reason_sk-->[1.0, 65.0, 0.0, 4.0, 65.0] ESTIMATE
+  |  * wr_fee-->[0.5, 100.0, 0.04498663162323837, 8.0, 10035.0] ESTIMATE
+  |  * wr_refunded_cash-->[0.0, 26992.92, 0.045008396261193545, 8.0, 45218.02567344196] ESTIMATE
+  |  * r_reason_sk-->[1.0, 65.0, 0.0, 4.0, 65.0] ESTIMATE
+  |  * r_reason_desc-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.046153846153846, 64.0] ESTIMATE
+  |  
+  |----28:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 3000
+  |    
+  26:Project
+  |  output columns:
+  |  14 <-> [14: ws_web_page_sk, INT, true]
+  |  19 <-> [19: ws_quantity, INT, true]
+  |  53 <-> [53: wr_fee, DECIMAL64(7,2), true]
+  |  55 <-> [55: wr_refunded_cash, DECIMAL64(7,2), true]
+  |  134 <-> [134: r_reason_desc, CHAR, true]
+  |  cardinality: 47069
+  |  column statistics: 
+  |  * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+  |  * ws_quantity-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 100.0] ESTIMATE
+  |  * wr_fee-->[0.5, 100.0, 0.04498663162323837, 8.0, 10035.0] ESTIMATE
+  |  * wr_refunded_cash-->[0.0, 26992.92, 0.045008396261193545, 8.0, 47069.27697035322] ESTIMATE
+  |  * r_reason_desc-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.046153846153846, 64.0] ESTIMATE
+  |  
+  25:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [48: wr_reason_sk, INT, true] = [132: r_reason_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 8, build_expr = (132: r_reason_sk), remote = true
+  |  output columns: 14, 19, 53, 55, 134
+  |  cardinality: 47069
+  |  column statistics: 
+  |  * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+  |  * ws_quantity-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 100.0] ESTIMATE
+  |  * wr_reason_sk-->[1.0, 65.0, 0.0, 4.0, 65.0] ESTIMATE
+  |  * wr_fee-->[0.5, 100.0, 0.04498663162323837, 8.0, 10035.0] ESTIMATE
+  |  * wr_refunded_cash-->[0.0, 26992.92, 0.045008396261193545, 8.0, 47069.27697035322] ESTIMATE
+  |  * r_reason_sk-->[1.0, 65.0, 0.0, 4.0, 65.0] ESTIMATE
+  |  * r_reason_desc-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.046153846153846, 64.0] ESTIMATE
+  |  
+  |----24:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 65
+  |    
+  22:Project
+  |  output columns:
+  |  14 <-> [14: ws_web_page_sk, INT, true]
+  |  19 <-> [19: ws_quantity, INT, true]
+  |  48 <-> [48: wr_reason_sk, INT, true]
+  |  53 <-> [53: wr_fee, DECIMAL64(7,2), true]
+  |  55 <-> [55: wr_refunded_cash, DECIMAL64(7,2), true]
+  |  cardinality: 49286
+  |  column statistics: 
+  |  * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+  |  * ws_quantity-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 100.0] ESTIMATE
+  |  * wr_reason_sk-->[1.0, 65.0, 0.04498622883159784, 4.0, 65.0] ESTIMATE
+  |  * wr_fee-->[0.5, 100.0, 0.04498663162323837, 8.0, 10035.0] ESTIMATE
+  |  * wr_refunded_cash-->[0.0, 26992.92, 0.045008396261193545, 8.0, 60847.51889056341] ESTIMATE
+  |  
+  21:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE)
+  |  equal join conjunct: [82: cd_demo_sk, INT, false] = [44: wr_returning_cdemo_sk, INT, true]
+  |  equal join conjunct: [84: cd_marital_status, CHAR, true] = [75: cd_marital_status, VARCHAR, true]
+  |  equal join conjunct: [85: cd_education_status, CHAR, true] = [76: cd_education_status, VARCHAR, true]
+  |  build runtime filters:
+  |  - filter_id = 5, build_expr = (44: wr_returning_cdemo_sk), remote = false
+  |  - filter_id = 6, build_expr = (75: cd_marital_status), remote = false
+  |  - filter_id = 7, build_expr = (76: cd_education_status), remote = false
+  |  output columns: 14, 19, 48, 53, 55
+  |  cardinality: 49286
+  |  column statistics: 
+  |  * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+  |  * ws_quantity-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 100.0] ESTIMATE
+  |  * wr_returning_cdemo_sk-->[1.0, 1920800.0, 0.0, 4.0, 60847.51889056341] ESTIMATE
+  |  * wr_reason_sk-->[1.0, 65.0, 0.04498622883159784, 4.0, 65.0] ESTIMATE
+  |  * wr_fee-->[0.5, 100.0, 0.04498663162323837, 8.0, 10035.0] ESTIMATE
+  |  * wr_refunded_cash-->[0.0, 26992.92, 0.045008396261193545, 8.0, 60847.51889056341] ESTIMATE
+  |  * cd_marital_status-->[-Infinity, Infinity, 0.0, 1.0, 5.0] ESTIMATE
+  |  * cd_education_status-->[-Infinity, Infinity, 0.0, 9.571428571428571, 7.0] ESTIMATE
+  |  * cd_demo_sk-->[1.0, 1920800.0, 0.0, 4.0, 60847.51889056341] ESTIMATE
+  |  * cd_marital_status-->[4.9E-324, 1.7976931348623157E308, 0.0, 1.0, 5.0] ESTIMATE
+  |  * cd_education_status-->[4.9E-324, 1.7976931348623157E308, 0.0, 9.571428571428571, 7.0] ESTIMATE
+  |  
+  |----20:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [44: wr_returning_cdemo_sk, INT, true]
+  |       cardinality: 63714
+  |       probe runtime filters:
+  |       - filter_id = 8, probe_expr = (48: wr_reason_sk)
+  |       - filter_id = 9, probe_expr = (14: ws_web_page_sk)
+  |    
+  0:OlapScanNode
+     table: customer_demographics, rollup: customer_demographics
+     preAggregation: on
+     Predicates: [84: cd_marital_status, CHAR, true] IN ('M', 'S', 'W'), [85: cd_education_status, CHAR, true] IN ('Advanced Degree', 'College', '2 yr Degree')
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14544,14546,14548,14550,14552
+     actualRows=0, avgRowSize=14.571428
+     cardinality: 1920800
+     probe runtime filters:
+     - filter_id = 5, probe_expr = (82: cd_demo_sk)
+     - filter_id = 6, probe_expr = (84: cd_marital_status)
+     - filter_id = 7, probe_expr = (85: cd_education_status)
+     column statistics: 
+     * cd_demo_sk-->[1.0, 1920800.0, 0.0, 4.0, 1920800.0] ESTIMATE
+     * cd_marital_status-->[4.9E-324, 1.7976931348623157E308, 0.0, 1.0, 5.0] ESTIMATE
+     * cd_education_status-->[4.9E-324, 1.7976931348623157E308, 0.0, 9.571428571428571, 7.0] ESTIMATE
+
+PLAN FRAGMENT 3(F13)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 28
+
+  27:OlapScanNode
+     table: web_page, rollup: web_page
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14751,14753,14755,14757,14759
+     actualRows=0, avgRowSize=4.0
+     cardinality: 3000
+     column statistics: 
+     * wp_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+
+PLAN FRAGMENT 4(F11)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 24
+
+  23:OlapScanNode
+     table: reason, rollup: reason
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14642,14644,14646,14648,14650
+     actualRows=0, avgRowSize=17.046154
+     cardinality: 65
+     column statistics: 
+     * r_reason_sk-->[1.0, 65.0, 0.0, 4.0, 65.0] ESTIMATE
+     * r_reason_desc-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.046153846153846, 64.0] ESTIMATE
+
+PLAN FRAGMENT 5(F01)
+
+  Input Partition: RANDOM
+  OutPut Partition: BUCKET_SHUFFLE_HASH_PARTITIONED: 44: wr_returning_cdemo_sk
+  OutPut Exchange Id: 20
+
+  19:Project
+  |  output columns:
+  |  14 <-> [14: ws_web_page_sk, INT, true]
+  |  19 <-> [19: ws_quantity, INT, true]
+  |  44 <-> [44: wr_returning_cdemo_sk, INT, true]
+  |  48 <-> [48: wr_reason_sk, INT, true]
+  |  53 <-> [53: wr_fee, DECIMAL64(7,2), true]
+  |  55 <-> [55: wr_refunded_cash, DECIMAL64(7,2), true]
+  |  75 <-> [75: cd_marital_status, CHAR, true]
+  |  76 <-> [76: cd_education_status, CHAR, true]
+  |  cardinality: 63714
+  |  column statistics: 
+  |  * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+  |  * ws_quantity-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 100.0] ESTIMATE
+  |  * wr_returning_cdemo_sk-->[1.0, 1920800.0, 0.04499032619483765, 4.0, 63714.034066399734] ESTIMATE
+  |  * wr_reason_sk-->[1.0, 65.0, 0.04498622883159784, 4.0, 65.0] ESTIMATE
+  |  * wr_fee-->[0.5, 100.0, 0.04498663162323837, 8.0, 10035.0] ESTIMATE
+  |  * wr_refunded_cash-->[0.0, 26992.92, 0.045008396261193545, 8.0, 63714.034066399734] ESTIMATE
+  |  * cd_marital_status-->[-Infinity, Infinity, 0.0, 1.0, 5.0] ESTIMATE
+  |  * cd_education_status-->[-Infinity, Infinity, 0.0, 9.571428571428571, 7.0] ESTIMATE
+  |  
+  18:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE)
+  |  equal join conjunct: [73: cd_demo_sk, INT, false] = [40: wr_refunded_cdemo_sk, INT, true]
+  |  other join predicates: (((([75: cd_marital_status, CHAR, true] = 'M') AND ([76: cd_education_status, CHAR, true] = 'Advanced Degree')) AND (([22: ws_sales_price, DECIMAL64(7,2), true] >= 100.00) AND ([22: ws_sales_price, DECIMAL64(7,2), true] <= 150.00))) OR ((([75: cd_marital_status, CHAR, true] = 'S') AND ([76: cd_education_status, CHAR, true] = 'College')) AND (([22: ws_sales_price, DECIMAL64(7,2), true] >= 50.00) AND ([22: ws_sales_price, DECIMAL64(7,2), true] <= 100.00)))) OR ((([75: cd_marital_status, CHAR, true] = 'W') AND ([76: cd_education_status, CHAR, true] = '2 yr Degree')) AND (([22: ws_sales_price, DECIMAL64(7,2), true] >= 150.00) AND ([22: ws_sales_price, DECIMAL64(7,2), true] <= 200.00)))
+  |  build runtime filters:
+  |  - filter_id = 4, build_expr = (40: wr_refunded_cdemo_sk), remote = false
+  |  output columns: 14, 19, 44, 48, 53, 55, 75, 76
+  |  cardinality: 63714
+  |  column statistics: 
+  |  * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+  |  * ws_quantity-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 100.0] ESTIMATE
+  |  * ws_sales_price-->[50.0, 200.0, 0.0, 8.0, 29829.0] ESTIMATE
+  |  * wr_refunded_cdemo_sk-->[1.0, 1920800.0, 0.0, 4.0, 63714.034066399734] ESTIMATE
+  |  * wr_returning_cdemo_sk-->[1.0, 1920800.0, 0.04499032619483765, 4.0, 63714.034066399734] ESTIMATE
+  |  * wr_reason_sk-->[1.0, 65.0, 0.04498622883159784, 4.0, 65.0] ESTIMATE
+  |  * wr_fee-->[0.5, 100.0, 0.04498663162323837, 8.0, 10035.0] ESTIMATE
+  |  * wr_refunded_cash-->[0.0, 26992.92, 0.045008396261193545, 8.0, 63714.034066399734] ESTIMATE
+  |  * cd_demo_sk-->[1.0, 1920800.0, 0.0, 4.0, 63714.034066399734] ESTIMATE
+  |  * cd_marital_status-->[-Infinity, Infinity, 0.0, 1.0, 5.0] ESTIMATE
+  |  * cd_education_status-->[-Infinity, Infinity, 0.0, 9.571428571428571, 7.0] ESTIMATE
+  |  
+  |----17:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [40: wr_refunded_cdemo_sk, INT, true]
+  |       cardinality: 66719
+  |    
+  1:OlapScanNode
+     table: customer_demographics, rollup: customer_demographics
+     preAggregation: on
+     Predicates: [75: cd_marital_status, CHAR, true] IN ('M', 'S', 'W'), [76: cd_education_status, CHAR, true] IN ('Advanced Degree', 'College', '2 yr Degree')
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14544,14546,14548,14550,14552
+     actualRows=0, avgRowSize=14.571428
+     cardinality: 1920800
+     probe runtime filters:
+     - filter_id = 4, probe_expr = (73: cd_demo_sk)
+     column statistics: 
+     * cd_demo_sk-->[1.0, 1920800.0, 0.0, 4.0, 1920800.0] ESTIMATE
+     * cd_marital_status-->[4.9E-324, 1.7976931348623157E308, 0.0, 1.0, 5.0] ESTIMATE
+     * cd_education_status-->[4.9E-324, 1.7976931348623157E308, 0.0, 9.571428571428571, 7.0] ESTIMATE
+
+PLAN FRAGMENT 6(F02)
+
+  Input Partition: RANDOM
+  OutPut Partition: BUCKET_SHUFFLE_HASH_PARTITIONED: 40: wr_refunded_cdemo_sk
+  OutPut Exchange Id: 17
+
+  16:Project
+  |  output columns:
+  |  14 <-> [14: ws_web_page_sk, INT, true]
+  |  19 <-> [19: ws_quantity, INT, true]
+  |  22 <-> [22: ws_sales_price, DECIMAL64(7,2), true]
+  |  40 <-> [40: wr_refunded_cdemo_sk, INT, true]
+  |  44 <-> [44: wr_returning_cdemo_sk, INT, true]
+  |  48 <-> [48: wr_reason_sk, INT, true]
+  |  53 <-> [53: wr_fee, DECIMAL64(7,2), true]
+  |  55 <-> [55: wr_refunded_cash, DECIMAL64(7,2), true]
+  |  cardinality: 66719
+  |  column statistics: 
+  |  * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+  |  * ws_quantity-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 100.0] ESTIMATE
+  |  * ws_sales_price-->[50.0, 200.0, 0.0, 8.0, 29829.0] ESTIMATE
+  |  * wr_refunded_cdemo_sk-->[1.0, 1920800.0, 0.04500643786045859, 4.0, 66718.810044805] ESTIMATE
+  |  * wr_returning_cdemo_sk-->[1.0, 1920800.0, 0.04499032619483765, 4.0, 66718.810044805] ESTIMATE
+  |  * wr_reason_sk-->[1.0, 65.0, 0.04498622883159784, 4.0, 65.0] ESTIMATE
+  |  * wr_fee-->[0.5, 100.0, 0.04498663162323837, 8.0, 10035.0] ESTIMATE
+  |  * wr_refunded_cash-->[0.0, 26992.92, 0.045008396261193545, 8.0, 66718.810044805] ESTIMATE
+  |  
+  15:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE)
+  |  equal join conjunct: [91: ca_address_sk, INT, false] = [42: wr_refunded_addr_sk, INT, true]
+  |  other join predicates: (((([99: ca_state, VARCHAR, true] IN ('IN', 'OH', 'NJ')) AND ([34: ws_net_profit, DECIMAL64(7,2), true] >= 100)) AND ([34: ws_net_profit, DECIMAL64(7,2), true] <= 200)) OR ((([99: ca_state, VARCHAR, true] IN ('WI', 'CT', 'KY')) AND ([34: ws_net_profit, DECIMAL64(7,2), true] >= 150)) AND ([34: ws_net_profit, DECIMAL64(7,2), true] <= 300))) OR ((([99: ca_state, VARCHAR, true] IN ('LA', 'IA', 'AR')) AND ([34: ws_net_profit, DECIMAL64(7,2), true] >= 50)) AND ([34: ws_net_profit, DECIMAL64(7,2), true] <= 250))
+  |  build runtime filters:
+  |  - filter_id = 3, build_expr = (42: wr_refunded_addr_sk), remote = false
+  |  output columns: 14, 19, 22, 40, 44, 48, 53, 55
+  |  cardinality: 66719
+  |  column statistics: 
+  |  * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+  |  * ws_quantity-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 100.0] ESTIMATE
+  |  * ws_sales_price-->[50.0, 200.0, 0.0, 8.0, 29829.0] ESTIMATE
+  |  * ws_net_profit-->[50.0, 300.0, 0.0, 8.0, 66718.810044805] ESTIMATE
+  |  * wr_refunded_cdemo_sk-->[1.0, 1920800.0, 0.04500643786045859, 4.0, 66718.810044805] ESTIMATE
+  |  * wr_refunded_addr_sk-->[1.0, 6000000.0, 0.0, 4.0, 66718.810044805] ESTIMATE
+  |  * wr_returning_cdemo_sk-->[1.0, 1920800.0, 0.04499032619483765, 4.0, 66718.810044805] ESTIMATE
+  |  * wr_reason_sk-->[1.0, 65.0, 0.04498622883159784, 4.0, 65.0] ESTIMATE
+  |  * wr_fee-->[0.5, 100.0, 0.04498663162323837, 8.0, 10035.0] ESTIMATE
+  |  * wr_refunded_cash-->[0.0, 26992.92, 0.045008396261193545, 8.0, 66718.810044805] ESTIMATE
+  |  * ca_address_sk-->[1.0, 6000000.0, 0.0, 4.0, 66718.810044805] ESTIMATE
+  |  * ca_state-->[-Infinity, Infinity, 0.0, 1.9400213333333334, 9.0] ESTIMATE
+  |  
+  |----14:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [42: wr_refunded_addr_sk, INT, true]
+  |       cardinality: 913589
+  |    
+  3:Project
+  |  output columns:
+  |  91 <-> [91: ca_address_sk, INT, false]
+  |  99 <-> [99: ca_state, CHAR, true]
+  |  cardinality: 5820138
+  |  column statistics: 
+  |  * ca_address_sk-->[1.0, 6000000.0, 0.0, 4.0, 5820138.0] ESTIMATE
+  |  * ca_state-->[4.9E-324, 1.7976931348623157E308, 0.029989333333333333, 1.9400213333333334, 51.0] ESTIMATE
+  |  
+  2:OlapScanNode
+     table: customer_address, rollup: customer_address
+     preAggregation: on
+     Predicates: [99: ca_state, CHAR, true] IN ('IN', 'OH', 'NJ', 'WI', 'CT', 'KY', 'LA', 'IA', 'AR'), [101: ca_country, VARCHAR, true] = 'United States'
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14530,14532,14534,14536,14538
+     actualRows=0, avgRowSize=18.55032
+     cardinality: 5820138
+     probe runtime filters:
+     - filter_id = 3, probe_expr = (91: ca_address_sk)
+     column statistics: 
+     * ca_address_sk-->[1.0, 6000000.0, 0.0, 4.0, 5820138.0] ESTIMATE
+     * ca_state-->[4.9E-324, 1.7976931348623157E308, 0.029989333333333333, 1.9400213333333334, 51.0] ESTIMATE
+     * ca_country-->[4.9E-324, 1.7976931348623157E308, 0.0, 12.610299, 1.0] ESTIMATE
+
+PLAN FRAGMENT 7(F03)
+
+  Input Partition: RANDOM
+  OutPut Partition: BUCKET_SHUFFLE_HASH_PARTITIONED: 42: wr_refunded_addr_sk
+  OutPut Exchange Id: 14
+
+  13:Project
+  |  output columns:
+  |  14 <-> [14: ws_web_page_sk, INT, true]
+  |  19 <-> [19: ws_quantity, INT, true]
+  |  22 <-> [22: ws_sales_price, DECIMAL64(7,2), true]
+  |  34 <-> [34: ws_net_profit, DECIMAL64(7,2), true]
+  |  40 <-> [40: wr_refunded_cdemo_sk, INT, true]
+  |  42 <-> [42: wr_refunded_addr_sk, INT, true]
+  |  44 <-> [44: wr_returning_cdemo_sk, INT, true]
+  |  48 <-> [48: wr_reason_sk, INT, true]
+  |  53 <-> [53: wr_fee, DECIMAL64(7,2), true]
+  |  55 <-> [55: wr_refunded_cash, DECIMAL64(7,2), true]
+  |  cardinality: 913589
+  |  column statistics: 
+  |  * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+  |  * ws_quantity-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 100.0] ESTIMATE
+  |  * ws_sales_price-->[50.0, 200.0, 0.0, 8.0, 29829.0] ESTIMATE
+  |  * ws_net_profit-->[50.0, 300.0, 0.0, 8.0, 597674.6823937441] ESTIMATE
+  |  * wr_refunded_cdemo_sk-->[1.0, 1920800.0, 0.04500643786045859, 4.0, 1015099.2364441727] ESTIMATE
+  |  * wr_refunded_addr_sk-->[1.0, 6000000.0, 0.04500114601166413, 4.0, 1015099.2364441727] ESTIMATE
+  |  * wr_returning_cdemo_sk-->[1.0, 1920800.0, 0.04499032619483765, 4.0, 1015099.2364441727] ESTIMATE
+  |  * wr_reason_sk-->[1.0, 65.0, 0.04498622883159784, 4.0, 65.0] ESTIMATE
+  |  * wr_fee-->[0.5, 100.0, 0.04498663162323837, 8.0, 10035.0] ESTIMATE
+  |  * wr_refunded_cash-->[0.0, 26992.92, 0.045008396261193545, 8.0, 944853.0] ESTIMATE
+  |  
+  12:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE)
+  |  equal join conjunct: [35: wr_item_sk, INT, false] = [1: ws_item_sk, INT, false]
+  |  equal join conjunct: [36: wr_order_number, INT, false] = [2: ws_order_number, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 1, build_expr = (1: ws_item_sk), remote = false
+  |  - filter_id = 2, build_expr = (2: ws_order_number), remote = false
+  |  output columns: 14, 19, 22, 34, 40, 42, 44, 48, 53, 55
+  |  cardinality: 913589
+  |  column statistics: 
+  |  * ws_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ws_order_number-->[1.0, 6.0E7, 0.0, 4.0, 597674.6823937441] ESTIMATE
+  |  * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+  |  * ws_quantity-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 100.0] ESTIMATE
+  |  * ws_sales_price-->[50.0, 200.0, 0.0, 8.0, 29829.0] ESTIMATE
+  |  * ws_net_profit-->[50.0, 300.0, 0.0, 8.0, 597674.6823937441] ESTIMATE
+  |  * wr_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * wr_order_number-->[1.0, 6.0E7, 0.0, 4.0, 597674.6823937441] ESTIMATE
+  |  * wr_refunded_cdemo_sk-->[1.0, 1920800.0, 0.04500643786045859, 4.0, 1015099.2364441727] ESTIMATE
+  |  * wr_refunded_addr_sk-->[1.0, 6000000.0, 0.04500114601166413, 4.0, 1015099.2364441727] ESTIMATE
+  |  * wr_returning_cdemo_sk-->[1.0, 1920800.0, 0.04499032619483765, 4.0, 1015099.2364441727] ESTIMATE
+  |  * wr_reason_sk-->[1.0, 65.0, 0.04498622883159784, 4.0, 65.0] ESTIMATE
+  |  * wr_fee-->[0.5, 100.0, 0.04498663162323837, 8.0, 10035.0] ESTIMATE
+  |  * wr_refunded_cash-->[0.0, 26992.92, 0.045008396261193545, 8.0, 944853.0] ESTIMATE
+  |  
+  |----11:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [1: ws_item_sk, INT, false], [2: ws_order_number, INT, false]
+  |       cardinality: 597675
+  |    
+  4:OlapScanNode
+     table: web_returns, rollup: web_returns
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14765,14767,14769,14771,14773
+     actualRows=0, avgRowSize=40.0
+     cardinality: 71997522
+     probe runtime filters:
+     - filter_id = 1, probe_expr = (35: wr_item_sk)
+     - filter_id = 2, probe_expr = (36: wr_order_number)
+     - filter_id = 8, probe_expr = (48: wr_reason_sk)
+     column statistics: 
+     * wr_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+     * wr_order_number-->[1.0, 6.0E7, 0.0, 4.0, 4.2391024E7] ESTIMATE
+     * wr_refunded_cdemo_sk-->[1.0, 1920800.0, 0.04500643786045859, 4.0, 1942840.0] ESTIMATE
+     * wr_refunded_addr_sk-->[1.0, 6000000.0, 0.04500114601166413, 4.0, 6048991.0] ESTIMATE
+     * wr_returning_cdemo_sk-->[1.0, 1920800.0, 0.04499032619483765, 4.0, 1942840.0] ESTIMATE
+     * wr_reason_sk-->[1.0, 65.0, 0.04498622883159784, 4.0, 65.0] ESTIMATE
+     * wr_fee-->[0.5, 100.0, 0.04498663162323837, 8.0, 10035.0] ESTIMATE
+     * wr_refunded_cash-->[0.0, 26992.92, 0.045008396261193545, 8.0, 944853.0] ESTIMATE
+
+PLAN FRAGMENT 8(F04)
+
+  Input Partition: RANDOM
+  OutPut Partition: BUCKET_SHUFFLE_HASH_PARTITIONED: 1: ws_item_sk, 2: ws_order_number
+  OutPut Exchange Id: 11
+
+  10:Project
+  |  output columns:
+  |  1 <-> [1: ws_item_sk, INT, false]
+  |  2 <-> [2: ws_order_number, INT, false]
+  |  14 <-> [14: ws_web_page_sk, INT, true]
+  |  19 <-> [19: ws_quantity, INT, true]
+  |  22 <-> [22: ws_sales_price, DECIMAL64(7,2), true]
+  |  34 <-> [34: ws_net_profit, DECIMAL64(7,2), true]
+  |  cardinality: 597675
+  |  column statistics: 
+  |  * ws_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ws_order_number-->[1.0, 6.0E7, 0.0, 4.0, 597674.6823937441] ESTIMATE
+  |  * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+  |  * ws_quantity-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 100.0] ESTIMATE
+  |  * ws_sales_price-->[50.0, 200.0, 0.0, 8.0, 29829.0] ESTIMATE
+  |  * ws_net_profit-->[50.0, 300.0, 0.0, 8.0, 597674.6823937441] ESTIMATE
+  |  
+  9:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [3: ws_sold_date_sk, INT, true] = [104: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (104: d_date_sk), remote = false
+  |  output columns: 1, 2, 14, 19, 22, 34
+  |  cardinality: 597675
+  |  column statistics: 
+  |  * ws_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ws_order_number-->[1.0, 6.0E7, 0.0, 4.0, 597674.6823937441] ESTIMATE
+  |  * ws_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+  |  * ws_quantity-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 100.0] ESTIMATE
+  |  * ws_sales_price-->[50.0, 200.0, 0.0, 8.0, 29829.0] ESTIMATE
+  |  * ws_net_profit-->[50.0, 300.0, 0.0, 8.0, 597674.6823937441] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  
+  |----8:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 362
+  |    
+  5:OlapScanNode
+     table: web_sales, rollup: web_sales
+     preAggregation: on
+     Predicates: [22: ws_sales_price, DECIMAL64(7,2), true] >= 50.00, [22: ws_sales_price, DECIMAL64(7,2), true] <= 200.00, [34: ws_net_profit, DECIMAL64(7,2), true] >= 50, [34: ws_net_profit, DECIMAL64(7,2), true] <= 300
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14779,14781,14783,14785,14787
+     actualRows=0, avgRowSize=36.0
+     cardinality: 3015333
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (3: ws_sold_date_sk)
+     - filter_id = 9, probe_expr = (14: ws_web_page_sk)
+     column statistics: 
+     * ws_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+     * ws_order_number-->[1.0, 6.0E7, 0.0, 4.0, 3015333.3235589815] ESTIMATE
+     * ws_sold_date_sk-->[2450816.0, 2452642.0, 2.4989014727958974E-4, 4.0, 1824.0] ESTIMATE
+     * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+     * ws_quantity-->[1.0, 100.0, 2.496957029366885E-4, 4.0, 100.0] ESTIMATE
+     * ws_sales_price-->[50.0, 200.0, 0.0, 8.0, 29829.0] ESTIMATE
+     * ws_net_profit-->[50.0, 300.0, 0.0, 8.0, 1989571.0] ESTIMATE
+
+PLAN FRAGMENT 9(F05)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 08
+
+  7:Project
+  |  output columns:
+  |  104 <-> [104: d_date_sk, INT, false]
+  |  cardinality: 362
+  |  column statistics: 
+  |  * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  
+  6:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [110: d_year, INT, true] = 2000
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 362
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+     * d_year-->[2000.0, 2000.0, 0.0, 4.0, 202.0] ESTIMATE

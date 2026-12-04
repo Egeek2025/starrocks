@@ -1,0 +1,1807 @@
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/Spark42UnsupportedSyntax.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/Spark42UnsupportedSyntax.java
+new file mode 100644
+index 00000000000..27a2d856204
+--- /dev/null
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/Spark42UnsupportedSyntax.java
+@@ -0,0 +1,213 @@
++// Copyright 2021-present StarRocks, Inc. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     https://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++
++package com.starrocks.connector.parser.spark;
++
++import com.starrocks.sql.analyzer.SemanticException;
++import com.starrocks.sql.parser.CaseInsensitiveStream;
++import com.starrocks.sql.parser.spark.gen.SparkSqlBaseLexer;
++import org.antlr.v4.runtime.CharStreams;
++import org.antlr.v4.runtime.Token;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++import java.util.function.BiPredicate;
++
++/**
++ * Names the Spark 4.2 syntax that the Spark dialect does not translate. The grammar (Spark 3.5 plus the 4.2
++ * additions of phase 1: {@code ::}, the shift operators and the {@code |>} token) cannot parse it, so the parser
++ * fails with a generic syntax error that {@code SparkDialect} would hand to the StarRocks parser. For
++ * {@code spark_version = 4.2} the failed statement is scanned for the markers below first, and a hit becomes a
++ * {@link SemanticException}, which the dialect never downgrades: "Spark 4.2 syntax is not supported yet: <name>".
++ *
++ * <p>The list is the syntax that Spark 4.2.0 added over 3.5.2 and that phase 1 leaves out, from
++ * {@code SqlBaseLexer.g4} / {@code SqlBaseParser.g4} of v4.2.0 and {@code research/evidence-v42/R2-functions-grammar.md}:
++ * pipe syntax, QUALIFY, SELECT * EXCEPT, dollar-quoted strings, SQL scripting (BEGIN ... END, DECLARE), CALL,
++ * EXECUTE IMMEDIATE, COLLATE, CURRENT_TIME, CURRENT_PATH, the VARIANT / TIME / GEOMETRY / GEOGRAPHY types and the
++ * semi-structured extraction {@code col:path}. Each marker is a pattern over the default channel tokens, with its
++ * name; the scan is a heuristic that runs only for a statement the parser has already rejected.
++ */
++final class Spark42UnsupportedSyntax {
++    static final String PREFIX = "Spark 4.2 syntax is not supported yet: ";
++
++    /**
++     * One marker: its name, and a test whether the pattern starts at token {@code i}.
++     */
++    private static final class Marker {
++        private final String name;
++        private final BiPredicate<List<Token>, Integer> startsAt;
++
++        private Marker(String name, BiPredicate<List<Token>, Integer> startsAt) {
++            this.name = name;
++            this.startsAt = startsAt;
++        }
++    }
++
++    // Order is the order of the report when a statement uses several.
++    private static final Marker[] MARKERS = {
++            // pipe syntax: FROM t |> SELECT a (v4.2.0 SqlBaseLexer.g4 OPERATOR_PIPE)
++            new Marker("|>", (t, i) -> type(t, i) == SparkSqlBaseLexer.OPERATOR_PIPE),
++            // QUALIFY is an identifier for the Spark 3.5 grammar, so it is read as the alias of the relation before it
++            new Marker("QUALIFY", (t, i) -> softKeywordAfterRelation(t, i, "QUALIFY")),
++            // star EXCEPT clause (v4.2.0 SqlBaseParser.g4 exceptClause)
++            new Marker("SELECT * EXCEPT", (t, i) -> type(t, i) == SparkSqlBaseLexer.ASTERISK
++                    && type(t, i + 1) == SparkSqlBaseLexer.EXCEPT),
++            // dollar-quoted string literal: the 3.5 lexer reads every $ as UNRECOGNIZED
++            new Marker("$$", (t, i) -> isDollar(t, i) && isDollar(t, i + 1)
++                    && t.get(i).getStopIndex() + 1 == t.get(i + 1).getStartIndex()),
++            // SQL scripting. BEGIN alone and BEGIN WORK are the StarRocks transaction statement
++            new Marker("BEGIN", (t, i) -> startOfStatement(t, i) && is(t, i, "BEGIN") && i + 1 < t.size()
++                    && type(t, i + 1) != SparkSqlBaseLexer.SEMICOLON && !is(t, i + 1, "WORK")),
++            new Marker("DECLARE", (t, i) -> startOfStatement(t, i) && is(t, i, "DECLARE")),
++            new Marker("CALL", (t, i) -> startOfStatement(t, i) && is(t, i, "CALL")),
++            new Marker("EXECUTE IMMEDIATE", (t, i) -> is(t, i, "EXECUTE") && is(t, i + 1, "IMMEDIATE")),
++            // collation of an expression or of a column (v4.2.0 collateClause)
++            new Marker("COLLATE", (t, i) -> is(t, i, "COLLATE") && i > 0 && type(t, i - 1) != SparkSqlBaseLexer.DOT
++                    && i + 1 < t.size()),
++            // current-like primary expressions that 3.5 reads as a column
++            new Marker("CURRENT_TIME", (t, i) -> isUnquoted(t, i, "CURRENT_TIME")),
++            new Marker("CURRENT_PATH", (t, i) -> isUnquoted(t, i, "CURRENT_PATH")),
++            // types
++            new Marker("VARIANT", (t, i) -> isTypeName(t, i, "VARIANT")),
++            new Marker("TIME", (t, i) -> isTypeName(t, i, "TIME")),
++            new Marker("GEOMETRY", (t, i) -> isTypeName(t, i, "GEOMETRY")),
++            new Marker("GEOGRAPHY", (t, i) -> isTypeName(t, i, "GEOGRAPHY")),
++            // semi-structured extraction (v4.2.0 semiStructuredExtract): col:path, col:path.field, col:['key']
++            new Marker("col:path", (t, i) -> type(t, i) == SparkSqlBaseLexer.COLON && i > 0
++                    && isOneOf(type(t, i - 1), SparkSqlBaseLexer.IDENTIFIER, SparkSqlBaseLexer.BACKQUOTED_IDENTIFIER,
++                    SparkSqlBaseLexer.RIGHT_PAREN, SparkSqlBaseLexer.RIGHT_BRACKET)
++                    && isOneOf(type(t, i + 1), SparkSqlBaseLexer.IDENTIFIER, SparkSqlBaseLexer.BACKQUOTED_IDENTIFIER,
++                    SparkSqlBaseLexer.LEFT_BRACKET)),
++    };
++
++    private Spark42UnsupportedSyntax() {
++    }
++
++    /**
++     * Throws the "not supported" error if the statement text uses 4.2 syntax of the list, does nothing otherwise
++     * and for every other Spark version.
++     */
++    static void rejectIfUsed(SparkSemantics semantics, String sql) {
++        if (!semantics.isV42()) {
++            return;
++        }
++        String name = find(sql);
++        if (name != null) {
++            throw unsupported(name);
++        }
++    }
++
++    static SemanticException unsupported(String name) {
++        return new SemanticException(PREFIX + name);
++    }
++
++    /**
++     * CURRENT_TIME and CURRENT_PATH are primary expressions in Spark 4.2 and plain column references in the 3.5
++     * grammar; the expression builder asks this for an unquoted column reference.
++     */
++    static boolean isCurrentLike42(String name) {
++        return "current_time".equalsIgnoreCase(name) || "current_path".equalsIgnoreCase(name);
++    }
++
++    /**
++     * The name of the first marker found in the text, in the order of {@link #MARKERS}, or null.
++     */
++    static String find(String sql) {
++        List<Token> tokens = tokens(sql);
++        if (tokens == null) {
++            return null;
++        }
++        for (Marker marker : MARKERS) {
++            for (int i = 0; i < tokens.size(); i++) {
++                if (marker.startsAt.test(tokens, i)) {
++                    return marker.name;
++                }
++            }
++        }
++        return null;
++    }
++
++    /**
++     * The tokens of the default channel; strings and comments are single tokens or hidden, so nothing inside them
++     * matches. The lexer recovers from errors silently here, a failure to tokenize ends the scan.
++     */
++    private static List<Token> tokens(String sql) {
++        try {
++            SparkSqlBaseLexer lexer = new SparkSqlBaseLexer(new CaseInsensitiveStream(CharStreams.fromString(sql)));
++            lexer.removeErrorListeners();
++            List<Token> tokens = new ArrayList<>();
++            for (Token token = lexer.nextToken(); token.getType() != Token.EOF; token = lexer.nextToken()) {
++                if (token.getChannel() == Token.DEFAULT_CHANNEL) {
++                    tokens.add(token);
++                }
++            }
++            return tokens;
++        } catch (RuntimeException e) {
++            return null;
++        }
++    }
++
++    private static int type(List<Token> t, int i) {
++        return i >= 0 && i < t.size() ? t.get(i).getType() : Token.INVALID_TYPE;
++    }
++
++    private static boolean is(List<Token> t, int i, String word) {
++        return i >= 0 && i < t.size() && t.get(i).getText() != null
++                && t.get(i).getText().toUpperCase(Locale.ROOT).equals(word);
++    }
++
++    private static boolean isOneOf(int type, int... types) {
++        for (int candidate : types) {
++            if (type == candidate) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private static boolean startOfStatement(List<Token> t, int i) {
++        return i == 0 || type(t, i - 1) == SparkSqlBaseLexer.SEMICOLON;
++    }
++
++    private static boolean isDollar(List<Token> t, int i) {
++        return type(t, i) == SparkSqlBaseLexer.UNRECOGNIZED && "$".equals(t.get(i).getText());
++    }
++
++    private static boolean isUnquoted(List<Token> t, int i, String word) {
++        // the word is an IDENTIFIER, or a keyword of the 3.5 grammar that is allowed as a name (CURRENT_TIME)
++        return type(t, i) != SparkSqlBaseLexer.BACKQUOTED_IDENTIFIER && is(t, i, word)
++                && type(t, i - 1) != SparkSqlBaseLexer.DOT;
++    }
++
++    private static boolean isTypeName(List<Token> t, int i, String word) {
++        return is(t, i, word) && (type(t, i - 1) == SparkSqlBaseLexer.AS
++                || type(t, i - 1) == SparkSqlBaseLexer.DOUBLE_COLON);
++    }
++
++    /**
++     * An unquoted word that follows something that ends a relation or an expression and is followed by something
++     * that starts one, i.e. it is in the place of a clause keyword.
++     */
++    private static boolean softKeywordAfterRelation(List<Token> t, int i, String word) {
++        if (!isUnquoted(t, i, word) || i == 0 || i + 1 >= t.size()) {
++            return false;
++        }
++        return !isOneOf(type(t, i - 1), SparkSqlBaseLexer.AS, SparkSqlBaseLexer.COMMA, SparkSqlBaseLexer.LEFT_PAREN,
++                SparkSqlBaseLexer.SELECT, SparkSqlBaseLexer.SEMICOLON)
++                && !isOneOf(type(t, i + 1), SparkSqlBaseLexer.COMMA, SparkSqlBaseLexer.RIGHT_PAREN,
++                SparkSqlBaseLexer.SEMICOLON);
++    }
++}
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkAstBuilder.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkAstBuilder.java
+index 21d3855a87e..0b7e2c7ef25 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkAstBuilder.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkAstBuilder.java
+@@ -30,6 +30,8 @@ import org.antlr.v4.runtime.tree.RuleNode;
+ 
+ import java.lang.reflect.Method;
+ import java.lang.reflect.Modifier;
++import java.util.ArrayDeque;
++import java.util.Deque;
+ import java.util.HashMap;
+ import java.util.Map;
+ 
+@@ -51,6 +53,47 @@ public class SparkAstBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
+ 
+     private final SparkExprBuilder exprBuilder;
+ 
++    // the GROUP BY of the query specification whose expressions are being built, innermost first
++    private final Deque<AggregationScope> aggregationScopes = new ArrayDeque<>();
++
++    /**
++     * The GROUP BY clause of a query specification, as the expression builder needs to see it while it builds the
++     * SELECT list, HAVING and ORDER BY of that specification: {@code grouping_id()} without arguments is the
++     * grouping_id of the GROUP BY columns, and under Spark 4.2 a single empty grouping set is a global aggregate.
++     */
++    static final class AggregationScope {
++        private final SparkSqlBaseParser.AggregationClauseContext clause;
++        private final boolean globalAggregate;
++
++        private AggregationScope(SparkSqlBaseParser.AggregationClauseContext clause, boolean globalAggregate) {
++            this.clause = clause;
++            this.globalAggregate = globalAggregate;
++        }
++
++        SparkSqlBaseParser.AggregationClauseContext clause() {
++            return clause;
++        }
++
++        boolean isGlobalAggregate() {
++            return globalAggregate;
++        }
++    }
++
++    void pushAggregationScope(SparkSqlBaseParser.AggregationClauseContext clause, boolean globalAggregate) {
++        aggregationScopes.push(new AggregationScope(clause, globalAggregate));
++    }
++
++    void popAggregationScope() {
++        aggregationScopes.pop();
++    }
++
++    /**
++     * The scope of the innermost query specification, null outside of any.
++     */
++    AggregationScope aggregationScope() {
++        return aggregationScopes.peek();
++    }
++
+     public SparkAstBuilder() {
+         this(null);
+     }
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkDialect.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkDialect.java
+index 0241aa1891e..5bb5833573b 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkDialect.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkDialect.java
+@@ -57,6 +57,9 @@ public class SparkDialect implements SqlDialect {
+ 
+     @Override
+     public List<StatementBase> parse(String sql, SessionVariable sessionVariable) {
++        // FE-B draft: the scope of the statement; FE-A's version of this method opens it, keep that one
++        SparkSemantics semantics = SparkSemantics.of(sessionVariable);
++        SparkSemantics.Scope scope = SparkSemantics.enter(semantics);
+         try {
+             List<SparkSqlBaseParser.SingleStatementContext> contexts =
+                     new SparkParser(sessionVariable).parseStatements(sql);
+@@ -79,7 +82,12 @@ public class SparkDialect implements SqlDialect {
+             return statements;
+         } catch (SparkUnsupportedException | ParsingException e) {
+             LOG.debug("Spark parse sql [{}] error, cause by {}", sql, e.getMessage());
++            // Spark 4.2 syntax that is known and not translated is named, instead of being tried on the StarRocks
++            // parser, which reads some of it (QUALIFY, SELECT * EXCEPT) with another meaning
++            Spark42UnsupportedSyntax.rejectIfUsed(semantics, sql);
+             return DialectDowngradePolicy.rollback(this, sql, sessionVariable, e);
++        } finally {
++            scope.close();
+         }
+     }
+ }
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkExprBuilder.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkExprBuilder.java
+index 94539a4f6f2..adf23645775 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkExprBuilder.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkExprBuilder.java
+@@ -44,6 +44,7 @@ import com.starrocks.sql.ast.expression.DateLiteral;
+ import com.starrocks.sql.ast.expression.DecimalLiteral;
+ import com.starrocks.sql.ast.expression.ExistsPredicate;
+ import com.starrocks.sql.ast.expression.Expr;
++import com.starrocks.sql.ast.expression.ExprToSql;
+ import com.starrocks.sql.ast.expression.FloatLiteral;
+ import com.starrocks.sql.ast.expression.FunctionCallExpr;
+ import com.starrocks.sql.ast.expression.FunctionParams;
+@@ -103,6 +104,7 @@ import java.util.Locale;
+ import java.util.Set;
+ import java.util.regex.Matcher;
+ import java.util.regex.Pattern;
++import java.util.stream.Collectors;
+ 
+ import static com.starrocks.connector.parser.spark.SparkAstBuilder.unsupported;
+ import static com.starrocks.connector.parser.spark.SparkParserUtils.pos;
+@@ -193,6 +195,9 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
+         }
+         NodePosition pos = pos(ctx);
+         boolean not = predicate.NOT() != null;
++        if (not) {
++            rejectInfixBang(predicate.NOT());
++        }
+         switch (predicate.kind.getType()) {
+             case SparkSqlBaseLexer.BETWEEN:
+                 return new BetweenPredicate(value, expr(predicate.lower), expr(predicate.upper), not, pos);
+@@ -227,6 +232,25 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
+         }
+     }
+ 
++    // The text of Spark 4.2.0 for the discontinued infix '!' (SYNTAX_DISCONTINUED.BANG_EQUALS_NOT).
++    private static final String BANG_EQUALS_NOT = "[SYNTAX_DISCONTINUED.BANG_EQUALS_NOT] Support of the clause or "
++            + "keyword: ! has been discontinued in this context. The '!' keyword is only supported as an alias for "
++            + "the prefix operator 'NOT'. Use the 'NOT' keyword instead for infix clauses such as `NOT LIKE`, "
++            + "`NOT IN`, `NOT BETWEEN`, etc. To re-enable the '!' keyword, set \"spark.sql.legacy.bangEqualsNot\" "
++            + "to \"true\". SQLSTATE: 42601";
++
++    /**
++     * The 3.5 grammar reads '!' as another spelling of NOT, so {@code a ! in (...)} parses. Spark 4.2 keeps '!' as the
++     * prefix operator only and refuses it in the infix forms BETWEEN, IN, LIKE, ILIKE, RLIKE, IS NULL, IS TRUE /
++     * FALSE / UNKNOWN and IS DISTINCT FROM. The prefix form is {@code visitLogicalNot} and is not affected. The error
++     * is a SemanticException, which the dialect does not hand over to the StarRocks parser.
++     */
++    private static void rejectInfixBang(TerminalNode not) {
++        if ("!".equals(not.getSymbol().getText()) && SparkSemantics.current().isV42()) {
++            throw new SemanticException(BANG_EQUALS_NOT, pos(not.getSymbol()));
++        }
++    }
++
+     private Expr buildLike(SparkSqlBaseParser.PredicateContext predicate, Expr value, boolean not, NodePosition pos) {
+         boolean ilike = predicate.kind.getType() == SparkSqlBaseLexer.ILIKE;
+         if (predicate.quantifier != null) {
+@@ -365,6 +389,43 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
+         return new ArithmeticExpr(op, left, right, pos);
+     }
+ 
++    /**
++     * {@code a << b}, {@code a >> b}, {@code a >>> b} (Spark 4.2): the calls shiftleft, shiftright and
++     * shiftrightunsigned, which go through the function translator like the functions written out. Under Spark 3.5
++     * the operators do not exist; the parse succeeds here only because the grammar knows the tokens, and the error is
++     * the one Spark 3.5 gives for the first character of the operator.
++     */
++    @Override
++    public ParseNode visitShiftExpression(SparkSqlBaseParser.ShiftExpressionContext ctx) {
++        Token operator = ctx.shiftOperator().getStart();
++        if (!SparkSemantics.current().isV42()) {
++            throw syntaxErrorOfSpark35(operator);
++        }
++        String function;
++        switch (operator.getType()) {
++            case SparkSqlBaseLexer.SHIFT_LEFT:
++                function = "shiftleft";
++                break;
++            case SparkSqlBaseLexer.SHIFT_RIGHT:
++                function = "shiftright";
++                break;
++            default:
++                function = "shiftrightunsigned";
++                break;
++        }
++        return functionTranslator.translate(new FunctionCallExpr(function,
++                Lists.newArrayList(expr(ctx.left), expr(ctx.right)), pos(ctx)));
++    }
++
++    /**
++     * What Spark 3.5.2 reports for syntax that only exists since 4.2: the first character of the token. It is a
++     * SemanticException because no other parser could read the statement, so a downgrade would only bury the message.
++     */
++    private static SemanticException syntaxErrorOfSpark35(Token token) {
++        return new SemanticException("[PARSE_SYNTAX_ERROR] Syntax error at or near '" + token.getText().charAt(0)
++                + "'", pos(token));
++    }
++
+     @Override
+     public ParseNode visitComparison(SparkSqlBaseParser.ComparisonContext ctx) {
+         BinaryType op;
+@@ -616,6 +677,11 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
+     @Override
+     public ParseNode visitColumnReference(SparkSqlBaseParser.ColumnReferenceContext ctx) {
+         String name = SparkParserUtils.identifier(ctx.identifier());
++        if (ctx.identifier().getStart().getType() != SparkSqlBaseLexer.BACKQUOTED_IDENTIFIER
++                && Spark42UnsupportedSyntax.isCurrentLike42(name) && SparkSemantics.current().isV42()) {
++            // CURRENT_TIME and CURRENT_PATH are expressions of their own in Spark 4.2, not columns
++            throw Spark42UnsupportedSyntax.unsupported(name.toUpperCase(Locale.ROOT));
++        }
+         return new SlotRef(QualifiedName.of(List.of(name), pos(ctx)));
+     }
+ 
+@@ -696,9 +762,23 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
+ 
+     @Override
+     public ParseNode visitCast(SparkSqlBaseParser.CastContext ctx) {
+-        Type targetType = toType(ctx.dataType());
+-        Expr value = expr(ctx.expression());
+-        boolean tryCast = ctx.name.getType() == SparkSqlBaseLexer.TRY_CAST;
++        return castOf(ctx, toType(ctx.dataType()), expr(ctx.expression()),
++                ctx.name.getType() == SparkSqlBaseLexer.TRY_CAST);
++    }
++
++    /**
++     * {@code value::type} (Spark 4.2) is {@code CAST(value AS type)}, built by the same path as CAST (never TRY_CAST).
++     * Under Spark 3.5 the token does not exist, see {@link #visitShiftExpression}.
++     */
++    @Override
++    public ParseNode visitCastByColon(SparkSqlBaseParser.CastByColonContext ctx) {
++        if (!SparkSemantics.current().isV42()) {
++            throw syntaxErrorOfSpark35(ctx.DOUBLE_COLON().getSymbol());
++        }
++        return castOf(ctx, toType(ctx.dataType()), expr(ctx.primaryExpression()), false);
++    }
++
++    private ParseNode castOf(ParserRuleContext ctx, Type targetType, Expr value, boolean tryCast) {
+         if (value instanceof StringLiteral && isSparkStringParsedIntegral(targetType.getPrimitiveType())) {
+             // TRY_CAST always parses the strict integer form, while CAST parses the lenient form in non ANSI mode
+             // and the strict form in ANSI mode; a parse failure is an error only for CAST in ANSI mode.
+@@ -930,6 +1010,55 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
+ 
+     // ---------------------------------------------- functions --------------------------------------------------
+ 
++    /**
++     * The BIGINT constant 0. It is a CAST of a literal on purpose: an integer literal in ORDER BY is a position in
++     * StarRocks, while Spark orders by the value.
++     */
++    private static Expr groupingIdOfNoColumn() {
++        return new CastExpr(new TypeDef(IntegerType.BIGINT), new IntLiteral(0));
++    }
++
++    /**
++     * grouping(col...) and grouping_id(col...). Two things depend on the GROUP BY of the enclosing query
++     * specification, see {@link SparkAstBuilder.AggregationScope}:
++     * <ul>
++     *   <li>{@code grouping_id()} without arguments is the grouping_id of all GROUP BY columns, in both Spark
++     *   versions; the columns are built again from the GROUP BY clause, and with no column at all it is the
++     *   constant 0.</li>
++     *   <li>Under Spark 4.2 {@code GROUP BY GROUPING SETS (())} is a global aggregate whose grouping_id is the
++     *   constant 0 (BIGINT); with columns, grouping and grouping_id are errors, as no GROUP BY column exists.</li>
++     * </ul>
++     */
++    private Expr groupingCall(String name, List<Expr> args, NodePosition pos) {
++        SparkAstBuilder.AggregationScope scope = root.aggregationScope();
++        if (scope == null || scope.clause() == null) {
++            return new GroupingFunctionCallExpr(name, args, pos);
++        }
++        boolean groupingId = name.equals("grouping_id");
++        if (scope.isGlobalAggregate()) {
++            if (groupingId && args.isEmpty()) {
++                return groupingIdOfNoColumn();
++            }
++            if (!args.isEmpty()) {
++                String columns = args.stream().map(ExprToSql::toSql).collect(Collectors.joining(", "));
++                throw new SemanticException(groupingId
++                        ? "[GROUPING_ID_COLUMN_MISMATCH] Columns of grouping_id (" + columns
++                        + ") does not match grouping columns (). SQLSTATE: 42803"
++                        : "[GROUPING_COLUMN_MISMATCH] Column of grouping (" + columns
++                        + ") can't be found in grouping columns . SQLSTATE: 42803", pos);
++            }
++        }
++        if (groupingId && args.isEmpty() && SparkGroupingClauses.hasGroupingAnalytics(scope.clause())) {
++            List<SparkSqlBaseParser.ExpressionContext> columns = SparkGroupingClauses.groupingColumns(scope.clause());
++            if (columns.isEmpty()) {
++                // GROUPING SETS ((), ...): no column, so the grouping_id of no columns
++                return groupingIdOfNoColumn();
++            }
++            args = exprs(columns);
++        }
++        return new GroupingFunctionCallExpr(name, args, pos);
++    }
++
+     @Override
+     public ParseNode visitFunctionCall(SparkSqlBaseParser.FunctionCallContext ctx) {
+         String name = functionName(ctx.functionName());
+@@ -970,7 +1099,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
+         }
+ 
+         if (ctx.windowSpec() == null && (name.equals("grouping") || name.equals("grouping_id"))) {
+-            return new GroupingFunctionCallExpr(name, args, pos);
++            return groupingCall(name, args, pos);
+         }
+ 
+         FunctionCallExpr call;
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkGroupingClauses.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkGroupingClauses.java
+new file mode 100644
+index 00000000000..f77732ffc1d
+--- /dev/null
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkGroupingClauses.java
+@@ -0,0 +1,137 @@
++// Copyright 2021-present StarRocks, Inc. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     https://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++
++package com.starrocks.connector.parser.spark;
++
++import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser;
++
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Locale;
++import java.util.Set;
++
++/**
++ * Reads the shape of a GROUP BY clause from the parse tree. The expression builder needs two facts before the clause
++ * itself is built (the SELECT list comes first): whether it is the single empty grouping set that Spark 4.2 plans as
++ * a global aggregate, and which columns a {@code grouping_id()} without arguments stands for.
++ */
++final class SparkGroupingClauses {
++    private SparkGroupingClauses() {
++    }
++
++    /**
++     * {@code GROUP BY GROUPING SETS (())}: exactly one GROUPING SETS, which holds exactly one set, which is empty,
++     * and no other GROUP BY expression.
++     */
++    static boolean isSingleEmptyGroupingSet(SparkSqlBaseParser.AggregationClauseContext ctx) {
++        if (ctx == null || ctx.groupingExpressionsWithGroupingAnalytics.size() != 1) {
++            return false;
++        }
++        SparkSqlBaseParser.GroupingAnalyticsContext analytics =
++                ctx.groupingExpressionsWithGroupingAnalytics.get(0).groupingAnalytics();
++        if (analytics == null || analytics.ROLLUP() != null || analytics.CUBE() != null
++                || analytics.groupingElement().size() != 1) {
++            return false;
++        }
++        SparkSqlBaseParser.GroupingSetContext set = analytics.groupingElement(0).groupingSet();
++        return set != null && set.LEFT_PAREN() != null && set.expression().isEmpty();
++    }
++
++    /**
++     * Whether the clause has ROLLUP, CUBE or GROUPING SETS in any spelling.
++     */
++    static boolean hasGroupingAnalytics(SparkSqlBaseParser.AggregationClauseContext ctx) {
++        if (ctx == null) {
++            return false;
++        }
++        if (ctx.groupingExpressionsWithGroupingAnalytics.isEmpty()) {
++            return ctx.kind != null;
++        }
++        return ctx.groupingExpressionsWithGroupingAnalytics.stream().anyMatch(e -> e.groupingAnalytics() != null);
++    }
++
++    /**
++     * The GROUP BY columns of a clause with ROLLUP, CUBE or GROUPING SETS, in order: the expressions written before
++     * WITH ROLLUP / WITH CUBE / GROUPING SETS, or else the distinct expressions of the sets in order of appearance.
++     * Spark 3.5 and 4.2 both define {@code grouping_id()} as {@code grouping_id} of these columns. Empty when the
++     * clause is a plain GROUP BY, where {@code grouping_id()} is an error.
++     */
++    static List<SparkSqlBaseParser.ExpressionContext> groupingColumns(
++            SparkSqlBaseParser.AggregationClauseContext ctx) {
++        List<SparkSqlBaseParser.ExpressionContext> columns = new ArrayList<>();
++        if (ctx == null) {
++            return columns;
++        }
++        if (ctx.groupingExpressionsWithGroupingAnalytics.isEmpty()) {
++            // GROUP BY a, b [WITH ROLLUP | WITH CUBE | GROUPING SETS (...)]
++            if (ctx.kind != null) {
++                columns.addAll(ctx.groupingExpressions);
++            }
++            return columns;
++        }
++        if (ctx.groupingExpressionsWithGroupingAnalytics.size() != 1
++                || ctx.groupingExpressionsWithGroupingAnalytics.get(0).groupingAnalytics() == null) {
++            return columns;
++        }
++        SparkSqlBaseParser.GroupingAnalyticsContext analytics =
++                ctx.groupingExpressionsWithGroupingAnalytics.get(0).groupingAnalytics();
++        Set<String> seen = new HashSet<>();
++        if (analytics.ROLLUP() != null || analytics.CUBE() != null) {
++            for (SparkSqlBaseParser.GroupingSetContext set : analytics.groupingSet()) {
++                addDistinct(columns, seen, set);
++            }
++            return columns;
++        }
++        for (SparkSqlBaseParser.GroupingElementContext element : analytics.groupingElement()) {
++            if (element.groupingSet() == null) {
++                // a nested ROLLUP / CUBE is not supported by the builder, which reports it
++                return new ArrayList<>();
++            }
++            addDistinct(columns, seen, element.groupingSet());
++        }
++        return columns;
++    }
++
++    private static void addDistinct(List<SparkSqlBaseParser.ExpressionContext> columns, Set<String> seen,
++                                    SparkSqlBaseParser.GroupingSetContext set) {
++        for (SparkSqlBaseParser.ExpressionContext expression : set.expression()) {
++            // the same column twice is one column; the text without case and blanks stands for the expression
++            String key = SparkParserUtils.originalText(expression).replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
++            if (seen.add(key)) {
++                columns.add(expression);
++            }
++        }
++    }
++
++    /**
++     * The GROUP BY clause of the query term when it is a plain SELECT, null for set operations, parentheses, FROM
++     * statements and everything else.
++     */
++    static SparkSqlBaseParser.AggregationClauseContext aggregationOf(SparkSqlBaseParser.QueryTermContext term) {
++        if (!(term instanceof SparkSqlBaseParser.QueryTermDefaultContext)) {
++            return null;
++        }
++        SparkSqlBaseParser.QueryPrimaryContext primary =
++                ((SparkSqlBaseParser.QueryTermDefaultContext) term).queryPrimary();
++        if (!(primary instanceof SparkSqlBaseParser.QueryPrimaryDefaultContext)) {
++            return null;
++        }
++        SparkSqlBaseParser.QuerySpecificationContext spec =
++                ((SparkSqlBaseParser.QueryPrimaryDefaultContext) primary).querySpecification();
++        return spec instanceof SparkSqlBaseParser.RegularQuerySpecificationContext
++                ? ((SparkSqlBaseParser.RegularQuerySpecificationContext) spec).aggregationClause() : null;
++    }
++}
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkOutputNaming.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkOutputNaming.java
+index 2a49ce187a4..4d5ed6307bd 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkOutputNaming.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkOutputNaming.java
+@@ -83,6 +83,12 @@ public final class SparkOutputNaming {
+                 return name;
+             }
+         }
++        if (node instanceof SparkSqlBaseParser.CastByColonContext) {
++            String name = attributeName(((SparkSqlBaseParser.CastByColonContext) node).primaryExpression());
++            if (name != null) {
++                return name;
++            }
++        }
+         return render(node);
+     }
+ 
+@@ -307,6 +313,16 @@ public final class SparkOutputNaming {
+             }
+             return "(" + left + " " + operator + " " + right + ")";
+         }
++        if (ctx instanceof SparkSqlBaseParser.ShiftExpressionContext) {
++            // Spark 4.2: (a << b), (a >> b), (a >>> b)
++            SparkSqlBaseParser.ShiftExpressionContext shift = (SparkSqlBaseParser.ShiftExpressionContext) ctx;
++            String left = render(shift.left);
++            String right = render(shift.right);
++            if (left == null || right == null) {
++                return null;
++            }
++            return "(" + left + " " + shift.shiftOperator().getText() + " " + right + ")";
++        }
+         if (ctx instanceof SparkSqlBaseParser.ComparisonContext) {
+             SparkSqlBaseParser.ComparisonContext comparison = (SparkSqlBaseParser.ComparisonContext) ctx;
+             String left = render(comparison.left);
+@@ -355,6 +371,13 @@ public final class SparkOutputNaming {
+         if (ctx instanceof SparkSqlBaseParser.CastContext) {
+             return renderCast((SparkSqlBaseParser.CastContext) ctx);
+         }
++        if (ctx instanceof SparkSqlBaseParser.CastByColonContext) {
++            // Spark 4.2: a::t is named like CAST(a AS t)
++            SparkSqlBaseParser.CastByColonContext cast = (SparkSqlBaseParser.CastByColonContext) ctx;
++            String child = render(cast.primaryExpression());
++            String type = renderType(cast.dataType());
++            return child == null || type == null ? null : "CAST(" + child + " AS " + type + ")";
++        }
+         if (ctx instanceof SparkSqlBaseParser.SearchedCaseContext) {
+             return renderSearchedCase((SparkSqlBaseParser.SearchedCaseContext) ctx);
+         }
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkRelationBuilder.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkRelationBuilder.java
+index a9790551902..2b698896ac8 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkRelationBuilder.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkRelationBuilder.java
+@@ -18,6 +18,7 @@ import com.starrocks.catalog.FunctionSet;
+ import com.starrocks.catalog.TableName;
+ import com.starrocks.qe.SessionVariable;
+ import com.starrocks.sql.analyzer.RelationId;
++import com.starrocks.sql.analyzer.SemanticException;
+ import com.starrocks.sql.ast.CTERelation;
+ import com.starrocks.sql.ast.ExceptRelation;
+ import com.starrocks.sql.ast.GroupByClause;
+@@ -57,17 +58,20 @@ import com.starrocks.sql.parser.NodePosition;
+ import com.starrocks.sql.parser.ParsingException;
+ import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser;
+ import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParserBaseVisitor;
++import org.antlr.v4.runtime.ParserRuleContext;
+ import org.antlr.v4.runtime.tree.ParseTree;
+ 
+ import java.util.ArrayDeque;
+ import java.util.ArrayList;
+ import java.util.Deque;
+ import java.util.HashMap;
++import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Locale;
+ import java.util.Map;
+ import java.util.Set;
+ import java.util.regex.Pattern;
++import java.util.stream.Collectors;
+ 
+ import static com.starrocks.connector.parser.spark.SparkAstBuilder.unsupported;
+ import static com.starrocks.connector.parser.spark.SparkParserUtils.pos;
+@@ -124,6 +128,7 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
+         try {
+             List<CTERelation> ctes = new ArrayList<>();
+             if (ctx.ctes() != null) {
++                checkCteNames(ctx);
+                 for (SparkSqlBaseParser.NamedQueryContext namedQuery : ctx.ctes().namedQuery()) {
+                     ctes.add(buildCte(namedQuery, scope));
+                 }
+@@ -131,7 +136,16 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
+ 
+             QueryRelation relation = root.visit(ctx.queryTerm(), QueryRelation.class);
+             SparkSqlBaseParser.QueryOrganizationContext org = ctx.queryOrganization();
+-            List<OrderByElement> orderBy = buildOrderBy(org, outermost);
++            // the ORDER BY of a plain SELECT sees its GROUP BY, like the select list does
++            SparkSqlBaseParser.AggregationClauseContext aggregation =
++                    SparkGroupingClauses.aggregationOf(ctx.queryTerm());
++            root.pushAggregationScope(aggregation, isGlobalAggregate(aggregation));
++            List<OrderByElement> orderBy;
++            try {
++                orderBy = buildOrderBy(org, outermost);
++            } finally {
++                root.popAggregationScope();
++            }
+             // a named WINDOW clause needs no handling here: a window reference looks its definition up
+             LimitElement limit = buildLimit(org);
+ 
+@@ -151,6 +165,109 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
+         }
+     }
+ 
++    // ---------------------------------------------- CTE names ----------------------------------------------------
++
++    // Spark 3.5.2 AMBIGUOUS_ALIAS_IN_NESTED_CTE (error-classes.json) with spark.sql.legacy.ctePrecedencePolicy at its
++    // default, EXCEPTION
++    private static final String AMBIGUOUS_ALIAS_IN_NESTED_CTE = "[AMBIGUOUS_ALIAS_IN_NESTED_CTE] Name `%s` is "
++            + "ambiguous in nested CTE. Please set \"spark.sql.legacy.ctePrecedencePolicy\" to \"CORRECTED\" so "
++            + "that name defined in inner CTE takes precedence. If set it to \"LEGACY\", outer CTE definitions will "
++            + "take precedence. See 'https://spark.apache.org/docs/3.5.2/sql-migration-guide.html#query-engine'";
++
++    /**
++     * The checks Spark makes on the names of a WITH clause. All errors are SemanticExceptions: the StarRocks parser
++     * would accept these statements with another meaning, so they must not be downgraded.
++     * <ul>
++     *   <li>Duplicate names (parser, {@code AstBuilder.withCTE}): Spark 3.5 compares the names as written, Spark 4.2
++     *   without case, so {@code WITH t AS (...), T AS (...)} is DUPLICATED_CTE_NAMES only under 4.2 (3.5 lets the later
++     *   definition win, which {@code cteScopes} implements).</li>
++     *   <li>Nested names (Spark 3.5 analyzer, {@code CTESubstitution.assertNoNameConflictsInCTE}): a WITH that starts
++     *   the body of a CTE definition or an expression subquery must not define a name that an outer CTE already
++     *   defines, referenced or not. A WITH in a derived table of FROM, below a set operation or an ORDER BY is not
++     *   checked. Spark 4.2 lets the inner definition take precedence.</li>
++     * </ul>
++     */
++    private void checkCteNames(SparkSqlBaseParser.QueryContext ctx) {
++        boolean v42 = SparkSemantics.current().isV42();
++        Map<String, Integer> counts = new LinkedHashMap<>();
++        for (SparkSqlBaseParser.NamedQueryContext namedQuery : ctx.ctes().namedQuery()) {
++            String name = SparkParserUtils.identifier(namedQuery.name);
++            counts.merge(v42 ? name.toLowerCase(Locale.ROOT) : name, 1, Integer::sum);
++        }
++        List<String> duplicates = new ArrayList<>();
++        counts.forEach((name, count) -> {
++            if (count > 1) {
++                duplicates.add(name);
++            }
++        });
++        if (!duplicates.isEmpty()) {
++            String names;
++            String message;
++            if (v42) {
++                names = duplicates.stream().map(n -> "`" + n + "`").collect(Collectors.joining(", "));
++                message = "[DUPLICATED_CTE_NAMES] CTE definition can't have duplicate names: " + names
++                        + ". SQLSTATE: 42602";
++            } else {
++                names = duplicates.stream().map(n -> "'" + n + "'").collect(Collectors.joining(", "));
++                message = "CTE definition can't have duplicate names: " + names;
++            }
++            throw new SemanticException(message, pos(ctx.ctes()));
++        }
++        if (v42 || !startsQuery(ctx)) {
++            return;
++        }
++        for (SparkSqlBaseParser.NamedQueryContext namedQuery : ctx.ctes().namedQuery()) {
++            String name = SparkParserUtils.identifier(namedQuery.name);
++            if (isDefinedOutside(name.toLowerCase(Locale.ROOT))) {
++                throw new SemanticException(String.format(AMBIGUOUS_ALIAS_IN_NESTED_CTE, name), pos(namedQuery));
++            }
++        }
++    }
++
++    /**
++     * Whether the query is where Spark starts a query for the check of nested names: the body of a CTE definition
++     * or an expression subquery, looking through parentheses that hold nothing but the query.
++     */
++    private static boolean startsQuery(SparkSqlBaseParser.QueryContext query) {
++        ParserRuleContext parent = query.getParent();
++        if (parent instanceof SparkSqlBaseParser.NamedQueryContext
++                || parent instanceof SparkSqlBaseParser.ExistsContext
++                || parent instanceof SparkSqlBaseParser.SubqueryExpressionContext
++                || parent instanceof SparkSqlBaseParser.PredicateContext) {
++            return true;
++        }
++        if (parent instanceof SparkSqlBaseParser.SubqueryContext) {
++            // query -> queryTerm -> queryPrimary -> ( query )
++            ParserRuleContext term = parent.getParent();
++            ParserRuleContext outer = term == null ? null : term.getParent();
++            if (term instanceof SparkSqlBaseParser.QueryTermDefaultContext
++                    && outer instanceof SparkSqlBaseParser.QueryContext) {
++                SparkSqlBaseParser.QueryContext enclosing = (SparkSqlBaseParser.QueryContext) outer;
++                return enclosing.ctes() == null && enclosing.queryOrganization().getChildCount() == 0
++                        && startsQuery(enclosing);
++            }
++        }
++        return false;
++    }
++
++    /**
++     * Whether an enclosing query defines the CTE name (lower case) so far: its earlier definitions of the same WITH
++     * count, the definitions of the query under construction do not.
++     */
++    private boolean isDefinedOutside(String lowerName) {
++        boolean own = true;
++        for (Map<String, String> scope : cteScopes) {
++            if (own) {
++                own = false;
++                continue;
++            }
++            if (scope.containsKey(lowerName)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     /**
+      * ORDER BY, or in the outermost query the ordering that SORT BY / CLUSTER BY ask for. Those sort within each
+      * partition, a total order is a valid result of it; DISTRIBUTE BY only affects the partitioning and is ignored.
+@@ -278,6 +395,24 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
+ 
+     @Override
+     public ParseNode visitRegularQuerySpecification(SparkSqlBaseParser.RegularQuerySpecificationContext ctx) {
++        SparkSqlBaseParser.AggregationClauseContext aggregation = ctx.aggregationClause();
++        root.pushAggregationScope(aggregation, isGlobalAggregate(aggregation));
++        try {
++            return buildRegularQuerySpecification(ctx);
++        } finally {
++            root.popAggregationScope();
++        }
++    }
++
++    /**
++     * Spark 4.2 plans {@code GROUP BY GROUPING SETS (())} as a global aggregate (one row even for an empty input),
++     * Spark 3.5 as a grouping set that gives no row for an empty input.
++     */
++    private static boolean isGlobalAggregate(SparkSqlBaseParser.AggregationClauseContext aggregation) {
++        return SparkSemantics.current().isV42() && SparkGroupingClauses.isSingleEmptyGroupingSet(aggregation);
++    }
++
++    private ParseNode buildRegularQuerySpecification(SparkSqlBaseParser.RegularQuerySpecificationContext ctx) {
+         SparkSqlBaseParser.SelectClauseContext select = ctx.selectClause();
+         boolean distinct = select.setQuantifier() != null && select.setQuantifier().DISTINCT() != null;
+ 
+@@ -609,6 +744,10 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
+     // ---------------------------------------------- group by ---------------------------------------------------
+ 
+     private GroupByClause buildGroupBy(SparkSqlBaseParser.AggregationClauseContext ctx) {
++        if (isGlobalAggregate(ctx)) {
++            // an aggregate without GROUP BY; grouping_id() was replaced by the constant 0 where it was built
++            return null;
++        }
+         NodePosition pos = pos(ctx);
+         if (!ctx.groupingExpressionsWithGroupingAnalytics.isEmpty()) {
+             List<SparkSqlBaseParser.GroupByClauseContext> elements = ctx.groupingExpressionsWithGroupingAnalytics;
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkSemantics.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkSemantics.java
+new file mode 100644
+index 00000000000..4c9f77559a4
+--- /dev/null
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkSemantics.java
+@@ -0,0 +1,111 @@
++// Copyright 2021-present StarRocks, Inc. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     https://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++
++package com.starrocks.connector.parser.spark;
++
++import com.starrocks.qe.SessionVariable;
++
++import java.util.ArrayDeque;
++import java.util.Deque;
++import java.util.Objects;
++
++/**
++ * STUB for the FE-B draft only: the signatures follow contract C1. FE-A owns the real class, delete this file when
++ * the two drafts are merged. Only the version is modelled.
++ */
++public final class SparkSemantics {
++    public enum Version {
++        V3_5("3.5"), V4_2("4.2");
++
++        private final String text;
++
++        Version(String text) {
++            this.text = text;
++        }
++
++        public String text() {
++            return text;
++        }
++
++        public static Version parse(String value) {
++            for (Version v : values()) {
++                if (v.text.equals(value)) {
++                    return v;
++                }
++            }
++            throw new IllegalArgumentException("spark_version must be one of 3.5, 4.2");
++        }
++    }
++
++    private static final SparkSemantics DEFAULTS = new SparkSemantics(Version.V3_5);
++    private static final ThreadLocal<Deque<SparkSemantics>> SCOPES = ThreadLocal.withInitial(ArrayDeque::new);
++
++    private final Version version;
++
++    private SparkSemantics(Version version) {
++        this.version = version;
++    }
++
++    public static SparkSemantics of(SessionVariable sv) {
++        return sv == null ? defaults() : new SparkSemantics(Version.parse(sv.getSparkVersion()));
++    }
++
++    public static SparkSemantics defaults() {
++        return DEFAULTS;
++    }
++
++    public Version version() {
++        return version;
++    }
++
++    public boolean isV42() {
++        return version == Version.V4_2;
++    }
++
++    /**
++     * The parse scope: opened at the start of {@code SparkDialect.parse}, closed in a finally.
++     */
++    public static final class Scope implements AutoCloseable {
++        @Override
++        public void close() {
++            SCOPES.get().pop();
++        }
++    }
++
++    public static Scope enter(SparkSemantics semantics) {
++        SCOPES.get().push(semantics);
++        return new Scope();
++    }
++
++    public static SparkSemantics current() {
++        SparkSemantics top = SCOPES.get().peek();
++        return top == null ? defaults() : top;
++    }
++
++    @Override
++    public boolean equals(Object o) {
++        return o instanceof SparkSemantics && ((SparkSemantics) o).version == version;
++    }
++
++    @Override
++    public int hashCode() {
++        return Objects.hash(version);
++    }
++
++    @Override
++    public String toString() {
++        return "SparkSemantics{version=" + version.text + "}";
++    }
++}
+diff --git a/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkVersion42ParserTest.java b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkVersion42ParserTest.java
+new file mode 100644
+index 00000000000..29d3e0154ca
+--- /dev/null
++++ b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkVersion42ParserTest.java
+@@ -0,0 +1,562 @@
++// Copyright 2021-present StarRocks, Inc. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     https://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++
++package com.starrocks.connector.parser.spark;
++
++import com.starrocks.qe.SessionVariable;
++import com.starrocks.sql.analyzer.SemanticException;
++import com.starrocks.sql.ast.GroupByClause;
++import com.starrocks.sql.ast.ParsedDialect;
++import com.starrocks.sql.ast.QueryStatement;
++import com.starrocks.sql.ast.SelectRelation;
++import com.starrocks.sql.ast.StatementBase;
++import com.starrocks.sql.ast.expression.CastExpr;
++import com.starrocks.sql.ast.expression.Expr;
++import com.starrocks.sql.ast.expression.ExprToSql;
++import com.starrocks.sql.ast.expression.GroupingFunctionCallExpr;
++import com.starrocks.sql.ast.expression.InPredicate;
++import com.starrocks.sql.ast.expression.IntLiteral;
++import com.starrocks.sql.common.StarRocksPlannerException;
++import com.starrocks.sql.parser.ParsingException;
++import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser;
++import com.starrocks.type.IntegerType;
++import org.antlr.v4.runtime.tree.ParseTree;
++import org.junit.jupiter.api.Assertions;
++import org.junit.jupiter.api.Test;
++
++import java.util.List;
++import java.util.stream.Collectors;
++
++/**
++ * Phase 1 of the Spark 4.2 alignment, parser side (FE-B): the syntax and plan-shape differences between
++ * {@code spark_version} 3.5 and 4.2 that are decided while the statement is parsed. The expected texts are the
++ * Spark 3.5.2 / 4.2.0 originals recorded in {@code research/evidence-p1/expected.md}. No cluster is needed; every
++ * test parses with {@link SparkDialect#parse} directly, with {@code enable_dialect_downgrade} on and off.
++ */
++public class SparkVersion42ParserTest {
++    private static final String V35 = "3.5";
++    private static final String V42 = "4.2";
++
++    private static final String BANG_EQUALS_NOT = "[SYNTAX_DISCONTINUED.BANG_EQUALS_NOT] Support of the clause or "
++            + "keyword: ! has been discontinued in this context. The '!' keyword is only supported as an alias for "
++            + "the prefix operator 'NOT'. Use the 'NOT' keyword instead for infix clauses such as `NOT LIKE`, "
++            + "`NOT IN`, `NOT BETWEEN`, etc. To re-enable the '!' keyword, set \"spark.sql.legacy.bangEqualsNot\" "
++            + "to \"true\". SQLSTATE: 42601";
++
++    // ------------------------------------------------ helpers ---------------------------------------------------
++
++    private static SessionVariable session(String version, boolean downgrade) {
++        SessionVariable sv = new SessionVariable();
++        sv.setSqlDialect("spark");
++        sv.setSparkVersion(version);
++        sv.setEnableDialectDowngrade(downgrade);
++        return sv;
++    }
++
++    private static StatementBase parse(String sql, String version, boolean downgrade) {
++        return SparkDialect.INSTANCE.parse(sql, session(version, downgrade)).get(0);
++    }
++
++    private static SelectRelation select(String sql, String version) {
++        StatementBase stmt = parse(sql, version, false);
++        Assertions.assertEquals(ParsedDialect.SPARK, stmt.getParsedDialect(), sql);
++        return (SelectRelation) ((QueryStatement) stmt).getQueryRelation();
++    }
++
++    private static Expr item(String sql, String version, int index) {
++        return select(sql, version).getSelectList().getItems().get(index).getExpr();
++    }
++
++    private static String itemSql(String sql, String version) {
++        return ExprToSql.toSql(item(sql, version, 0));
++    }
++
++    /** The BIGINT constant 0 that stands for the grouping_id of no column (a CAST, see the expression builder). */
++    private static boolean isBigintZero(Expr expr) {
++        return expr instanceof CastExpr && expr.getChild(0) instanceof IntLiteral
++                && ((IntLiteral) expr.getChild(0)).getLongValue() == 0
++                && IntegerType.BIGINT.equals(((CastExpr) expr).getTargetTypeDef().getType());
++    }
++
++    /** The statement is rejected with a {@link SemanticException} that is not turned into a StarRocks fallback. */
++    private static void assertRejected(String sql, String version, String expected) {
++        for (boolean downgrade : new boolean[] {true, false}) {
++            RuntimeException e = Assertions.assertThrows(RuntimeException.class,
++                    () -> parse(sql, version, downgrade), sql + " downgrade=" + downgrade);
++            Assertions.assertTrue(e instanceof SemanticException,
++                    sql + " downgrade=" + downgrade + " threw " + e.getClass() + ": " + e.getMessage());
++            Assertions.assertTrue(e.getMessage().contains(expected),
++                    sql + " downgrade=" + downgrade + " message: " + e.getMessage());
++            Assertions.assertFalse(e.getMessage().contains("StarRocks parser also can not parse"), e.getMessage());
++        }
++    }
++
++    private static void assertAccepted(String sql, String version) {
++        for (boolean downgrade : new boolean[] {true, false}) {
++            StatementBase stmt = parse(sql, version, downgrade);
++            Assertions.assertEquals(ParsedDialect.SPARK, stmt.getParsedDialect(), sql + " v" + version);
++        }
++    }
++
++    // ---------------------------------------------- V3: '!' infix ------------------------------------------------
++
++    private static final String[] BANG_INFIX = {
++            "select 1 where 2 ! in (1)",
++            "select 1 where 2 ! in (select 1)",
++            "select 1 where 2 ! between 3 and 4",
++            "select 1 where 'a' ! like 'b'",
++            "select 1 where 'a' ! ilike 'b'",
++            "select 1 where 'a' ! like any ('b', 'c')",
++            "select 1 where 'a' ! rlike 'b'",
++            "select 1 where 1 is ! null",
++            "select 1 where 1 is ! true",
++            "select 1 where 1 is ! false",
++            "select 1 where 1 is ! unknown",
++            "select 1 where 1 is ! distinct from 2",
++            "select 2 ! in (1)",
++    };
++
++    @Test
++    public void testBangInfixIsDiscontinuedInV42() {
++        for (String sql : BANG_INFIX) {
++            assertRejected(sql, V42, BANG_EQUALS_NOT);
++        }
++    }
++
++    @Test
++    public void testBangInfixStaysNotInV35() {
++        for (String sql : BANG_INFIX) {
++            assertAccepted(sql, V35);
++        }
++        InPredicate in = (InPredicate) select("select 1 where 2 ! in (1)", V35).getWhereClause();
++        Assertions.assertTrue(in.isNotIn());
++    }
++
++    @Test
++    public void testBangPrefixAndNotKeywordWorkInBothVersions() {
++        for (String version : new String[] {V35, V42}) {
++            assertAccepted("select !true, ! (1 = 2), !!true", version);
++            Assertions.assertEquals(3, select("select !true, ! (1 = 2), !!true", version)
++                    .getSelectList().getItems().size());
++            assertAccepted("select 1 where 2 not in (1) and 'a' not like 'b' and 1 is not null "
++                    + "and 2 not between 3 and 4 and 'a' not rlike 'b' and 1 is not distinct from 2", version);
++        }
++        // != is a comparison, not the infix '!'
++        assertAccepted("select 1 where 2 != 3", V42);
++    }
++
++    // ------------------------------------------- V8: '::' and shifts ---------------------------------------------
++
++    @Test
++    public void testNewOperatorsAreSyntaxErrorsInV35() {
++        // the text Spark 3.5.2 reports; the token is the first character of the operator
++        String[][] cases = {
++                {"select 5 << 1", "[PARSE_SYNTAX_ERROR] Syntax error at or near '<'."},
++                {"select 5 >> 1", "[PARSE_SYNTAX_ERROR] Syntax error at or near '>'."},
++                {"select 5 >>> 1", "[PARSE_SYNTAX_ERROR] Syntax error at or near '>'."},
++                {"select 1::string", "[PARSE_SYNTAX_ERROR] Syntax error at or near ':'."},
++                {"select v1::int from t0", "[PARSE_SYNTAX_ERROR] Syntax error at or near ':'."},
++        };
++        for (String[] c : cases) {
++            assertRejected(c[0], V35, c[1]);
++        }
++    }
++
++    @Test
++    public void testShiftOperatorsBuildTheFunctionForm() {
++        // the operators are the function calls shiftleft / shiftright / shiftrightunsigned, whatever the
++        // function translator makes of them
++        String[][] pairs = {
++                {"select 5 << 1", "select shiftleft(5, 1)"},
++                {"select -8 >> 1", "select shiftright(-8, 1)"},
++                {"select -8 >>> 1", "select shiftrightunsigned(-8, 1)"},
++                {"select 1 << 33", "select shiftleft(1, 33)"},
++                {"select cast(1 as tinyint) << 1", "select shiftleft(cast(1 as tinyint), 1)"},
++                {"select 1L << 63", "select shiftleft(1L, 63)"},
++                {"select v1 << v2 from t0", "select shiftleft(v1, v2) from t0"},
++                // precedence: between + - and &
++                {"select 1 + 2 << 1", "select shiftleft(1 + 2, 1)"},
++                {"select 1 << 2 + 1", "select shiftleft(1, 2 + 1)"},
++                {"select 6 & 3 << 1", "select 6 & shiftleft(3, 1)"},
++                {"select 1 << 2 << 3", "select shiftleft(shiftleft(1, 2), 3)"},
++                {"select 1 << 2 > 3", "select shiftleft(1, 2) > 3"},
++        };
++        for (String[] p : pairs) {
++            Assertions.assertEquals(itemSql(p[1], V42), itemSql(p[0], V42), p[0]);
++            assertAccepted(p[0], V42);
++        }
++    }
++
++    @Test
++    public void testShiftRightDoesNotClashWithNestedTypes() {
++        // '>>' closes two type argument lists inside a complex type, so it must not become a shift operator
++        assertAccepted("select cast(null as array<array<int>>)", V42);
++        assertAccepted("select cast(null as map<string, array<int>>), 8 >> 1", V42);
++        assertAccepted("select cast(null as struct<a:int,b:map<int,array<int>>>), 8 >>> 1", V42);
++        assertAccepted("select cast(null as array<array<array<int>>>), 8 >> 1", V42);
++        assertAccepted("select cast(null as array<array<int>>)", V35);
++    }
++
++    @Test
++    public void testDoubleColonIsCast() {
++        String[][] pairs = {
++                {"select 1::string", "select cast(1 as string)"},
++                {"select '1'::int", "select cast('1' as int)"},
++                {"select 'a'::int", "select cast('a' as int)"},
++                {"select 1.5::int", "select cast(1.5 as int)"},
++                {"select '2026-01-01'::date", "select cast('2026-01-01' as date)"},
++                {"select v1::string from t0", "select cast(v1 as string) from t0"},
++                {"select v1::int from t0", "select cast(v1 as int) from t0"},
++                {"select v1::int::string from t0", "select cast(cast(v1 as int) as string) from t0"},
++                {"select (v1 + 1)::bigint from t0", "select cast((v1 + 1) as bigint) from t0"},
++                // binds tighter than the arithmetic around it
++                {"select 1 + 2::string", "select 1 + cast(2 as string)"},
++                {"select -v1::int from t0", "select -cast(v1 as int) from t0"},
++                // a negative literal is one literal
++                {"select -1::int", "select cast(-1 as int)"},
++        };
++        for (String[] p : pairs) {
++            Assertions.assertEquals(itemSql(p[1], V42), itemSql(p[0], V42), p[0]);
++            assertAccepted(p[0], V42);
++        }
++        // '::' is CAST, never TRY_CAST: both go through the same marker, a TRY_CAST of the same operands would not
++        Assertions.assertNotEquals(itemSql("select try_cast(v1 as int) from t0", V42),
++                itemSql("select v1::int from t0", V42));
++    }
++
++    @Test
++    public void testOutputNamesOfNewOperators() {
++        // the column names of Spark 4.2.0 (pretty SQL of the analyzed expressions)
++        String[][] names = {
++                {"select 5 << 1", "(5 << 1)"},
++                {"select 5 >> 1", "(5 >> 1)"},
++                {"select 5 >>> 1", "(5 >>> 1)"},
++                {"select 1 + 2 << 1", "((1 + 2) << 1)"},
++                {"select a << 2 from t", "(a << 2)"},
++                {"select 1::string", "CAST(1 AS STRING)"},
++                {"select '1'::int", "CAST(1 AS INT)"},
++                {"select (a + 1)::bigint from t", "CAST((a + 1) AS BIGINT)"},
++                // a cast of a column is named like the column, as for CAST
++                {"select a::string from t", "a"},
++                {"select a::int::string from t", "CAST(CAST(a AS INT) AS STRING)"},
++        };
++        for (String[] c : names) {
++            SparkSqlBaseParser.SingleStatementContext tree =
++                    new SparkParser(SparkParseOptions.defaults()).parseStatements(c[0]).get(0);
++            SparkSqlBaseParser.NamedExpressionContext item = firstNamedExpression(tree);
++            Assertions.assertEquals(c[1], SparkOutputNaming.getOutputName(item.expression()), c[0]);
++        }
++    }
++
++    private static SparkSqlBaseParser.NamedExpressionContext firstNamedExpression(ParseTree tree) {
++        if (tree instanceof SparkSqlBaseParser.NamedExpressionContext) {
++            return (SparkSqlBaseParser.NamedExpressionContext) tree;
++        }
++        for (int i = 0; i < tree.getChildCount(); i++) {
++            SparkSqlBaseParser.NamedExpressionContext found = firstNamedExpression(tree.getChild(i));
++            if (found != null) {
++                return found;
++            }
++        }
++        return null;
++    }
++
++    // ----------------------------- V8: the 4.2 syntax that is recognized and refused --------------------------------
++
++    private static final String[][] UNSUPPORTED_42 = {
++            {"select 1 |> select 2", "|>"},
++            {"from (select 1 a) t |> select a", "|>"},
++            {"select a from (select 1 a) t qualify row_number() over (order by a) = 1", "QUALIFY"},
++            {"select a from (select 1 a) t where a > 0 qualify a = 1", "QUALIFY"},
++            {"select * except (a) from (select 1 a, 2 b)", "SELECT * EXCEPT"},
++            {"select t.* except (a) from (select 1 a, 2 b) t", "SELECT * EXCEPT"},
++            {"select $$abc$$", "$$"},
++            {"begin select 1; end", "BEGIN"},
++            {"declare x int default 1", "DECLARE"},
++            {"call proc1(1)", "CALL"},
++            {"execute immediate 'select 1'", "EXECUTE IMMEDIATE"},
++            {"select 'a' collate utf8_binary", "COLLATE"},
++            {"select current_time", "CURRENT_TIME"},
++            {"select current_path", "CURRENT_PATH"},
++            {"select cast(1 as variant)", "VARIANT"},
++            {"select v1:a from t0", "col:path"},
++    };
++
++    @Test
++    public void testUnsupportedSyntaxOfV42IsNamedAndNotDowngraded() {
++        for (String[] c : UNSUPPORTED_42) {
++            assertRejected(c[0], V42, "Spark 4.2 syntax is not supported yet: " + c[1]);
++        }
++    }
++
++    @Test
++    public void testUnsupportedSyntaxOfV42KeepsItsOldBehaviorInV35() {
++        for (String[] c : UNSUPPORTED_42) {
++            if (c[1].equals("CURRENT_TIME") || c[1].equals("CURRENT_PATH")) {
++                // plain column references for Spark 3.5, resolved (and rejected) by the analyzer
++                continue;
++            }
++            for (boolean downgrade : new boolean[] {true, false}) {
++                try {
++                    parse(c[0], V35, downgrade);
++                } catch (SemanticException e) {
++                    Assertions.fail("3.5 must not report a 4.2 message: " + c[0] + " -> " + e.getMessage());
++                } catch (ParsingException | StarRocksPlannerException e) {
++                    Assertions.assertFalse(e.getMessage().contains("Spark 4.2"), e.getMessage());
++                }
++            }
++        }
++    }
++
++    @Test
++    public void testStatementsOfStarRocksStillFallBackInV42() {
++        // the recognition runs only for what the Spark parser could not parse, and only names Spark 4.2 syntax
++        StatementBase temporary = parse("create temporary table tmp_fallback (a int)", V42, true);
++        Assertions.assertEquals(ParsedDialect.STARROCKS, temporary.getParsedDialect());
++        // BEGIN [WORK] is the StarRocks transaction statement, not a Spark 4.2 compound statement
++        Assertions.assertEquals(ParsedDialect.STARROCKS, parse("begin", V42, true).getParsedDialect());
++        Assertions.assertEquals(ParsedDialect.STARROCKS, parse("begin work", V42, true).getParsedDialect());
++        // a column named like a soft keyword is no QUALIFY
++        assertAccepted("select 1 qualify", V42);
++        assertAccepted("select 'qualify' from (select 1 a) t", V42);
++        assertAccepted("select a as qualify from (select 1 a) t", V42);
++    }
++
++    // ------------------------------------------ V2: empty grouping set --------------------------------------------
++
++    private static void assertGlobalAggregate(String sql) {
++        SelectRelation relation = select(sql, V42);
++        Assertions.assertNull(relation.getGroupByClause(), sql);
++        // 3.5 keeps the grouping sets
++        GroupByClause kept = select(sql, V35).getGroupByClause();
++        Assertions.assertNotNull(kept, sql);
++        Assertions.assertEquals(GroupByClause.GroupingType.GROUPING_SETS, kept.getGroupingType());
++        Assertions.assertEquals(1, kept.getGroupingSetList().size());
++        Assertions.assertTrue(kept.getGroupingSetList().get(0).isEmpty());
++    }
++
++    @Test
++    public void testSingleEmptyGroupingSetIsAGlobalAggregateInV42() {
++        assertGlobalAggregate("select count(*) from t0 where 1 = 0 group by grouping sets (())");
++        assertGlobalAggregate("select count(*), sum(v1), max(v1), collect_list(v1) from t0 group by grouping sets (())");
++        assertGlobalAggregate("select count(*), grouping_id() from t0 where 1 = 0 group by grouping sets (())");
++    }
++
++    @Test
++    public void testGroupingIdIsZeroInTheGlobalAggregate() {
++        String sql = "select count(*), grouping_id() from t0 where 1 = 0 group by grouping sets (())";
++        Assertions.assertTrue(isBigintZero(item(sql, V42, 1)), item(sql, V42, 1).getClass().toString());
++        // 3.5 keeps the grouping set, and the grouping_id of no column is 0 as well
++        Assertions.assertTrue(isBigintZero(item(sql, V35, 1)));
++
++        // HAVING and ORDER BY see the same constant
++        String clauses = "select count(*) c from t0 group by grouping sets (()) "
++                + "having grouping_id() = 0 order by grouping_id()";
++        SelectRelation relation = select(clauses, V42);
++        Assertions.assertNull(relation.getGroupByClause());
++        Assertions.assertTrue(isBigintZero(relation.getHavingClause().getChild(0)));
++        Assertions.assertTrue(isBigintZero(relation.getOrderBy().get(0).getExpr()));
++        SelectRelation kept = select(clauses, V35);
++        Assertions.assertNotNull(kept.getGroupByClause());
++        Assertions.assertTrue(isBigintZero(kept.getHavingClause().getChild(0)));
++        Assertions.assertTrue(isBigintZero(kept.getOrderBy().get(0).getExpr()));
++    }
++
++    @Test
++    public void testGroupingIdOfNoColumnIsZeroInOtherGroupingSets() {
++        for (String version : new String[] {V35, V42}) {
++            // two sets: not the global aggregate of 4.2, but still no GROUP BY column
++            Assertions.assertTrue(isBigintZero(item("select grouping_id() from t0 group by grouping sets ((), ())",
++                    version, 0)), version);
++            Assertions.assertNotNull(select("select grouping_id() from t0 group by grouping sets ((), ())", version)
++                    .getGroupByClause());
++        }
++    }
++
++    @Test
++    public void testGroupingWithColumnsIsAnErrorInTheGlobalAggregate() {
++        assertRejected("select grouping(v1) from t0 group by grouping sets (())", V42,
++                "[GROUPING_COLUMN_MISMATCH] Column of grouping (v1) can't be found in grouping columns");
++        assertRejected("select grouping_id(v1) from t0 group by grouping sets (())", V42,
++                "[GROUPING_ID_COLUMN_MISMATCH] Columns of grouping_id (v1) does not match grouping columns ()");
++    }
++
++    @Test
++    public void testOtherGroupingSetsAreNotRewritten() {
++        String[] sqls = {
++                // two sets, even if both are empty
++                "select count(*) from t0 group by grouping sets ((), ())",
++                "select v1, count(*) from t0 group by grouping sets ((v1), ())",
++                "select v1, count(*) from t0 group by rollup(v1)",
++                "select v1, count(*) from t0 group by cube(v1)",
++                "select v1, count(*) from t0 group by v1 with rollup",
++                // another GROUP BY expression next to the empty set
++                "select v1, count(*) from t0 group by v1 grouping sets (())",
++                "select count(*) from t0 group by v1",
++        };
++        for (String sql : sqls) {
++            Assertions.assertNotNull(select(sql, V42).getGroupByClause(), sql);
++            Assertions.assertNotNull(select(sql, V35).getGroupByClause(), sql);
++        }
++    }
++
++    // ------------------------------------ N-S8: grouping_id() without arguments -----------------------------------
++
++    private static List<String> groupingIdArguments(String sql, String version) {
++        GroupingFunctionCallExpr call = (GroupingFunctionCallExpr) item(sql, version, 0);
++        return call.getChildren().stream().map(ExprToSql::toSql).collect(Collectors.toList());
++    }
++
++    @Test
++    public void testGroupingIdWithoutArgumentsTakesAllGroupByColumns() {
++        for (String version : new String[] {V35, V42}) {
++            String from = " from t0 ";
++            Assertions.assertEquals(List.of("v2", "v1"),
++                    groupingIdArguments("select grouping_id()" + from + "group by rollup(v2, v1)", version));
++            Assertions.assertEquals(List.of("v1", "v2"),
++                    groupingIdArguments("select grouping_id()" + from + "group by cube(v1, v2)", version));
++            Assertions.assertEquals(List.of("v1"),
++                    groupingIdArguments("select grouping_id()" + from + "group by v1 with rollup", version));
++            Assertions.assertEquals(List.of("v1", "v2"),
++                    groupingIdArguments("select grouping_id()" + from
++                            + "group by v1, v2 grouping sets ((v1), (v2))", version));
++            // without leading columns: the distinct columns of the sets, in order of appearance
++            Assertions.assertEquals(List.of("v2", "v1"),
++                    groupingIdArguments("select grouping_id()" + from
++                            + "group by grouping sets ((v2), (v1))", version));
++            Assertions.assertEquals(List.of("v1", "v2"),
++                    groupingIdArguments("select grouping_id()" + from
++                            + "group by grouping sets ((v1), (v1, v2), ())", version));
++            // an explicit argument list is kept as it is
++            Assertions.assertEquals(List.of("v2"),
++                    groupingIdArguments("select grouping_id(v2)" + from + "group by rollup(v2, v1)", version));
++            // HAVING and ORDER BY too
++            SelectRelation relation = select("select v1 from t0 group by rollup(v1) having grouping_id() > 0 "
++                    + "order by grouping_id()", version);
++            Assertions.assertEquals(List.of("v1"), relation.getOrderBy().get(0).getExpr().getChildren().stream()
++                    .map(ExprToSql::toSql).collect(Collectors.toList()));
++            Assertions.assertEquals(List.of("v1"), relation.getHavingClause().getChild(0).getChildren().stream()
++                    .map(ExprToSql::toSql).collect(Collectors.toList()));
++        }
++        // without grouping analytics there is nothing to expand, the analyzer reports it
++        Assertions.assertTrue(groupingIdArguments("select grouping_id() from t0 group by v1", V35).isEmpty());
++        Assertions.assertTrue(groupingIdArguments("select grouping_id() from t0", V42).isEmpty());
++    }
++
++    // --------------------------------------------- V5: nested CTE -------------------------------------------------
++
++    private static final String AMBIGUOUS = "[AMBIGUOUS_ALIAS_IN_NESTED_CTE] Name `%s` is ambiguous in nested CTE. "
++            + "Please set \"spark.sql.legacy.ctePrecedencePolicy\" to \"CORRECTED\" so that name defined in inner "
++            + "CTE takes precedence. If set it to \"LEGACY\", outer CTE definitions will take precedence.";
++
++    // {sql, name in the message}
++    private static final String[][] NESTED_CTE_CONFLICTS = {
++            // the inner WITH starts the body of a CTE definition: referenced or not
++            {"with t as (select 1 a), u as (with t as (select 2 a) select * from t) select * from u", "t"},
++            {"with t as (select 1 a), u as (with t as (select 2 a) select 3 b) select * from u", "t"},
++            {"with t as (select 1 a), u as ((with t as (select 2 a) select * from t)) select * from u", "t"},
++            // the name is compared without case, the message has the inner spelling
++            {"with t as (select 1 a), u as (with T as (select 2 a) select * from t) select * from u", "T"},
++            // not the first definition of the inner WITH
++            {"with t as (select 1 a), u as (with v as (select 2), t as (select 3 a) select * from t) select * from u",
++                    "t"},
++            // an expression subquery starts a query as well
++            {"with t as (select 1 a) select (with t as (select 2 a) select * from t)", "t"},
++            {"with t as (select 1 a) select * from t where a in (with t as (select 2 a) select * from t)", "t"},
++            {"with t as (select 1 a) select * from t where exists (with t as (select 2 a) select * from t)", "t"},
++            {"with t as (select 1 a), u as (select (with t as (select 2 a) select * from t) x) select * from u", "t"},
++            {"with t as (select 1 a), u as (select * from (select (with t as (select 2 a) select * from t) x)) "
++                    + "select * from u", "t"},
++            // the outer name was defined earlier in the same WITH
++            {"with t as (select 1 a), u as (select 2 b), w as (with u as (select 3) select * from u) select * from w",
++                    "u"},
++    };
++
++    // the inner WITH is not at the start of a definition body or of an expression subquery
++    private static final String[] NESTED_CTE_ALLOWED = {
++            "with t as (select 1 a) select * from (with t as (select 2 a) select * from t)",
++            "with t as (select 1 a) select * from t where exists (select * from (with t as (select 2 a) select * from t))",
++            "with t as (select 1 a) select * from (with u as (select 2 a) select * from u) "
++                    + "join (with t as (select 3 a) select * from t) on 1 = 1",
++            "with t as (select 1 a), u as ((with t as (select 2 a) select * from t) order by 1) select * from u",
++            "with t as (select 1 a), u as ((with t as (select 2 a) select * from t) union all (select 3)) select * from u",
++            "with t as (select 1 a) (with t as (select 2 a) select * from t)",
++            // the name is not defined outside yet when the body of its own definition is built
++            "with u as (select 1 a), t as (with t as (select 2 a) select * from t) select * from t",
++            "with t as (with t as (select 2 a) select * from t) select * from t",
++            // the outer name is a different one
++            "with t as (select 1 a), u as (with v as (select 2 a) select * from v) select * from u",
++    };
++
++    @Test
++    public void testNestedCteWithTheNameOfAnOuterCteIsAmbiguousInV35() {
++        for (String[] c : NESTED_CTE_CONFLICTS) {
++            assertRejected(c[0], V35, String.format(AMBIGUOUS, c[1]));
++        }
++    }
++
++    @Test
++    public void testNestedCteTakesTheInnerDefinitionInV42() {
++        for (String[] c : NESTED_CTE_CONFLICTS) {
++            assertAccepted(c[0], V42);
++        }
++    }
++
++    @Test
++    public void testNestedCteWithoutConflictIsAcceptedInBothVersions() {
++        for (String sql : NESTED_CTE_ALLOWED) {
++            assertAccepted(sql, V35);
++            assertAccepted(sql, V42);
++        }
++    }
++
++    // ---------------------------------------- V7: CTE names, case ------------------------------------------------
++
++    @Test
++    public void testCteNamesThatDifferInCaseAreDuplicatesInV42() {
++        String duplicated = "[DUPLICATED_CTE_NAMES] CTE definition can't have duplicate names: `%s`.";
++        assertRejected("with t as (select 1 a), T as (select 2 a) select * from t", V42, String.format(duplicated, "t"));
++        assertRejected("with `t` as (select 1 a), `T` as (select 2 a) select * from t", V42,
++                String.format(duplicated, "t"));
++        assertRejected("with t as (select 1 a), t as (select 2 a) select * from t", V42, String.format(duplicated, "t"));
++        assertRejected("select * from (with t as (select 1 a), T as (select 2 a) select * from t)", V42,
++                String.format(duplicated, "t"));
++        assertRejected("with t as (select 1 a), T as (select 2 a), u as (select 3), U as (select 4) select 1", V42,
++                "duplicate names: `t`, `u`.");
++        // a different name in an inner WITH is fine
++        assertAccepted("with t as (select 1 a), u as (with v as (select 2 a) select * from v) select * from u", V42);
++    }
++
++    @Test
++    public void testCteNamesThatDifferInCaseStayLastWinsInV35() {
++        for (boolean downgrade : new boolean[] {true, false}) {
++            StatementBase stmt = parse("with t as (select 1 a), T as (select 2 a) select * from t", V35, downgrade);
++            Assertions.assertEquals(ParsedDialect.SPARK, stmt.getParsedDialect());
++        }
++        // the main query is bound to the later definition
++        SelectRelation relation = select("with t as (select 1 a), T as (select 2 a) select * from t", V35);
++        Assertions.assertEquals("T", ((com.starrocks.sql.ast.TableRelation) relation.getRelation()).getName().getTbl());
++    }
++
++    @Test
++    public void testExactlyEqualCteNamesAreDuplicatesInV35() {
++        assertRejected("with t as (select 1 a), t as (select 2 a) select * from t", V35,
++                "CTE definition can't have duplicate names: 't'.");
++        assertRejected("with t as (select 1 a), t as (select 2 a), t as (select 5) select 1", V35,
++                "CTE definition can't have duplicate names: 't'.");
++        assertRejected("select * from (with t as (select 1 a), t as (select 2 a) select * from t)", V35,
++                "CTE definition can't have duplicate names: 't'.");
++    }
++}
+diff --git a/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkVersion42PlanTest.java b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkVersion42PlanTest.java
+new file mode 100644
+index 00000000000..235d468016a
+--- /dev/null
++++ b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkVersion42PlanTest.java
+@@ -0,0 +1,85 @@
++// Copyright 2021-present StarRocks, Inc. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     https://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++
++package com.starrocks.connector.parser.spark;
++
++import org.junit.jupiter.api.AfterEach;
++import org.junit.jupiter.api.Assertions;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.Test;
++
++/**
++ * Phase 1 of the Spark 4.2 alignment, FE-B: the statements the parser builds for {@code spark_version = 4.2} go
++ * through the analyzer and the planner. {@link SparkVersion42ParserTest} covers the parse results.
++ */
++public class SparkVersion42PlanTest extends SparkTestBase {
++    @BeforeAll
++    public static void beforeClass() throws Exception {
++        SparkTestBase.beforeClass();
++    }
++
++    @AfterEach
++    public void restore() {
++        connectContext.getSessionVariable().setSparkVersion("3.5");
++        connectContext.getSessionVariable().setEnableDialectDowngrade(true);
++    }
++
++    @Test
++    public void testSingleEmptyGroupingSetPlansAsGlobalAggregate() throws Exception {
++        String sql = "select count(*), sum(v1), grouping_id() from t0 where v1 = 0 group by grouping sets (())";
++        connectContext.getSessionVariable().setSparkVersion("3.5");
++        assertPlanContains(sql, "REPEAT");
++
++        connectContext.getSessionVariable().setSparkVersion("4.2");
++        assertPlanNotContains(sql, "REPEAT");
++        assertPlanContains(sql, "AGGREGATE", "output: count(*), sum(");
++        // HAVING and ORDER BY on the constant grouping_id
++        assertPlanNotContains("select count(*) from t0 group by grouping sets (()) having grouping_id() = 0 "
++                + "order by grouping_id()", "REPEAT");
++        // the other shapes are still grouping sets
++        assertPlanContains("select count(*) from t0 group by grouping sets ((), ())", "REPEAT");
++        assertPlanContains("select v1, count(*) from t0 group by grouping sets ((v1), ())", "REPEAT");
++    }
++
++    @Test
++    public void testGroupingIdWithoutArgumentsPlans() throws Exception {
++        for (String version : new String[] {"3.5", "4.2"}) {
++            connectContext.getSessionVariable().setSparkVersion(version);
++            String plan = getFragmentPlan("select v1, v2, grouping_id() from t0 group by rollup(v1, v2)");
++            Assertions.assertTrue(plan.contains("REPEAT"), plan);
++            analyzeSuccess("select v1, grouping_id() from t0 group by cube(v1, v2)");
++        }
++    }
++
++    @Test
++    public void testNewOperatorsAnalyze() throws Exception {
++        connectContext.getSessionVariable().setSparkVersion("4.2");
++        analyzeSuccess("select v1::string, v2::int::string, 5 << 1, v1 >> 1, v1 >>> 1 from t0");
++        analyzeSuccess("select cast(null as array<array<bigint>>), v1 >> 1 from t0");
++        connectContext.getSessionVariable().setSparkVersion("3.5");
++        analyzeFail("select v1::string from t0", "[PARSE_SYNTAX_ERROR] Syntax error at or near ':'");
++        analyzeFail("select v1 << 1 from t0", "[PARSE_SYNTAX_ERROR] Syntax error at or near '<'");
++    }
++
++    @Test
++    public void testNestedCteResolvesToTheInnerDefinitionInV42() throws Exception {
++        String sql = "with t as (select 1 a), u as (with t as (select 2 a) select * from t) select * from u";
++        connectContext.getSessionVariable().setSparkVersion("4.2");
++        analyzeSuccess(sql);
++        connectContext.getSessionVariable().setSparkVersion("3.5");
++        analyzeFail(sql, "[AMBIGUOUS_ALIAS_IN_NESTED_CTE] Name `t` is ambiguous in nested CTE");
++        analyzeSuccess("with t as (select 1 a) select * from (with t as (select 2 a) select * from t)");
++    }
++}
+diff --git a/fe/fe-grammar-spark/src/main/antlr/com/starrocks/sql/parser/spark/gen/SparkSqlBaseLexer.g4 b/fe/fe-grammar-spark/src/main/antlr/com/starrocks/sql/parser/spark/gen/SparkSqlBaseLexer.g4
+index d2a486678b6..775ab6c9300 100644
+--- a/fe/fe-grammar-spark/src/main/antlr/com/starrocks/sql/parser/spark/gen/SparkSqlBaseLexer.g4
++++ b/fe/fe-grammar-spark/src/main/antlr/com/starrocks/sql/parser/spark/gen/SparkSqlBaseLexer.g4
+@@ -79,6 +79,36 @@ lexer grammar SparkSqlBaseLexer;
+   public void markUnclosedComment() {
+     has_unclosed_bracketed_comment = true;
+   }
++
++  /**
++   * When greater than zero, it's in the middle of parsing ARRAY/MAP/STRUCT type.
++   * StarRocks: taken from Spark 4.2.0 (SqlBaseLexer.g4), needed by the shift operators.
++   */
++  public int complex_type_level_counter = 0;
++
++  /**
++   * Increase the counter by one when hits KEYWORD 'ARRAY', 'MAP', 'STRUCT'.
++   */
++  public void incComplexTypeLevelCounter() {
++    complex_type_level_counter++;
++  }
++
++  /**
++   * Decrease the counter by one when hits close tag '>' && the counter greater than zero
++   * which means we are in the middle of complex type parsing. Otherwise, it's a dangling
++   * GT token and we do nothing.
++   */
++  public void decComplexTypeLevelCounter() {
++    if (complex_type_level_counter > 0) complex_type_level_counter--;
++  }
++
++  /**
++   * If the counter is zero, it's a shift right operator. It can be closing tags of an complex
++   * type definition, such as MAP<INT, ARRAY<INT>>.
++   */
++  public boolean isShiftRightOperator() {
++    return complex_type_level_counter == 0 ? true : false;
++  }
+ }
+ 
+ SEMICOLON: ';';
+@@ -109,7 +139,7 @@ ANTI: 'ANTI';
+ ANY: 'ANY';
+ ANY_VALUE: 'ANY_VALUE';
+ ARCHIVE: 'ARCHIVE';
+-ARRAY: 'ARRAY';
++ARRAY: 'ARRAY' {incComplexTypeLevelCounter();};
+ AS: 'AS';
+ ASC: 'ASC';
+ AT: 'AT';
+@@ -262,7 +292,7 @@ LOCKS: 'LOCKS';
+ LOGICAL: 'LOGICAL';
+ LONG: 'LONG';
+ MACRO: 'MACRO';
+-MAP: 'MAP';
++MAP: 'MAP' {incComplexTypeLevelCounter();};
+ MATCHED: 'MATCHED';
+ MERGE: 'MERGE';
+ MICROSECOND: 'MICROSECOND';
+@@ -366,7 +396,7 @@ STATISTICS: 'STATISTICS';
+ STORED: 'STORED';
+ STRATIFY: 'STRATIFY';
+ STRING: 'STRING';
+-STRUCT: 'STRUCT';
++STRUCT: 'STRUCT' {incComplexTypeLevelCounter();};
+ SUBSTR: 'SUBSTR';
+ SUBSTRING: 'SUBSTRING';
+ SYNC: 'SYNC';
+@@ -438,8 +468,11 @@ NEQ : '<>';
+ NEQJ: '!=';
+ LT  : '<';
+ LTE : '<=' | '!>';
+-GT  : '>';
++GT  : '>' {decComplexTypeLevelCounter();};
+ GTE : '>=' | '!<';
++SHIFT_LEFT: '<<';
++SHIFT_RIGHT: '>>' {isShiftRightOperator()}?;
++SHIFT_RIGHT_UNSIGNED: '>>>' {isShiftRightOperator()}?;
+ 
+ PLUS: '+';
+ MINUS: '-';
+@@ -450,8 +483,10 @@ TILDE: '~';
+ AMPERSAND: '&';
+ PIPE: '|';
+ CONCAT_PIPE: '||';
++OPERATOR_PIPE: '|>';
+ HAT: '^';
+ COLON: ':';
++DOUBLE_COLON: '::';
+ ARROW: '->';
+ FAT_ARROW : '=>';
+ HENT_START: '/*+';
+diff --git a/fe/fe-grammar-spark/src/main/antlr/com/starrocks/sql/parser/spark/gen/SparkSqlBaseParser.g4 b/fe/fe-grammar-spark/src/main/antlr/com/starrocks/sql/parser/spark/gen/SparkSqlBaseParser.g4
+index ffd3f89edb0..ede5ab6411a 100644
+--- a/fe/fe-grammar-spark/src/main/antlr/com/starrocks/sql/parser/spark/gen/SparkSqlBaseParser.g4
++++ b/fe/fe-grammar-spark/src/main/antlr/com/starrocks/sql/parser/spark/gen/SparkSqlBaseParser.g4
+@@ -932,12 +932,19 @@ valueExpression
+     | operator=(MINUS | PLUS | TILDE) valueExpression                                        #arithmeticUnary
+     | left=valueExpression operator=(ASTERISK | SLASH | PERCENT | DIV) right=valueExpression #arithmeticBinary
+     | left=valueExpression operator=(PLUS | MINUS | CONCAT_PIPE) right=valueExpression       #arithmeticBinary
++    | left=valueExpression shiftOperator right=valueExpression                               #shiftExpression
+     | left=valueExpression operator=AMPERSAND right=valueExpression                          #arithmeticBinary
+     | left=valueExpression operator=HAT right=valueExpression                                #arithmeticBinary
+     | left=valueExpression operator=PIPE right=valueExpression                               #arithmeticBinary
+     | left=valueExpression comparisonOperator right=valueExpression                          #comparison
+     ;
+ 
++shiftOperator
++    : SHIFT_LEFT
++    | SHIFT_RIGHT
++    | SHIFT_RIGHT_UNSIGNED
++    ;
++
+ datetimeUnit
+     : YEAR | QUARTER | MONTH
+     | WEEK | DAY | DAYOFYEAR
+@@ -951,6 +958,7 @@ primaryExpression
+     | CASE whenClause+ (ELSE elseExpression=expression)? END                                   #searchedCase
+     | CASE value=expression whenClause+ (ELSE elseExpression=expression)? END                  #simpleCase
+     | name=(CAST | TRY_CAST) LEFT_PAREN expression AS dataType RIGHT_PAREN                     #cast
++    | primaryExpression DOUBLE_COLON dataType                                                  #castByColon
+     | STRUCT LEFT_PAREN (argument+=namedExpression (COMMA argument+=namedExpression)*)? RIGHT_PAREN #struct
+     | FIRST LEFT_PAREN expression (IGNORE NULLS)? RIGHT_PAREN                                  #first
+     | ANY_VALUE LEFT_PAREN expression (IGNORE NULLS)? RIGHT_PAREN                              #any_value

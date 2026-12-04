@@ -1,0 +1,12 @@
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+SPARK 4.2.0 ansi false
+OK  | select r'a''b''c' v, length(r'a''b''c') l | string,int | [("ab'c", 4)]
+OK  | select 'a'r'b''c' v, length('a'r'b''c') l | string,int | [('abc', 3)]
+OK  | select "a"r"b""c" v, length("a"r"b""c") l | string,int | [('abc', 3)]
+OK  | select 'a''''b' v, length('a''''b') l | string,int | [("a''b", 4)]
+OK  | select 'a'/*x*/''/*y*/'b' v, length('a'/*x*/''/*y*/'b') l | string,int | [('ab', 2)]
+OK  | select "a"'b'"c" v, length("a"'b'"c") l | string,int | [('abc', 3)]
+OK  | select R'a''b' v | string | [('ab',)]
+OK  | select 'a'R'b' v | string | [('ab',)]
+OK  | select "a"R'b' v | string | [('ab',)]
+OK  | select r'a' "b" v | string | [('ab',)]

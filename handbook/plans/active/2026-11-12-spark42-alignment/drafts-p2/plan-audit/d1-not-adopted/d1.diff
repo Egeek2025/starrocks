@@ -1,0 +1,86 @@
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkDialectHooks.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkDialectHooks.java
+index 30ea2d71dcd..99c78779763 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkDialectHooks.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkDialectHooks.java
+@@ -22,6 +22,7 @@ import com.starrocks.connector.parser.spark.function.SparkFunctionAlignment;
+ import com.starrocks.connector.parser.spark.function.SparkFunctionNames;
+ import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
+ import com.starrocks.connector.parser.spark.plan.SparkConjunctGrouping;
++import com.starrocks.connector.parser.spark.plan.SparkPreAggregation;
+ import com.starrocks.connector.parser.spark.plan.SparkStatisticsEquivalents;
+ import com.starrocks.qe.ConnectContext;
+ import com.starrocks.sql.analyzer.Scope;
+@@ -40,6 +41,7 @@ import com.starrocks.sql.ast.expression.LikePredicate;
+ import com.starrocks.sql.ast.expression.SlotRef;
+ import com.starrocks.sql.ast.expression.StringLiteral;
+ import com.starrocks.sql.ast.expression.SubfieldExpr;
++import com.starrocks.sql.optimizer.OptExpression;
+ import com.starrocks.sql.optimizer.operator.scalar.CallOperator;
+ import com.starrocks.sql.optimizer.operator.scalar.ScalarOperator;
+ import com.starrocks.sql.plan.ExecPlan;
+@@ -547,4 +549,19 @@ public final class SparkDialectHooks {
+     public static boolean isLowCardinalityStringFunction(String fnName) {
+         return SparkFunctionNames.DICT_OPTIMIZE.contains(fnName);
+     }
++
++    // ==================================== PlanFragmentBuilder.visitPhysicalHashAggregate (audit-plan-fixes-d)
++
++    /**
++     * The streaming pre-aggregation mode of an aggregation node: {@code neededMode}, or force_preaggregation for
++     * the local phase of a {@code spark_sum}/{@code spark_avg} whose estimated reduction is high
++     * ({@link SparkPreAggregation}; spark-sql-perf q59).
++     *
++     * <p>No session gate: the answer is read from the aggregate function names, which the StarRocks dialect never
++     * produces, so a native plan is unchanged; the cost is one look at the aggregate names of each aggregation
++     * node, at plan time only.
++     */
++    public static String streamingPreaggregationMode(OptExpression aggregate, String neededMode) {
++        return SparkPreAggregation.streamingPreaggregationMode(aggregate, neededMode);
++    }
+ }
+diff --git a/fe/fe-core/src/main/java/com/starrocks/sql/plan/PlanFragmentBuilder.java b/fe/fe-core/src/main/java/com/starrocks/sql/plan/PlanFragmentBuilder.java
+index e7e900b7a52..7a622563b9a 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/sql/plan/PlanFragmentBuilder.java
++++ b/fe/fe-core/src/main/java/com/starrocks/sql/plan/PlanFragmentBuilder.java
+@@ -2547,7 +2547,8 @@ public class PlanFragmentBuilder {
+             aggregationNode.setUseSortAgg(node.isUseSortAgg());
+             aggregationNode.setUsePerBucketOptimize(node.isUsePerBucketOptmize());
+             aggregationNode.setLocalLimit(node.getLocalLimit());
+-            aggregationNode.setStreamingPreaggregationMode(node.getNeededPreaggregationMode());
++            aggregationNode.setStreamingPreaggregationMode( // Spark dialect: spark_sum/spark_avg, SparkPreAggregation
++                    SparkDialectHooks.streamingPreaggregationMode(optExpr, node.getNeededPreaggregationMode()));
+             aggregationNode.setHasNullableGenerateChild();
+             aggregationNode.computeStatistics(optExpr.getStatistics());
+             aggregationNode.setGroupByMinMaxStats(node.getGroupByMinMaxStatistic());
+diff --git a/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkTPCDSPlanTest.java b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkTPCDSPlanTest.java
+index 12ad63e1f91..53df83b17b1 100644
+--- a/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkTPCDSPlanTest.java
++++ b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkTPCDSPlanTest.java
+@@ -54,6 +54,9 @@ public class SparkTPCDSPlanTest extends TPCDS1TTestBase {
+             + " group by c_last_name, c_first_name, s_store_name\n"
+             + " having sum(netpaid) > (select 0.05*avg(netpaid) from ssales)";
+ 
++    // spark-sql-perf tpcds_2_4/q24b.sql differs from q24a only in the color (and white space)
++    private static final String Q24B = Q24A.replace("i_color = 'pale'", "i_color = 'chiffon'");
++
+     // spark-sql-perf tpcds_2_4/q1.sql
+     private static final String Q1 = "WITH customer_total_return AS\n"
+             + "   (SELECT sr_customer_sk AS ctr_customer_sk, sr_store_sk AS ctr_store_sk,\n"
+@@ -155,6 +158,17 @@ public class SparkTPCDSPlanTest extends TPCDS1TTestBase {
+         }
+     }
+ 
++    @Test
++    public void testQ24bJoinOrderIsTheNativeOne() throws Exception {
++        Assertions.assertNotEquals(Q24A, Q24B);
++        List<String> nativeOrder = joinOrder(plan("native", Q24B));
++        for (String mode : List.of("legacy", "ansi")) {
++            String sparkPlan = plan(mode, Q24B);
++            Assertions.assertTrue(sparkPlan.contains("spark_upper"), sparkPlan);
++            Assertions.assertEquals(nativeOrder, joinOrder(sparkPlan), mode + " join order");
++        }
++    }
++
+     @Test
+     public void testQ1CorrelatedDecimalComparisonBecomesInnerJoin() throws Exception {
+         // ctr_total_return > avg(ctr_total_return) * 1.2: the DECIMAL multiply runs inside spark_decimal_check,

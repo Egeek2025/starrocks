@@ -1,0 +1,69 @@
+B.3    query3.tpl
+
+      Report the total extended sales price per item brand of a specific manufacturer for all sales in a specific month
+      of the year.
+      Qualification Substitution Parameters:
+
+       • MONTH.01=11
+       • MANUFACT =128
+       • AGGC = ss_ext_sales_price
+
+B.4    query4.tpl
+B.8    query8.tpl
+
+      Compute the net profit of stores located in 400 Metropolitan areas with more than 10 preferred customers.
+      Qualification Substitution Parameters:
+
+       •   ZIP.01=24128     ZIP.81=57834       ZIP.161=13354     ZIP.241=15734      ZIP.321=78668
+       •   ZIP.02=76232     ZIP.82=62878       ZIP.162=45375     ZIP.242=63435      ZIP.322=22245
+       •   ZIP.03=65084     ZIP.83=49130       ZIP.163=40558     ZIP.243=25733      ZIP.323=15798
+B.34 query34.tpl
+
+     Display all customers with specific buy potentials and whose dependent count to vehicle count ratio is larger
+     than 1.2, who in three consecutive years made purchases with between 15 and 20 items in the beginning or the
+     end of each month in stores located in 8 counties.
+     Qualification Substitution Parameters:
+
+      •   COUNTY_H.01 = Williamson County
+      •   COUNTY_G.01 = Williamson County
+      •   COUNTY_F.01 = Williamson County
+      •   COUNTY_E.01 = Williamson County
+      •   COUNTY_D.01 = Williamson County
+      •   COUNTY_C.01 = Williamson County
+      •   COUNTY_B.01 = Williamson County
+      •   COUNTY_A.01 = Williamson County
+      •   YEAR.01 = 1999
+      •   BPTWO.01 = Unknown
+      •   BPONE.01 = >10000
+
+
+
+
+    TPC Benchmark™ DS - Standard Specification, Version 2.13.0                            Page 112 of 141
+B.35 query35.tpl
+B.60 query60.tpl
+
+     What is the monthly sales amount for a specific month in a specific year, for items in a specific category,
+     purchased by customers residing in a specific time zone. Group sales by item and sort output by sales amount.
+     Qualification Substitution Parameters:
+
+      •   CATEGORY.01 = Music
+      •   GMT.01 = -5
+      •   MONTH.01 = 9
+      •   YEAR=1998
+
+B.14 query14.tpl)
+
+     This query contains multiple iterations:
+     Iteration 1: First identify items in the same brand, class and category that are sold in all three sales channels in
+     two consecutive years. Then compute the average sales (quantity*list price) across all sales of all three sales
+     channels in the same three years (average sales). Finally, compute the total sales and the total number of sales
+     rolled up for each channel, brand, class and category. Only consider sales of cross channel sales that had sales
+     larger than the average sale.
+     Iteration 2: Based on the previous query compare December store sales.
+     Qualification Substitution Parameters:
+
+      • DAY.01 = 11
+      • YEAR.01 = 1999
+
+

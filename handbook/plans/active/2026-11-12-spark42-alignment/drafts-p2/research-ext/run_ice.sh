@@ -1,0 +1,2 @@
+export JAVA_HOME=/usr/java/jdk-17.0.17
+/opt/cluster/spark/oss-3.5.2/bin/spark-sql --master 'local[1]' --conf spark.sql.catalogImplementation=in-memory --conf spark.sql.catalog.extb_ice=org.apache.iceberg.spark.SparkCatalog --conf spark.sql.catalog.extb_ice.type=hadoop --conf spark.sql.catalog.extb_ice.warehouse=file:///tmp/extb_ice --conf spark.ui.enabled=false -f /var/tmp/claude-1026/-home-app-workspaces-onedata-platform/399cdc9b-651c-4f6a-8791-b0725adefe5e/scratchpad/ice.sql

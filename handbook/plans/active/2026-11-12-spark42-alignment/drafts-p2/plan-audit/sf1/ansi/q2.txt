@@ -1,0 +1,633 @@
+PLAN COST
+  CPU: 1.64575794672E9
+  Memory: 5.896854459E8
+
+PLAN FRAGMENT 0(F17)
+  Output Exprs:187: d_week_seq | 393: round | 394: round | 395: round | 396: round | 397: round | 398: round | 399: round
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  34:MERGING-EXCHANGE
+     distribution type: GATHER
+     cardinality: 486210
+     column statistics: 
+     * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 1(F12)
+
+  Input Partition: HASH_PARTITIONED: 187: d_week_seq
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 34
+
+  33:SORT
+  |  order by: [187, INT, true] ASC
+  |  offset: 0
+  |  cardinality: 486210
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  32:Project
+  |  output columns:
+  |  187 <-> [187: d_week_seq, INT, true]
+  |  393 <-> round[(spark_decimal_divide[([218: spark_sum, DECIMAL128(17,2), true], [358: spark_sum, DECIMAL128(17,2), true], 1); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true], 2); args: DECIMAL128,INT; result: DECIMAL128(38,2); args nullable: true; result nullable: true]
+  |  394 <-> round[(spark_decimal_divide[([219: spark_sum, DECIMAL128(17,2), true], [359: spark_sum, DECIMAL128(17,2), true], 1); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true], 2); args: DECIMAL128,INT; result: DECIMAL128(38,2); args nullable: true; result nullable: true]
+  |  395 <-> round[(spark_decimal_divide[([220: spark_sum, DECIMAL128(17,2), true], [360: spark_sum, DECIMAL128(17,2), true], 1); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true], 2); args: DECIMAL128,INT; result: DECIMAL128(38,2); args nullable: true; result nullable: true]
+  |  396 <-> round[(spark_decimal_divide[([221: spark_sum, DECIMAL128(17,2), true], [361: spark_sum, DECIMAL128(17,2), true], 1); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true], 2); args: DECIMAL128,INT; result: DECIMAL128(38,2); args nullable: true; result nullable: true]
+  |  397 <-> round[(spark_decimal_divide[([222: spark_sum, DECIMAL128(17,2), true], [362: spark_sum, DECIMAL128(17,2), true], 1); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true], 2); args: DECIMAL128,INT; result: DECIMAL128(38,2); args nullable: true; result nullable: true]
+  |  398 <-> round[(spark_decimal_divide[([223: spark_sum, DECIMAL128(17,2), true], [363: spark_sum, DECIMAL128(17,2), true], 1); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true], 2); args: DECIMAL128,INT; result: DECIMAL128(38,2); args nullable: true; result nullable: true]
+  |  399 <-> round[(spark_decimal_divide[([224: spark_sum, DECIMAL128(17,2), true], [364: spark_sum, DECIMAL128(17,2), true], 1); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true], 2); args: DECIMAL128,INT; result: DECIMAL128(38,2); args nullable: true; result nullable: true]
+  |  cardinality: 486210
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  31:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [327: d_week_seq, INT, true] = [369: d_week_seq, INT, true]
+  |  build runtime filters:
+  |  - filter_id = 3, build_expr = (369: d_week_seq), remote = true
+  |  output columns: 187, 218, 219, 220, 221, 222, 223, 224, 358, 359, 360, 361, 362, 363, 364
+  |  can local shuffle: false
+  |  cardinality: 486210
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * round-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----30:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 32872
+  |    
+  27:Project
+  |  output columns:
+  |  187 <-> [187: d_week_seq, INT, true]
+  |  218 <-> [218: spark_sum, DECIMAL128(17,2), true]
+  |  219 <-> [219: spark_sum, DECIMAL128(17,2), true]
+  |  220 <-> [220: spark_sum, DECIMAL128(17,2), true]
+  |  221 <-> [221: spark_sum, DECIMAL128(17,2), true]
+  |  222 <-> [222: spark_sum, DECIMAL128(17,2), true]
+  |  223 <-> [223: spark_sum, DECIMAL128(17,2), true]
+  |  224 <-> [224: spark_sum, DECIMAL128(17,2), true]
+  |  327 <-> [327: d_week_seq, INT, true]
+  |  358 <-> [358: spark_sum, DECIMAL128(17,2), true]
+  |  359 <-> [359: spark_sum, DECIMAL128(17,2), true]
+  |  360 <-> [360: spark_sum, DECIMAL128(17,2), true]
+  |  361 <-> [361: spark_sum, DECIMAL128(17,2), true]
+  |  362 <-> [362: spark_sum, DECIMAL128(17,2), true]
+  |  363 <-> [363: spark_sum, DECIMAL128(17,2), true]
+  |  364 <-> [364: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 486210
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  26:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [187: d_week_seq, INT, true] = [229: d_week_seq, INT, true]
+  |  build runtime filters:
+  |  - filter_id = 2, build_expr = (229: d_week_seq), remote = true
+  |  output columns: 187, 218, 219, 220, 221, 222, 223, 224, 327, 358, 359, 360, 361, 362, 363, 364
+  |  can local shuffle: false
+  |  cardinality: 486210
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----25:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 32872
+  |    
+  22:Project
+  |  output columns:
+  |  187 <-> [187: d_week_seq, INT, true]
+  |  218 <-> [218: spark_sum, DECIMAL128(17,2), true]
+  |  219 <-> [219: spark_sum, DECIMAL128(17,2), true]
+  |  220 <-> [220: spark_sum, DECIMAL128(17,2), true]
+  |  221 <-> [221: spark_sum, DECIMAL128(17,2), true]
+  |  222 <-> [222: spark_sum, DECIMAL128(17,2), true]
+  |  223 <-> [223: spark_sum, DECIMAL128(17,2), true]
+  |  224 <-> [224: spark_sum, DECIMAL128(17,2), true]
+  |  327 <-> [327: d_week_seq, INT, true]
+  |  358 <-> [358: spark_sum, DECIMAL128(17,2), true]
+  |  359 <-> [359: spark_sum, DECIMAL128(17,2), true]
+  |  360 <-> [360: spark_sum, DECIMAL128(17,2), true]
+  |  361 <-> [361: spark_sum, DECIMAL128(17,2), true]
+  |  362 <-> [362: spark_sum, DECIMAL128(17,2), true]
+  |  363 <-> [363: spark_sum, DECIMAL128(17,2), true]
+  |  364 <-> [364: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 486210
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  21:HASH JOIN
+  |  join op: INNER JOIN (PARTITIONED)
+  |  equal join conjunct: [187: d_week_seq, INT, true] = [400: spark_subtract, INT, true]
+  |  build runtime filters:
+  |  - filter_id = 1, build_expr = (400: spark_subtract), remote = true
+  |  output columns: 187, 218, 219, 220, 221, 222, 223, 224, 327, 358, 359, 360, 361, 362, 363, 364
+  |  can local shuffle: false
+  |  cardinality: 486210
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_subtract-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----20:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [400: spark_subtract, INT, true]
+  |       cardinality: 486210
+  |       probe runtime filters:
+  |       - filter_id = 2, probe_expr = (400: spark_subtract)
+  |       - filter_id = 3, probe_expr = (327: d_week_seq)
+  |    
+  15:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [187: d_week_seq, INT, true]
+     cardinality: 486210
+     probe runtime filters:
+     - filter_id = 2, probe_expr = (187: d_week_seq)
+
+PLAN FRAGMENT 2(F15)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 30
+
+  29:Project
+  |  output columns:
+  |  369 <-> [369: d_week_seq, INT, true]
+  |  cardinality: 32872
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  28:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [371: d_year, INT, true] = 2002, ([371: d_year, INT, true] = 2002) AND (spark_subtract[([369: d_week_seq, INT, true], 53, 1); args: INT,INT,TINYINT; result: INT; args nullable: true; result nullable: true] IS NOT NULL)
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205568,205570,205572,205574,205576
+     actualRows=73049, avgRowSize=2.0
+     cardinality: 32872
+     column statistics: 
+     * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_year-->[2002.0, 2002.0, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 3(F13)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 25
+
+  24:Project
+  |  output columns:
+  |  229 <-> [229: d_week_seq, INT, true]
+  |  cardinality: 32872
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  23:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [231: d_year, INT, true] = 2001, [229: d_week_seq, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205568,205570,205572,205574,205576
+     actualRows=73049, avgRowSize=2.0
+     cardinality: 32872
+     column statistics: 
+     * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 4(F10)
+
+  Input Partition: HASH_PARTITIONED: 75: d_week_seq
+  OutPut Partition: HASH_PARTITIONED: 400: spark_subtract
+  OutPut Exchange Id: 20
+
+  19:Project
+  |  output columns:
+  |  327 <-> [327: d_week_seq, INT, true]
+  |  358 <-> [358: spark_sum, DECIMAL128(17,2), true]
+  |  359 <-> [359: spark_sum, DECIMAL128(17,2), true]
+  |  360 <-> [360: spark_sum, DECIMAL128(17,2), true]
+  |  361 <-> [361: spark_sum, DECIMAL128(17,2), true]
+  |  362 <-> [362: spark_sum, DECIMAL128(17,2), true]
+  |  363 <-> [363: spark_sum, DECIMAL128(17,2), true]
+  |  364 <-> [364: spark_sum, DECIMAL128(17,2), true]
+  |  400 <-> spark_subtract[([327: d_week_seq, INT, true], 53, 1); args: INT,INT,TINYINT; result: INT; args nullable: true; result nullable: true]
+  |  cardinality: 486210
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_subtract-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  18:SELECT
+  |  predicates: spark_subtract(327: d_week_seq, 53, 1) IS NOT NULL
+  |  cardinality: 486210
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_subtract-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  17:Project
+  |  output columns:
+  |  327 <-> [75: d_week_seq, INT, true]
+  |  358 <-> [106: spark_sum, DECIMAL128(17,2), true]
+  |  359 <-> [107: spark_sum, DECIMAL128(17,2), true]
+  |  360 <-> [108: spark_sum, DECIMAL128(17,2), true]
+  |  361 <-> [109: spark_sum, DECIMAL128(17,2), true]
+  |  362 <-> [110: spark_sum, DECIMAL128(17,2), true]
+  |  363 <-> [111: spark_sum, DECIMAL128(17,2), true]
+  |  364 <-> [112: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 486210
+  |  probe runtime filters:
+  |  - filter_id = 2, probe_expr = (spark_subtract(327: d_week_seq, 53, 1))
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  16:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [75: d_week_seq, INT, true]
+     cardinality: 486210
+     probe runtime filters:
+     - filter_id = 3, probe_expr = (75: d_week_seq)
+
+PLAN FRAGMENT 5(F08)
+
+  Input Partition: HASH_PARTITIONED: 75: d_week_seq
+  OutPut Partition: HASH_PARTITIONED: 187: d_week_seq
+  OutPut Exchange Id: 15
+
+  14:SELECT
+  |  predicates: 187: d_week_seq IS NOT NULL
+  |  cardinality: 486210
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  13:Project
+  |  output columns:
+  |  187 <-> [75: d_week_seq, INT, true]
+  |  218 <-> [106: spark_sum, DECIMAL128(17,2), true]
+  |  219 <-> [107: spark_sum, DECIMAL128(17,2), true]
+  |  220 <-> [108: spark_sum, DECIMAL128(17,2), true]
+  |  221 <-> [109: spark_sum, DECIMAL128(17,2), true]
+  |  222 <-> [110: spark_sum, DECIMAL128(17,2), true]
+  |  223 <-> [111: spark_sum, DECIMAL128(17,2), true]
+  |  224 <-> [112: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 486210
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  12:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [75: d_week_seq, INT, true]
+     cardinality: 486210
+     probe runtime filters:
+     - filter_id = 1, probe_expr = (75: d_week_seq)
+     - filter_id = 2, probe_expr = (75: d_week_seq)
+
+PLAN FRAGMENT 6(F07)
+  Output Exprs:75: d_week_seq | 106: spark_sum | 107: spark_sum | 108: spark_sum | 109: spark_sum | 110: spark_sum | 111: spark_sum | 112: spark_sum
+  Input Partition: HASH_PARTITIONED: 75: d_week_seq
+  MultiCastDataSinks:
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 12
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 16
+
+  11:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([106: spark_sum, VARBINARY, true], 1); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true], spark_sum[([107: spark_sum, VARBINARY, true], 1); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true], spark_sum[([108: spark_sum, VARBINARY, true], 1); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true], spark_sum[([109: spark_sum, VARBINARY, true], 1); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true], spark_sum[([110: spark_sum, VARBINARY, true], 1); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true], spark_sum[([111: spark_sum, VARBINARY, true], 1); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true], spark_sum[([112: spark_sum, VARBINARY, true], 1); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |  group by: [75: d_week_seq, INT, true]
+  |  group by min-max stats:
+  |  - 1:10436
+  |  cardinality: 486210
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  10:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [75: d_week_seq, INT, true]
+     cardinality: 972419
+
+PLAN FRAGMENT 7(F04)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 75: d_week_seq
+  OutPut Exchange Id: 10
+
+  9:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([99: case, DECIMAL64(7,2), true], 1); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([100: case, DECIMAL64(7,2), true], 1); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([101: case, DECIMAL64(7,2), true], 1); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([102: case, DECIMAL64(7,2), true], 1); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([103: case, DECIMAL64(7,2), true], 1); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([104: case, DECIMAL64(7,2), true], 1); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([105: case, DECIMAL64(7,2), true], 1); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [75: d_week_seq, INT, true]
+  |  group by min-max stats:
+  |  - 1:10436
+  |  cardinality: 972419
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  8:Project
+  |  output columns:
+  |  75 <-> [75: d_week_seq, INT, true]
+  |  99 <-> if[([85: d_day_name, CHAR, true] = 'Sunday', [70: ws_ext_sales_price, DECIMAL64(7,2), true], NULL); args: BOOLEAN,DECIMAL64,DECIMAL64; result: DECIMAL64(7,2); args nullable: true; result nullable: true]
+  |  100 <-> if[([85: d_day_name, CHAR, true] = 'Monday', [70: ws_ext_sales_price, DECIMAL64(7,2), true], NULL); args: BOOLEAN,DECIMAL64,DECIMAL64; result: DECIMAL64(7,2); args nullable: true; result nullable: true]
+  |  101 <-> if[([85: d_day_name, CHAR, true] = 'Tuesday', [70: ws_ext_sales_price, DECIMAL64(7,2), true], NULL); args: BOOLEAN,DECIMAL64,DECIMAL64; result: DECIMAL64(7,2); args nullable: true; result nullable: true]
+  |  102 <-> if[([85: d_day_name, CHAR, true] = 'Wednesday', [70: ws_ext_sales_price, DECIMAL64(7,2), true], NULL); args: BOOLEAN,DECIMAL64,DECIMAL64; result: DECIMAL64(7,2); args nullable: true; result nullable: true]
+  |  103 <-> if[([85: d_day_name, CHAR, true] = 'Thursday', [70: ws_ext_sales_price, DECIMAL64(7,2), true], NULL); args: BOOLEAN,DECIMAL64,DECIMAL64; result: DECIMAL64(7,2); args nullable: true; result nullable: true]
+  |  104 <-> if[([85: d_day_name, CHAR, true] = 'Friday', [70: ws_ext_sales_price, DECIMAL64(7,2), true], NULL); args: BOOLEAN,DECIMAL64,DECIMAL64; result: DECIMAL64(7,2); args nullable: true; result nullable: true]
+  |  105 <-> if[([85: d_day_name, CHAR, true] = 'Saturday', [70: ws_ext_sales_price, DECIMAL64(7,2), true], NULL); args: BOOLEAN,DECIMAL64,DECIMAL64; result: DECIMAL64(7,2); args nullable: true; result nullable: true]
+  |  cardinality: 1944839
+  |  column statistics: 
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  7:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [69: ws_sold_date_sk, INT, true] = [71: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (71: d_date_sk), remote = true
+  |  output columns: 70, 75, 85
+  |  can local shuffle: true
+  |  cardinality: 1944839
+  |  column statistics: 
+  |  * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_day_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----6:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 72319
+  |    
+  0:UNION
+  |  output exprs:
+  |      [69, INT, true] | [70, DECIMAL64(7,2), true]
+  |  child exprs:
+  |      [3: ws_sold_date_sk, INT, true] | [24: ws_ext_sales_price, DECIMAL64(7,2), true]
+  |      [37: cs_sold_date_sk, INT, true] | [58: cs_ext_sales_price, DECIMAL64(7,2), true]
+  |  pass-through-operands: all
+  |  cardinality: 1944839
+  |  column statistics: 
+  |  * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----4:EXCHANGE
+  |       distribution type: ROUND_ROBIN
+  |       cardinality: 1297393
+  |       probe runtime filters:
+  |       - filter_id = 0, probe_expr = (37: cs_sold_date_sk)
+  |    
+  2:EXCHANGE
+     distribution type: ROUND_ROBIN
+     cardinality: 647446
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (3: ws_sold_date_sk)
+
+PLAN FRAGMENT 8(F05)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 06
+
+  5:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: (spark_subtract[([75: d_week_seq, INT, true], 53, 1); args: INT,INT,TINYINT; result: INT; args nullable: true; result nullable: true] IS NOT NULL) OR ([75: d_week_seq, INT, true] IS NOT NULL)
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205568,205570,205572,205574,205576
+     actualRows=73049, avgRowSize=3.0
+     cardinality: 72319
+     column statistics: 
+     * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_week_seq-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_day_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 9(F02)
+
+  Input Partition: RANDOM
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 04
+
+  3:OlapScanNode
+     table: catalog_sales, rollup: catalog_sales
+     preAggregation: on
+     Predicates: [37: cs_sold_date_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=64/64
+     tabletList=205400,205402,205404,205406,205408,205410,205412,205414,205416,205418 ...
+     actualRows=1441548, avgRowSize=2.0
+     cardinality: 1297393
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (37: cs_sold_date_sk)
+     column statistics: 
+     * cs_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cs_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 10(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 02
+
+  1:OlapScanNode
+     table: web_sales, rollup: web_sales
+     preAggregation: on
+     Predicates: [3: ws_sold_date_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=32/32
+     tabletList=206010,206012,206014,206016,206018,206020,206022,206024,206026,206028 ...
+     actualRows=719384, avgRowSize=2.0
+     cardinality: 647446
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (3: ws_sold_date_sk)
+     column statistics: 
+     * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ws_ext_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN

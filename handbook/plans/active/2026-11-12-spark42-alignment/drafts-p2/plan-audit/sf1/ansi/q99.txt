@@ -1,0 +1,349 @@
+PLAN COST
+  CPU: 4.5389002072E8
+  Memory: 6455545.413200002
+
+PLAN FRAGMENT 0(F10)
+  Output Exprs:114: substring | 51: sm_type | 61: cc_name | 120: spark_sum | 121: spark_sum | 122: spark_sum | 123: spark_sum | 124: spark_sum
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  23:MERGING-EXCHANGE
+     distribution type: GATHER
+     limit: 100
+     cardinality: 55
+     column statistics: 
+     * sm_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cc_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * substring-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 1(F09)
+
+  Input Partition: HASH_PARTITIONED: 114: substring, 51: sm_type, 61: cc_name
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 23
+
+  22:TOP-N
+  |  order by: [114, VARCHAR, true] ASC, [51, VARCHAR, true] ASC, [61, VARCHAR(50), true] ASC
+  |  offset: 0
+  |  limit: 100
+  |  cardinality: 55
+  |  column statistics: 
+  |  * sm_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cc_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * substring-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  21:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([120: spark_sum, VARBINARY, true], 1); args: INT,TINYINT; result: BIGINT; args nullable: true; result nullable: true], spark_sum[([121: spark_sum, VARBINARY, true], 1); args: INT,TINYINT; result: BIGINT; args nullable: true; result nullable: true], spark_sum[([122: spark_sum, VARBINARY, true], 1); args: INT,TINYINT; result: BIGINT; args nullable: true; result nullable: true], spark_sum[([123: spark_sum, VARBINARY, true], 1); args: INT,TINYINT; result: BIGINT; args nullable: true; result nullable: true], spark_sum[([124: spark_sum, VARBINARY, true], 1); args: INT,TINYINT; result: BIGINT; args nullable: true; result nullable: true]
+  |  group by: [114: substring, VARCHAR, true], [51: sm_type, VARCHAR, true], [61: cc_name, VARCHAR(50), true]
+  |  cardinality: 55
+  |  column statistics: 
+  |  * sm_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cc_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * substring-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  20:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [114: substring, VARCHAR, true], [51: sm_type, VARCHAR, true], [61: cc_name, VARCHAR(50), true]
+     cardinality: 100
+
+PLAN FRAGMENT 2(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 114: substring, 51: sm_type, 61: cc_name
+  OutPut Exchange Id: 20
+
+  19:TOP-N
+  |  order by: [114, VARCHAR, true] ASC, [51, VARCHAR, true] ASC, [61, VARCHAR(50), true] ASC
+  |  offset: 0
+  |  limit: 100
+  |  cardinality: 100
+  |  column statistics: 
+  |  * sm_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cc_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * substring-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  18:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([115: case, INT, true], 1); args: INT,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([116: case, INT, true], 1); args: INT,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([117: case, INT, true], 1); args: INT,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([118: case, INT, true], 1); args: INT,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([119: case, INT, true], 1); args: INT,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [114: substring, VARCHAR, true], [51: sm_type, VARCHAR, true], [61: cc_name, VARCHAR(50), true]
+  |  streaming preaggregation mode: force_preaggregation
+  |  cardinality: 715188
+  |  column statistics: 
+  |  * sm_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cc_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * substring-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  17:Project
+  |  output columns:
+  |  51 <-> [51: sm_type, VARCHAR, true]
+  |  61 <-> [61: cc_name, VARCHAR(50), true]
+  |  114 <-> substring[([37: w_warehouse_name, VARCHAR(20), true], 1, 20); args: VARCHAR,INT,INT; result: VARCHAR; args nullable: true; result nullable: true]
+  |  115 <-> if[([125: spark_subtract, INT, true] <= 30, 1, 0); args: BOOLEAN,INT,INT; result: INT; args nullable: true; result nullable: true]
+  |  116 <-> if[(([125: spark_subtract, INT, true] > 30) AND ([125: spark_subtract, INT, true] <= 60), 1, 0); args: BOOLEAN,INT,INT; result: INT; args nullable: true; result nullable: true]
+  |  117 <-> if[(([125: spark_subtract, INT, true] > 60) AND ([125: spark_subtract, INT, true] <= 90), 1, 0); args: BOOLEAN,INT,INT; result: INT; args nullable: true; result nullable: true]
+  |  118 <-> if[(([125: spark_subtract, INT, true] > 90) AND ([125: spark_subtract, INT, true] <= 120), 1, 0); args: BOOLEAN,INT,INT; result: INT; args nullable: true; result nullable: true]
+  |  119 <-> if[([125: spark_subtract, INT, true] > 120, 1, 0); args: BOOLEAN,INT,INT; result: INT; args nullable: true; result nullable: true]
+  |  common expressions:
+  |  125 <-> spark_subtract[([5: cs_ship_date_sk, INT, true], [3: cs_sold_date_sk, INT, true], 1); args: INT,INT,TINYINT; result: INT; args nullable: true; result nullable: true]
+  |  cardinality: 1297393
+  |  column statistics: 
+  |  * sm_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cc_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * substring-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  16:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [17: cs_warehouse_sk, INT, true] = [35: w_warehouse_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 3, build_expr = (35: w_warehouse_sk), remote = false
+  |  output columns: 3, 5, 37, 51, 61
+  |  can local shuffle: false
+  |  cardinality: 1297393
+  |  column statistics: 
+  |  * cs_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ship_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * w_warehouse_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sm_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cc_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * substring-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----15:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 5
+  |    
+  13:Project
+  |  output columns:
+  |  3 <-> [3: cs_sold_date_sk, INT, true]
+  |  5 <-> [5: cs_ship_date_sk, INT, true]
+  |  17 <-> [17: cs_warehouse_sk, INT, true]
+  |  51 <-> [51: sm_type, VARCHAR, true]
+  |  61 <-> [61: cc_name, VARCHAR(50), true]
+  |  cardinality: 1297393
+  |  column statistics: 
+  |  * cs_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ship_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_warehouse_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sm_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cc_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  12:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [14: cs_call_center_sk, INT, true] = [55: cc_call_center_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 2, build_expr = (55: cc_call_center_sk), remote = false
+  |  output columns: 3, 5, 17, 51, 61
+  |  can local shuffle: false
+  |  cardinality: 1297393
+  |  column statistics: 
+  |  * cs_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ship_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_warehouse_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sm_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cc_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----11:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 6
+  |    
+  9:Project
+  |  output columns:
+  |  3 <-> [3: cs_sold_date_sk, INT, true]
+  |  5 <-> [5: cs_ship_date_sk, INT, true]
+  |  14 <-> [14: cs_call_center_sk, INT, true]
+  |  17 <-> [17: cs_warehouse_sk, INT, true]
+  |  51 <-> [51: sm_type, CHAR, true]
+  |  cardinality: 1297393
+  |  column statistics: 
+  |  * cs_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ship_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_call_center_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_warehouse_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sm_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  8:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [16: cs_ship_mode_sk, INT, true] = [49: sm_ship_mode_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 1, build_expr = (49: sm_ship_mode_sk), remote = false
+  |  output columns: 3, 5, 14, 17, 51
+  |  can local shuffle: false
+  |  cardinality: 1297393
+  |  column statistics: 
+  |  * cs_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ship_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_call_center_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_warehouse_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sm_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----7:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 20
+  |    
+  5:Project
+  |  output columns:
+  |  3 <-> [3: cs_sold_date_sk, INT, true]
+  |  5 <-> [5: cs_ship_date_sk, INT, true]
+  |  14 <-> [14: cs_call_center_sk, INT, true]
+  |  16 <-> [16: cs_ship_mode_sk, INT, true]
+  |  17 <-> [17: cs_warehouse_sk, INT, true]
+  |  cardinality: 1297393
+  |  column statistics: 
+  |  * cs_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ship_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_call_center_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ship_mode_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_warehouse_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  4:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [5: cs_ship_date_sk, INT, true] = [86: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (86: d_date_sk), remote = false
+  |  output columns: 3, 5, 14, 16, 17
+  |  can local shuffle: false
+  |  cardinality: 1297393
+  |  column statistics: 
+  |  * cs_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ship_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_call_center_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_ship_mode_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cs_warehouse_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----3:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 18262
+  |    
+  0:OlapScanNode
+     table: catalog_sales, rollup: catalog_sales
+     preAggregation: on
+     Predicates: [17: cs_warehouse_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=64/64
+     tabletList=205400,205402,205404,205406,205408,205410,205412,205414,205416,205418 ...
+     actualRows=1441548, avgRowSize=5.0
+     cardinality: 1297393
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (5: cs_ship_date_sk)
+     - filter_id = 1, probe_expr = (16: cs_ship_mode_sk)
+     - filter_id = 2, probe_expr = (14: cs_call_center_sk)
+     - filter_id = 3, probe_expr = (17: cs_warehouse_sk)
+     column statistics: 
+     * cs_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cs_ship_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cs_call_center_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cs_ship_mode_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cs_warehouse_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 3(F07)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 15
+
+  14:OlapScanNode
+     table: warehouse, rollup: warehouse
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205968,205970,205972,205974,205976
+     actualRows=5, avgRowSize=2.0
+     cardinality: 5
+     column statistics: 
+     * w_warehouse_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * w_warehouse_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 4(F05)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 11
+
+  10:OlapScanNode
+     table: call_center, rollup: call_center
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205342,205344,205346,205348,205350
+     actualRows=6, avgRowSize=2.0
+     cardinality: 6
+     column statistics: 
+     * cc_call_center_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cc_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 5(F03)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 07
+
+  6:OlapScanNode
+     table: ship_mode, rollup: ship_mode
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205704,205706,205708,205710,205712
+     actualRows=20, avgRowSize=2.0
+     cardinality: 20
+     column statistics: 
+     * sm_ship_mode_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * sm_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 6(F01)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 03
+
+  2:Project
+  |  output columns:
+  |  86 <-> [86: d_date_sk, INT, false]
+  |  cardinality: 18262
+  |  column statistics: 
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  1:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [89: d_month_seq, INT, true] >= 1200, [89: d_month_seq, INT, true] <= 1211
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205568,205570,205572,205574,205576
+     actualRows=73049, avgRowSize=2.0
+     cardinality: 18262
+     column statistics: 
+     * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_month_seq-->[1200.0, 1211.0, 0.0, 1.0, 1.0] UNKNOWN

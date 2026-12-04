@@ -1,0 +1,92 @@
+SQL> select 'a''b', length('a''b')
+ab	length(ab)
+a'b	3
+SQL> select "a""b", length("a""b")
+ab	length(ab)
+a"b	3
+SQL> select 'a''b''c', length('a''b''c')
+abc	length(abc)
+a'b'c	5
+SQL> select '''', length('''')
+	length()
+'	1
+SQL> select '''a', length('''a')
+a	length(a)
+'a	2
+SQL> select 'a''', length('a''')
+a	length(a)
+a'	2
+SQL> select '''''', length('''''')
+	length()
+''	2
+SQL> select 'a\'\'b', length('a\'\'b')
+a''b	length(a''b)
+a''b	4
+SQL> select 'a\\''b', length('a\\''b')
+a\b	length(a\b)
+a\'b	4
+SQL> select "a\"\"b", length("a\"\"b")
+a""b	length(a""b)
+a""b	4
+SQL> select 'a\'''b', length('a\'''b')
+a'b	length(a'b)
+a''b	4
+SQL> select 'a' 'b', length('a' 'b')
+ab	length(ab)
+ab	2
+SQL> select 'a''b' 'c', length('a''b' 'c')
+abc	length(abc)
+a'bc	4
+SQL> select 'a' '', length('a' '')
+a	length(a)
+a	1
+SQL> select 'a'/*c*/'b', length('a'/*c*/'b')
+ab	length(ab)
+ab	2
+SQL> select 'a'"b", length('a'"b")
+ab	length(ab)
+ab	2
+SQL> select "a"'b', length("a"'b')
+ab	length(ab)
+ab	2
+SQL> select 'a''"b', length('a''"b')
+a"b	length(a"b)
+a'"b	4
+SQL> select "a""'b", length("a""'b")
+a'b	length(a'b)
+a"'b	4
+SQL> select r'a''b', length(r'a''b')
+ab	length(ab)
+ab	2
+SQL> select 'a'r'b', length('a'r'b')
+ab	length(ab)
+ab	2
+SQL> select r'a'r'b', length(r'a'r'b')
+ab	length(ab)
+ab	2
+SQL> select "a"r"b", length("a"r"b")
+ab	length(ab)
+ab	2
+SQL> select r"a""b", length(r"a""b")
+ab	length(ab)
+ab	2
+SQL> select R'a\\'b', length(R'a\\'b')
+ERROR at line 1: Unknown command '\\'.
+SQL> select 'it''s' like 'it''s', 'it''s' rlike 'it''s'
+its LIKE its	RLIKE(its, its)
+1	1
+SQL> select concat('it''s', "x""y")
+concat(its, xy)
+it'sx"y
+SQL> select cast('it''s' as string)
+CAST(its AS STRING)
+it's
+SQL> select c from values ('it''s') t(c)
+c
+it's
+SQL> select date_format(timestamp'2024-02-29 13:45:56', 'yyyy''T''HH')
+date_format(TIMESTAMP '2024-02-29 13:45:56', yyyyTHH)
+2024T13
+SQL> select date'2026-01-02', length(cast(date'2026-01-02' as string))
+DATE '2026-01-02'	length(CAST(DATE '2026-01-02' AS STRING))
+2026-01-02	10

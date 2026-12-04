@@ -1,0 +1,68 @@
+# 二期(ANSI)交接说明
+
+- 2026-11-12 人定:分 5 批交接，不写参考补丁。每批给施工说明、Spark 实测期望和实施提示词，实施者在 port41 上先红后绿地实现。每批由需求负责人审查通过后，再发下一批。
+- 规格:`../spec-phase2-ansi.md`(状态已改为"已确认",人说"开始二期")。行号以规格写的 `37dc17ce0cf` 为准，每批施工说明会按当时的 HEAD 重新核对。
+- 分支:`feature/spark-sql-dialect-4.1`,接在一期 6 个提交(HEAD `3e81995c7c7`)之后追加新提交。一期提交已验收，不再改写。
+
+## 分批
+
+| 批 | 内容 | 依赖 | 施工说明 |
+|---|---|---|---|
+| 1 ✅ 通过(2026-11-13,`review-b1-r2.md`,HEAD `258a11c9a70`) | T0:Spark 方言 `typeof`;harness 加 `--ansi`、比对错误类;`ansi-probe` 82 条转成探针;恢复一期删掉的 7 条 `typeof` 探针 | — | `batch1-T0.md` |
+| 2 ✅ 通过(2026-11-13,`review-b2-r1.md`,HEAD `216ff3f5205`) | T2:类型推导 `SparkTypeCoercion`、快照挂到表达式基类、显式转换、BOOLEAN 等值 | 1(用 `typeof` 与 ansi 维度验证) | `batch2-T2.md` |
+| 3 ✅ 通过(2026-11-15,`review-b3-r1.md` 及补记,HEAD `cfdbe59aff5`;`ansi:gsum` 1.099 经人接受为已知边界) | T3:BE 报错变体与 `eval_mode`、`try_*`、数组越界、`x IN ()`;**加上 T1 开关统一** | 1;FE 改写与 2 有交叉,2 之后做 | `batch3-T3.md` |
+| 4 ✅ 并入第 3 批，同上通过 | T4:惰性求值(BE 按行求值、可能报错属性、JIT 排除、FE 公共子表达式) | 3 的函数名单 | `batch4-T4.md` |
+| 5a ✅ 通过(2026-11-17,`review-b5a-r2.md`,HEAD `86116f0b415`) | 隔离重构(方案 2):一期和二期写进 BE/FE 原生文件的 Spark 代码，搬进 Spark 包，原生文件只留注册行和一行钩子;**解法 A 覆盖所有扫描**:合并的 AND 加守卫复制，合并范围扩到从第一项到最后一个报错项 | 3+4 已提交 | `batch5a-isolation.md`、`move-5a-*.md` |
+| 5b | T5:视图双向固化、docs/en ANSI 一节、四组 harness 全量;**原生方言全量回归门禁**(在最终代码上跑一次，按差异比对基线 `19dcb0cfb24`) | 5a | ✅ 审查通过(2026-11-18,`review-b5b-r1.md`;提交 `1dcb6ad6f92..0d00fd86370`,未 push) |
+| 6 ✅ 通过(2026-11-19,`review-b6-r1.md`;提交 `c8d9b00a6cc`、`6f1bbe86a86`,未 push) | DECIMAL sum/avg 在 p ≤ 28 时回到原生聚合(方案③),含 try_/DISTINCT/窗口;让聚合下推、rollup 等原生规则生效 | 5b | `batch6-sum.md` |
+| 7 ✅ 通过(2026-11-19,`review-b7-r1.md`;提交 `db078d3534d`、`6d04b6d186d`、`6dcf003e225`、`16fc90a9d73`,未 push) | 修复第 6 批发现的既有缺陷:P9 typeof 套聚合的行数、P10 Spark 会话里的 CREATE MATERIALIZED VIEW 降级、P3 视图里钉住的返回类型丢失 | 6 | `batch7-fixes.md` |
+| 8 ✅ 通过(2026-11-19,`review-b8-r1.md`;提交 `4de90b92493`、`76bdf1777c6`、`88be14e960b`、`0f10d522d21`,未 push;run5 与方案 A 均通过) | 收尾:视图里其余隐式 CAST 的 Spark 类型(R1)、D4 在 Spark 会话里报错、D3/D5 文档、TPC-DS run5 和准确性方案 A | 7 | `batch8-closure.md` |
+| 9 ✅ 通过(2026-11-20,`review-b9-r1.md`;提交 `257bb1d2b19`、`c0435ef4c05`、`488af68e769`、`ed0583bc69c`,未 push;run6、四组 harness 均通过;里程碑标签 `spark-p2-b9-done`) | L2 舍入函数(bround、ceil/floor 带 scale、round(DOUBLE) 按十进制表示)、L5 下推守卫、L9 报错丢失(改原生两处) | 8 | `batch9-l2-l5.md` |
+| 10 ✅ 通过(2026-11-21,`review-b10-r1.md`;提交 `6777338ff1c`、`37ce02b04bb`,未 push;外表 21 条、四组 harness 均通过) | 外表惰性重试读不到懒读列(A3,BE 缺陷);外表 Parquet 字典过滤与表函数回落写入 docs/en(B1/B4、FILES) | 9 | `batch10-ext.md` |
+| 11 ✅ 通过(2026-11-21,`review-b11-r1.md`;提交 `292ec99a2fa`、`0dc9fc8bdf5`,未 push;test/sql 六个、四组 harness 均通过) | Databricks 临时表(方案 B):`CREATE [OR REPLACE] TEMP TABLE`、`DROP TEMP`,禁用子句报错,DELETE/UPDATE 报错,带库名引用和视图展开都不解析到临时表(Q6),自引用 REPLACE 报错 | 10 | `batch11-temp-table.md` |
+| 12 进行中(2026-11-21 起) | od-runtime-collector:运行采集插件与 od 执行入口(平台需求 engine-run-metrics 的 SR 侧，spec-sr.md);12.0 插件骨架与 cycle 子命令 → K0b/K0a → SR1(C1)→ SR2(C2) | 11 | `batch12-od-collector.md` |
+
+**T1 从第 1 批挪到第 3 批**。规格把 T1 排在 T3 之前，但删掉 `applyAnsiSqlMode` 之后、BE 报错变体就位之前,`SET spark.sql.ansi.enabled=true` 下的 `1/0` 会从报错退化成 NULL。T1 与 T3 同批交付就没有这段退化。
+
+## 每批共同的门禁
+
+- 测试节奏(2026-11-13 人定):互相没有依赖的部分统一做。顺序是：先写完全部测试和占位实现，完整编译一次跑出全部红;再写完全部实现，完整编译一次跑出全部绿。有依赖的部分才另起一轮。部署和 harness 在全部绿之后只做一次。
+
+- 构建提速(2026-11-13 人定，细节见 notes-b2 N12):平时 `-pl fe-core` 不带 `-am`;工作包中途用增量编译，并跳过 checkstyle;每个工作包收尾跑一次完整编译的全量测试，再单独跑 `checkstyle:check`;红和绿各一次成批运行。
+
+
+- 测试先行：每项先贴出红(失败原因是"行为不符"),再贴出绿。
+- 重新部署前先告诉人，**等人回复后再部署**;部署后核对制品与进程启动时间。
+- harness:3.5 与 4.2 在 `ansi=false` 下全量 PASS。从第 2 批起,`ansi=true` 的门禁逐批收紧，每批的施工说明写明。
+- 新提交追加在分支上(按 FE / BE / 工具 / 文档拆分，说明引用本目录),不 push。
+
+## 第 5 批拆分(2026-11-13 人定)
+
+人的原话:"按推荐拆5a/5b，一期一起收，写进第5批"。讨论和评估见 `../research/be-isolation-discussion.md`。
+
+- **5a**:纯搬家、BE 钩子、FE 钩子分三个提交，审查用 `git diff --color-moved`。门禁:
+  - 现有测试一条不改，全部通过;
+  - harness 结果和重构前逐条相同;
+  - 性能退化不超过 2%;
+  - 解法 A 的专门用例：内表 EXPLAIN 里守卫照常下推，外表上 T4 第 1、21 条不报错。
+- **5b**:视图固化先定设计;原生回归跑 fe-core 全量、BE 全量和 `test/sql`,只看分支独有的失败，门禁是为 0 或逐条给出理由。
+- 已定(2026-11-13 人:"按推荐，写进第5批"):
+  - 数组下标：保留原生节点上的标志，BE 越界逻辑外置到 Spark 文件，原生节点里只留一行钩子。不改写成新函数，否则会丢掉复杂类型的子字段裁剪和低基数解码。
+  - `test/sql`:跑原生方言子集，排除依赖存算分离、外部目录、外部导入源、数据缓存的目录，每个排除写明理由;失败项回基线复核。
+  - 外表验证：用 Iceberg hadoop catalog 加本地目录(不需要新服务，扫描走和 Hive 相同的 parquet 读取器),不另配 Hive;JDBC、ES 的回退用 FE 单测覆盖。
+
+## 第 3+4 批收尾流程(2026-11-13 人:"同意")
+
+1. 实施者写"完成"。
+2. 需求负责人做常规审查(读 diff,在两版 Spark 上抽测)，同时派一次只读的独立审查(子代理，不构建)。独立审查的重点:
+   - 原生路径上无条件生效的改动(`QueryAnalyzer.visitValues`、PIVOT 参数、`AnalyticExpr` 同步、`FunctionSet` 名单)在原生方言下是否等价;
+   - `selective_eval` 对常量列、可空列、全选、全不选的处理，以及 `may_raise_error` 的缓存在多线程下是否安全;
+   - 常量折叠、公共子表达式复用、扫描谓词分组的门控是否都限定在 Spark ANSI 下;
+   - allowlist 新条目的理由和前缀。
+3. 实施者一次性整改全部意见。
+4. 提交(BE、FE、Tool,以及 T4 的提交)。
+5. **原生方言回归(本批新增门禁)**:
+   - FE 单测(2026-11-14 人定改为受影响子集):`sql/analyzer`、`sql/optimizer`、`planner`、`sql/plan`、`connector/parser`,加 `qe` 里会话变量与 SET 相关、`catalog` 里 `FunctionSet*` 的测试类;BE 跑相关 gtest。上游基线 `19dcb0cfb24` 和分支各跑一次。fe-core 全量只在 5b 二期收尾时跑一次。
+   - `test/sql` 原生方言子集：在当前已部署的 3+4 集群上跑，排除规则同第 5 批;失败项回基线复核。
+   - 放行条件：分支独有的失败为 0,或逐条给出理由。
+6. 原生回归期间可以派发 5a 并开始实现，但 5a 在 `test/sql` 跑完、原生回归放行之前不部署。

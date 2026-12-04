@@ -1,0 +1,589 @@
+PLAN COST
+  CPU: 1.479172796109375E9
+  Memory: 1.048002753125E8
+
+PLAN FRAGMENT 0(F20)
+  Output Exprs:138: substr | 135: avg | 136: avg | 137: avg
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  38:MERGING-EXCHANGE
+     distribution type: GATHER
+     limit: 100
+     cardinality: 100
+     column statistics: 
+     * r_reason_desc-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * avg-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * avg-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * avg-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * substr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 1(F19)
+
+  Input Partition: HASH_PARTITIONED: 134: r_reason_desc
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 38
+
+  37:TOP-N
+  |  order by: [138, VARCHAR, true] ASC, [135, DOUBLE, true] ASC, [136, DECIMAL128(38,8), true] ASC, [137, DECIMAL128(38,8), true] ASC
+  |  offset: 0
+  |  limit: 100
+  |  cardinality: 100
+  |  column statistics: 
+  |  * r_reason_desc-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * avg-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * avg-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * avg-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * substr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  36:Project
+  |  output columns:
+  |  135 <-> [135: avg, DOUBLE, true]
+  |  136 <-> [136: avg, DECIMAL128(38,8), true]
+  |  137 <-> [137: avg, DECIMAL128(38,8), true]
+  |  138 <-> substr[([134: r_reason_desc, VARCHAR, true], 1, 20); args: VARCHAR,INT,INT; result: VARCHAR; args nullable: true; result nullable: true]
+  |  cardinality: 54984
+  |  column statistics: 
+  |  * avg-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * avg-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * avg-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * substr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  35:AGGREGATE (merge finalize)
+  |  aggregate: avg[([135: avg, VARBINARY, true]); args: INT; result: DOUBLE; args nullable: true; result nullable: true], avg[([136: avg, VARBINARY, true]); args: DECIMAL64; result: DECIMAL128(38,8); args nullable: true; result nullable: true], avg[([137: avg, VARBINARY, true]); args: DECIMAL64; result: DECIMAL128(38,8); args nullable: true; result nullable: true]
+  |  group by: [134: r_reason_desc, VARCHAR, true]
+  |  cardinality: 54984
+  |  column statistics: 
+  |  * r_reason_desc-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * avg-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * avg-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * avg-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * substr-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  34:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [134: r_reason_desc, VARCHAR, true]
+     cardinality: 109968
+
+PLAN FRAGMENT 2(F10)
+
+  Input Partition: HASH_PARTITIONED: 35: wr_item_sk, 36: wr_order_number
+  OutPut Partition: HASH_PARTITIONED: 134: r_reason_desc
+  OutPut Exchange Id: 34
+
+  33:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: avg[([19: ws_quantity, INT, true]); args: INT; result: VARBINARY; args nullable: true; result nullable: true], avg[([55: wr_refunded_cash, DECIMAL64(7,2), true]); args: DECIMAL64; result: VARBINARY; args nullable: true; result nullable: true], avg[([53: wr_fee, DECIMAL64(7,2), true]); args: DECIMAL64; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [134: r_reason_desc, VARCHAR, true]
+  |  cardinality: 109968
+  |  column statistics: 
+  |  * r_reason_desc-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * avg-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * avg-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * avg-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  32:Project
+  |  output columns:
+  |  19 <-> [19: ws_quantity, INT, true]
+  |  53 <-> [53: wr_fee, DECIMAL64(7,2), true]
+  |  55 <-> [55: wr_refunded_cash, DECIMAL64(7,2), true]
+  |  134 <-> [134: r_reason_desc, CHAR, true]
+  |  cardinality: 219935
+  |  column statistics: 
+  |  * ws_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_fee-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_cash-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * r_reason_desc-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  31:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [48: wr_reason_sk, INT, true] = [132: r_reason_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 9, build_expr = (132: r_reason_sk), remote = true
+  |  output columns: 19, 53, 55, 134
+  |  can local shuffle: true
+  |  cardinality: 219935
+  |  column statistics: 
+  |  * ws_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_fee-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_cash-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * r_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * r_reason_desc-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----30:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 35
+  |    
+  28:Project
+  |  output columns:
+  |  19 <-> [19: ws_quantity, INT, true]
+  |  48 <-> [48: wr_reason_sk, INT, true]
+  |  53 <-> [53: wr_fee, DECIMAL64(7,2), true]
+  |  55 <-> [55: wr_refunded_cash, DECIMAL64(7,2), true]
+  |  cardinality: 219935
+  |  column statistics: 
+  |  * ws_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_fee-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_cash-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  27:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [14: ws_web_page_sk, INT, true] = [59: wp_web_page_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 8, build_expr = (59: wp_web_page_sk), remote = true
+  |  output columns: 19, 48, 53, 55
+  |  can local shuffle: false
+  |  cardinality: 219935
+  |  column statistics: 
+  |  * ws_web_page_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_fee-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_cash-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wp_web_page_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----26:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 60
+  |    
+  24:Project
+  |  output columns:
+  |  14 <-> [14: ws_web_page_sk, INT, true]
+  |  19 <-> [19: ws_quantity, INT, true]
+  |  48 <-> [48: wr_reason_sk, INT, true]
+  |  53 <-> [53: wr_fee, DECIMAL64(7,2), true]
+  |  55 <-> [55: wr_refunded_cash, DECIMAL64(7,2), true]
+  |  cardinality: 219935
+  |  column statistics: 
+  |  * ws_web_page_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_fee-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_cash-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  23:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [3: ws_sold_date_sk, INT, true] = [104: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 7, build_expr = (104: d_date_sk), remote = true
+  |  output columns: 14, 19, 48, 53, 55
+  |  can local shuffle: false
+  |  cardinality: 219935
+  |  column statistics: 
+  |  * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_web_page_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_fee-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_cash-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----22:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 36525
+  |    
+  19:Project
+  |  output columns:
+  |  3 <-> [3: ws_sold_date_sk, INT, true]
+  |  14 <-> [14: ws_web_page_sk, INT, true]
+  |  19 <-> [19: ws_quantity, INT, true]
+  |  48 <-> [48: wr_reason_sk, INT, true]
+  |  53 <-> [53: wr_fee, DECIMAL64(7,2), true]
+  |  55 <-> [55: wr_refunded_cash, DECIMAL64(7,2), true]
+  |  cardinality: 219935
+  |  column statistics: 
+  |  * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_web_page_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_fee-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_cash-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  18:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [42: wr_refunded_addr_sk, INT, true] = [91: ca_address_sk, INT, false]
+  |  other join predicates: (((([99: ca_state, VARCHAR, true] IN ('IN', 'OH', 'NJ')) AND ([34: ws_net_profit, DECIMAL64(7,2), true] >= 100)) AND ([34: ws_net_profit, DECIMAL64(7,2), true] <= 200)) OR ((([99: ca_state, VARCHAR, true] IN ('WI', 'CT', 'KY')) AND ([34: ws_net_profit, DECIMAL64(7,2), true] >= 150)) AND ([34: ws_net_profit, DECIMAL64(7,2), true] <= 300))) OR ((([99: ca_state, VARCHAR, true] IN ('LA', 'IA', 'AR')) AND ([34: ws_net_profit, DECIMAL64(7,2), true] >= 50)) AND ([34: ws_net_profit, DECIMAL64(7,2), true] <= 250))
+  |  build runtime filters:
+  |  - filter_id = 6, build_expr = (91: ca_address_sk), remote = true
+  |  output columns: 3, 14, 19, 48, 53, 55
+  |  can local shuffle: false
+  |  cardinality: 219935
+  |  column statistics: 
+  |  * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_web_page_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_net_profit-->[50.0, 300.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_addr_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_fee-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_cash-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_address_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_state-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----17:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 50000
+  |    
+  14:Project
+  |  output columns:
+  |  3 <-> [3: ws_sold_date_sk, INT, true]
+  |  14 <-> [14: ws_web_page_sk, INT, true]
+  |  19 <-> [19: ws_quantity, INT, true]
+  |  34 <-> [34: ws_net_profit, DECIMAL64(7,2), true]
+  |  42 <-> [42: wr_refunded_addr_sk, INT, true]
+  |  48 <-> [48: wr_reason_sk, INT, true]
+  |  53 <-> [53: wr_fee, DECIMAL64(7,2), true]
+  |  55 <-> [55: wr_refunded_cash, DECIMAL64(7,2), true]
+  |  cardinality: 840350
+  |  column statistics: 
+  |  * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_web_page_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_net_profit-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_addr_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_fee-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_cash-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  13:HASH JOIN
+  |  join op: INNER JOIN (PARTITIONED)
+  |  equal join conjunct: [35: wr_item_sk, INT, false] = [1: ws_item_sk, INT, false]
+  |  equal join conjunct: [36: wr_order_number, INT, false] = [2: ws_order_number, INT, false]
+  |  other join predicates: (((([75: cd_marital_status, VARCHAR, true] = 'M') AND ([76: cd_education_status, VARCHAR, true] = 'Advanced Degree')) AND (([22: ws_sales_price, DECIMAL64(7,2), true] >= 100.00) AND ([22: ws_sales_price, DECIMAL64(7,2), true] <= 150.00))) OR ((([75: cd_marital_status, VARCHAR, true] = 'S') AND ([76: cd_education_status, VARCHAR, true] = 'College')) AND (([22: ws_sales_price, DECIMAL64(7,2), true] >= 50.00) AND ([22: ws_sales_price, DECIMAL64(7,2), true] <= 100.00)))) OR ((([75: cd_marital_status, VARCHAR, true] = 'W') AND ([76: cd_education_status, VARCHAR, true] = '2 yr Degree')) AND (([22: ws_sales_price, DECIMAL64(7,2), true] >= 150.00) AND ([22: ws_sales_price, DECIMAL64(7,2), true] <= 200.00)))
+  |  build runtime filters:
+  |  - filter_id = 4, build_expr = (1: ws_item_sk), remote = true
+  |  - filter_id = 5, build_expr = (2: ws_order_number), remote = true
+  |  output columns: 3, 14, 19, 34, 42, 48, 53, 55
+  |  can local shuffle: false
+  |  cardinality: 840350
+  |  column statistics: 
+  |  * ws_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_order_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_web_page_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_sales_price-->[50.0, 200.0, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ws_net_profit-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_order_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_addr_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_fee-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_cash-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cd_marital_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cd_education_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----12:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [1: ws_item_sk, INT, false], [2: ws_order_number, INT, false]
+  |       cardinality: 719384
+  |       probe runtime filters:
+  |       - filter_id = 7, probe_expr = (3: ws_sold_date_sk)
+  |       - filter_id = 8, probe_expr = (14: ws_web_page_sk)
+  |    
+  10:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [35: wr_item_sk, INT, false], [36: wr_order_number, INT, false]
+     cardinality: 1920800
+     probe runtime filters:
+     - filter_id = 6, probe_expr = (42: wr_refunded_addr_sk)
+     - filter_id = 9, probe_expr = (48: wr_reason_sk)
+
+PLAN FRAGMENT 3(F17)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 30
+
+  29:OlapScanNode
+     table: reason, rollup: reason
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205692,205694,205696,205698,205700
+     actualRows=35, avgRowSize=2.0
+     cardinality: 35
+     column statistics: 
+     * r_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * r_reason_desc-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 4(F15)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 26
+
+  25:OlapScanNode
+     table: web_page, rollup: web_page
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205980,205982,205984,205986,205988
+     actualRows=60, avgRowSize=1.0
+     cardinality: 60
+     column statistics: 
+     * wp_web_page_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 5(F13)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 22
+
+  21:Project
+  |  output columns:
+  |  104 <-> [104: d_date_sk, INT, false]
+  |  cardinality: 36525
+  |  column statistics: 
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  20:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [110: d_year, INT, true] = 2000
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205568,205570,205572,205574,205576
+     actualRows=73049, avgRowSize=2.0
+     cardinality: 36525
+     column statistics: 
+     * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_year-->[2000.0, 2000.0, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 6(F11)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 17
+
+  16:Project
+  |  output columns:
+  |  91 <-> [91: ca_address_sk, INT, false]
+  |  99 <-> [99: ca_state, CHAR, true]
+  |  cardinality: 50000
+  |  column statistics: 
+  |  * ca_address_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ca_state-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  15:OlapScanNode
+     table: customer_address, rollup: customer_address
+     preAggregation: on
+     Predicates: [99: ca_state, CHAR, true] IN ('IN', 'OH', 'NJ', 'WI', 'CT', 'KY', 'LA', 'IA', 'AR'), [101: ca_country, VARCHAR(20), true] = 'United States'
+     partitionsRatio=1/1, tabletsRatio=4/4
+     tabletList=205548,205550,205552,205554
+     actualRows=50000, avgRowSize=3.0
+     cardinality: 50000
+     column statistics: 
+     * ca_address_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ca_state-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ca_country-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 7(F08)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 1: ws_item_sk, 2: ws_order_number
+  OutPut Exchange Id: 12
+
+  11:OlapScanNode
+     table: web_sales, rollup: web_sales
+     preAggregation: on
+     Predicates: [22: ws_sales_price, DECIMAL64(7,2), true] >= 50.00, [22: ws_sales_price, DECIMAL64(7,2), true] <= 200.00, [34: ws_net_profit, DECIMAL64(7,2), true] >= 50, [34: ws_net_profit, DECIMAL64(7,2), true] <= 300
+     partitionsRatio=1/1, tabletsRatio=32/32
+     tabletList=206010,206012,206014,206016,206018,206020,206022,206024,206026,206028 ...
+     actualRows=719384, avgRowSize=7.0
+     cardinality: 719384
+     probe runtime filters:
+     - filter_id = 7, probe_expr = (3: ws_sold_date_sk)
+     - filter_id = 8, probe_expr = (14: ws_web_page_sk)
+     column statistics: 
+     * ws_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ws_order_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ws_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ws_web_page_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ws_quantity-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ws_sales_price-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ws_net_profit-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 8(F06)
+
+  Input Partition: HASH_PARTITIONED: 44: wr_returning_cdemo_sk, 75: cd_marital_status, 76: cd_education_status
+  OutPut Partition: HASH_PARTITIONED: 35: wr_item_sk, 36: wr_order_number
+  OutPut Exchange Id: 10
+
+  9:Project
+  |  output columns:
+  |  35 <-> [35: wr_item_sk, INT, false]
+  |  36 <-> [36: wr_order_number, INT, false]
+  |  42 <-> [42: wr_refunded_addr_sk, INT, true]
+  |  48 <-> [48: wr_reason_sk, INT, true]
+  |  53 <-> [53: wr_fee, DECIMAL64(7,2), true]
+  |  55 <-> [55: wr_refunded_cash, DECIMAL64(7,2), true]
+  |  75 <-> [75: cd_marital_status, VARCHAR, true]
+  |  76 <-> [76: cd_education_status, VARCHAR, true]
+  |  cardinality: 1920800
+  |  column statistics: 
+  |  * wr_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_order_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_addr_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_fee-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_cash-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cd_marital_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cd_education_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  8:HASH JOIN
+  |  join op: INNER JOIN (PARTITIONED)
+  |  equal join conjunct: [44: wr_returning_cdemo_sk, INT, true] = [82: cd_demo_sk, INT, false]
+  |  equal join conjunct: [75: cd_marital_status, VARCHAR, true] = [84: cd_marital_status, CHAR, true]
+  |  equal join conjunct: [76: cd_education_status, VARCHAR, true] = [85: cd_education_status, CHAR, true]
+  |  build runtime filters:
+  |  - filter_id = 1, build_expr = (82: cd_demo_sk), remote = false
+  |  - filter_id = 2, build_expr = (84: cd_marital_status), remote = false
+  |  - filter_id = 3, build_expr = (85: cd_education_status), remote = false
+  |  output columns: 35, 36, 42, 48, 53, 55, 75, 76
+  |  can local shuffle: true
+  |  cardinality: 1920800
+  |  column statistics: 
+  |  * wr_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_order_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_addr_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_returning_cdemo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_fee-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_cash-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cd_marital_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cd_education_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cd_demo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cd_marital_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cd_education_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----7:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [82: cd_demo_sk, INT, false], [84: cd_marital_status, CHAR, true], [85: cd_education_status, CHAR, true]
+  |       cardinality: 1920800
+  |    
+  5:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [44: wr_returning_cdemo_sk, INT, true], [75: cd_marital_status, VARCHAR, true], [76: cd_education_status, VARCHAR, true]
+     cardinality: 1920800
+     probe runtime filters:
+     - filter_id = 1, probe_expr = (44: wr_returning_cdemo_sk)
+     - filter_id = 2, probe_expr = (75: cd_marital_status)
+     - filter_id = 3, probe_expr = (76: cd_education_status)
+
+PLAN FRAGMENT 9(F04)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 82: cd_demo_sk, 84: cd_marital_status, 85: cd_education_status
+  OutPut Exchange Id: 07
+
+  6:OlapScanNode
+     table: customer_demographics, rollup: customer_demographics
+     preAggregation: on
+     Predicates: [84: cd_marital_status, CHAR, true] IN ('M', 'S', 'W'), [85: cd_education_status, CHAR, true] IN ('Advanced Degree', 'College', '2 yr Degree')
+     partitionsRatio=1/1, tabletsRatio=4/4
+     tabletList=205558,205560,205562,205564
+     actualRows=1920800, avgRowSize=3.0
+     cardinality: 1920800
+     column statistics: 
+     * cd_demo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cd_marital_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cd_education_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 10(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 44: wr_returning_cdemo_sk, 75: cd_marital_status, 76: cd_education_status
+  OutPut Exchange Id: 05
+
+  4:Project
+  |  output columns:
+  |  35 <-> [35: wr_item_sk, INT, false]
+  |  36 <-> [36: wr_order_number, INT, false]
+  |  42 <-> [42: wr_refunded_addr_sk, INT, true]
+  |  44 <-> [44: wr_returning_cdemo_sk, INT, true]
+  |  48 <-> [48: wr_reason_sk, INT, true]
+  |  53 <-> [53: wr_fee, DECIMAL64(7,2), true]
+  |  55 <-> [55: wr_refunded_cash, DECIMAL64(7,2), true]
+  |  75 <-> [75: cd_marital_status, CHAR, true]
+  |  76 <-> [76: cd_education_status, CHAR, true]
+  |  cardinality: 1920800
+  |  column statistics: 
+  |  * wr_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_order_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_addr_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_returning_cdemo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_fee-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_cash-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cd_marital_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cd_education_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  3:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE)
+  |  equal join conjunct: [73: cd_demo_sk, INT, false] = [40: wr_refunded_cdemo_sk, INT, true]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (40: wr_refunded_cdemo_sk), remote = false
+  |  output columns: 35, 36, 42, 44, 48, 53, 55, 75, 76
+  |  can local shuffle: true
+  |  cardinality: 1920800
+  |  column statistics: 
+  |  * wr_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_order_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_cdemo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_addr_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_returning_cdemo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_fee-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * wr_refunded_cash-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cd_demo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cd_marital_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cd_education_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----2:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [40: wr_refunded_cdemo_sk, INT, true]
+  |       cardinality: 71763
+  |       probe runtime filters:
+  |       - filter_id = 4, probe_expr = (35: wr_item_sk), partition_exprs = (35: wr_item_sk,36: wr_order_number)
+  |       - filter_id = 5, probe_expr = (36: wr_order_number), partition_exprs = (35: wr_item_sk,36: wr_order_number)
+  |    
+  0:OlapScanNode
+     table: customer_demographics, rollup: customer_demographics
+     preAggregation: on
+     Predicates: [75: cd_marital_status, CHAR, true] IN ('M', 'S', 'W'), [76: cd_education_status, CHAR, true] IN ('Advanced Degree', 'College', '2 yr Degree')
+     partitionsRatio=1/1, tabletsRatio=4/4
+     tabletList=205558,205560,205562,205564
+     actualRows=1920800, avgRowSize=3.0
+     cardinality: 1920800
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (73: cd_demo_sk)
+     column statistics: 
+     * cd_demo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cd_marital_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * cd_education_status-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 11(F01)
+
+  Input Partition: RANDOM
+  OutPut Partition: BUCKET_SHUFFLE_HASH_PARTITIONED: 40: wr_refunded_cdemo_sk
+  OutPut Exchange Id: 02
+
+  1:OlapScanNode
+     table: web_returns, rollup: web_returns
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=8/8
+     tabletList=205992,205994,205996,205998,206000,206002,206004,206006
+     actualRows=71763, avgRowSize=8.0
+     cardinality: 71763
+     probe runtime filters:
+     - filter_id = 6, probe_expr = (42: wr_refunded_addr_sk)
+     - filter_id = 9, probe_expr = (48: wr_reason_sk)
+     column statistics: 
+     * wr_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * wr_order_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * wr_refunded_cdemo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * wr_refunded_addr_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * wr_returning_cdemo_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * wr_reason_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * wr_fee-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * wr_refunded_cash-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN

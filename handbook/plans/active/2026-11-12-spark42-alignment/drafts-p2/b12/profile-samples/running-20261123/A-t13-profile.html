@@ -1,0 +1,49 @@
+<!DOCTYPE html><html><head>  <title>StarRocks Cluster</title>  <meta http-equiv="Content-Type" content="text/html; charset=utf-8" >  <link rel="shortcut icon" href="/static/images?res=favicon.ico">  <link href="/static/css?res=bootstrap.css"   rel="stylesheet" media="screen"/>  <link href="/static/css?res=bootstrap-theme.css"   rel="stylesheet" media="screen"/>  <link href="/static/css?res=datatables_bootstrap.css"     rel="stylesheet" media="screen"/>  <script type="text/javascript" src="/static?res=jquery.js"></script>  <script type="text/javascript" src="/static?res=jquery.dataTables.js"></script>  <script type="text/javascript" src="/static?res=datatables_bootstrap.js"></script>  <script type="text/javascript" src="/static?res=starrocks.js"></script>  <script type="text/javascript">     $(document).ready(function() {       $('#table_id').dataTable({         "aaSorting": [],        "lengthMenu": [[10, 25, 50, 100,-1], [10, 25, 50, 100, "All"]],        "iDisplayLength": 50, });    });     $(document).ready(function () {        var location = window.location.pathname;        var id = location.substring(location.lastIndexOf('/') + 1);        if (id != null || $.trim(id) != "") {           $("#nav_" + id).addClass("active");        }    });  </script>   <style>    body {      padding-top: 60px;    }  </style></head><body>  <nav class="navbar navbar-default navbar-fixed-top" role="navigation">    <div class="container-fluid">    <div class="navbar-header">      <a class="navbar-brand" href="/" style="padding: unset;">        <img alt="StarRocks" style="height: inherit;" src="/static/images?res=starrocks-logo.png">      </a>    </div>    <div>      <ul class="nav navbar-nav" role="tablist"><li id="nav_system"><a href="/system">system</a></li><li id="nav_backend"><a href="/backend">backends</a></li><li id="nav_log"><a href="/log">logs</a></li><li id="nav_query"><a href="/query">queries</a></li><li id="nav_session"><a href="/session">sessions</a></li><li id="nav_variable"><a href="/variable">variables</a></li><li id="nav_ha"><a href="/ha">ha</a></li><li id="nav_proc_profile"><a href="/proc_profile">proc profiles</a></li>      </ul>    </div>  </nav>  <div class="container"><link rel="stylesheet" href="/static?res=collapsible-profile.css"><script type="text/javascript" src="/static?res=collapsible-profile.js"></script><script type="text/javascript" src="/static?res=profile-buttons.js"></script><script type="text/javascript">
+// Global variable to store original profile content
+var originalProfileContent = '';
+</script><div id="profile-buttons-container"></div><script type="text/javascript">
+// Load button HTML template
+fetch('/static?res=profile-buttons.html')
+  .then(response => response.text())
+  .then(html => {
+    document.getElementById('profile-buttons-container').innerHTML = html;
+  })
+  .catch(error => console.error('Error loading buttons:', error));
+</script><pre id='profile'>Query:
+  Summary:
+     - Query ID: 01a20404-02aa-7f12-9a5b-fa59b8eb3258
+     - Start Time: 2026-11-22 16:08:21 (Z)
+     - End Time: 2026-11-22 16:08:31 (Z)
+     - Total: 10s102ms
+     - Query Type: Query
+     - Query State: Running
+     - StarRocks Version: UNKNOWN-UNKNOWN
+     - User: root
+     - Default Db
+     - Sql Statement: SELECT count(*) FROM TABLE(generate_series(1, 10000000000))
+     - Warehouse: default_warehouse
+     - Sql Dialect: StarRocks
+     - Variables: parallel_fragment_exec_instance_num=1,max_parallel_scan_instance_num=-1,pipeline_dop=0,enable_adaptive_sink_dop=true,enable_runtime_adaptive_dop=false,runtime_profile_report_interval=10,resource_group=default_wg
+     - NonDefaultSessionVariables: {"enable_adaptive_sink_dop":{"defaultValue":false,"actualValue":true},"enable_profile":{"defaultValue":false,"actualValue":true}}
+  Planner:
+  Execution:
+     - Topology: {"rootId":3,"nodes":[{"id":3,"name":"AGGREGATION","properties":{"sinkIds":[],"displayMem":true},"children":[2]},{"id":2,"name":"TABLE_FUNCTION","properties":{"displayMem":false},"children":[1]},{"id":1,"name":"PROJECT","properties":{"displayMem":false},"children":[0]},{"id":0,"name":"UNION","properties":{"displayMem":false},"children":[]}]}
+     - FrontendProfileMergeTime: 410.789us
+     - QueryAllocatedMemoryUsage: 0.000 B
+     - QueryCumulativeCpuTime: 0ns
+     - QueryCumulativeNetworkTime: 0ns
+     - QueryCumulativeOperatorTime: 0ns
+     - QueryCumulativeScanTime: 0ns
+     - QueryDeallocatedMemoryUsage: 0.000 B
+     - QueryExecutionWallTime: 0ns
+     - QueryPeakMemoryUsagePerNode: 0.000 B
+     - QueryPeakScheduleTime: 0ns
+     - QuerySpillBytes: 0.000 B
+     - QuerySumMemoryUsage: 0.000 B
+    Fragment 0:
+       - BackendAddresses: od-starrocks-cn.ws.com:9060
+       - InstanceIds: 01a20404-02aa-7f12-9a5b-fa59b8eb3259
+       - MissingInstanceIds: 01a20404-02aa-7f12-9a5b-fa59b8eb3259
+       - BackendNum: 1
+       - InstanceNum: 1
+</pre></div></body></html>

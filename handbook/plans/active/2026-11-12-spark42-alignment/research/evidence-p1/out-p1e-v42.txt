@@ -1,0 +1,8 @@
+ERR | select 1 where 2 ! in (1) | ParseException: [SYNTAX_DISCONTINUED.BANG_EQUALS_NOT] Support of the clause or keyword: ! has been discontinued in this context. The '!' keyword is only supported as an alias for the prefix operator 'NOT'. Use the 'NOT' keyword instead for infix clauses such as `NOT LIKE`, `NOT IN`, `NOT BETWEEN`, etc. To re-enable the '!' keyword, set "spark.sql.legacy.bangEqualsNot" to "true". SQLSTATE: 42601 == SQL (line 1, po
+ERR | select 1 where 1 is ! null | ParseException: [SYNTAX_DISCONTINUED.BANG_EQUALS_NOT] Support of the clause or keyword: ! has been discontinued in this context. The '!' keyword is only supported as an alias for the prefix operator 'NOT'. Use the 'NOT' keyword instead for infix clauses such as `NOT LIKE`, `NOT IN`, `NOT BETWEEN`, etc. To re-enable the '!' keyword, set "spark.sql.legacy.bangEqualsNot" to "true". SQLSTATE: 42601 == SQL (line 1, po
+ERR | with t as (select 1 a), T as (select 2 a) select * from t | ParseException: [DUPLICATED_CTE_NAMES] CTE definition can't have duplicate names: `t`. SQLSTATE: 42602 == SQL (line 1, position 1) == with t as (select 1 a), T as (select 2 a) select * from t ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OK  | select 5 << 1 | int | [(10,)]
+OK  | select 1::string | string | [('1',)]
+OK  | select 1 |> select 2 | int | [(2,)]
+OK  | select * except (a) from (select 1 a, 2 b) | int | [(2,)]
+OK  | select session_user() | string | [('app',)]

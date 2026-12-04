@@ -1,0 +1,7 @@
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.508 s -- in com.starrocks.connector.parser.spark.SparkDateTimeFoldingTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.909 s -- in com.starrocks.connector.parser.spark.SparkSplitPartRaisingTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.571 s -- in com.starrocks.connector.parser.spark.SparkLowCardinalityTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.401 s -- in com.starrocks.connector.parser.spark.SparkExplainCostsTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.557 s -- in com.starrocks.connector.parser.spark.SparkAnsiLazyEvaluationTest
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.246 s -- in com.starrocks.connector.parser.spark.SparkFunctionSemanticsTest
+[INFO] Tests run: 41, Failures: 0, Errors: 0, Skipped: 0

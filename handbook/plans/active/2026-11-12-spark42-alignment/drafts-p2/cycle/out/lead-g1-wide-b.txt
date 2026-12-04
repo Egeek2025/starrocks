@@ -1,0 +1,45 @@
+fe-ut g1-wide-b 开始 2026-11-19 19:52:50,日志 hpdev:/usr/local/devstack/tpcds-ab/cycle/fe-ut-g1-wide-b.log
+rc=1
+Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 28.46 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteListPartitionTest
+Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 25.42 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvTransparentUnionRewriteOlapTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.132 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvTimeSeriesRewriteWithHiveTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.083 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.SingleTableRewriteBaseRuleTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.556 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteKuduTest
+Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 18.32 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteUnionTest
+Tests run: 49, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 54.26 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteEnumerateTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.744 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteDeltaLakeTest
+Tests run: 34, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 56.81 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvTransparentRewriteWithOlapTableTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.308 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteStalenessTest
+Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 18.25 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRefreshTest
+Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 21.32 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteJoinTest
+Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 22.35 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MVRewriteWithSchemaChangeTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.567 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.PredicateExtractorTest
+Tests run: 54, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 17.30 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewritePreprocessorTest
+Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.285 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvUtilsTest
+Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 23.28 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteSingleTableTest
+Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 30.56 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvTransparentRewriteWithHiveTableTest
+Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 23.68 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvTransparentUnionRewriteHiveTest
+Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 11.32 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteMetricsTest
+Tests run: 49, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 79.24 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteTest
+Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 39.82 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvTimeSeriesRewriteWithOlapTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.142 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.OptExpressionDuplicatorRangeTest
+Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.602 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.PredicateSplitTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.067 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.PushDownAggregationWithMVTest
+Tests run: 26, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 21.27 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.BestMvSelectorTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.625 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.equivalent.BitmapRewriteEquivalentTest
+Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 20.28 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteNestedMVTest
+Tests run: 26, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 39.44 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteHiveTest
+Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.557 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.ColumnRangePredicateTest
+Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 12.22 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteJDBCTest
+Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.040 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteOnTpcdsTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.511 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.common.AggregatePushDownUtilsTest
+Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.976 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewritePreprocessorPartitionTest
+Tests run: 31, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 60.26 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRefreshAndRewriteIcebergTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 12.47 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteMultiTableJoinTest
+Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 16.33 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRefreshAndRewriteJDBCTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.589 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewriteStrategyTest
+Tests run: 33, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 107.3 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewritePartialPartitionTest
+Tests run: 442, Failures: 0, Errors: 0, Skipped: 0
+BUILD FAILURE
+  mvn <args> -rf :fe-core
+RC=0

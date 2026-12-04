@@ -1,0 +1,802 @@
+PLAN FRAGMENT 0(F29)
+  Output Exprs:200: ca_county | 171: d_year | 565: spark_decimal_divide | 566: spark_decimal_divide | 567: spark_decimal_divide | 568: spark_decimal_divide
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  61:MERGING-EXCHANGE
+     distribution type: GATHER
+     cardinality: 182129450842815
+     column statistics: 
+     * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+     * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+     * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+     * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+     * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+     * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+     * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+     * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+     * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+     * d_qoy-->[3.0, 3.0, 0.0, 4.0, 4.0] ESTIMATE
+     * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+     * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+     * spark_decimal_divide-->[0.0, 29810.0, 5.000011118366787E-4, 16.0, 156614.54437558012] ESTIMATE
+     * spark_decimal_divide-->[0.0, 19972.0, 0.08796818036020582, 16.0, 156614.54437558012] ESTIMATE
+     * spark_decimal_divide-->[0.0, 29810.0, 5.000011118366787E-4, 16.0, 156614.54437558012] ESTIMATE
+     * spark_decimal_divide-->[0.0, 19972.0, 0.08796818036020582, 16.0, 156614.54437558012] ESTIMATE
+
+PLAN FRAGMENT 1(F28)
+
+  Input Partition: HASH_PARTITIONED: 200: ca_county
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 61
+
+  60:SORT
+  |  order by: [200, VARCHAR, true] ASC
+  |  offset: 0
+  |  cardinality: 182129450842815
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[3.0, 3.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  * spark_decimal_divide-->[0.0, 29810.0, 5.000011118366787E-4, 16.0, 156614.54437558012] ESTIMATE
+  |  * spark_decimal_divide-->[0.0, 19972.0, 0.08796818036020582, 16.0, 156614.54437558012] ESTIMATE
+  |  * spark_decimal_divide-->[0.0, 29810.0, 5.000011118366787E-4, 16.0, 156614.54437558012] ESTIMATE
+  |  * spark_decimal_divide-->[0.0, 19972.0, 0.08796818036020582, 16.0, 156614.54437558012] ESTIMATE
+  |  
+  59:Project
+  |  output columns:
+  |  171 <-> [171: d_year, INT, true]
+  |  200 <-> [200: ca_county, VARCHAR, true]
+  |  565 <-> spark_decimal_divide[([488: spark_sum, DECIMAL128(17,2), true], [412: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true]
+  |  566 <-> spark_decimal_divide[([271: spark_sum, DECIMAL128(17,2), true], [206: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true]
+  |  567 <-> spark_decimal_divide[([564: spark_sum, DECIMAL128(17,2), true], [488: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true]
+  |  568 <-> spark_decimal_divide[([336: spark_sum, DECIMAL128(17,2), true], [271: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true]
+  |  cardinality: 182129450842815
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_decimal_divide-->[0.0, 29810.0, 5.000011118366787E-4, 16.0, 156614.54437558012] ESTIMATE
+  |  * spark_decimal_divide-->[0.0, 19972.0, 0.08796818036020582, 16.0, 156614.54437558012] ESTIMATE
+  |  * spark_decimal_divide-->[0.0, 29810.0, 5.000011118366787E-4, 16.0, 156614.54437558012] ESTIMATE
+  |  * spark_decimal_divide-->[0.0, 19972.0, 0.08796818036020582, 16.0, 156614.54437558012] ESTIMATE
+  |  
+  58:HASH JOIN
+  |  join op: INNER JOIN (PARTITIONED)
+  |  equal join conjunct: [200: ca_county, VARCHAR, true] = [406: ca_county, VARCHAR, true]
+  |  other join predicates: if[([412: spark_sum, DECIMAL128(17,2), true] > 0, spark_decimal_divide[([488: spark_sum, DECIMAL128(17,2), true], [412: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(37,20); args nullable: true; result nullable: true] > if[([206: spark_sum, DECIMAL128(17,2), true] > 0, spark_decimal_divide[([271: spark_sum, DECIMAL128(17,2), true], [206: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(37,20); args nullable: true; result nullable: true], if[([488: spark_sum, DECIMAL128(17,2), true] > 0, spark_decimal_divide[([564: spark_sum, DECIMAL128(17,2), true], [488: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(37,20); args nullable: true; result nullable: true] > if[([271: spark_sum, DECIMAL128(17,2), true] > 0, spark_decimal_divide[([336: spark_sum, DECIMAL128(17,2), true], [271: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(37,20); args nullable: true; result nullable: true], NULL); args: BOOLEAN,DECIMAL128,DECIMAL128; result: DECIMAL128(37,20); args nullable: true; result nullable: true]
+  |  output columns: 171, 200, 206, 271, 336, 412, 488, 564
+  |  cardinality: 182129450842815
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[3.0, 3.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  * spark_decimal_divide-->[0.0, 29810.0, 5.000011118366787E-4, 16.0, 156614.54437558012] ESTIMATE
+  |  * spark_decimal_divide-->[0.0, 19972.0, 0.08796818036020582, 16.0, 156614.54437558012] ESTIMATE
+  |  * spark_decimal_divide-->[0.0, 29810.0, 5.000011118366787E-4, 16.0, 156614.54437558012] ESTIMATE
+  |  * spark_decimal_divide-->[0.0, 19972.0, 0.08796818036020582, 16.0, 156614.54437558012] ESTIMATE
+  |  
+  |----57:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [406: ca_county, VARCHAR, true]
+  |       cardinality: 1152743021
+  |    
+  40:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [200: ca_county, VARCHAR, true]
+     cardinality: 1152743021
+
+PLAN FRAGMENT 2(F24)
+
+  Input Partition: HASH_PARTITIONED: 482: ca_county
+  OutPut Partition: HASH_PARTITIONED: 406: ca_county
+  OutPut Exchange Id: 57
+
+  56:Project
+  |  output columns:
+  |  406 <-> [406: ca_county, VARCHAR, true]
+  |  412 <-> [412: spark_sum, DECIMAL128(17,2), true]
+  |  488 <-> [488: spark_sum, DECIMAL128(17,2), true]
+  |  564 <-> [564: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 1152743021
+  |  column statistics: 
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  55:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [406: ca_county, VARCHAR, true] = [558: ca_county, VARCHAR, true]
+  |  build runtime filters:
+  |  - filter_id = 7, build_expr = (558: ca_county), remote = true
+  |  output columns: 406, 412, 488, 564
+  |  cardinality: 1152743021
+  |  column statistics: 
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[3.0, 3.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  |----54:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [558: ca_county, VARCHAR, true]
+  |       cardinality: 156615
+  |    
+  50:Project
+  |  output columns:
+  |  406 <-> [406: ca_county, VARCHAR, true]
+  |  412 <-> [412: spark_sum, DECIMAL128(17,2), true]
+  |  488 <-> [488: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 13432699
+  |  column statistics: 
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  49:HASH JOIN
+  |  join op: INNER JOIN (PARTITIONED)
+  |  equal join conjunct: [482: ca_county, VARCHAR, true] = [406: ca_county, VARCHAR, true]
+  |  build runtime filters:
+  |  - filter_id = 6, build_expr = (406: ca_county), remote = true
+  |  output columns: 406, 412, 488
+  |  cardinality: 13432699
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[1.0, 1.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[2.0, 2.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  |----48:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [406: ca_county, VARCHAR, true]
+  |       cardinality: 156615
+  |       probe runtime filters:
+  |       - filter_id = 7, probe_expr = (406: ca_county)
+  |    
+  44:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [482: ca_county, VARCHAR, true]
+     cardinality: 156615
+     probe runtime filters:
+     - filter_id = 7, probe_expr = (482: ca_county)
+
+PLAN FRAGMENT 3(F25)
+
+  Input Partition: HASH_PARTITIONED: 135: ca_county, 110: d_qoy, 106: d_year
+  OutPut Partition: HASH_PARTITIONED: 558: ca_county
+  OutPut Exchange Id: 54
+
+  53:SELECT
+  |  predicates: 533: d_qoy = 3, 529: d_year = 2000
+  |  cardinality: 156615
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[3.0, 3.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  52:Project
+  |  output columns:
+  |  529 <-> [106: d_year, INT, true]
+  |  533 <-> [110: d_qoy, INT, true]
+  |  558 <-> [135: ca_county, VARCHAR, true]
+  |  564 <-> [141: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 156615
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[3.0, 3.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  51:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [135: ca_county, VARCHAR, true], [110: d_qoy, INT, true], [106: d_year, INT, true]
+     cardinality: 262338
+
+PLAN FRAGMENT 4(F22)
+
+  Input Partition: HASH_PARTITIONED: 135: ca_county, 110: d_qoy, 106: d_year
+  OutPut Partition: HASH_PARTITIONED: 406: ca_county
+  OutPut Exchange Id: 48
+
+  47:SELECT
+  |  predicates: 381: d_qoy = 1, 377: d_year = 2000
+  |  cardinality: 156615
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[1.0, 1.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  46:Project
+  |  output columns:
+  |  377 <-> [106: d_year, INT, true]
+  |  381 <-> [110: d_qoy, INT, true]
+  |  406 <-> [135: ca_county, VARCHAR, true]
+  |  412 <-> [141: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 156615
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[1.0, 1.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  45:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [135: ca_county, VARCHAR, true], [110: d_qoy, INT, true], [106: d_year, INT, true]
+     cardinality: 262338
+     probe runtime filters:
+     - filter_id = 7, probe_expr = (135: ca_county)
+
+PLAN FRAGMENT 5(F20)
+
+  Input Partition: HASH_PARTITIONED: 135: ca_county, 110: d_qoy, 106: d_year
+  OutPut Partition: HASH_PARTITIONED: 482: ca_county
+  OutPut Exchange Id: 44
+
+  43:SELECT
+  |  predicates: 457: d_qoy = 2, 453: d_year = 2000
+  |  cardinality: 156615
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[2.0, 2.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  42:Project
+  |  output columns:
+  |  453 <-> [106: d_year, INT, true]
+  |  457 <-> [110: d_qoy, INT, true]
+  |  482 <-> [135: ca_county, VARCHAR, true]
+  |  488 <-> [141: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 156615
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[2.0, 2.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  41:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [135: ca_county, VARCHAR, true], [110: d_qoy, INT, true], [106: d_year, INT, true]
+     cardinality: 262338
+     probe runtime filters:
+     - filter_id = 6, probe_expr = (135: ca_county)
+     - filter_id = 7, probe_expr = (135: ca_county)
+
+PLAN FRAGMENT 6(F16)
+
+  Input Partition: HASH_PARTITIONED: 265: ca_county
+  OutPut Partition: HASH_PARTITIONED: 200: ca_county
+  OutPut Exchange Id: 40
+
+  39:Project
+  |  output columns:
+  |  171 <-> [171: d_year, INT, true]
+  |  200 <-> [200: ca_county, VARCHAR, true]
+  |  206 <-> [206: spark_sum, DECIMAL128(17,2), true]
+  |  271 <-> [271: spark_sum, DECIMAL128(17,2), true]
+  |  336 <-> [336: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 1152743021
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  38:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [265: ca_county, VARCHAR, true] = [330: ca_county, VARCHAR, true]
+  |  build runtime filters:
+  |  - filter_id = 5, build_expr = (330: ca_county), remote = true
+  |  output columns: 171, 200, 206, 271, 336
+  |  cardinality: 1152743021
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[3.0, 3.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  |----37:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [330: ca_county, VARCHAR, true]
+  |       cardinality: 156615
+  |    
+  33:Project
+  |  output columns:
+  |  171 <-> [171: d_year, INT, true]
+  |  200 <-> [200: ca_county, VARCHAR, true]
+  |  206 <-> [206: spark_sum, DECIMAL128(17,2), true]
+  |  265 <-> [265: ca_county, VARCHAR, true]
+  |  271 <-> [271: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 13432699
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  32:HASH JOIN
+  |  join op: INNER JOIN (PARTITIONED)
+  |  equal join conjunct: [265: ca_county, VARCHAR, true] = [200: ca_county, VARCHAR, true]
+  |  build runtime filters:
+  |  - filter_id = 4, build_expr = (200: ca_county), remote = true
+  |  output columns: 171, 200, 206, 265, 271
+  |  cardinality: 13432699
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[1.0, 1.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[2.0, 2.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  |----31:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [200: ca_county, VARCHAR, true]
+  |       cardinality: 156615
+  |       probe runtime filters:
+  |       - filter_id = 5, probe_expr = (200: ca_county)
+  |    
+  27:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [265: ca_county, VARCHAR, true]
+     cardinality: 156615
+     probe runtime filters:
+     - filter_id = 5, probe_expr = (265: ca_county)
+
+PLAN FRAGMENT 7(F17)
+
+  Input Partition: HASH_PARTITIONED: 59: ca_county, 34: d_qoy, 30: d_year
+  OutPut Partition: HASH_PARTITIONED: 330: ca_county
+  OutPut Exchange Id: 37
+
+  36:SELECT
+  |  predicates: 305: d_qoy = 3, 301: d_year = 2000
+  |  cardinality: 156615
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[3.0, 3.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  35:Project
+  |  output columns:
+  |  301 <-> [30: d_year, INT, true]
+  |  305 <-> [34: d_qoy, INT, true]
+  |  330 <-> [59: ca_county, VARCHAR, true]
+  |  336 <-> [65: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 156615
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[3.0, 3.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  34:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [59: ca_county, VARCHAR, true], [34: d_qoy, INT, true], [30: d_year, INT, true]
+     cardinality: 262338
+
+PLAN FRAGMENT 8(F14)
+
+  Input Partition: HASH_PARTITIONED: 59: ca_county, 34: d_qoy, 30: d_year
+  OutPut Partition: HASH_PARTITIONED: 200: ca_county
+  OutPut Exchange Id: 31
+
+  30:SELECT
+  |  predicates: 175: d_qoy = 1, 171: d_year = 2000
+  |  cardinality: 156615
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[1.0, 1.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  29:Project
+  |  output columns:
+  |  171 <-> [30: d_year, INT, true]
+  |  175 <-> [34: d_qoy, INT, true]
+  |  200 <-> [59: ca_county, VARCHAR, true]
+  |  206 <-> [65: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 156615
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[1.0, 1.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  28:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [59: ca_county, VARCHAR, true], [34: d_qoy, INT, true], [30: d_year, INT, true]
+     cardinality: 262338
+     probe runtime filters:
+     - filter_id = 5, probe_expr = (59: ca_county)
+
+PLAN FRAGMENT 9(F12)
+
+  Input Partition: HASH_PARTITIONED: 59: ca_county, 34: d_qoy, 30: d_year
+  OutPut Partition: HASH_PARTITIONED: 265: ca_county
+  OutPut Exchange Id: 27
+
+  26:SELECT
+  |  predicates: 240: d_qoy = 2, 236: d_year = 2000
+  |  cardinality: 156615
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[2.0, 2.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  25:Project
+  |  output columns:
+  |  236 <-> [30: d_year, INT, true]
+  |  240 <-> [34: d_qoy, INT, true]
+  |  265 <-> [59: ca_county, VARCHAR, true]
+  |  271 <-> [65: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 156615
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 90.40717821782178] ESTIMATE
+  |  * d_qoy-->[2.0, 2.0, 0.0, 4.0, 4.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 156614.54437558012] ESTIMATE
+  |  
+  24:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [59: ca_county, VARCHAR, true], [34: d_qoy, INT, true], [30: d_year, INT, true]
+     cardinality: 262338
+     probe runtime filters:
+     - filter_id = 4, probe_expr = (59: ca_county)
+     - filter_id = 5, probe_expr = (59: ca_county)
+
+PLAN FRAGMENT 10(F11)
+  Output Exprs:106: d_year | 110: d_qoy | 135: ca_county | 141: spark_sum
+  Input Partition: HASH_PARTITIONED: 135: ca_county, 110: d_qoy, 106: d_year
+  MultiCastDataSinks:
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 41
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 45
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 51
+
+  23:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([141: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |  group by: [135: ca_county, VARCHAR, true], [110: d_qoy, INT, true], [106: d_year, INT, true]
+  |  cardinality: 262338
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * d_qoy-->[1.0, 3.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 262338.17888769775] ESTIMATE
+  |  
+  22:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [135: ca_county, VARCHAR, true], [110: d_qoy, INT, true], [106: d_year, INT, true]
+     cardinality: 262338
+
+PLAN FRAGMENT 11(F06)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 135: ca_county, 110: d_qoy, 106: d_year
+  OutPut Exchange Id: 22
+
+  21:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([89: ws_ext_sales_price, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [135: ca_county, VARCHAR, true], [110: d_qoy, INT, true], [106: d_year, INT, true]
+  |  cardinality: 262338
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * d_qoy-->[1.0, 3.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 262338.17888769775] ESTIMATE
+  |  
+  20:Project
+  |  output columns:
+  |  89 <-> [89: ws_ext_sales_price, DECIMAL64(7,2), true]
+  |  106 <-> [106: d_year, INT, true]
+  |  110 <-> [110: d_qoy, INT, true]
+  |  135 <-> [135: ca_county, VARCHAR, true]
+  |  cardinality: 79018785
+  |  column statistics: 
+  |  * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * d_qoy-->[1.0, 3.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0299715, 13.542497333333333, 1824.0] ESTIMATE
+  |  
+  19:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [74: ws_bill_addr_sk, INT, true] = [128: ca_address_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 3, build_expr = (128: ca_address_sk), remote = false
+  |  output columns: 89, 106, 110, 135
+  |  cardinality: 79018785
+  |  column statistics: 
+  |  * ws_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * d_qoy-->[1.0, 3.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0299715, 13.542497333333333, 1824.0] ESTIMATE
+  |  
+  |----18:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 6000000
+  |    
+  16:Project
+  |  output columns:
+  |  74 <-> [74: ws_bill_addr_sk, INT, true]
+  |  89 <-> [89: ws_ext_sales_price, DECIMAL64(7,2), true]
+  |  106 <-> [106: d_year, INT, true]
+  |  110 <-> [110: d_qoy, INT, true]
+  |  cardinality: 79683868
+  |  column statistics: 
+  |  * ws_bill_addr_sk-->[1.0, 6000000.0, 2.4951098081093224E-4, 4.0, 6048530.0] ESTIMATE
+  |  * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * d_qoy-->[1.0, 3.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  
+  15:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [68: ws_sold_date_sk, INT, true] = [100: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 2, build_expr = (100: d_date_sk), remote = false
+  |  output columns: 74, 89, 106, 110
+  |  cardinality: 79683868
+  |  column statistics: 
+  |  * ws_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * ws_bill_addr_sk-->[1.0, 6000000.0, 2.4951098081093224E-4, 4.0, 6048530.0] ESTIMATE
+  |  * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * d_qoy-->[1.0, 3.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  
+  |----14:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 202
+  |    
+  12:OlapScanNode
+     table: web_sales, rollup: web_sales
+     preAggregation: on
+     Predicates: [68: ws_sold_date_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14779,14781,14783,14785,14787
+     actualRows=0, avgRowSize=16.0
+     cardinality: 719820455
+     probe runtime filters:
+     - filter_id = 2, probe_expr = (68: ws_sold_date_sk)
+     - filter_id = 3, probe_expr = (74: ws_bill_addr_sk)
+     column statistics: 
+     * ws_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 1824.0] ESTIMATE
+     * ws_bill_addr_sk-->[1.0, 6000000.0, 2.4951098081093224E-4, 4.0, 6048530.0] ESTIMATE
+     * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+
+PLAN FRAGMENT 12(F09)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 18
+
+  17:OlapScanNode
+     table: customer_address, rollup: customer_address
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14530,14532,14534,14536,14538
+     actualRows=0, avgRowSize=17.542498
+     cardinality: 6000000
+     column statistics: 
+     * ca_address_sk-->[1.0, 6000000.0, 0.0, 4.0, 6048991.0] ESTIMATE
+     * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0299715, 13.542497333333333, 1824.0] ESTIMATE
+
+PLAN FRAGMENT 13(F07)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 14
+
+  13:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [106: d_year, INT, true] = 2000, (([110: d_qoy, INT, true] = 3) OR ([110: d_qoy, INT, true] = 2)) OR ([110: d_qoy, INT, true] = 1), [110: d_qoy, INT, true] IN (3, 2, 1)
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=12.0
+     cardinality: 202
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+     * d_year-->[2000.0, 2000.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+     * d_qoy-->[1.0, 3.0, 0.0, 4.0, 3.0] ESTIMATE
+
+PLAN FRAGMENT 14(F05)
+  Output Exprs:30: d_year | 34: d_qoy | 59: ca_county | 65: spark_sum
+  Input Partition: HASH_PARTITIONED: 59: ca_county, 34: d_qoy, 30: d_year
+  MultiCastDataSinks:
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 24
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 28
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 34
+
+  11:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([65: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |  group by: [59: ca_county, VARCHAR, true], [34: d_qoy, INT, true], [30: d_year, INT, true]
+  |  cardinality: 262338
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * d_qoy-->[1.0, 3.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 262338.17888769775] ESTIMATE
+  |  
+  10:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [59: ca_county, VARCHAR, true], [34: d_qoy, INT, true], [30: d_year, INT, true]
+     cardinality: 262338
+
+PLAN FRAGMENT 15(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 59: ca_county, 34: d_qoy, 30: d_year
+  OutPut Exchange Id: 10
+
+  9:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([16: ss_ext_sales_price, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [59: ca_county, VARCHAR, true], [34: d_qoy, INT, true], [30: d_year, INT, true]
+  |  cardinality: 262338
+  |  column statistics: 
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * d_qoy-->[1.0, 3.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 5.47945205479452E-4, 13.542497333333333, 1824.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 262338.17888769775] ESTIMATE
+  |  
+  8:Project
+  |  output columns:
+  |  16 <-> [16: ss_ext_sales_price, DECIMAL64(7,2), true]
+  |  30 <-> [30: d_year, INT, true]
+  |  34 <-> [34: d_qoy, INT, true]
+  |  59 <-> [59: ca_county, VARCHAR, true]
+  |  cardinality: 288411960
+  |  column statistics: 
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * d_qoy-->[1.0, 3.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0299715, 13.542497333333333, 1824.0] ESTIMATE
+  |  
+  7:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [8: ss_addr_sk, INT, true] = [52: ca_address_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 1, build_expr = (52: ca_address_sk), remote = false
+  |  output columns: 16, 30, 34, 59
+  |  cardinality: 288411960
+  |  column statistics: 
+  |  * ss_addr_sk-->[1.0, 6000000.0, 0.0, 4.0, 6048991.0] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * d_qoy-->[1.0, 3.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * ca_address_sk-->[1.0, 6000000.0, 0.0, 4.0, 6048991.0] ESTIMATE
+  |  * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0299715, 13.542497333333333, 1824.0] ESTIMATE
+  |  
+  |----6:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 6000000
+  |    
+  4:Project
+  |  output columns:
+  |  8 <-> [8: ss_addr_sk, INT, true]
+  |  16 <-> [16: ss_ext_sales_price, DECIMAL64(7,2), true]
+  |  30 <-> [30: d_year, INT, true]
+  |  34 <-> [34: d_qoy, INT, true]
+  |  cardinality: 304466880
+  |  column statistics: 
+  |  * ss_addr_sk-->[1.0, 6000000.0, 0.044996645487757815, 4.0, 6048991.0] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * d_qoy-->[1.0, 3.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  
+  3:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [3: ss_sold_date_sk, INT, true] = [24: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (24: d_date_sk), remote = false
+  |  output columns: 8, 16, 30, 34
+  |  cardinality: 304466880
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * ss_addr_sk-->[1.0, 6000000.0, 0.044996645487757815, 4.0, 6048991.0] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * d_year-->[2000.0, 2000.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+  |  * d_qoy-->[1.0, 3.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  
+  |----2:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 202
+  |    
+  0:OlapScanNode
+     table: store_sales, rollup: store_sales
+     preAggregation: on
+     Predicates: [3: ss_sold_date_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14699,14701,14703,14705,14707
+     actualRows=0, avgRowSize=16.0
+     cardinality: 2750387156
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (3: ss_sold_date_sk)
+     - filter_id = 1, probe_expr = (8: ss_addr_sk)
+     column statistics: 
+     * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 1824.0] ESTIMATE
+     * ss_addr_sk-->[1.0, 6000000.0, 0.044996645487757815, 4.0, 6048991.0] ESTIMATE
+     * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+
+PLAN FRAGMENT 16(F03)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 06
+
+  5:OlapScanNode
+     table: customer_address, rollup: customer_address
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14530,14532,14534,14536,14538
+     actualRows=0, avgRowSize=17.542498
+     cardinality: 6000000
+     column statistics: 
+     * ca_address_sk-->[1.0, 6000000.0, 0.0, 4.0, 6048991.0] ESTIMATE
+     * ca_county-->[4.9E-324, 1.7976931348623157E308, 0.0299715, 13.542497333333333, 1824.0] ESTIMATE
+
+PLAN FRAGMENT 17(F01)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 02
+
+  1:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [30: d_year, INT, true] = 2000, (([34: d_qoy, INT, true] = 3) OR ([34: d_qoy, INT, true] = 2)) OR ([34: d_qoy, INT, true] = 1), [34: d_qoy, INT, true] IN (3, 2, 1)
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=12.0
+     cardinality: 202
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+     * d_year-->[2000.0, 2000.0, 0.0, 4.0, 201.91615099009903] ESTIMATE
+     * d_qoy-->[1.0, 3.0, 0.0, 4.0, 3.0] ESTIMATE

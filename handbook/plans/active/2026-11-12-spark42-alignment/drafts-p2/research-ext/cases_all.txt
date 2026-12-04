@@ -1,0 +1,21 @@
+A1|t|cast(s as int) > 1
+A2|tg|cast(s as int) > 1
+A3|t|k = 1 and cast(s as int) > 1
+A4|tg|k = 1 and cast(s as int) > 1
+A5|t|s <> 'abc' and cast(s as int) > 1
+A6|t|cast(s as int) > 1 and s <> 'abc'
+A7|t|s in ('8','9') and cast(s as int) > 1
+A8|t|cast(s as int) in (8, 9)
+A9|t|k = 1 or cast(s as int) > 1
+A10|t|k = 2 or cast(s as int) > 1
+A11|t|case when s = 'abc' then false else cast(s as int) > 1 end
+A13|t|k = 1 and cast(s as int) > 1 and s <> 'abc'
+A14|tg|s <> 'abc' and cast(s as int) > 1
+A15|t|cast(s as int) > 1 and k = 1
+A16|tg|cast(s as int) > 1 and k = 1
+A17|tg|k = 1 and cast(s as int) in (8, 9)
+A18|t|s <> 'abc' and cast(s as int) in (8, 9)
+B1|tp|cast(s as int) > 1 and k = 1
+B2|tp|k = 1 and cast(s as int) > 1
+B3|tp|cast(s as int) > 1
+B4|tp|cast(s as int) > 1 and k <= 1

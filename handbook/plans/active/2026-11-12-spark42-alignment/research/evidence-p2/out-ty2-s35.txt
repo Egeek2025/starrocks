@@ -1,0 +1,4 @@
+SPARK 3.5.2 ansi false
+OK  | select typeof(cast(null as int)), typeof(array(null)), typeof(1 + null), typeof(nvl(null, null)), typeof(typeof(1)) | string,string,string,string,string | [('int', 'array<void>', 'int', 'void', 'string')]
+OK  | select typeof(t.a), typeof(t.b) from (select 1 a, 'x' b) t | string,string | [('int', 'string')]
+OK  | select typeof(rand()) | string | [('double',)]

@@ -68,11 +68,31 @@ JDBC のサーバーサイドプリペアドステートメント（`useServerPr
 
 StarRocks に同等機能があるものの動作が同一でない場合、この方言は StarRocks のセマンティクスを使用し、StarRocks エンジンは変更しません。
 
-- **DECIMAL の精度とスケール**: Spark は修飾なしの `DECIMAL` を `DECIMAL(10,0)` とみなし、Spark のルールで中間精度とスケールを導出します。この方言は StarRocks の精度、スケール、算術ルールを使用するため、中間型と丸めが異なる場合があります。
+- **DECIMAL の精度とスケール**: Spark は修飾なしの `DECIMAL` を `DECIMAL(10,0)` とみなし、Spark のルールで中間精度とスケールを導出します。この方言は StarRocks の精度、スケール、算術ルールを使用するため、中間型と丸めが異なる場合があります。`avg`、`ceil`、`floor` の戻り値の型は例外で、[Spark の値で評価される関数](#spark-の値で評価される関数)を参照してください。
 - **キャストの寛容さ**: この方言は StarRocks のキャストと暗黙的な型変換のルールを使用します。`spark_ansi_enabled` は ANSI モードを `sql_mode` のオーバーフローとゼロ除算のビットにのみマップし、Spark の厳格な ANSI キャストの動作はエミュレートしません。
 - **TIMESTAMP の精度とタイムゾーン**: `TIMESTAMP`、`TIMESTAMP_LTZ`、`TIMESTAMP_NTZ` はタイムゾーンを持たない `DATETIME` にマップされます。小数秒の精度は Spark の固定マイクロ秒精度ではなく StarRocks の `DATETIME` 型に従います。セッションのタイムゾーンに依存する変換は `time_zone` 変数を使用し、Spark のタイムスタンプの瞬間（instant）セマンティクスは保持されません。
 - **`hash` と `xxhash64`**: Spark はシード 42 と独自の型ルールを使用して異なる値を返すため、実行せずに拒否します。
 - **`array_intersect`**: どちらも重複を除いた共通要素を返し NULL を保持しますが、Spark は要素の順序を定義せず、StarRocks も最初の配列の順序を保持しません。
 - **`version()`**: Spark のバージョンではなく StarRocks のバージョン文字列を返します。
 
-`collect_list` と `collect_set` はネイティブの `spark_collect_list` / `spark_collect_set` 集約関数として実装されています。NULL 値は破棄され、空のグループまたは全 NULL のグループは Spark と同様に空の配列を返します。その他の Spark セマンティクスのバックエンド関数（`spark_*`）は実装されていません。それらを必要とする関数は理由とともに拒否され、異なるセマンティクスで黙って実行されることはありません。
+## Spark の値で評価される関数
+
+次の関数は StarRocks の式では正確に再現できないため、この方言は Spark のルールを実装したバックエンド関数を実行します。同名の関数は他の方言では StarRocks の動作を維持します。`spark_*` は内部のバックエンド組み込み関数です。`SHOW FUNCTIONS` はユーザー定義関数のみを表示するため、これらは `EXPLAIN` とクエリプロファイルに現れます。引数と戻り値の型は安定したインターフェースではないため、Spark 方言を通してのみ呼び出してください。
+
+- `collect_list` と `collect_set`（`spark_collect_list`、`spark_collect_set`）: NULL 値は破棄され、空のグループまたは全 NULL のグループは空の配列を返します。
+- `DECIMAL` 引数の `avg`: 結果は `DECIMAL(min(p + 4, 38), min(s + 4, 38))` で、最後の除算でのみ HALF_UP で 1 回丸めます。その他の引数型は StarRocks の集約関数を使用します。
+- `DECIMAL` 引数の `avg` と `sum` はオーバーフロー時に `NULL` を返します: アキュムレータは `DECIMAL(min(p + 10, 38), s)` で、収まらない合計は partial/final の両方の集約段階で `NULL` のままです。`avg` は、累積和がこの型に収まらない場合、または丸め後の商が結果型に収まらない場合に `NULL` を返します。`sum` は `DECIMAL(min(p + 10, 38), s)` を返し、空のグループと全 NULL のグループはどちらも `NULL` です。
+- `DECIMAL` 引数の `ceil` と `floor`: 結果は `DECIMAL(min(p - s + 1, 38), 0)`、スケールが 0 の場合は `DECIMAL(p, 0)` で、HALF_EVEN のキャストを経由せず引数自身の桁から計算します。`DOUBLE` 引数は `spark_ceil_double` / `spark_floor_double` を実行し、`NaN` は `0`、範囲外の値は `BIGINT` の境界に飽和します（Spark と同じ）。
+- `sqrt`、`asin`、`acos`、`sin`、`cos`、`tan`、`atan`、`sinh`、`cosh`、`tanh`、`cbrt`、`exp`、`pow` / `power`、`atan2`、`cot`、`log(base, value)`、`log2`、`sign` / `signum`: これらの関数は `NaN` と `±Infinity` を値として保持し（`sqrt(-1)` は `NaN`、`exp(710)` は `Infinity`、`cot(0)` は `Infinity`、`log2(0)` と `log2(-1)` は `NULL`、`log(1, 2)` は `Infinity`、`sign(NaN)` は `NaN`）、StarRocks の関数はこれらの境界で `NULL` を返します。`ln` と `log10` は既に一致するためネイティブのままです。
+- `split_part`: 空の区切り文字では分割せず、part が `1` または `-1` の場合は元の文字列を、それ以外の part は `''` を返します。part が `0` の場合は実行時にエラーになり、いずれかの引数が NULL の場合は NULL を返します。
+- フォーマット文字列を伴う `date_format`、`from_unixtime`、`to_date`、`to_timestamp`、`to_unix_timestamp`、`unix_timestamp`: LEGACY パーサポリシーの `java.text.SimpleDateFormat` でフォーマットと解析を行い、`S`（小数秒の桁数）、`u` / `D` / `F` / `W` / `Y` / `w`、`a` / `h` / `k` / `K`、`z` / `Z` / `X` のパターン文字を含みます。定数のフォーマット文字列が MySQL の形式に正確に対応する場合はネイティブ関数を維持するため、パーティション列の `date_format` でもパーティションのプルーニングが適用されます。
+- 数値引数の `to_char` と `to_varchar`: Spark の数値フォーマット（`0 9 . D , G $ S MI PR`）でフォーマットし、その値がフォーマットで表現できない場合は各桁を `#` で埋めます（例: `##.#`）。Spark 3.5 と同様に数値引数のみを受け付け、日付、タイムスタンプ、バイナリの引数は解析時にエラーになります。
+
+これらの関数の次の違いは許容されます。
+
+- フォーマット文字列が列の場合は行ごとにコンパイルされ、サポートされないパターン文字は Spark と同じエラーになります。
+- `z` パターン文字はセッションのタイムゾーンの省略名を、プラットフォームのタイムゾーンデータベースの表記で出力します。デプロイで想定するタイムゾーン以外では、Java が出力する省略名と異なる場合があり、`zzzz` は Java の長いタイムゾーン名ではなく省略名を出力します。
+- `S` パターン文字はミリ秒数を文字数に合わせてゼロ埋めしたもので、Spark の LEGACY パーサと一致します。そのため `...123456` の `DATETIME` 値は `ss.SSSSSS` で `.000123` を出力し、`.123456` にはなりません。
+- `DECIMAL256` 引数の `to_char` は、Spark 3.5 にその型がないため拒否されます。
+- 複合的な Spark 専用の書き換えである `acosh`、`asinh`、`atanh`、`expm1`、`log1p`、`sec`、`csc`、`hypot` はバックエンドで Spark 3.5.2 の数式を実行し、Spark の `NaN`、`±Infinity`、定義域境界の結果と一致するようになりました（`acosh(0.5)` は `NaN`、`atanh(1)` は `Infinity`、`expm1(710)` は `Infinity`、`sec(NaN)` は `NaN`、`csc(0)` は `Infinity`、`hypot(Infinity, NaN)` は `Infinity`、`log1p(x)` は `x <= -1` のとき `NULL`）。`NaN` の比較・順序・グループ化のセマンティクス（D1 の第 2 段階）は未実装で、`NaN = NaN` は依然として偽であり、`NaN` が最大値としてソートされることもありません。
+- デフォルトの StarRocks 方言は独自の型を保ちます（`sign` は `FLOAT` を返し、`DECIMAL` の `ceil` / `floor` は `BIGINT` を返します）。Spark 方言では戻り値の型が Spark 3.5.2 と一致します。`sign` はすべての引数型で `DOUBLE` を返し、整数引数の `ceil` / `floor` は `BIGINT` を返し、`DECIMAL` 引数は Spark の精度とスケールの規則に従います（例: `ceil(1.5)` は `DECIMAL(2,0)`、`ceil(DECIMAL(10,2))` は `DECIMAL(9,0)`）。

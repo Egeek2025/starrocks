@@ -1,0 +1,7 @@
+select typeof(cast(1 as tinyint)), typeof(cast(1 as smallint)), typeof(1), typeof(1L), typeof(cast(1 as float)), typeof(1.0D), typeof(1.5), typeof(cast(1 as decimal(38,10))), typeof(cast(1 as decimal(10,0)))
+select typeof('a'), typeof(cast('a' as varchar(3))), typeof(cast('a' as char(3))), typeof(x'01'), typeof(true), typeof(null)
+select typeof(date'2026-01-01'), typeof(timestamp'2026-01-01 00:00:00'), typeof(timestamp_ntz'2026-01-01 00:00:00')
+select typeof(array(1,2)), typeof(array()), typeof(map('a',1)), typeof(map()), typeof(named_struct('a',1,'b','x')), typeof(struct(1, 'x')), typeof(array(map('a', array(1))))
+select typeof(interval 1 day), typeof(interval 1 month), typeof(interval '1' year), typeof(make_interval(1,2,3,4,5,6,7))
+select typeof(array(named_struct('a', cast(1 as decimal(5,2)))))
+select typeof(cast(null as int)), typeof(array(null)), typeof(1 + null), typeof(json_tuple('{"a":1}', 'a'))

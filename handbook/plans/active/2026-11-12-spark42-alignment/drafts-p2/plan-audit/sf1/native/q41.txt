@@ -1,0 +1,171 @@
+PLAN COST
+  CPU: 3957600.0
+  Memory: 438000.0
+
+PLAN FRAGMENT 0(F05)
+  Output Exprs:22: i_product_name
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  15:MERGING-EXCHANGE
+     distribution type: GATHER
+     limit: 100
+     cardinality: 50
+     column statistics: 
+     * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 1(F04)
+
+  Input Partition: HASH_PARTITIONED: 22: i_product_name
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 15
+
+  14:TOP-N
+  |  order by: [22, VARCHAR, true] ASC
+  |  offset: 0
+  |  limit: 100
+  |  cardinality: 50
+  |  column statistics: 
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  13:AGGREGATE (merge finalize)
+  |  group by: [22: i_product_name, VARCHAR, true]
+  |  cardinality: 50
+  |  column statistics: 
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  12:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [22: i_product_name, VARCHAR, true]
+     cardinality: 100
+
+PLAN FRAGMENT 2(F03)
+
+  Input Partition: HASH_PARTITIONED: 37: i_manufact
+  OutPut Partition: HASH_PARTITIONED: 22: i_product_name
+  OutPut Exchange Id: 12
+
+  11:TOP-N
+  |  order by: [22, VARCHAR, true] ASC
+  |  offset: 0
+  |  limit: 100
+  |  cardinality: 100
+  |  column statistics: 
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  10:AGGREGATE (update serialize)
+  |  STREAMING
+  |  group by: [22: i_product_name, VARCHAR, true]
+  |  streaming preaggregation mode: force_preaggregation
+  |  cardinality: 2250
+  |  column statistics: 
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  9:Project
+  |  output columns:
+  |  22 <-> [22: i_product_name, VARCHAR, true]
+  |  cardinality: 4500
+  |  column statistics: 
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  8:HASH JOIN
+  |  join op: LEFT SEMI JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [15: i_manufact, VARCHAR, true] = [37: i_manufact, VARCHAR, true]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (37: i_manufact), remote = true
+  |  output columns: 22
+  |  can local shuffle: false
+  |  cardinality: 4500
+  |  column statistics: 
+  |  * i_manufact-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_manufact-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * count-->[-Infinity, Infinity, 0.0, 8.0, 1.0] ESTIMATE
+  |  
+  |----7:AGGREGATE (merge finalize)
+  |    |  aggregate: count[([45: count, BIGINT, false]); args: ; result: BIGINT; args nullable: true; result nullable: false]
+  |    |  group by: [37: i_manufact, VARCHAR, true]
+  |    |  having: ifnull[([45: count, BIGINT, false], 0); args: BIGINT,BIGINT; result: BIGINT; args nullable: false; result nullable: true] > 0
+  |    |  cardinality: 4500
+  |    |  column statistics: 
+  |    |  * i_manufact-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |    |  * count-->[-Infinity, Infinity, 0.0, 8.0, 1.0] ESTIMATE
+  |    |  
+  |    6:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [37: i_manufact, VARCHAR, true]
+  |       cardinality: 9000
+  |    
+  2:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [15: i_manufact, VARCHAR, true]
+     cardinality: 4500
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (15: i_manufact)
+
+PLAN FRAGMENT 3(F02)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 37: i_manufact
+  OutPut Exchange Id: 06
+
+  5:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: count[(*); args: ; result: BIGINT; args nullable: false; result nullable: false]
+  |  group by: [37: i_manufact, VARCHAR, true]
+  |  cardinality: 9000
+  |  column statistics: 
+  |  * i_manufact-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * count-->[-Infinity, Infinity, 0.0, 8.0, 1.0] ESTIMATE
+  |  
+  4:Project
+  |  output columns:
+  |  37 <-> [37: i_manufact, CHAR, true]
+  |  cardinality: 18000
+  |  column statistics: 
+  |  * i_manufact-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  3:OlapScanNode
+     table: item, rollup: item
+     preAggregation: on
+     Predicates: (((([35: i_category, CHAR, true] = 'Women') AND ((((([40: i_color, CHAR, true] = 'powder') OR ([40: i_color, CHAR, true] = 'khaki')) AND (([41: i_units, CHAR, true] = 'Ounce') OR ([41: i_units, CHAR, true] = 'Oz'))) AND (([38: i_size, CHAR, true] = 'medium') OR ([38: i_size, CHAR, true] = 'extra large'))) OR (((([40: i_color, CHAR, true] = 'brown') OR ([40: i_color, CHAR, true] = 'honeydew')) AND (([41: i_units, CHAR, true] = 'Bunch') OR ([41: i_units, CHAR, true] = 'Ton'))) AND (([38: i_size, CHAR, true] = 'N/A') OR ([38: i_size, CHAR, true] = 'small'))))) OR (((([35: i_category, CHAR, true] = 'Men') AND (([40: i_color, CHAR, true] = 'floral') OR ([40: i_color, CHAR, true] = 'deep'))) AND (([41: i_units, CHAR, true] = 'N/A') OR ([41: i_units, CHAR, true] = 'Dozen'))) AND (([38: i_size, CHAR, true] = 'petite') OR ([38: i_size, CHAR, true] = 'large')))) OR (((([35: i_category, CHAR, true] = 'Men') AND (([40: i_color, CHAR, true] = 'light') OR ([40: i_color, CHAR, true] = 'cornflower'))) AND (([41: i_units, CHAR, true] = 'Box') OR ([41: i_units, CHAR, true] = 'Pound'))) AND (([38: i_size, CHAR, true] = 'medium') OR ([38: i_size, CHAR, true] = 'extra large')))) OR (((([35: i_category, CHAR, true] = 'Women') AND ((((([40: i_color, CHAR, true] = 'midnight') OR ([40: i_color, CHAR, true] = 'snow')) AND (([41: i_units, CHAR, true] = 'Pallet') OR ([41: i_units, CHAR, true] = 'Gross'))) AND (([38: i_size, CHAR, true] = 'medium') OR ([38: i_size, CHAR, true] = 'extra large'))) OR (((([40: i_color, CHAR, true] = 'cyan') OR ([40: i_color, CHAR, true] = 'papaya')) AND (([41: i_units, CHAR, true] = 'Cup') OR ([41: i_units, CHAR, true] = 'Dram'))) AND (([38: i_size, CHAR, true] = 'N/A') OR ([38: i_size, CHAR, true] = 'small'))))) OR (((([35: i_category, CHAR, true] = 'Men') AND (([40: i_color, CHAR, true] = 'orange') OR ([40: i_color, CHAR, true] = 'frosted'))) AND (([41: i_units, CHAR, true] = 'Each') OR ([41: i_units, CHAR, true] = 'Tbl'))) AND (([38: i_size, CHAR, true] = 'petite') OR ([38: i_size, CHAR, true] = 'large')))) OR (((([35: i_category, CHAR, true] = 'Men') AND (([40: i_color, CHAR, true] = 'forest') OR ([40: i_color, CHAR, true] = 'ghost'))) AND (([41: i_units, CHAR, true] = 'Lb') OR ([41: i_units, CHAR, true] = 'Bundle'))) AND (([38: i_size, CHAR, true] = 'medium') OR ([38: i_size, CHAR, true] = 'extra large')))), [41: i_units, CHAR, true] IN ('Ounce', 'Oz', 'Bunch', 'Ton', 'N/A', 'Dozen', 'Box', 'Pound', 'Pallet', 'Gross', 'Cup', 'Dram', 'Each', 'Tbl', 'Lb', 'Bundle'), [35: i_category, CHAR, true] IN ('Women', 'Men'), [38: i_size, CHAR, true] IN ('medium', 'extra large', 'N/A', 'small', 'petite', 'large'), [40: i_color, CHAR, true] IN ('powder', 'khaki', 'brown', 'honeydew', 'floral', 'deep', 'light', 'cornflower', 'midnight', 'snow', 'cyan', 'papaya', 'orange', 'frosted', 'forest', 'ghost')
+     partitionsRatio=1/1, tabletsRatio=4/4
+     tabletList=205670,205672,205674,205676
+     actualRows=18000, avgRowSize=5.0
+     cardinality: 18000
+     column statistics: 
+     * i_category-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * i_manufact-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * i_size-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * i_color-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * i_units-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 4(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 15: i_manufact
+  OutPut Exchange Id: 02
+
+  1:Project
+  |  output columns:
+  |  15 <-> [15: i_manufact, CHAR, true]
+  |  22 <-> [22: i_product_name, CHAR, true]
+  |  cardinality: 4500
+  |  column statistics: 
+  |  * i_manufact-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  0:OlapScanNode
+     table: item, rollup: item
+     preAggregation: on
+     Predicates: [14: i_manufact_id, INT, true] >= 738, [14: i_manufact_id, INT, true] <= 778
+     partitionsRatio=1/1, tabletsRatio=4/4
+     tabletList=205670,205672,205674,205676
+     actualRows=18000, avgRowSize=3.0
+     cardinality: 4500
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (15: i_manufact)
+     column statistics: 
+     * i_manufact_id-->[738.0, 778.0, 0.0, 1.0, 1.0] UNKNOWN
+     * i_manufact-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * i_product_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN

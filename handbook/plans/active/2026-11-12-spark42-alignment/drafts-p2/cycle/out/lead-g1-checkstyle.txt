@@ -1,0 +1,4 @@
+rc=0
+[INFO] You have 0 Checkstyle violations.
+[INFO] BUILD SUCCESS
+RC=0

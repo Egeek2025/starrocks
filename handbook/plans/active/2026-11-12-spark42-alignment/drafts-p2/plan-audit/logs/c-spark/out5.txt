@@ -1,0 +1,50 @@
+352-legacy	q1	1	b
+352-legacy	q1	2	c
+352-legacy	q1	3	
+352-legacy	q1	5	NULL
+352-legacy	q1	6	NULL
+352-legacy	q2	2
+352-legacy	q3	1	b
+352-legacy	q3	2	c
+352-legacy	q3	3	
+352-legacy	q3	4	z
+352-legacy	q3	5	NULL
+352-legacy	q3	6	NULL
+352-legacy	q4	1	b
+352-legacy	q4	2	c
+352-legacy	q4	3	
+352-legacy	q4	4	zero
+352-legacy	q4	5	NULL
+352-legacy	q4	6	NULL
+352-legacy	q5	1	b
+352-legacy	q5	2	c
+352-legacy	q5	3	
+352-legacy	q5	5	null
+352-legacy	q5	6	null
+352-legacy	q6	a,b,c		a	
+352-legacy	[INVALID_INDEX_OF_ZERO] The index 0 is invalid. An index shall be either < 0 or > 0 (the first element has index 1).
+420-ansi	q1	1	b
+420-ansi	q1	2	c
+420-ansi	q1	3	
+420-ansi	q1	5	NULL
+420-ansi	q1	6	NULL
+420-ansi	q2	2
+420-ansi	q3	1	b
+420-ansi	q3	2	c
+420-ansi	q3	3	
+420-ansi	q3	4	z
+420-ansi	q3	5	NULL
+420-ansi	q3	6	NULL
+420-ansi	q4	1	b
+420-ansi	q4	2	c
+420-ansi	q4	3	
+420-ansi	q4	4	zero
+420-ansi	q4	5	NULL
+420-ansi	q4	6	NULL
+420-ansi	q5	1	b
+420-ansi	q5	2	c
+420-ansi	q5	3	
+420-ansi	q5	5	null
+420-ansi	q5	6	null
+420-ansi	q6	a,b,c		a	
+420-ansi	[INVALID_INDEX_OF_ZERO] The index 0 is invalid. An index shall be either < 0 or > 0 (the first element has index 1). SQLSTATE: 22003

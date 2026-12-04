@@ -1,0 +1,8 @@
+OK  | select 1 where 2 ! in (1) | int | [(1,)]
+OK  | select 1 where 1 is ! null | int | [(1,)]
+OK  | with t as (select 1 a), T as (select 2 a) select * from t | int | [(2,)]
+ERR | select 5 << 1 | ParseException: [PARSE_SYNTAX_ERROR] Syntax error at or near '<'.(line 1, pos 10) == SQL == select 5 << 1 ----------^^^
+ERR | select 1::string | ParseException: [PARSE_SYNTAX_ERROR] Syntax error at or near ':'.(line 1, pos 8) == SQL == select 1::string --------^^^
+ERR | select 1 |> select 2 | ParseException: [PARSE_SYNTAX_ERROR] Syntax error at or near '>'.(line 1, pos 10) == SQL == select 1 |> select 2 ----------^^^
+ERR | select * except (a) from (select 1 a, 2 b) | ParseException: [PARSE_SYNTAX_ERROR] Syntax error at or near 'a'.(line 1, pos 17) == SQL == select * except (a) from (select 1 a, 2 b) -----------------^^^
+ERR | select session_user() | AnalysisException: [UNRESOLVED_ROUTINE] Cannot resolve function `session_user` on search path [`system`.`builtin`, `system`.`session`, `spark_catalog`.`default`].; line 1 pos 7

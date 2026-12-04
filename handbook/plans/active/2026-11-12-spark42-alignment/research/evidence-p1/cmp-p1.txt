@@ -1,0 +1,144 @@
+01 select cast(timestamp'2300-01-01 00:00:00' as int), cast(timestamp'2300-01-01 00:00:00' as bigint), cast(timestamp'2300-01-01 00:00:00' as smallint), cast(timestamp'2300-01-01 00:00:00' as tinyint)
+  352: OK int,bigint,smallint,tinyint | [(1823828608, 10413763200, 27264, -128)]
+  42 : OK int,bigint,smallint,tinyint | [(None, 10413763200, None, None)]
+  SR : 551129920	23000101000000	-27840	64
+02 select cast(timestamp'1900-01-01 00:00:00' as int), cast(timestamp'1900-01-01 00:00:00' as bigint), cast(timestamp'1900-01-01 00:00:00' as smallint), cast(timestamp'1900-01-01 00:00:00' as tinyint)
+  352: OK int,bigint,smallint,tinyint | [(2085949353, -2209017943, 4009, -87)]
+  42 : OK int,bigint,smallint,tinyint | [(None, -2209017943, None, None)]
+  SR : -834317504	19000101000000	21312	64
+03 select cast(timestamp'2038-01-19 11:14:07' as int), cast(timestamp'2038-01-19 11:14:08' as int), cast(timestamp'1901-12-14 04:45:52' as int), cast(timestamp'1901-12-14 04:45:51' as int)
+  352: OK int,int,int,int | [(2147483647, -2147483648, -2147483648, 2147483647)]
+  42 : OK int,int,int,int | [(2147483647, None, -2147483648, None)]
+  SR : 499291887	499291888	1688792456	1688792455
+04 select cast(timestamp'1970-01-01 08:02:07' as tinyint), cast(timestamp'1970-01-01 08:02:08' as tinyint), cast(timestamp'1970-01-01 17:06:07' as smallint), cast(timestamp'1970-01-01 17:06:08' as smallint)
+  352: OK tinyint,tinyint,smallint,smallint | [(127, -128, 32767, -32768)]
+  42 : OK tinyint,tinyint,smallint,smallint | [(127, None, 32767, None)]
+  SR : -113	-112	17839	17840
+05 select cast(timestamp'1969-12-31 23:59:59.5' as int), cast(timestamp'1970-01-01 08:00:00.999' as int), cast(timestamp'1970-01-01 07:59:59.999' as bigint)
+  352: OK int,int,bigint | [(-28801, 0, -1)]
+  42 : OK int,int,bigint | [(-28801, 0, -1)]
+  SR : -1193816201	-913906752	19700101075959
+06 select cast(date'2026-01-01' as int)
+  352: OK int | [(None,)]
+  42 : OK int | [(None,)]
+  SR : 20260101
+07 select count(*), grouping_id() from (select 1 a) t where 1=0 group by grouping sets (())
+  352: OK bigint,bigint | []
+  42 : OK bigint,bigint | [(0, 0)]
+  SR : GROUPING functions required at least one parameters.
+08 select count(*), grouping_id() from (select 1 a) t group by grouping sets (())
+  352: OK bigint,bigint | [(1, 0)]
+  42 : OK bigint,bigint | [(1, 0)]
+  SR : GROUPING functions required at least one parameters.
+09 select count(*), sum(a), max(a), collect_list(a) from (select 1 a) t where 1=0 group by grouping sets (())
+  352: OK bigint,bigint,int,array<int> | []
+  42 : OK bigint,bigint,int,array<int> | [(0, None, None, [])]
+  SR : 
+10 select a, count(*) from (select 1 a) t where 1=0 group by a grouping sets (())
+  352: OK int,bigint | []
+  42 : OK int,bigint | []
+  SR : '`t`.`a`' must be an aggregate expression or appear in GROUP BY clause.
+11 select 1 where 2 ! in (1)
+  352: OK int | [(1,)]
+  42 : ERR ParseException: 
+  SR : 1
+12 select 1 where 2 ! between 3 and 4
+  352: OK int | [(1,)]
+  42 : ERR ParseException: 
+  SR : 1
+13 select 1 where 'a' ! like 'b'
+  352: OK int | [(1,)]
+  42 : ERR ParseException: 
+  SR : 1
+14 select 1 where 'a' ! rlike 'b'
+  352: OK int | [(1,)]
+  42 : ERR ParseException: 
+  SR : 1
+15 select 1 where 1 is ! null
+  352: OK int | [(1,)]
+  42 : ERR ParseException: 
+  SR : 1
+16 select 1 where 2 not in (1)
+  352: OK int | [(1,)]
+  42 : OK int | [(1,)]
+  SR : 1
+17 select !true, ! (1 = 2), !!true
+  352: OK boolean,boolean,boolean | [(False, True, True)]
+  42 : OK boolean,boolean,boolean | [(False, True, True)]
+  SR : 0	1	1
+18 with t as (select 1 a), u as (with t as (select 2 a) select * from t) select * from u
+  352: ERR AnalysisException: [AMBIGUOUS_ALIAS_IN_NESTED_CTE] Name `t` is ambiguous in nested CTE.
+  42 : OK int | [(2,)]
+  SR : 2
+19 with t as (select 1 a), u as (with t as (select 2 a) select 3 b) select * from u
+  352: ERR AnalysisException: [AMBIGUOUS_ALIAS_IN_NESTED_CTE] Name `t` is ambiguous in nested CTE.
+  42 : OK int | [(3,)]
+  SR : 3
+20 with t as (select 1 a) select * from (with t as (select 2 a) select * from t)
+  352: OK int | [(2,)]
+  42 : OK int | [(2,)]
+  SR : 2
+21 with t as (select 1 a), T as (select 2 a) select * from t
+  352: OK int | [(2,)]
+  42 : ERR ParseException: 
+  SR : 2
+22 select * from (select 1 A, 2 b) x natural join (select 1 a, 3 c) y
+  352: OK int,int,int,int | [(1, 2, 1, 3)]
+  42 : OK int,int,int | [(1, 2, 3)]
+  SR : Unexpected input 'natural', the most similar input is {<EOF>, ';'}.]
+23 select 5 << 1, -8 >> 1, -8 >>> 1, 1 << 33, 1 << -1, 1 << 32
+  352: ERR ParseException: 
+  42 : OK int,int,int,int,int,int | [(10, -4, 2147483644, 2, -2147483648, 1)]
+  SR : Unexpected input '<', the most similar input is {<EOF>, ';'}.]
+24 select typeof(cast(1 as tinyint) << 1), cast(64 as tinyint) << 1, typeof(1L << 1), 1L << 63, 1L << 64
+  352: ERR ParseException: 
+  42 : OK string,int,string,bigint,bigint | [('int', 128, 'bigint', -9223372036854775808, 1)]
+  SR : Unexpected input '<', the most similar input is {',', ')'}.]
+25 select typeof(5 << cast(1 as bigint)), cast(-8 as smallint) >>> 1, -8L >>> 1
+  352: ERR ParseException: 
+  42 : OK string,int,bigint | [('int', 2147483644, 9223372036854775804)]
+  SR : Unexpected input '<', the most similar input is {',', ')'}.]
+26 select shiftleft(5, 1), shiftright(-8, 1), shiftrightunsigned(-8, 1)
+  352: OK int,int,int | [(10, -4, 2147483644)]
+  42 : OK int,int,int | [(10, -4, 2147483644)]
+  SR : 10	-4	124
+27 select 1::string, '1'::int, typeof('1'::int), 'a'::int, '2026-01-01'::date, 1.5::int
+  352: ERR ParseException: 
+  42 : OK string,int,string,int,date,int | [('1', 1, 'int', None, datetime.date(2026, 1, 1), 1)]
+  SR : Unexpected input ':', the most similar input is {<EOF>, ';'}.]
+28 select session_user(), current_user()
+  352: ERR AnalysisException: [UNRESOLVED_ROUTINE] Cannot resolve function `session_user` on search path [`system`.`builtin`, `system`.`session`, `spark_catalog`.`default`].; line 1 pos 7
+  42 : OK string,string | [('app', 'app')]
+  SR : No matching function with signature: session_user().
+29 select session_user
+  352: ERR AnalysisException: [UNRESOLVED_COLUMN.WITHOUT_SUGGESTION] A column or function parameter with name `session_user` cannot be resolved. ; line 1 pos 7;
+  42 : OK string | [('app',)]
+  SR : Column 'session_user' cannot be resolved.
+30 select split('abcd', '', 1), split('abcd', '', 2), split('abcd', '', 3), split('abcd', '', 4), split('abcd', '', 5)
+  352: OK array<string>,array<string>,array<string>,array<string>,array<string> | [(['a'], ['a', 'b'], ['a', 'b', 'c'], ['a', 'b', 'c', 'd'], ['a', 'b', 'c', 'd'])]
+  42 : OK array<string>,array<string>,array<string>,array<string>,array<string> | [(['abcd'], ['a', 'bcd'], ['a', 'b', 'cd'], ['a', 'b', 'c', 'd'], ['a', 'b', 'c', 'd'])]
+  SR : ERROR 1064 (HY000) at line 1: Memory of process exceed limit. try consume:140737488355328 Backend: 172.16.252.214, Used: 88902072, Limit: 166988328468. Mem usage has exceed the limit of BE: BE:10128
+31 select split('abcd', '', -1), split('abcd', '', 0), split('', '', 2), split('ab', '', 2)
+  352: OK array<string>,array<string>,array<string>,array<string> | [(['a', 'b', 'c', 'd'], ['a', 'b', 'c', 'd'], [''], ['a', 'b'])]
+  42 : OK array<string>,array<string>,array<string>,array<string> | [(['a', 'b', 'c', 'd'], ['a', 'b', 'c', 'd'], [''], ['a', 'b'])]
+  SR : ERROR 1064 (HY000) at line 1: Memory of process exceed limit. try consume:140737488355328 Backend: 172.16.252.214, Used: 88863584, Limit: 166988328468. Mem usage has exceed the limit of BE: BE:10128
+32 select split('a,b,c', ',', 2), split('abcd', '(?=b)', 2)
+  352: OK array<string>,array<string> | [(['a', 'b,c'], ['a', 'bcd'])]
+  42 : OK array<string>,array<string> | [(['a', 'b,c'], ['a', 'bcd'])]
+  SR : Function split is not supported in the Spark dialect: the regular expression '(?=b)' uses the look-ahead (?= which is a Java feature that StarRocks (RE2) does not support.
+33 select collect_set(x) from values (cast('NaN' as double)), (cast('NaN' as double)), (0.0D), (-0.0D) as t(x)
+  352: OK array<double> | [([0.0, nan, nan],)]
+  42 : OK array<double> | [([0.0, nan],)]
+  SR : [0,-0]
+34 select collect_set(x) from values (cast('NaN' as float)), (cast('NaN' as float)), (cast(0.0 as float)), (cast(-0.0 as float)) as t(x)
+  352: OK array<float> | [([0.0, nan, nan],)]
+  42 : OK array<float> | [([0.0, nan],)]
+  SR : [0]
+35 select size(collect_set(x)) from values (array(cast('NaN' as double))), (array(cast('NaN' as double))) as t(x)
+  352: OK int | [(1,)]
+  42 : OK int | [(1,)]
+  SR : 1
+36 select cast(0.1 + 0.2 as string), cast(1e16 as string), cast(cast(0.1 as float) as string), cast(1.0e-5 as string), cast(123456789.123 as string)
+  352: OK string,string,string,string,string | [('0.3', '1.0E16', '0.1', '1.0E-5', '123456789.123')]
+  42 : OK string,string,string,string,string | [('0.3', '1.0E16', '0.1', '1.0E-5', '123456789.123')]
+  SR : 0.3	1.0E16	0.1	1.0E-5	123456789.123

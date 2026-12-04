@@ -1,0 +1,266 @@
+PLAN FRAGMENT 0(F09)
+  Output Exprs:103: sum
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  21:AGGREGATE (merge finalize)
+  |  aggregate: sum[([103: sum, BIGINT, true]); args: INT; result: BIGINT; args nullable: true; result nullable: true]
+  |  cardinality: 1
+  |  column statistics: 
+  |  * sum-->[1.0, 100.0, 0.04499472152140729, 8.0, 1.0] ESTIMATE
+  |  
+  20:EXCHANGE
+     distribution type: GATHER
+     cardinality: 1
+
+PLAN FRAGMENT 1(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 20
+
+  19:AGGREGATE (update serialize)
+  |  aggregate: sum[([11: ss_quantity, INT, true]); args: INT; result: BIGINT; args nullable: true; result nullable: true]
+  |  cardinality: 1
+  |  column statistics: 
+  |  * sum-->[1.0, 100.0, 0.04499472152140729, 8.0, 1.0] ESTIMATE
+  |  
+  18:Project
+  |  output columns:
+  |  11 <-> [11: ss_quantity, INT, true]
+  |  cardinality: 10414288
+  |  column statistics: 
+  |  * ss_quantity-->[1.0, 100.0, 0.04499472152140729, 4.0, 100.0] ESTIMATE
+  |  
+  17:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [8: ss_addr_sk, INT, true] = [62: ca_address_sk, INT, false]
+  |  other join predicates: (((([70: ca_state, VARCHAR, true] IN ('CO', 'OH', 'TX')) AND ([23: ss_net_profit, DECIMAL64(7,2), true] >= 0)) AND ([23: ss_net_profit, DECIMAL64(7,2), true] <= 2000)) OR ((([70: ca_state, VARCHAR, true] IN ('OR', 'MN', 'KY')) AND ([23: ss_net_profit, DECIMAL64(7,2), true] >= 150)) AND ([23: ss_net_profit, DECIMAL64(7,2), true] <= 3000))) OR ((([70: ca_state, VARCHAR, true] IN ('VA', 'CA', 'MS')) AND ([23: ss_net_profit, DECIMAL64(7,2), true] >= 50)) AND ([23: ss_net_profit, DECIMAL64(7,2), true] <= 25000))
+  |  build runtime filters:
+  |  - filter_id = 3, build_expr = (62: ca_address_sk), remote = false
+  |  output columns: 11
+  |  cardinality: 10414288
+  |  column statistics: 
+  |  * ss_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  * ss_quantity-->[1.0, 100.0, 0.04499472152140729, 4.0, 100.0] ESTIMATE
+  |  * s_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  
+  |----16:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 5820138
+  |    
+  13:Project
+  |  output columns:
+  |  8 <-> [8: ss_addr_sk, INT, true]
+  |  11 <-> [11: ss_quantity, INT, true]
+  |  23 <-> [23: ss_net_profit, DECIMAL64(7,2), true]
+  |  cardinality: 167877438
+  |  column statistics: 
+  |  * ss_addr_sk-->[1.0, 6000000.0, 0.044996645487757815, 4.0, 6048991.0] ESTIMATE
+  |  * ss_quantity-->[1.0, 100.0, 0.04499472152140729, 4.0, 100.0] ESTIMATE
+  |  * ss_net_profit-->[0.0, 9986.0, 0.0, 8.0, 1487851.0] ESTIMATE
+  |  
+  12:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [6: ss_cdemo_sk, INT, true] = [53: cd_demo_sk, INT, false]
+  |  other join predicates: (((([55: cd_marital_status, CHAR, true] = 'M') AND ([56: cd_education_status, CHAR, true] = '4 yr Degree')) AND (([14: ss_sales_price, DECIMAL64(7,2), true] >= 100.00) AND ([14: ss_sales_price, DECIMAL64(7,2), true] <= 150.00))) OR ((([55: cd_marital_status, CHAR, true] = 'D') AND ([56: cd_education_status, CHAR, true] = '2 yr Degree')) AND (([14: ss_sales_price, DECIMAL64(7,2), true] >= 50.00) AND ([14: ss_sales_price, DECIMAL64(7,2), true] <= 100.00)))) OR ((([55: cd_marital_status, CHAR, true] = 'S') AND ([56: cd_education_status, CHAR, true] = 'College')) AND (([14: ss_sales_price, DECIMAL64(7,2), true] >= 150.00) AND ([14: ss_sales_price, DECIMAL64(7,2), true] <= 200.00)))
+  |  build runtime filters:
+  |  - filter_id = 2, build_expr = (53: cd_demo_sk), remote = false
+  |  output columns: 8, 11, 23
+  |  cardinality: 167877438
+  |  column statistics: 
+  |  * ss_cdemo_sk-->[1.0, 1920800.0, 0.0, 4.0, 1920800.0] ESTIMATE
+  |  * ss_addr_sk-->[1.0, 6000000.0, 0.044996645487757815, 4.0, 6048991.0] ESTIMATE
+  |  * ss_quantity-->[1.0, 100.0, 0.04499472152140729, 4.0, 100.0] ESTIMATE
+  |  * ss_sales_price-->[50.0, 200.0, 0.0, 8.0, 19854.0] ESTIMATE
+  |  * ss_net_profit-->[0.0, 9986.0, 0.0, 8.0, 1487851.0] ESTIMATE
+  |  * cd_demo_sk-->[1.0, 1920800.0, 0.0, 4.0, 1920800.0] ESTIMATE
+  |  * cd_marital_status-->[-Infinity, Infinity, 0.0, 1.0, 5.0] ESTIMATE
+  |  * cd_education_status-->[-Infinity, Infinity, 0.0, 9.571428571428571, 7.0] ESTIMATE
+  |  
+  |----11:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 1920800
+  |    
+  9:Project
+  |  output columns:
+  |  6 <-> [6: ss_cdemo_sk, INT, true]
+  |  8 <-> [8: ss_addr_sk, INT, true]
+  |  11 <-> [11: ss_quantity, INT, true]
+  |  14 <-> [14: ss_sales_price, DECIMAL64(7,2), true]
+  |  23 <-> [23: ss_net_profit, DECIMAL64(7,2), true]
+  |  cardinality: 177805211
+  |  column statistics: 
+  |  * ss_cdemo_sk-->[1.0, 1920800.0, 0.04500093578341331, 4.0, 1942840.0] ESTIMATE
+  |  * ss_addr_sk-->[1.0, 6000000.0, 0.044996645487757815, 4.0, 6048991.0] ESTIMATE
+  |  * ss_quantity-->[1.0, 100.0, 0.04499472152140729, 4.0, 100.0] ESTIMATE
+  |  * ss_sales_price-->[50.0, 200.0, 0.0, 8.0, 19854.0] ESTIMATE
+  |  * ss_net_profit-->[0.0, 9986.0, 0.0, 8.0, 1487851.0] ESTIMATE
+  |  
+  8:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [9: ss_store_sk, INT, true] = [24: s_store_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 1, build_expr = (24: s_store_sk), remote = false
+  |  output columns: 6, 8, 11, 14, 23
+  |  cardinality: 177805211
+  |  column statistics: 
+  |  * ss_cdemo_sk-->[1.0, 1920800.0, 0.04500093578341331, 4.0, 1942840.0] ESTIMATE
+  |  * ss_addr_sk-->[1.0, 6000000.0, 0.044996645487757815, 4.0, 6048991.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  * ss_quantity-->[1.0, 100.0, 0.04499472152140729, 4.0, 100.0] ESTIMATE
+  |  * ss_sales_price-->[50.0, 200.0, 0.0, 8.0, 19854.0] ESTIMATE
+  |  * ss_net_profit-->[0.0, 9986.0, 0.0, 8.0, 1487851.0] ESTIMATE
+  |  * s_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  
+  |----7:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 1002
+  |    
+  5:Project
+  |  output columns:
+  |  6 <-> [6: ss_cdemo_sk, INT, true]
+  |  8 <-> [8: ss_addr_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  11 <-> [11: ss_quantity, INT, true]
+  |  14 <-> [14: ss_sales_price, DECIMAL64(7,2), true]
+  |  23 <-> [23: ss_net_profit, DECIMAL64(7,2), true]
+  |  cardinality: 186367422
+  |  column statistics: 
+  |  * ss_cdemo_sk-->[1.0, 1920800.0, 0.04500093578341331, 4.0, 1942840.0] ESTIMATE
+  |  * ss_addr_sk-->[1.0, 6000000.0, 0.044996645487757815, 4.0, 6048991.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_quantity-->[1.0, 100.0, 0.04499472152140729, 4.0, 100.0] ESTIMATE
+  |  * ss_sales_price-->[50.0, 200.0, 0.0, 8.0, 19854.0] ESTIMATE
+  |  * ss_net_profit-->[0.0, 9986.0, 0.0, 8.0, 1487851.0] ESTIMATE
+  |  
+  4:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [3: ss_sold_date_sk, INT, true] = [75: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (75: d_date_sk), remote = false
+  |  output columns: 6, 8, 9, 11, 14, 23
+  |  cardinality: 186367422
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  * ss_cdemo_sk-->[1.0, 1920800.0, 0.04500093578341331, 4.0, 1942840.0] ESTIMATE
+  |  * ss_addr_sk-->[1.0, 6000000.0, 0.044996645487757815, 4.0, 6048991.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_quantity-->[1.0, 100.0, 0.04499472152140729, 4.0, 100.0] ESTIMATE
+  |  * ss_sales_price-->[50.0, 200.0, 0.0, 8.0, 19854.0] ESTIMATE
+  |  * ss_net_profit-->[0.0, 9986.0, 0.0, 8.0, 1487851.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  
+  |----3:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 362
+  |    
+  0:OlapScanNode
+     table: store_sales, rollup: store_sales
+     preAggregation: on
+     Predicates: [14: ss_sales_price, DECIMAL64(7,2), true] >= 50.00, [14: ss_sales_price, DECIMAL64(7,2), true] <= 200.00, [23: ss_net_profit, DECIMAL64(7,2), true] >= 0, [23: ss_net_profit, DECIMAL64(7,2), true] <= 25000
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14699,14701,14703,14705,14707
+     actualRows=0, avgRowSize=36.0
+     cardinality: 984302919
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (3: ss_sold_date_sk)
+     - filter_id = 1, probe_expr = (9: ss_store_sk)
+     - filter_id = 2, probe_expr = (6: ss_cdemo_sk)
+     - filter_id = 3, probe_expr = (8: ss_addr_sk)
+     column statistics: 
+     * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+     * ss_cdemo_sk-->[1.0, 1920800.0, 0.04500093578341331, 4.0, 1942840.0] ESTIMATE
+     * ss_addr_sk-->[1.0, 6000000.0, 0.044996645487757815, 4.0, 6048991.0] ESTIMATE
+     * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+     * ss_quantity-->[1.0, 100.0, 0.04499472152140729, 4.0, 100.0] ESTIMATE
+     * ss_sales_price-->[50.0, 200.0, 0.0, 8.0, 19854.0] ESTIMATE
+     * ss_net_profit-->[0.0, 9986.0, 0.0, 8.0, 1487851.0] ESTIMATE
+
+PLAN FRAGMENT 2(F07)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 16
+
+  15:Project
+  |  output columns:
+  |  62 <-> [62: ca_address_sk, INT, false]
+  |  70 <-> [70: ca_state, CHAR, true]
+  |  cardinality: 5820138
+  |  column statistics: 
+  |  * ca_address_sk-->[1.0, 6000000.0, 0.0, 4.0, 5820138.0] ESTIMATE
+  |  * ca_state-->[4.9E-324, 1.7976931348623157E308, 0.029989333333333333, 1.9400213333333334, 51.0] ESTIMATE
+  |  
+  14:OlapScanNode
+     table: customer_address, rollup: customer_address
+     preAggregation: on
+     Predicates: [70: ca_state, CHAR, true] IN ('CO', 'OH', 'TX', 'OR', 'MN', 'KY', 'VA', 'CA', 'MS'), [72: ca_country, VARCHAR, true] = 'United States'
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14530,14532,14534,14536,14538
+     actualRows=0, avgRowSize=18.55032
+     cardinality: 5820138
+     column statistics: 
+     * ca_address_sk-->[1.0, 6000000.0, 0.0, 4.0, 5820138.0] ESTIMATE
+     * ca_state-->[4.9E-324, 1.7976931348623157E308, 0.029989333333333333, 1.9400213333333334, 51.0] ESTIMATE
+     * ca_country-->[4.9E-324, 1.7976931348623157E308, 0.0, 12.610299, 1.0] ESTIMATE
+
+PLAN FRAGMENT 3(F05)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 11
+
+  10:OlapScanNode
+     table: customer_demographics, rollup: customer_demographics
+     preAggregation: on
+     Predicates: [55: cd_marital_status, CHAR, true] IN ('M', 'D', 'S'), [56: cd_education_status, CHAR, true] IN ('4 yr Degree', '2 yr Degree', 'College')
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14544,14546,14548,14550,14552
+     actualRows=0, avgRowSize=14.571428
+     cardinality: 1920800
+     column statistics: 
+     * cd_demo_sk-->[1.0, 1920800.0, 0.0, 4.0, 1920800.0] ESTIMATE
+     * cd_marital_status-->[4.9E-324, 1.7976931348623157E308, 0.0, 1.0, 5.0] ESTIMATE
+     * cd_education_status-->[4.9E-324, 1.7976931348623157E308, 0.0, 9.571428571428571, 7.0] ESTIMATE
+
+PLAN FRAGMENT 4(F03)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 07
+
+  6:OlapScanNode
+     table: store, rollup: store
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14670,14672,14674,14676,14678
+     actualRows=0, avgRowSize=4.0
+     cardinality: 1002
+     column statistics: 
+     * s_store_sk-->[1.0, 1002.0, 0.0, 4.0, 1003.0] ESTIMATE
+
+PLAN FRAGMENT 5(F01)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 03
+
+  2:Project
+  |  output columns:
+  |  75 <-> [75: d_date_sk, INT, false]
+  |  cardinality: 362
+  |  column statistics: 
+  |  * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+  |  
+  1:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [81: d_year, INT, true] = 2000
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 362
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 361.6287128712871] ESTIMATE
+     * d_year-->[2000.0, 2000.0, 0.0, 4.0, 202.0] ESTIMATE

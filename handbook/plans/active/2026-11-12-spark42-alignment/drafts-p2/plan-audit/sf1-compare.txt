@@ -1,0 +1,229 @@
+q1     native-vs-legacy JOIN,JOINPRED,SCANPRED,RF
+q1     native-vs-ansi   JOIN,JOINPRED,SCANPRED,RF
+q10    native-vs-legacy same
+q10    native-vs-ansi   same
+q11    native-vs-legacy JOINPRED
+q11    native-vs-ansi   JOINPRED
+q12    native-vs-legacy same
+q12    native-vs-ansi   same
+q13    native-vs-legacy same
+q13    native-vs-ansi   JOINPRED
+q14a   native-vs-legacy JOINPRED,AGG
+q14a   native-vs-ansi   JOINPRED,AGG
+q14b   native-vs-legacy JOINPRED
+q14b   native-vs-ansi   JOINPRED
+q15    native-vs-legacy same
+q15    native-vs-ansi   same
+q16    native-vs-legacy same
+q16    native-vs-ansi   same
+q17    native-vs-legacy same
+q17    native-vs-ansi   same
+q18    native-vs-legacy same
+q18    native-vs-ansi   same
+q19    native-vs-legacy same
+q19    native-vs-ansi   same
+q2     native-vs-legacy JOIN,SCANPRED,RF
+q2     native-vs-ansi   JOIN,SCANPRED,RF
+q20    native-vs-legacy same
+q20    native-vs-ansi   same
+q21    native-vs-legacy same
+q21    native-vs-ansi   same
+q22    native-vs-legacy same
+q22    native-vs-ansi   same
+q23a   native-vs-legacy JOIN,JOINPRED,SCANPRED,PART,AGG,RF
+q23a   native-vs-ansi   JOIN,JOINPRED,SCANPRED,PART,AGG,RF
+q23b   native-vs-legacy JOIN,JOINPRED,SCANPRED,PART,AGG,RF
+q23b   native-vs-ansi   JOIN,JOINPRED,SCANPRED,PART,AGG,RF
+q24a   native-vs-legacy JOINPRED,FN
+q24a   native-vs-ansi   JOINPRED,FN
+q24b   native-vs-legacy JOINPRED,FN
+q24b   native-vs-ansi   JOINPRED,FN
+q25    native-vs-legacy same
+q25    native-vs-ansi   same
+q26    native-vs-legacy same
+q26    native-vs-ansi   same
+q27    native-vs-legacy same
+q27    native-vs-ansi   same
+q28    native-vs-legacy same
+q28    native-vs-ansi   same
+q29    native-vs-legacy same
+q29    native-vs-ansi   same
+q3     native-vs-legacy same
+q3     native-vs-ansi   same
+q30    native-vs-legacy DIST,JOINPRED,RF
+q30    native-vs-ansi   DIST,JOINPRED,RF
+q31    native-vs-legacy JOINPRED
+q31    native-vs-ansi   JOINPRED
+q32    native-vs-legacy DIST,JOINPRED,SCANPRED,CARD
+q32    native-vs-ansi   DIST,JOINPRED,SCANPRED,CARD
+q33    native-vs-legacy same
+q33    native-vs-ansi   same
+q34    native-vs-legacy same
+q34    native-vs-ansi   same
+q35    native-vs-legacy same
+q35    native-vs-ansi   same
+q36    native-vs-legacy same
+q36    native-vs-ansi   same
+q37    native-vs-legacy same
+q37    native-vs-ansi   same
+q38    native-vs-legacy same
+q38    native-vs-ansi   same
+q39a   native-vs-legacy same
+q39a   native-vs-ansi   same
+q39b   native-vs-legacy same
+q39b   native-vs-ansi   same
+q4     native-vs-legacy JOINPRED
+q4     native-vs-ansi   JOINPRED
+q40    native-vs-legacy same
+q40    native-vs-ansi   same
+q41    native-vs-legacy same
+q41    native-vs-ansi   same
+q42    native-vs-legacy same
+q42    native-vs-ansi   same
+q43    native-vs-legacy same
+q43    native-vs-ansi   same
+q44    native-vs-legacy JOIN,JOINPRED,SCANPRED,PART,AGG
+q44    native-vs-ansi   JOIN,JOINPRED,SCANPRED,PART,AGG
+q45    native-vs-legacy same
+q45    native-vs-ansi   same
+q46    native-vs-legacy same
+q46    native-vs-ansi   same
+q47    native-vs-legacy same
+q47    native-vs-ansi   same
+q48    native-vs-legacy same
+q48    native-vs-ansi   same
+q49    native-vs-legacy same
+q49    native-vs-ansi   same
+q5     native-vs-legacy same
+q5     native-vs-ansi   same
+q50    native-vs-legacy same
+q50    native-vs-ansi   same
+q51    native-vs-legacy same
+q51    native-vs-ansi   same
+q52    native-vs-legacy same
+q52    native-vs-ansi   same
+q53    native-vs-legacy same
+q53    native-vs-ansi   same
+q54    native-vs-legacy JOINPRED,RF
+q54    native-vs-ansi   JOINPRED,RF
+q55    native-vs-legacy same
+q55    native-vs-ansi   same
+q56    native-vs-legacy same
+q56    native-vs-ansi   same
+q57    native-vs-legacy same
+q57    native-vs-ansi   same
+q58    native-vs-legacy same
+q58    native-vs-ansi   same
+q59    native-vs-legacy JOIN,SCANPRED,RF
+q59    native-vs-ansi   JOIN,SCANPRED,RF
+q6     native-vs-legacy JOIN,JOINPRED,SCANPRED,PART,AGG,RF
+q6     native-vs-ansi   JOIN,JOINPRED,SCANPRED,PART,AGG,RF
+q60    native-vs-legacy same
+q60    native-vs-ansi   same
+q61    native-vs-legacy same
+q61    native-vs-ansi   same
+q62    native-vs-legacy same
+q62    native-vs-ansi   same
+q63    native-vs-legacy same
+q63    native-vs-ansi   same
+q64    native-vs-legacy same
+q64    native-vs-ansi   same
+q65    native-vs-legacy JOINPRED
+q65    native-vs-ansi   JOINPRED
+q66    native-vs-legacy same
+q66    native-vs-ansi   same
+q67    native-vs-legacy AGG
+q67    native-vs-ansi   AGG
+q68    native-vs-legacy same
+q68    native-vs-ansi   same
+q69    native-vs-legacy same
+q69    native-vs-ansi   same
+q7     native-vs-legacy same
+q7     native-vs-ansi   same
+q70    native-vs-legacy same
+q70    native-vs-ansi   same
+q71    native-vs-legacy same
+q71    native-vs-ansi   same
+q72    native-vs-legacy same
+q72    native-vs-ansi   same
+q73    native-vs-legacy same
+q73    native-vs-ansi   same
+q74    native-vs-legacy JOINPRED
+q74    native-vs-ansi   JOINPRED
+q75    native-vs-legacy JOINPRED
+q75    native-vs-ansi   JOINPRED
+q76    native-vs-legacy same
+q76    native-vs-ansi   same
+q77    native-vs-legacy same
+q77    native-vs-ansi   same
+q78    native-vs-legacy same
+q78    native-vs-ansi   same
+q79    native-vs-legacy same
+q79    native-vs-ansi   same
+q8     native-vs-legacy FN
+q8     native-vs-ansi   FN
+q80    native-vs-legacy same
+q80    native-vs-ansi   same
+q81    native-vs-legacy DIST,JOINPRED,RF
+q81    native-vs-ansi   DIST,JOINPRED,RF
+q82    native-vs-legacy same
+q82    native-vs-ansi   same
+q83    native-vs-legacy same
+q83    native-vs-ansi   same
+q84    native-vs-legacy same
+q84    native-vs-ansi   ERR
+q85    native-vs-legacy same
+q85    native-vs-ansi   same
+q86    native-vs-legacy same
+q86    native-vs-ansi   same
+q87    native-vs-legacy same
+q87    native-vs-ansi   same
+q88    native-vs-legacy same
+q88    native-vs-ansi   same
+q89    native-vs-legacy same
+q89    native-vs-ansi   same
+q9     native-vs-legacy same
+q9     native-vs-ansi   same
+q90    native-vs-legacy same
+q90    native-vs-ansi   same
+q91    native-vs-legacy same
+q91    native-vs-ansi   same
+q92    native-vs-legacy DIST,JOINPRED,SCANPRED,CARD
+q92    native-vs-ansi   DIST,JOINPRED,SCANPRED,CARD
+q93    native-vs-legacy same
+q93    native-vs-ansi   same
+q94    native-vs-legacy same
+q94    native-vs-ansi   same
+q95    native-vs-legacy same
+q95    native-vs-ansi   same
+q96    native-vs-legacy same
+q96    native-vs-ansi   same
+q97    native-vs-legacy same
+q97    native-vs-ansi   same
+q98    native-vs-legacy same
+q98    native-vs-ansi   same
+q99    native-vs-legacy same
+q99    native-vs-ansi   same
+
+== native vs legacy: 103 queries
+  JOINPRED   20  q1 q11 q14a q14b q23a q23b q24a q24b q30 q31 q32 q4 q44 q54 q6 q65 q74 q75 q81 q92
+  SCANPRED    9  q1 q2 q23a q23b q32 q44 q59 q6 q92
+  RF          9  q1 q2 q23a q23b q30 q54 q59 q6 q81
+  JOIN        7  q1 q2 q23a q23b q44 q59 q6
+  AGG         6  q14a q23a q23b q44 q6 q67
+  PART        4  q23a q23b q44 q6
+  DIST        4  q30 q32 q81 q92
+  FN          3  q24a q24b q8
+  CARD        2  q32 q92
+
+== native vs ansi: 103 queries
+  JOINPRED   21  q1 q11 q13 q14a q14b q23a q23b q24a q24b q30 q31 q32 q4 q44 q54 q6 q65 q74 q75 q81 q92
+  SCANPRED    9  q1 q2 q23a q23b q32 q44 q59 q6 q92
+  RF          9  q1 q2 q23a q23b q30 q54 q59 q6 q81
+  JOIN        7  q1 q2 q23a q23b q44 q59 q6
+  AGG         6  q14a q23a q23b q44 q6 q67
+  PART        4  q23a q23b q44 q6
+  DIST        4  q30 q32 q81 q92
+  FN          3  q24a q24b q8
+  CARD        2  q32 q92
+  ERR         1  q84

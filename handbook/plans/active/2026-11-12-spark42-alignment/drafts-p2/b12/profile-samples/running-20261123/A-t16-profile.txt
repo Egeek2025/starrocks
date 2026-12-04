@@ -1,0 +1,37 @@
+Query:
+  Summary:
+     - Query ID: 01a20404-02aa-7f12-9a5b-fa59b8eb3258
+     - Start Time: 2026-11-22 16:08:21 (Z)
+     - End Time: 2026-11-22 16:08:31 (Z)
+     - Total: 10s102ms
+     - Query Type: Query
+     - Query State: Running
+     - StarRocks Version: UNKNOWN-UNKNOWN
+     - User: root
+     - Default Db
+     - Sql Statement: SELECT count(*) FROM TABLE(generate_series(1, 10000000000))
+     - Warehouse: default_warehouse
+     - Sql Dialect: StarRocks
+     - Variables: parallel_fragment_exec_instance_num=1,max_parallel_scan_instance_num=-1,pipeline_dop=0,enable_adaptive_sink_dop=true,enable_runtime_adaptive_dop=false,runtime_profile_report_interval=10,resource_group=default_wg
+     - NonDefaultSessionVariables: {"enable_adaptive_sink_dop":{"defaultValue":false,"actualValue":true},"enable_profile":{"defaultValue":false,"actualValue":true}}
+  Planner:
+  Execution:
+     - Topology: {"rootId":3,"nodes":[{"id":3,"name":"AGGREGATION","properties":{"sinkIds":[],"displayMem":true},"children":[2]},{"id":2,"name":"TABLE_FUNCTION","properties":{"displayMem":false},"children":[1]},{"id":1,"name":"PROJECT","properties":{"displayMem":false},"children":[0]},{"id":0,"name":"UNION","properties":{"displayMem":false},"children":[]}]}
+     - FrontendProfileMergeTime: 410.789us
+     - QueryAllocatedMemoryUsage: 0.000 B
+     - QueryCumulativeCpuTime: 0ns
+     - QueryCumulativeNetworkTime: 0ns
+     - QueryCumulativeOperatorTime: 0ns
+     - QueryCumulativeScanTime: 0ns
+     - QueryDeallocatedMemoryUsage: 0.000 B
+     - QueryExecutionWallTime: 0ns
+     - QueryPeakMemoryUsagePerNode: 0.000 B
+     - QueryPeakScheduleTime: 0ns
+     - QuerySpillBytes: 0.000 B
+     - QuerySumMemoryUsage: 0.000 B
+    Fragment 0:
+       - BackendAddresses: od-starrocks-cn.ws.com:9060
+       - InstanceIds: 01a20404-02aa-7f12-9a5b-fa59b8eb3259
+       - MissingInstanceIds: 01a20404-02aa-7f12-9a5b-fa59b8eb3259
+       - BackendNum: 1
+       - InstanceNum: 1

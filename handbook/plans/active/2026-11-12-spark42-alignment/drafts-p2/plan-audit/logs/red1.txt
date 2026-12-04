@@ -1,0 +1,38 @@
+[ERROR] Tests run: 2, Failures: 2, Errors: 0, Skipped: 0, Time elapsed: 10.37 s <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkTPCDSPlanTest
+[ERROR] com.starrocks.connector.parser.spark.SparkTPCDSPlanTest.testQ1CorrelatedDecimalComparisonBecomesInnerJoin -- Time elapsed: 2.664 s <<< FAILURE!
+ ==> expected: <false> but was: <true>
+[ERROR] com.starrocks.connector.parser.spark.SparkTPCDSPlanTest.testQ24aJoinOrderIsTheNativeOne -- Time elapsed: 1.057 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: legacy join order ==> expected: <[c_birth_country = upper AND ca_zip = s_zip, sr_item_sk = ss_item_sk AND sr_ticket_number = ss_ticket_number, i_item_sk = ss_item_sk, c_customer_sk = ss_customer_sk, s_store_sk = ss_store_sk]> but was: <[i_item_sk = ss_item_sk, sr_item_sk = ss_item_sk AND sr_ticket_number = ss_ticket_number, c_customer_sk = ss_customer_sk AND ca_zip = s_zip, s_store_sk = ss_store_sk, c_birth_country = upper]>
+[ERROR] Tests run: 8, Failures: 7, Errors: 0, Skipped: 0, Time elapsed: 1.270 s <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest
+[ERROR] com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest.testCasts -- Time elapsed: 0.017 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: spark_cast_integral(2: b, 1) must not be unknown ==> expected: <false> but was: <true>
+[ERROR] com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest.testRound -- Time elapsed: 0.007 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: spark_round(2: b, 0, 0) must not be unknown ==> expected: <false> but was: <true>
+[ERROR] com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest.testMath -- Time elapsed: 0.005 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: spark_sqrt(4: d) must not be unknown ==> expected: <false> but was: <true>
+[ERROR] com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest.testDecimalArithmeticAndCheck -- Time elapsed: 0.008 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: spark_decimal_add(5: m, 5: m, 1) must not be unknown ==> expected: <false> but was: <true>
+[ERROR] com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest.testAggregates -- Time elapsed: 0.005 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: spark_sum(5: m, 0) must not be unknown ==> expected: <false> but was: <true>
+[ERROR] com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest.testUpperLower -- Time elapsed: 0.015 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: spark_upper(1: s) must not be unknown ==> expected: <false> but was: <true>
+[ERROR] com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest.testIntegralArithmeticWithEvalMode -- Time elapsed: 0.004 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: spark_add(2: b, 3: o, 0) must not be unknown ==> expected: <false> but was: <true>
+[ERROR] Tests run: 2, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.187 s <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkDecimalCheckNullFoldTest
+[ERROR] com.starrocks.connector.parser.spark.SparkDecimalCheckNullFoldTest.testNullOperandFoldsToNull -- Time elapsed: 0.009 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: spark_decimal_check ==> expected: not <null>
+[ERROR]   SparkDecimalCheckNullFoldTest.testNullOperandFoldsToNull:53 spark_decimal_check ==> expected: not <null>
+[ERROR]   SparkStatisticsEquivalentsTest.testAggregates:178->assertSameAs:77 spark_sum(5: m, 0) must not be unknown ==> expected: <false> but was: <true>
+[ERROR]   SparkStatisticsEquivalentsTest.testCasts:148->assertSameAs:77 spark_cast_integral(2: b, 1) must not be unknown ==> expected: <false> but was: <true>
+[ERROR]   SparkStatisticsEquivalentsTest.testDecimalArithmeticAndCheck:132->assertSameAs:77 spark_decimal_add(5: m, 5: m, 1) must not be unknown ==> expected: <false> but was: <true>
+[ERROR]   SparkStatisticsEquivalentsTest.testIntegralArithmeticWithEvalMode:104->assertSameAs:77 spark_add(2: b, 3: o, 0) must not be unknown ==> expected: <false> but was: <true>
+[ERROR]   SparkStatisticsEquivalentsTest.testMath:169->assertSameAs:77 spark_sqrt(4: d) must not be unknown ==> expected: <false> but was: <true>
+[ERROR]   SparkStatisticsEquivalentsTest.testRound:125->assertSameAs:77 spark_round(2: b, 0, 0) must not be unknown ==> expected: <false> but was: <true>
+[ERROR]   SparkStatisticsEquivalentsTest.testUpperLower:88->assertSameAs:77 spark_upper(1: s) must not be unknown ==> expected: <false> but was: <true>
+[ERROR]   SparkTPCDSPlanTest.testQ1CorrelatedDecimalComparisonBecomesInnerJoin:147 legacy
+ ==> expected: <false> but was: <true>
+[ERROR]   SparkTPCDSPlanTest.testQ24aJoinOrderIsTheNativeOne:134 legacy join order ==> expected: <[c_birth_country = upper AND ca_zip = s_zip, sr_item_sk = ss_item_sk AND sr_ticket_number = ss_ticket_number, i_item_sk = ss_item_sk, c_customer_sk = ss_customer_sk, s_store_sk = ss_store_sk]> but was: <[i_item_sk = ss_item_sk, sr_item_sk = ss_item_sk AND sr_ticket_number = ss_ticket_number, c_customer_sk = ss_customer_sk AND ca_zip = s_zip, s_store_sk = ss_store_sk, c_birth_country = upper]>
+[ERROR] Tests run: 12, Failures: 10, Errors: 0, Skipped: 0
+[INFO] fe-core ............................................ FAILURE [06:25 min]
+[INFO] BUILD FAILURE
+[ERROR]   mvn <args> -rf :fe-core

@@ -1,0 +1,2 @@
+count(*)	sum(generate_series % 7)
+4000000000	11999999997

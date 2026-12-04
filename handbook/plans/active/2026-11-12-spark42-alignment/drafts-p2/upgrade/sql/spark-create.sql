@@ -1,0 +1,10 @@
+create database if not exists upg_s;
+use upg_s;
+create table t (k int, v decimal(7,2), w decimal(5,0), i int) duplicate key(k) distributed by hash(k) buckets 1 properties("replication_num"="1");
+insert into t values (1,1.25,3,7),(2,-2.75,7,-8),(3,NULL,1,9);
+set sql_dialect = 'spark';
+set spark_version = '4.2';
+set spark_ansi_enabled = false;
+create view vs1 as select k, v / w as q, v % 3 as r, round(v, 1) as rd, -v as ng, cast(i as tinyint) as c, ceil(i) as ci from t;
+create materialized view mvs1 distributed by hash(k) buckets 1 refresh manual properties("replication_num"="1") as select k, avg(v) a, sum(v) s from t group by k;
+refresh materialized view mvs1 with sync mode;

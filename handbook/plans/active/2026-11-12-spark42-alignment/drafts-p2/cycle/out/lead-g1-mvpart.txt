@@ -1,0 +1,5 @@
+fe-ut g1-mvpart 开始 2026-11-19 20:03:12,日志 hpdev:/usr/local/devstack/tpcds-ab/cycle/fe-ut-g1-mvpart.log
+rc=0
+Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 27.25 s -- in com.starrocks.sql.optimizer.rule.transformation.materialization.MvRewritePartitionTest
+Tests run: 10, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS

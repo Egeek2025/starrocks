@@ -1,0 +1,10 @@
+select id, concat('<', split_part(s, ',', n), '>') from sp where id <> 4 order by id;
+select id from sp where n <> 0 and split_part(s, ',', n) = 'c' order by id;
+select id, if(n = 0, 'z', concat('<', split_part(s, ',', n), '>')) from sp order by id;
+select id, case when n = 0 then 'zero' else concat('<', split_part(s, ',', n), '>') end from sp order by id;
+select id, concat('<', split_part(s, ',', 2), '>') from sp order by id;
+select concat('<', split_part('a,b,c', '', 1), '>'), concat('<', split_part('a,b,c', '', 2), '>'), split_part('a,b,c', ',', -3), concat('<', split_part('a,b,c', ',', -4), '>'), split_part(cast(null as string), ',', 1), split_part('a,b', ',', cast(null as int));
+select id, split_part(s, ',', n) from sp order by id;
+select id, split_part(s, ',', id - id) from sp order by id;
+select count(*) from sp where split_part(s, ',', n) = 'b';
+select split_part('a,b,c', ',', 0);

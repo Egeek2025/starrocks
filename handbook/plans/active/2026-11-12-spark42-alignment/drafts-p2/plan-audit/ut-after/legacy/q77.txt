@@ -1,0 +1,1057 @@
+PLAN FRAGMENT 0(F38)
+  Output Exprs:437: expr | 438: s_store_sk | 442: spark_sum | 443: spark_sum | 444: spark_sum
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  89:MERGING-EXCHANGE
+     distribution type: GATHER
+     limit: 100
+     cardinality: 100
+     column statistics: 
+     * expr-->[-Infinity, Infinity, 0.0, 12.568466280590323, 1.0] MCV: [[web channel:3004][catalog channel:1849][store channel:500]] ESTIMATE
+     * s_store_sk-->[1.0, 3000.0, 3.3277870216306157E-4, 4.0, 3004.0] ESTIMATE
+     * spark_sum-->[0.0, 29943.0, 0.006070232494476893, 8.0, 2139.3017578125] ESTIMATE
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * GROUPING_ID-->[0.0, 3.0, 0.0, 8.0, 3.0] ESTIMATE
+
+PLAN FRAGMENT 1(F37)
+
+  Input Partition: HASH_PARTITIONED: 437: expr, 438: s_store_sk, 445: GROUPING_ID
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 89
+
+  88:TOP-N
+  |  order by: [437, VARCHAR, true] ASC, [438, INT, true] ASC
+  |  offset: 0
+  |  hasNullableGenerateChild: true
+  |  limit: 100
+  |  cardinality: 100
+  |  column statistics: 
+  |  * expr-->[-Infinity, Infinity, 0.0, 12.568466280590323, 1.0] MCV: [[web channel:3004][catalog channel:1849][store channel:500]] ESTIMATE
+  |  * s_store_sk-->[1.0, 3000.0, 3.3277870216306157E-4, 4.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29943.0, 0.006070232494476893, 8.0, 2139.3017578125] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * GROUPING_ID-->[0.0, 3.0, 0.0, 8.0, 3.0] ESTIMATE
+  |  
+  87:Project
+  |  output columns:
+  |  437 <-> [437: expr, VARCHAR, true]
+  |  438 <-> [438: s_store_sk, INT, true]
+  |  442 <-> [442: spark_sum, DECIMAL128(27,2), true]
+  |  443 <-> [443: spark_sum, DECIMAL128(27,2), true]
+  |  444 <-> [444: spark_sum, DECIMAL128(28,2), true]
+  |  hasNullableGenerateChild: true
+  |  cardinality: 100
+  |  column statistics: 
+  |  * expr-->[-Infinity, Infinity, 0.0, 12.568466280590323, 1.0] MCV: [[web channel:3004][catalog channel:1849][store channel:500]] ESTIMATE
+  |  * s_store_sk-->[1.0, 3000.0, 3.3277870216306157E-4, 4.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29943.0, 0.006070232494476893, 8.0, 100.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  86:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([442: spark_sum, VARBINARY, true], 0); args: DECIMAL128,TINYINT; result: DECIMAL128(27,2); args nullable: true; result nullable: true], spark_sum[([443: spark_sum, VARBINARY, true], 0); args: DECIMAL128,TINYINT; result: DECIMAL128(27,2); args nullable: true; result nullable: true], spark_sum[([444: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(28,2); args nullable: true; result nullable: true]
+  |  group by: [437: expr, VARCHAR, true], [438: s_store_sk, INT, true], [445: GROUPING_ID, BIGINT, false]
+  |  hasNullableGenerateChild: true
+  |  cardinality: 100
+  |  column statistics: 
+  |  * expr-->[-Infinity, Infinity, 0.0, 12.568466280590323, 1.0] MCV: [[web channel:3004][catalog channel:1849][store channel:500]] ESTIMATE
+  |  * s_store_sk-->[1.0, 3000.0, 3.3277870216306157E-4, 4.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29943.0, 0.006070232494476893, 8.0, 100.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * GROUPING_ID-->[0.0, 3.0, 0.0, 8.0, 3.0] ESTIMATE
+  |  
+  85:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [437: expr, VARCHAR, true], [438: s_store_sk, INT, true], [445: GROUPING_ID, BIGINT, false]
+     cardinality: 100
+
+PLAN FRAGMENT 2(F36)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 437: expr, 438: s_store_sk, 445: GROUPING_ID
+  OutPut Exchange Id: 85
+
+  84:TOP-N
+  |  order by: [437, VARCHAR, true] ASC, [438, INT, true] ASC
+  |  offset: 0
+  |  hasNullableGenerateChild: true
+  |  limit: 100
+  |  cardinality: 100
+  |  column statistics: 
+  |  * expr-->[-Infinity, Infinity, 0.0, 12.568466280590323, 1.0] MCV: [[web channel:3004][catalog channel:1849][store channel:500]] ESTIMATE
+  |  * s_store_sk-->[1.0, 3000.0, 3.3277870216306157E-4, 4.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29943.0, 0.006070232494476893, 8.0, 2139.3017578125] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * GROUPING_ID-->[0.0, 3.0, 0.0, 8.0, 3.0] ESTIMATE
+  |  
+  83:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([439: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([440: coalesce, DECIMAL128(17,2), true], 0); args: DECIMAL128,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([441: cast, DECIMAL64(18,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [437: expr, VARCHAR, true], [438: s_store_sk, INT, true], [445: GROUPING_ID, BIGINT, false]
+  |  streaming preaggregation mode: force_preaggregation
+  |  hasNullableGenerateChild: true
+  |  cardinality: 2139
+  |  column statistics: 
+  |  * expr-->[-Infinity, Infinity, 0.0, 12.568466280590323, 1.0] MCV: [[web channel:3004][catalog channel:1849][store channel:500]] ESTIMATE
+  |  * s_store_sk-->[1.0, 3000.0, 3.3277870216306157E-4, 4.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29943.0, 0.006070232494476893, 8.0, 2139.3017578125] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * GROUPING_ID-->[0.0, 3.0, 0.0, 8.0, 3.0] ESTIMATE
+  |  
+  82:REPEAT_NODE
+  |  repeat: repeat 2 lines [[], [437], [437, 438]]
+  |  cardinality: 16059
+  |  column statistics: 
+  |  * expr-->[-Infinity, Infinity, 0.0, 12.568466280590323, 1.0] MCV: [[web channel:3004][catalog channel:1849][store channel:500]] ESTIMATE
+  |  * s_store_sk-->[1.0, 3000.0, 0.00803287875957407, 4.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29943.0, 0.006070232494476893, 8.0, 3006.284487972851] ESTIMATE
+  |  * coalesce-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cast-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * GROUPING_ID-->[0.0, 3.0, 0.0, 8.0, 3.0] ESTIMATE
+  |  
+  0:UNION
+  |  output exprs:
+  |      [437, VARCHAR, true] | [438, INT, true] | [439, DECIMAL128(17,2), true] | [440, DECIMAL128(17,2), true] | [441, DECIMAL64(18,2), true]
+  |  child exprs:
+  |      [162: expr, VARCHAR, false] | [52: s_store_sk, INT, true] | [81: spark_sum, DECIMAL128(17,2), true] | [163: coalesce, DECIMAL128(17,2), true] | [164: cast, DECIMAL64(18,2), true]
+  |      [286: expr, VARCHAR, false] | [178: cs_call_center_sk, INT, true] | [227: spark_sum, DECIMAL128(17,2), true] | [284: spark_sum, DECIMAL128(17,2), true] | [287: cast, DECIMAL64(18,2), true]
+  |      [434: expr, VARCHAR, false] | [350: wp_web_page_sk, INT, true] | [364: spark_sum, DECIMAL128(17,2), true] | [435: coalesce, DECIMAL128(17,2), true] | [436: cast, DECIMAL64(18,2), true]
+  |  pass-through-operands: all
+  |  hasNullableGenerateChild: true
+  |  cardinality: 5353
+  |  column statistics: 
+  |  * expr-->[-Infinity, Infinity, 0.0, 12.568466280590323, 1.0] MCV: [[web channel:3004][catalog channel:1849][store channel:500]] ESTIMATE
+  |  * s_store_sk-->[1.0, 3000.0, 0.00803287875957407, 4.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29943.0, 0.006070232494476893, 8.0, 3006.284487972851] ESTIMATE
+  |  * coalesce-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cast-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----52:EXCHANGE
+  |       distribution type: ROUND_ROBIN
+  |       cardinality: 1849
+  |    
+  |----81:EXCHANGE
+  |       distribution type: ROUND_ROBIN
+  |       cardinality: 3004
+  |    
+  29:EXCHANGE
+     distribution type: ROUND_ROBIN
+     cardinality: 500
+
+PLAN FRAGMENT 3(F28)
+
+  Input Partition: HASH_PARTITIONED: 350: wp_web_page_sk
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 81
+
+  80:Project
+  |  output columns:
+  |  350 <-> [350: wp_web_page_sk, INT, false]
+  |  364 <-> [364: spark_sum, DECIMAL128(17,2), true]
+  |  434 <-> 'web channel'
+  |  435 <-> coalesce[([432: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |  436 <-> cast(spark_decimal_check[([365: spark_sum, DECIMAL128(17,2), true] - [447: coalesce, DECIMAL128(17,2), true], [365: spark_sum, DECIMAL128(17,2), true], [447: coalesce, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(18,2); args nullable: true; result nullable: true] as DECIMAL64(18,2))
+  |  common expressions:
+  |  447 <-> coalesce[([433: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |  hasNullableGenerateChild: true
+  |  cardinality: 3004
+  |  column statistics: 
+  |  * wp_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 3004.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 11.0, 1.0] MCV: [[web channel:3004]] ESTIMATE
+  |  * coalesce-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cast-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  79:HASH JOIN
+  |  join op: LEFT OUTER JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [350: wp_web_page_sk, INT, false] = [418: wp_web_page_sk, INT, false]
+  |  output columns: 350, 364, 365, 432, 433
+  |  cardinality: 3004
+  |  column statistics: 
+  |  * wp_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[-10000.0, 19840.0, 0.0, 8.0, 3004.0] ESTIMATE
+  |  * wp_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29191.0, 0.04497939526307586, 8.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[0.5, 15887.84, 0.04500950741054671, 8.0, 3004.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 11.0, 1.0] MCV: [[web channel:3004]] ESTIMATE
+  |  * coalesce-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cast-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----78:AGGREGATE (merge finalize)
+  |    |  aggregate: spark_sum[([433: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true], spark_sum[([432: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |    |  group by: [418: wp_web_page_sk, INT, false]
+  |    |  cardinality: 3004
+  |    |  column statistics: 
+  |    |  * wp_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+  |    |  * spark_sum-->[0.0, 29191.0, 0.04497939526307586, 8.0, 3004.0] ESTIMATE
+  |    |  * spark_sum-->[0.5, 15887.84, 0.04500950741054671, 8.0, 3004.0] ESTIMATE
+  |    |  
+  |    77:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [418: wp_web_page_sk, INT, false]
+  |       cardinality: 3004
+  |    
+  65:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([364: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true], spark_sum[([365: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |  group by: [350: wp_web_page_sk, INT, false]
+  |  cardinality: 3004
+  |  column statistics: 
+  |  * wp_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[-10000.0, 19840.0, 0.0, 8.0, 3004.0] ESTIMATE
+  |  
+  64:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [350: wp_web_page_sk, INT, false]
+     cardinality: 3004
+
+PLAN FRAGMENT 4(F29)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 418: wp_web_page_sk
+  OutPut Exchange Id: 77
+
+  76:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([389: wr_net_loss, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([381: wr_return_amt, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [418: wp_web_page_sk, INT, false]
+  |  cardinality: 3004
+  |  column statistics: 
+  |  * wp_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29191.0, 0.04497939526307586, 8.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[0.5, 15887.84, 0.04500950741054671, 8.0, 3004.0] ESTIMATE
+  |  
+  75:Project
+  |  output columns:
+  |  381 <-> [381: wr_return_amt, DECIMAL64(7,2), true]
+  |  389 <-> [389: wr_net_loss, DECIMAL64(7,2), true]
+  |  418 <-> [418: wp_web_page_sk, INT, false]
+  |  cardinality: 898727
+  |  column statistics: 
+  |  * wr_return_amt-->[0.0, 29191.0, 0.04497939526307586, 8.0, 809419.0] ESTIMATE
+  |  * wr_net_loss-->[0.5, 15887.84, 0.04500950741054671, 8.0, 815274.0] ESTIMATE
+  |  * wp_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+  |  
+  74:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [378: wr_web_page_sk, INT, true] = [418: wp_web_page_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 9, build_expr = (418: wp_web_page_sk), remote = false
+  |  output columns: 381, 389, 418
+  |  cardinality: 898727
+  |  column statistics: 
+  |  * wr_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+  |  * wr_return_amt-->[0.0, 29191.0, 0.04497939526307586, 8.0, 809419.0] ESTIMATE
+  |  * wr_net_loss-->[0.5, 15887.84, 0.04500950741054671, 8.0, 815274.0] ESTIMATE
+  |  * wp_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+  |  
+  |----73:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 3000
+  |    
+  71:Project
+  |  output columns:
+  |  378 <-> [378: wr_web_page_sk, INT, true]
+  |  381 <-> [381: wr_return_amt, DECIMAL64(7,2), true]
+  |  389 <-> [389: wr_net_loss, DECIMAL64(7,2), true]
+  |  cardinality: 942337
+  |  column statistics: 
+  |  * wr_web_page_sk-->[1.0, 3000.0, 0.0450069239883006, 4.0, 3004.0] ESTIMATE
+  |  * wr_return_amt-->[0.0, 29191.0, 0.04497939526307586, 8.0, 809419.0] ESTIMATE
+  |  * wr_net_loss-->[0.5, 15887.84, 0.04500950741054671, 8.0, 815274.0] ESTIMATE
+  |  
+  70:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [368: wr_returned_date_sk, INT, true] = [390: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 8, build_expr = (390: d_date_sk), remote = false
+  |  output columns: 378, 381, 389
+  |  cardinality: 942337
+  |  column statistics: 
+  |  * wr_returned_date_sk-->[2450819.0, 2453002.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  * wr_web_page_sk-->[1.0, 3000.0, 0.0450069239883006, 4.0, 3004.0] ESTIMATE
+  |  * wr_return_amt-->[0.0, 29191.0, 0.04497939526307586, 8.0, 809419.0] ESTIMATE
+  |  * wr_net_loss-->[0.5, 15887.84, 0.04500950741054671, 8.0, 815274.0] ESTIMATE
+  |  * d_date_sk-->[2450819.0, 2453002.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  
+  |----69:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 30
+  |    
+  66:OlapScanNode
+     table: web_returns, rollup: web_returns
+     preAggregation: on
+     Predicates: [368: wr_returned_date_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14765,14767,14769,14771,14773
+     actualRows=0, avgRowSize=24.0
+     cardinality: 68758263
+     probe runtime filters:
+     - filter_id = 8, probe_expr = (368: wr_returned_date_sk)
+     - filter_id = 9, probe_expr = (378: wr_web_page_sk)
+     column statistics: 
+     * wr_returned_date_sk-->[2450819.0, 2453002.0, 0.0, 4.0, 2189.0] ESTIMATE
+     * wr_web_page_sk-->[1.0, 3000.0, 0.0450069239883006, 4.0, 3004.0] ESTIMATE
+     * wr_return_amt-->[0.0, 29191.0, 0.04497939526307586, 8.0, 809419.0] ESTIMATE
+     * wr_net_loss-->[0.5, 15887.84, 0.04500950741054671, 8.0, 815274.0] ESTIMATE
+
+PLAN FRAGMENT 5(F32)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 73
+
+  72:OlapScanNode
+     table: web_page, rollup: web_page
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14751,14753,14755,14757,14759
+     actualRows=0, avgRowSize=4.0
+     cardinality: 3000
+     column statistics: 
+     * wp_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+
+PLAN FRAGMENT 6(F30)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 69
+
+  68:Project
+  |  output columns:
+  |  390 <-> [390: d_date_sk, INT, false]
+  |  cardinality: 30
+  |  column statistics: 
+  |  * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  
+  67:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [392: d_date, DATE, true] >= '2000-08-23', [392: d_date, DATE, true] <= '2000-09-22'
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 30
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+     * d_date-->[9.6696E8, 9.69552E8, 0.0, 4.0, 30.000409058443136] ESTIMATE
+
+PLAN FRAGMENT 7(F23)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 350: wp_web_page_sk
+  OutPut Exchange Id: 64
+
+  63:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([311: ws_ext_sales_price, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([321: ws_net_profit, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [350: wp_web_page_sk, INT, false]
+  |  cardinality: 3004
+  |  column statistics: 
+  |  * wp_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 3004.0] ESTIMATE
+  |  * spark_sum-->[-10000.0, 19840.0, 0.0, 8.0, 3004.0] ESTIMATE
+  |  
+  62:Project
+  |  output columns:
+  |  311 <-> [311: ws_ext_sales_price, DECIMAL64(7,2), true]
+  |  321 <-> [321: ws_net_profit, DECIMAL64(7,2), true]
+  |  350 <-> [350: wp_web_page_sk, INT, false]
+  |  cardinality: 11820597
+  |  column statistics: 
+  |  * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+  |  * ws_net_profit-->[-10000.0, 19840.0, 0.0, 8.0, 1989571.0] ESTIMATE
+  |  * wp_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+  |  
+  61:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [301: ws_web_page_sk, INT, true] = [350: wp_web_page_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 7, build_expr = (350: wp_web_page_sk), remote = false
+  |  output columns: 311, 321, 350
+  |  cardinality: 11820597
+  |  column statistics: 
+  |  * ws_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+  |  * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+  |  * ws_net_profit-->[-10000.0, 19840.0, 0.0, 8.0, 1989571.0] ESTIMATE
+  |  * wp_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+  |  
+  |----60:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 3000
+  |    
+  58:Project
+  |  output columns:
+  |  301 <-> [301: ws_web_page_sk, INT, true]
+  |  311 <-> [311: ws_ext_sales_price, DECIMAL64(7,2), true]
+  |  321 <-> [321: ws_net_profit, DECIMAL64(7,2), true]
+  |  cardinality: 11839314
+  |  column statistics: 
+  |  * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+  |  * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+  |  * ws_net_profit-->[-10000.0, 19840.0, 0.0, 8.0, 1989571.0] ESTIMATE
+  |  
+  57:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [290: ws_sold_date_sk, INT, true] = [322: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 6, build_expr = (322: d_date_sk), remote = false
+  |  output columns: 301, 311, 321
+  |  cardinality: 11839314
+  |  column statistics: 
+  |  * ws_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+  |  * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+  |  * ws_net_profit-->[-10000.0, 19840.0, 0.0, 8.0, 1989571.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  
+  |----56:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 30
+  |    
+  53:OlapScanNode
+     table: web_sales, rollup: web_sales
+     preAggregation: on
+     Predicates: [290: ws_sold_date_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14779,14781,14783,14785,14787
+     actualRows=0, avgRowSize=24.0
+     cardinality: 719820455
+     probe runtime filters:
+     - filter_id = 6, probe_expr = (290: ws_sold_date_sk)
+     - filter_id = 7, probe_expr = (301: ws_web_page_sk)
+     column statistics: 
+     * ws_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 1824.0] ESTIMATE
+     * ws_web_page_sk-->[1.0, 3000.0, 2.49627647416673E-4, 4.0, 3004.0] ESTIMATE
+     * ws_ext_sales_price-->[0.0, 29810.0, 2.5003181387227497E-4, 8.0, 1074590.0] ESTIMATE
+     * ws_net_profit-->[-10000.0, 19840.0, 0.0, 8.0, 1989571.0] ESTIMATE
+
+PLAN FRAGMENT 8(F26)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 60
+
+  59:OlapScanNode
+     table: web_page, rollup: web_page
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14751,14753,14755,14757,14759
+     actualRows=0, avgRowSize=4.0
+     cardinality: 3000
+     column statistics: 
+     * wp_web_page_sk-->[1.0, 3000.0, 0.0, 4.0, 3004.0] ESTIMATE
+
+PLAN FRAGMENT 9(F24)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 56
+
+  55:Project
+  |  output columns:
+  |  322 <-> [322: d_date_sk, INT, false]
+  |  cardinality: 30
+  |  column statistics: 
+  |  * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  
+  54:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [324: d_date, DATE, true] >= '2000-08-23', [324: d_date, DATE, true] <= '2000-09-22'
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 30
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+     * d_date-->[9.6696E8, 9.69552E8, 0.0, 4.0, 30.000409058443136] ESTIMATE
+
+PLAN FRAGMENT 10(F16)
+
+  Input Partition: HASH_PARTITIONED: 178: cs_call_center_sk
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 52
+
+  51:Project
+  |  output columns:
+  |  178 <-> [178: cs_call_center_sk, INT, true]
+  |  227 <-> [227: spark_sum, DECIMAL128(17,2), true]
+  |  284 <-> [284: spark_sum, DECIMAL128(17,2), true]
+  |  286 <-> 'catalog channel'
+  |  287 <-> cast(spark_decimal_check[([228: spark_sum, DECIMAL128(17,2), true] - [285: spark_sum, DECIMAL128(17,2), true], [228: spark_sum, DECIMAL128(17,2), true], [285: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(18,2); args nullable: true; result nullable: true] as DECIMAL64(18,2))
+  |  cardinality: 1849
+  |  column statistics: 
+  |  * cs_call_center_sk-->[1.0, 42.0, 0.023255813953488372, 4.0, 42.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29943.0, 0.004999807580716431, 8.0, 43.0] ESTIMATE
+  |  * spark_sum-->[0.0, 28805.04, 0.020003395076483528, 8.0, 43.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 15.0, 1.0] MCV: [[catalog channel:1849]] ESTIMATE
+  |  * cast-->[-26095.079999999998, 19961.5, 0.02001228416562384, 8.0, 43.0] ESTIMATE
+  |  
+  50:NESTLOOP JOIN
+  |  join op: CROSS JOIN
+  |  cardinality: 1849
+  |  column statistics: 
+  |  * cs_call_center_sk-->[1.0, 42.0, 0.023255813953488372, 4.0, 42.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29943.0, 0.004999807580716431, 8.0, 43.0] ESTIMATE
+  |  * spark_sum-->[-10000.0, 19962.0, 0.0, 8.0, 43.0] ESTIMATE
+  |  * spark_sum-->[0.0, 28805.04, 0.020003395076483528, 8.0, 43.0] ESTIMATE
+  |  * spark_sum-->[0.5, 16095.079999999998, 0.020012284165623843, 8.0, 43.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 15.0, 1.0] MCV: [[catalog channel:1849]] ESTIMATE
+  |  * cast-->[-26095.079999999998, 19961.5, 0.02001228416562384, 8.0, 43.0] ESTIMATE
+  |  
+  |----49:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 43
+  |    
+  38:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([227: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true], spark_sum[([228: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |  group by: [178: cs_call_center_sk, INT, true]
+  |  cardinality: 43
+  |  column statistics: 
+  |  * cs_call_center_sk-->[1.0, 42.0, 0.023255813953488372, 4.0, 42.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29943.0, 0.004999807580716431, 8.0, 43.0] ESTIMATE
+  |  * spark_sum-->[-10000.0, 19962.0, 0.0, 8.0, 43.0] ESTIMATE
+  |  
+  37:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [178: cs_call_center_sk, INT, true]
+     cardinality: 43
+
+PLAN FRAGMENT 11(F20)
+
+  Input Partition: HASH_PARTITIONED: 241: cr_call_center_sk
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 49
+
+  48:Project
+  |  output columns:
+  |  284 <-> [284: spark_sum, DECIMAL128(17,2), true]
+  |  285 <-> [285: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 43
+  |  column statistics: 
+  |  * spark_sum-->[0.0, 28805.04, 0.020003395076483528, 8.0, 43.0] ESTIMATE
+  |  * spark_sum-->[0.5, 16095.079999999998, 0.020012284165623843, 8.0, 43.0] ESTIMATE
+  |  
+  47:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([284: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true], spark_sum[([285: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |  group by: [241: cr_call_center_sk, INT, true]
+  |  cardinality: 43
+  |  column statistics: 
+  |  * cr_call_center_sk-->[1.0, 42.0, 0.023255813953488372, 4.0, 42.0] ESTIMATE
+  |  * spark_sum-->[0.0, 28805.04, 0.020003395076483528, 8.0, 43.0] ESTIMATE
+  |  * spark_sum-->[0.5, 16095.079999999998, 0.020012284165623843, 8.0, 43.0] ESTIMATE
+  |  
+  46:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [241: cr_call_center_sk, INT, true]
+     cardinality: 43
+
+PLAN FRAGMENT 12(F17)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 241: cr_call_center_sk
+  OutPut Exchange Id: 46
+
+  45:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([247: cr_return_amount, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([255: cr_net_loss, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [241: cr_call_center_sk, INT, true]
+  |  cardinality: 43
+  |  column statistics: 
+  |  * cr_call_center_sk-->[1.0, 42.0, 0.023255813953488372, 4.0, 42.0] ESTIMATE
+  |  * spark_sum-->[0.0, 28805.04, 0.020003395076483528, 8.0, 43.0] ESTIMATE
+  |  * spark_sum-->[0.5, 16095.079999999998, 0.020012284165623843, 8.0, 43.0] ESTIMATE
+  |  
+  44:Project
+  |  output columns:
+  |  241 <-> [241: cr_call_center_sk, INT, true]
+  |  247 <-> [247: cr_return_amount, DECIMAL64(7,2), true]
+  |  255 <-> [255: cr_net_loss, DECIMAL64(7,2), true]
+  |  cardinality: 2051264
+  |  column statistics: 
+  |  * cr_call_center_sk-->[1.0, 42.0, 0.02001203415999177, 4.0, 42.0] ESTIMATE
+  |  * cr_return_amount-->[0.0, 28805.04, 0.020003395076483528, 8.0, 880515.0] ESTIMATE
+  |  * cr_net_loss-->[0.5, 16095.08, 0.020012284165623843, 8.0, 901394.0] ESTIMATE
+  |  
+  43:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [231: cr_returned_date_sk, INT, true] = [256: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 5, build_expr = (256: d_date_sk), remote = false
+  |  output columns: 241, 247, 255
+  |  cardinality: 2051264
+  |  column statistics: 
+  |  * cr_returned_date_sk-->[2450821.0, 2452924.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  * cr_call_center_sk-->[1.0, 42.0, 0.02001203415999177, 4.0, 42.0] ESTIMATE
+  |  * cr_return_amount-->[0.0, 28805.04, 0.020003395076483528, 8.0, 880515.0] ESTIMATE
+  |  * cr_net_loss-->[0.5, 16095.08, 0.020012284165623843, 8.0, 901394.0] ESTIMATE
+  |  * d_date_sk-->[2450821.0, 2452924.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  
+  |----42:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 30
+  |    
+  39:OlapScanNode
+     table: catalog_returns, rollup: catalog_returns
+     preAggregation: on
+     Predicates: [231: cr_returned_date_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14488,14490,14492,14494,14496
+     actualRows=0, avgRowSize=24.0
+     cardinality: 143996756
+     probe runtime filters:
+     - filter_id = 5, probe_expr = (231: cr_returned_date_sk)
+     column statistics: 
+     * cr_returned_date_sk-->[2450821.0, 2452924.0, 0.0, 4.0, 2106.0] ESTIMATE
+     * cr_call_center_sk-->[1.0, 42.0, 0.02001203415999177, 4.0, 42.0] ESTIMATE
+     * cr_return_amount-->[0.0, 28805.04, 0.020003395076483528, 8.0, 880515.0] ESTIMATE
+     * cr_net_loss-->[0.5, 16095.08, 0.020012284165623843, 8.0, 901394.0] ESTIMATE
+
+PLAN FRAGMENT 13(F18)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 42
+
+  41:Project
+  |  output columns:
+  |  256 <-> [256: d_date_sk, INT, false]
+  |  cardinality: 30
+  |  column statistics: 
+  |  * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  
+  40:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [258: d_date, DATE, true] >= '2000-08-23', [258: d_date, DATE, true] <= '2000-09-22'
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 30
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+     * d_date-->[9.6696E8, 9.69552E8, 0.0, 4.0, 30.000409058443136] ESTIMATE
+
+PLAN FRAGMENT 14(F13)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 178: cs_call_center_sk
+  OutPut Exchange Id: 37
+
+  36:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([188: cs_ext_sales_price, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([198: cs_net_profit, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [178: cs_call_center_sk, INT, true]
+  |  cardinality: 43
+  |  column statistics: 
+  |  * cs_call_center_sk-->[1.0, 42.0, 0.023255813953488372, 4.0, 42.0] ESTIMATE
+  |  * spark_sum-->[0.0, 29943.0, 0.004999807580716431, 8.0, 43.0] ESTIMATE
+  |  * spark_sum-->[-10000.0, 19962.0, 0.0, 8.0, 43.0] ESTIMATE
+  |  
+  35:Project
+  |  output columns:
+  |  178 <-> [178: cs_call_center_sk, INT, true]
+  |  188 <-> [188: cs_ext_sales_price, DECIMAL64(7,2), true]
+  |  198 <-> [198: cs_net_profit, DECIMAL64(7,2), true]
+  |  cardinality: 23386234
+  |  column statistics: 
+  |  * cs_call_center_sk-->[1.0, 42.0, 0.004999867303750886, 4.0, 42.0] ESTIMATE
+  |  * cs_ext_sales_price-->[0.0, 29943.0, 0.004999807580716431, 8.0, 1088057.0] ESTIMATE
+  |  * cs_net_profit-->[-10000.0, 19962.0, 0.0, 8.0, 2038911.0] ESTIMATE
+  |  
+  34:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [167: cs_sold_date_sk, INT, true] = [199: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 4, build_expr = (199: d_date_sk), remote = false
+  |  output columns: 178, 188, 198
+  |  cardinality: 23386234
+  |  column statistics: 
+  |  * cs_sold_date_sk-->[2450815.0, 2452654.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  * cs_call_center_sk-->[1.0, 42.0, 0.004999867303750886, 4.0, 42.0] ESTIMATE
+  |  * cs_ext_sales_price-->[0.0, 29943.0, 0.004999807580716431, 8.0, 1088057.0] ESTIMATE
+  |  * cs_net_profit-->[-10000.0, 19962.0, 0.0, 8.0, 2038911.0] ESTIMATE
+  |  * d_date_sk-->[2450815.0, 2452654.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  
+  |----33:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 30
+  |    
+  30:OlapScanNode
+     table: catalog_sales, rollup: catalog_sales
+     preAggregation: on
+     Predicates: [167: cs_sold_date_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14502,14504,14506,14508,14510
+     actualRows=0, avgRowSize=24.0
+     cardinality: 1432777090
+     probe runtime filters:
+     - filter_id = 4, probe_expr = (167: cs_sold_date_sk)
+     column statistics: 
+     * cs_sold_date_sk-->[2450815.0, 2452654.0, 0.0, 4.0, 1838.0] ESTIMATE
+     * cs_call_center_sk-->[1.0, 42.0, 0.004999867303750886, 4.0, 42.0] ESTIMATE
+     * cs_ext_sales_price-->[0.0, 29943.0, 0.004999807580716431, 8.0, 1088057.0] ESTIMATE
+     * cs_net_profit-->[-10000.0, 19962.0, 0.0, 8.0, 2038911.0] ESTIMATE
+
+PLAN FRAGMENT 15(F14)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 33
+
+  32:Project
+  |  output columns:
+  |  199 <-> [199: d_date_sk, INT, false]
+  |  cardinality: 30
+  |  column statistics: 
+  |  * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  
+  31:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [201: d_date, DATE, true] >= '2000-08-23', [201: d_date, DATE, true] <= '2000-09-22'
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 30
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+     * d_date-->[9.6696E8, 9.69552E8, 0.0, 4.0, 30.000409058443136] ESTIMATE
+
+PLAN FRAGMENT 16(F05)
+
+  Input Partition: HASH_PARTITIONED: 52: s_store_sk
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 29
+
+  28:Project
+  |  output columns:
+  |  52 <-> [52: s_store_sk, INT, false]
+  |  81 <-> [81: spark_sum, DECIMAL128(17,2), true]
+  |  162 <-> 'store channel'
+  |  163 <-> coalesce[([160: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |  164 <-> cast(spark_decimal_check[([82: spark_sum, DECIMAL128(17,2), true] - [446: coalesce, DECIMAL128(17,2), true], [82: spark_sum, DECIMAL128(17,2), true], [446: coalesce, DECIMAL128(17,2), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(18,2); args nullable: true; result nullable: true] as DECIMAL64(18,2))
+  |  common expressions:
+  |  446 <-> coalesce[([161: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |  hasNullableGenerateChild: true
+  |  cardinality: 500
+  |  column statistics: 
+  |  * s_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 500.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 13.0, 1.0] MCV: [[store channel:500]] ESTIMATE
+  |  * coalesce-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cast-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  27:HASH JOIN
+  |  join op: LEFT OUTER JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [52: s_store_sk, INT, false] = [131: s_store_sk, INT, false]
+  |  output columns: 52, 81, 82, 160, 161
+  |  cardinality: 500
+  |  column statistics: 
+  |  * s_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 500.0] ESTIMATE
+  |  * spark_sum-->[-10000.0, 9986.0, 0.044990789213354636, 8.0, 500.0] ESTIMATE
+  |  * s_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19434.0, 0.03500021965295777, 8.0, 500.0] ESTIMATE
+  |  * spark_sum-->[0.5, 10776.08, 0.0350025147937274, 8.0, 500.0] ESTIMATE
+  |  * expr-->[-Infinity, Infinity, 0.0, 13.0, 1.0] MCV: [[store channel:500]] ESTIMATE
+  |  * coalesce-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * cast-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----26:AGGREGATE (merge finalize)
+  |    |  aggregate: spark_sum[([161: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true], spark_sum[([160: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |    |  group by: [131: s_store_sk, INT, false]
+  |    |  cardinality: 500
+  |    |  column statistics: 
+  |    |  * s_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |    |  * spark_sum-->[0.0, 19434.0, 0.03500021965295777, 8.0, 500.0] ESTIMATE
+  |    |  * spark_sum-->[0.5, 10776.08, 0.0350025147937274, 8.0, 500.0] ESTIMATE
+  |    |  
+  |    25:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [131: s_store_sk, INT, false]
+  |       cardinality: 500
+  |    
+  13:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([81: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true], spark_sum[([82: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |  group by: [52: s_store_sk, INT, false]
+  |  cardinality: 500
+  |  column statistics: 
+  |  * s_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 500.0] ESTIMATE
+  |  * spark_sum-->[-10000.0, 9986.0, 0.044990789213354636, 8.0, 500.0] ESTIMATE
+  |  
+  12:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [52: s_store_sk, INT, false]
+     cardinality: 500
+
+PLAN FRAGMENT 17(F06)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 131: s_store_sk
+  OutPut Exchange Id: 25
+
+  24:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([102: sr_net_loss, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([94: sr_return_amt, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [131: s_store_sk, INT, false]
+  |  cardinality: 500
+  |  column statistics: 
+  |  * s_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19434.0, 0.03500021965295777, 8.0, 500.0] ESTIMATE
+  |  * spark_sum-->[0.5, 10776.08, 0.0350025147937274, 8.0, 500.0] ESTIMATE
+  |  
+  23:Project
+  |  output columns:
+  |  94 <-> [94: sr_return_amt, DECIMAL64(7,2), true]
+  |  102 <-> [102: sr_net_loss, DECIMAL64(7,2), true]
+  |  131 <-> [131: s_store_sk, INT, false]
+  |  cardinality: 4018911
+  |  column statistics: 
+  |  * sr_return_amt-->[0.0, 19434.0, 0.03500021965295777, 8.0, 667711.0] ESTIMATE
+  |  * sr_net_loss-->[0.5, 10776.08, 0.0350025147937274, 8.0, 717246.0] ESTIMATE
+  |  * s_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  
+  22:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [91: sr_store_sk, INT, true] = [131: s_store_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 3, build_expr = (131: s_store_sk), remote = false
+  |  output columns: 94, 102, 131
+  |  cardinality: 4018911
+  |  column statistics: 
+  |  * sr_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  * sr_return_amt-->[0.0, 19434.0, 0.03500021965295777, 8.0, 667711.0] ESTIMATE
+  |  * sr_net_loss-->[0.5, 10776.08, 0.0350025147937274, 8.0, 717246.0] ESTIMATE
+  |  * s_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  
+  |----21:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 1002
+  |    
+  19:Project
+  |  output columns:
+  |  91 <-> [91: sr_store_sk, INT, true]
+  |  94 <-> [94: sr_return_amt, DECIMAL64(7,2), true]
+  |  102 <-> [102: sr_net_loss, DECIMAL64(7,2), true]
+  |  cardinality: 4168859
+  |  column statistics: 
+  |  * sr_store_sk-->[1.0, 1000.0, 0.03500652521368038, 4.0, 500.0] ESTIMATE
+  |  * sr_return_amt-->[0.0, 19434.0, 0.03500021965295777, 8.0, 667711.0] ESTIMATE
+  |  * sr_net_loss-->[0.5, 10776.08, 0.0350025147937274, 8.0, 717246.0] ESTIMATE
+  |  
+  18:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [85: sr_returned_date_sk, INT, true] = [103: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 2, build_expr = (103: d_date_sk), remote = false
+  |  output columns: 91, 94, 102
+  |  cardinality: 4168859
+  |  column statistics: 
+  |  * sr_returned_date_sk-->[2450820.0, 2452822.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  * sr_store_sk-->[1.0, 1000.0, 0.03500652521368038, 4.0, 500.0] ESTIMATE
+  |  * sr_return_amt-->[0.0, 19434.0, 0.03500021965295777, 8.0, 667711.0] ESTIMATE
+  |  * sr_net_loss-->[0.5, 10776.08, 0.0350025147937274, 8.0, 717246.0] ESTIMATE
+  |  * d_date_sk-->[2450820.0, 2452822.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  
+  |----17:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 30
+  |    
+  14:OlapScanNode
+     table: store_returns, rollup: store_returns
+     preAggregation: on
+     Predicates: [85: sr_returned_date_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14684,14686,14688,14690,14692
+     actualRows=0, avgRowSize=24.0
+     cardinality: 277920157
+     probe runtime filters:
+     - filter_id = 2, probe_expr = (85: sr_returned_date_sk)
+     - filter_id = 3, probe_expr = (91: sr_store_sk)
+     column statistics: 
+     * sr_returned_date_sk-->[2450820.0, 2452822.0, 0.0, 4.0, 2000.0] ESTIMATE
+     * sr_store_sk-->[1.0, 1000.0, 0.03500652521368038, 4.0, 500.0] ESTIMATE
+     * sr_return_amt-->[0.0, 19434.0, 0.03500021965295777, 8.0, 667711.0] ESTIMATE
+     * sr_net_loss-->[0.5, 10776.08, 0.0350025147937274, 8.0, 717246.0] ESTIMATE
+
+PLAN FRAGMENT 18(F09)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 21
+
+  20:OlapScanNode
+     table: store, rollup: store
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14670,14672,14674,14676,14678
+     actualRows=0, avgRowSize=4.0
+     cardinality: 1002
+     column statistics: 
+     * s_store_sk-->[1.0, 1002.0, 0.0, 4.0, 1003.0] ESTIMATE
+
+PLAN FRAGMENT 19(F07)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 17
+
+  16:Project
+  |  output columns:
+  |  103 <-> [103: d_date_sk, INT, false]
+  |  cardinality: 30
+  |  column statistics: 
+  |  * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  
+  15:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [105: d_date, DATE, true] >= '2000-08-23', [105: d_date, DATE, true] <= '2000-09-22'
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 30
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+     * d_date-->[9.6696E8, 9.69552E8, 0.0, 4.0, 30.000409058443136] ESTIMATE
+
+PLAN FRAGMENT 20(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 52: s_store_sk
+  OutPut Exchange Id: 12
+
+  11:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([16: ss_ext_sales_price, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true], spark_sum[([23: ss_net_profit, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [52: s_store_sk, INT, false]
+  |  cardinality: 500
+  |  column statistics: 
+  |  * s_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  * spark_sum-->[0.0, 19972.0, 0.04499642951463563, 8.0, 500.0] ESTIMATE
+  |  * spark_sum-->[-10000.0, 9986.0, 0.044990789213354636, 8.0, 500.0] ESTIMATE
+  |  
+  10:Project
+  |  output columns:
+  |  16 <-> [16: ss_ext_sales_price, DECIMAL64(7,2), true]
+  |  23 <-> [23: ss_net_profit, DECIMAL64(7,2), true]
+  |  52 <-> [52: s_store_sk, INT, false]
+  |  cardinality: 43158929
+  |  column statistics: 
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * ss_net_profit-->[-10000.0, 9986.0, 0.044990789213354636, 8.0, 1487851.0] ESTIMATE
+  |  * s_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  
+  9:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [9: ss_store_sk, INT, true] = [52: s_store_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 1, build_expr = (52: s_store_sk), remote = false
+  |  output columns: 16, 23, 52
+  |  cardinality: 43158929
+  |  column statistics: 
+  |  * ss_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * ss_net_profit-->[-10000.0, 9986.0, 0.044990789213354636, 8.0, 1487851.0] ESTIMATE
+  |  * s_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  
+  |----8:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 1002
+  |    
+  6:Project
+  |  output columns:
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  16 <-> [16: ss_ext_sales_price, DECIMAL64(7,2), true]
+  |  23 <-> [23: ss_net_profit, DECIMAL64(7,2), true]
+  |  cardinality: 45237248
+  |  column statistics: 
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * ss_net_profit-->[-10000.0, 9986.0, 0.044990789213354636, 8.0, 1487851.0] ESTIMATE
+  |  
+  5:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [3: ss_sold_date_sk, INT, true] = [24: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (24: d_date_sk), remote = false
+  |  output columns: 9, 16, 23
+  |  cardinality: 45237248
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+  |  * ss_net_profit-->[-10000.0, 9986.0, 0.044990789213354636, 8.0, 1487851.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  
+  |----4:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 30
+  |    
+  1:OlapScanNode
+     table: store_sales, rollup: store_sales
+     preAggregation: on
+     Predicates: [3: ss_sold_date_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14699,14701,14703,14705,14707
+     actualRows=0, avgRowSize=24.0
+     cardinality: 2750387156
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (3: ss_sold_date_sk)
+     - filter_id = 1, probe_expr = (9: ss_store_sk)
+     column statistics: 
+     * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 1824.0] ESTIMATE
+     * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+     * ss_ext_sales_price-->[0.0, 19972.0, 0.04499642951463563, 8.0, 744849.0] ESTIMATE
+     * ss_net_profit-->[-10000.0, 9986.0, 0.044990789213354636, 8.0, 1487851.0] ESTIMATE
+
+PLAN FRAGMENT 21(F03)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 08
+
+  7:OlapScanNode
+     table: store, rollup: store
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14670,14672,14674,14676,14678
+     actualRows=0, avgRowSize=4.0
+     cardinality: 1002
+     column statistics: 
+     * s_store_sk-->[1.0, 1002.0, 0.0, 4.0, 1003.0] ESTIMATE
+
+PLAN FRAGMENT 22(F01)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 04
+
+  3:Project
+  |  output columns:
+  |  24 <-> [24: d_date_sk, INT, false]
+  |  cardinality: 30
+  |  column statistics: 
+  |  * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+  |  
+  2:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [26: d_date, DATE, true] >= '2000-08-23', [26: d_date, DATE, true] <= '2000-09-22'
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=8.0
+     cardinality: 30
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 30.000409058443136] ESTIMATE
+     * d_date-->[9.6696E8, 9.69552E8, 0.0, 4.0, 30.000409058443136] ESTIMATE

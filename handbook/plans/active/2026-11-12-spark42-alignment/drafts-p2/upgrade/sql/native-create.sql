@@ -1,0 +1,14 @@
+create database if not exists upg_n;
+use upg_n;
+create table t_dup (k int, d date, v decimal(10,2), s varchar(20)) duplicate key(k) partition by range(d) (partition p1 values less than ('2024-02-01'), partition p2 values less than ('2024-03-01')) distributed by hash(k) buckets 2 properties("replication_num"="1");
+create table t_agg (k int, v decimal(10,2) sum) aggregate key(k) distributed by hash(k) buckets 1 properties("replication_num"="1");
+create table t_uniq (k int, s varchar(20)) unique key(k) distributed by hash(k) buckets 1 properties("replication_num"="1");
+create table t_pk (k int not null, v bigint) primary key(k) distributed by hash(k) buckets 1 properties("replication_num"="1");
+insert into t_dup values (1,'2024-01-05',1.25,'a'),(2,'2024-01-20',-2.75,'b'),(3,'2024-02-10',10.00,NULL),(1,'2024-02-11',3.10,'c'),(4,'2024-02-28',NULL,'d');
+insert into t_agg values (1,1.00),(1,2.50),(2,-1.25);
+insert into t_uniq values (1,'x'),(2,'y'),(1,'z');
+insert into t_pk values (1,10),(2,20),(1,11);
+create view vn1 as select k, sum(v) sv, count(*) c, avg(v) av from t_dup group by k;
+create view vn2 as select d.k, d.v / 3 q, d.v % 3 r, cast(d.v as int) iv, case when d.k > 1 then d.s else 'none' end cs, u.s us, p.v pv from t_dup d left join t_uniq u on d.k = u.k left join t_pk p on d.k = p.k;
+create materialized view mvn1 distributed by hash(k) buckets 1 refresh manual properties("replication_num"="1") as select k, sum(v) sv, count(*) c from t_dup group by k;
+refresh materialized view mvn1 with sync mode;

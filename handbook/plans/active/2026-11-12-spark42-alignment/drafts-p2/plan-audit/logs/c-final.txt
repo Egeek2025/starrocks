@@ -1,0 +1,12 @@
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0,  -- in com.starrocks.connector.parser.spark.SparkDateTimeFoldingTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0,  -- in com.starrocks.connector.parser.spark.SparkTPCDSPlanTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0,  -- in com.starrocks.connector.parser.spark.SparkSplitPartRaisingTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0,  -- in com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0,  -- in com.starrocks.connector.parser.spark.SparkLowCardinalityTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0,  -- in com.starrocks.connector.parser.spark.SparkWideningCastPruningTest
+[INFO] Tests run: 27, Failures: 0, Errors: 0, Skipped: 0,  -- in com.starrocks.connector.parser.spark.SparkParserBasicTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0,  -- in com.starrocks.connector.parser.spark.SparkExplainCostsTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0,  -- in com.starrocks.connector.parser.spark.SparkAnsiLazyEvaluationTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0,  -- in com.starrocks.connector.parser.spark.SparkDecimalCheckNullFoldTest
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0,  -- in com.starrocks.connector.parser.spark.SparkFunctionSemanticsTest
+[INFO] Tests run: 84, Failures: 0, Errors: 0, Skipped: 0

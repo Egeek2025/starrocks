@@ -1,0 +1,411 @@
+PLAN COST
+  CPU: 7.425823168030493E8
+  Memory: 4.278170673702925E7
+
+PLAN FRAGMENT 0(F10)
+  Output Exprs:49: s_store_name | 60: s_company_id | 62: s_street_number | 63: s_street_name | 64: s_street_type | 65: s_suite_number | 66: s_city | 67: s_county | 68: s_state | 69: s_zip | 134: sum | 135: sum | 136: sum | 137: sum | 138: sum
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  23:MERGING-EXCHANGE
+     distribution type: GATHER
+     limit: 100
+     cardinality: 78
+     column statistics: 
+     * s_store_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_company_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_street_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_street_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_street_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_suite_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_city-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_state-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_zip-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 1(F09)
+
+  Input Partition: HASH_PARTITIONED: 49: s_store_name, 60: s_company_id, 62: s_street_number, 63: s_street_name, 64: s_street_type, 65: s_suite_number, 66: s_city, 67: s_county, 68: s_state, 69: s_zip
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 23
+
+  22:TOP-N
+  |  order by: [49, VARCHAR(50), true] ASC, [60, INT, true] ASC, [62, VARCHAR(10), true] ASC, [63, VARCHAR(60), true] ASC, [64, VARCHAR, true] ASC, [65, VARCHAR, true] ASC, [66, VARCHAR(60), true] ASC, [67, VARCHAR(30), true] ASC, [68, VARCHAR, true] ASC, [69, VARCHAR, true] ASC
+  |  offset: 0
+  |  limit: 100
+  |  cardinality: 78
+  |  column statistics: 
+  |  * s_store_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_company_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_suite_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_city-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_state-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_zip-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  21:AGGREGATE (merge finalize)
+  |  aggregate: sum[([134: sum, BIGINT, true]); args: TINYINT; result: BIGINT; args nullable: true; result nullable: true], sum[([135: sum, BIGINT, true]); args: TINYINT; result: BIGINT; args nullable: true; result nullable: true], sum[([136: sum, BIGINT, true]); args: TINYINT; result: BIGINT; args nullable: true; result nullable: true], sum[([137: sum, BIGINT, true]); args: TINYINT; result: BIGINT; args nullable: true; result nullable: true], sum[([138: sum, BIGINT, true]); args: TINYINT; result: BIGINT; args nullable: true; result nullable: true]
+  |  group by: [49: s_store_name, VARCHAR(50), true], [60: s_company_id, INT, true], [62: s_street_number, VARCHAR(10), true], [63: s_street_name, VARCHAR(60), true], [64: s_street_type, VARCHAR, true], [65: s_suite_number, VARCHAR, true], [66: s_city, VARCHAR(60), true], [67: s_county, VARCHAR(30), true], [68: s_state, VARCHAR, true], [69: s_zip, VARCHAR, true]
+  |  cardinality: 78
+  |  column statistics: 
+  |  * s_store_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_company_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_suite_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_city-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_state-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_zip-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  20:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [49: s_store_name, VARCHAR(50), true], [60: s_company_id, INT, true], [62: s_street_number, VARCHAR(10), true], [63: s_street_name, VARCHAR(60), true], [64: s_street_type, VARCHAR, true], [65: s_suite_number, VARCHAR, true], [66: s_city, VARCHAR(60), true], [67: s_county, VARCHAR(30), true], [68: s_state, VARCHAR, true], [69: s_zip, VARCHAR, true]
+     cardinality: 100
+
+PLAN FRAGMENT 2(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 49: s_store_name, 60: s_company_id, 62: s_street_number, 63: s_street_name, 64: s_street_type, 65: s_suite_number, 66: s_city, 67: s_county, 68: s_state, 69: s_zip
+  OutPut Exchange Id: 20
+
+  19:TOP-N
+  |  order by: [49, VARCHAR(50), true] ASC, [60, INT, true] ASC, [62, VARCHAR(10), true] ASC, [63, VARCHAR(60), true] ASC, [64, VARCHAR, true] ASC, [65, VARCHAR, true] ASC, [66, VARCHAR(60), true] ASC, [67, VARCHAR(30), true] ASC, [68, VARCHAR, true] ASC, [69, VARCHAR, true] ASC
+  |  offset: 0
+  |  limit: 100
+  |  cardinality: 100
+  |  column statistics: 
+  |  * s_store_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_company_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_suite_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_city-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_state-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_zip-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  18:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: sum[([129: case, TINYINT, true]); args: TINYINT; result: BIGINT; args nullable: true; result nullable: true], sum[([130: case, TINYINT, true]); args: TINYINT; result: BIGINT; args nullable: true; result nullable: true], sum[([131: case, TINYINT, true]); args: TINYINT; result: BIGINT; args nullable: true; result nullable: true], sum[([132: case, TINYINT, true]); args: TINYINT; result: BIGINT; args nullable: true; result nullable: true], sum[([133: case, TINYINT, true]); args: TINYINT; result: BIGINT; args nullable: true; result nullable: true]
+  |  group by: [49: s_store_name, VARCHAR(50), true], [60: s_company_id, INT, true], [62: s_street_number, VARCHAR(10), true], [63: s_street_name, VARCHAR(60), true], [64: s_street_type, VARCHAR, true], [65: s_suite_number, VARCHAR, true], [66: s_city, VARCHAR(60), true], [67: s_county, VARCHAR(30), true], [68: s_state, VARCHAR, true], [69: s_zip, VARCHAR, true]
+  |  streaming preaggregation mode: force_preaggregation
+  |  cardinality: 2010803
+  |  column statistics: 
+  |  * s_store_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_company_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_suite_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_city-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_state-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_zip-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  17:Project
+  |  output columns:
+  |  49 <-> [49: s_store_name, VARCHAR(50), true]
+  |  60 <-> [60: s_company_id, INT, true]
+  |  62 <-> [62: s_street_number, VARCHAR(10), true]
+  |  63 <-> [63: s_street_name, VARCHAR(60), true]
+  |  64 <-> [64: s_street_type, CHAR, true]
+  |  65 <-> [65: s_suite_number, CHAR, true]
+  |  66 <-> [66: s_city, VARCHAR(60), true]
+  |  67 <-> [67: s_county, VARCHAR(30), true]
+  |  68 <-> [68: s_state, CHAR, true]
+  |  69 <-> [69: s_zip, CHAR, true]
+  |  129 <-> if[([141: subtract, BIGINT, true] <= 30, 1, 0); args: BOOLEAN,TINYINT,TINYINT; result: TINYINT; args nullable: true; result nullable: true]
+  |  130 <-> if[(([141: subtract, BIGINT, true] > 30) AND ([141: subtract, BIGINT, true] <= 60), 1, 0); args: BOOLEAN,TINYINT,TINYINT; result: TINYINT; args nullable: true; result nullable: true]
+  |  131 <-> if[(([141: subtract, BIGINT, true] > 60) AND ([141: subtract, BIGINT, true] <= 90), 1, 0); args: BOOLEAN,TINYINT,TINYINT; result: TINYINT; args nullable: true; result nullable: true]
+  |  132 <-> if[(([141: subtract, BIGINT, true] > 90) AND ([141: subtract, BIGINT, true] <= 120), 1, 0); args: BOOLEAN,TINYINT,TINYINT; result: TINYINT; args nullable: true; result nullable: true]
+  |  133 <-> if[([141: subtract, BIGINT, true] > 120, 1, 0); args: BOOLEAN,TINYINT,TINYINT; result: TINYINT; args nullable: true; result nullable: true]
+  |  common expressions:
+  |  139 <-> cast([26: sr_returned_date_sk, INT, true] as BIGINT)
+  |  140 <-> cast([3: ss_sold_date_sk, INT, true] as BIGINT)
+  |  141 <-> [139: cast, BIGINT, true] - [140: cast, BIGINT, true]
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * s_store_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_company_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_suite_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_city-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_state-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_zip-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  16:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [9: ss_store_sk, INT, true] = [44: s_store_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 5, build_expr = (44: s_store_sk), remote = false
+  |  output columns: 3, 26, 49, 60, 62, 63, 64, 65, 66, 67, 68, 69
+  |  can local shuffle: false
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sr_returned_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_store_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_company_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_street_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_suite_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_city-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_state-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * s_zip-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * case-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----15:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 12
+  |    
+  13:Project
+  |  output columns:
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  26 <-> [26: sr_returned_date_sk, INT, true]
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sr_returned_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  12:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [3: ss_sold_date_sk, INT, true] = [73: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 4, build_expr = (73: d_date_sk), remote = false
+  |  output columns: 3, 9, 26
+  |  can local shuffle: false
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sr_returned_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----11:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 73049
+  |    
+  9:Project
+  |  output columns:
+  |  3 <-> [3: ss_sold_date_sk, INT, true]
+  |  9 <-> [9: ss_store_sk, INT, true]
+  |  26 <-> [26: sr_returned_date_sk, INT, true]
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sr_returned_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  8:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE)
+  |  equal join conjunct: [2: ss_ticket_number, INT, false] = [25: sr_ticket_number, INT, false]
+  |  equal join conjunct: [1: ss_item_sk, INT, false] = [24: sr_item_sk, INT, false]
+  |  equal join conjunct: [5: ss_customer_sk, INT, true] = [28: sr_customer_sk, INT, true]
+  |  build runtime filters:
+  |  - filter_id = 1, build_expr = (25: sr_ticket_number), remote = false
+  |  - filter_id = 2, build_expr = (24: sr_item_sk), remote = false
+  |  - filter_id = 3, build_expr = (28: sr_customer_sk), remote = false
+  |  output columns: 3, 9, 26
+  |  can local shuffle: false
+  |  cardinality: 2592364
+  |  column statistics: 
+  |  * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * ss_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sr_returned_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----7:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [24: sr_item_sk, INT, false], [25: sr_ticket_number, INT, false]
+  |       cardinality: 258763
+  |    
+  0:OlapScanNode
+     table: store_sales, rollup: store_sales
+     preAggregation: on
+     Predicates: [5: ss_customer_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=96/96
+     tabletList=205762,205764,205766,205768,205770,205772,205774,205776,205778,205780 ...
+     actualRows=2880404, avgRowSize=5.0
+     cardinality: 2592364
+     probe runtime filters:
+     - filter_id = 1, probe_expr = (2: ss_ticket_number)
+     - filter_id = 2, probe_expr = (1: ss_item_sk)
+     - filter_id = 3, probe_expr = (5: ss_customer_sk)
+     - filter_id = 4, probe_expr = (3: ss_sold_date_sk)
+     - filter_id = 5, probe_expr = (9: ss_store_sk)
+     column statistics: 
+     * ss_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_sold_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * ss_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 3(F07)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 15
+
+  14:OlapScanNode
+     table: store, rollup: store
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205716,205718,205720,205722,205724
+     actualRows=12, avgRowSize=11.0
+     cardinality: 12
+     column statistics: 
+     * s_store_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_store_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_company_id-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_street_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_street_name-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_street_type-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_suite_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_city-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_county-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_state-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * s_zip-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 4(F05)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 11
+
+  10:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205568,205570,205572,205574,205576
+     actualRows=73049, avgRowSize=1.0
+     cardinality: 73049
+     column statistics: 
+     * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 5(F01)
+
+  Input Partition: RANDOM
+  OutPut Partition: BUCKET_SHUFFLE_HASH_PARTITIONED: 24: sr_item_sk, 25: sr_ticket_number
+  OutPut Exchange Id: 07
+
+  6:Project
+  |  output columns:
+  |  24 <-> [24: sr_item_sk, INT, false]
+  |  25 <-> [25: sr_ticket_number, INT, false]
+  |  26 <-> [26: sr_returned_date_sk, INT, true]
+  |  28 <-> [28: sr_customer_sk, INT, true]
+  |  cardinality: 258763
+  |  column statistics: 
+  |  * sr_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sr_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sr_returned_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sr_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  5:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [26: sr_returned_date_sk, INT, true] = [101: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (101: d_date_sk), remote = false
+  |  output columns: 24, 25, 26, 28
+  |  can local shuffle: true
+  |  cardinality: 258763
+  |  column statistics: 
+  |  * sr_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sr_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sr_returned_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * sr_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----4:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 25827
+  |    
+  1:OlapScanNode
+     table: store_returns, rollup: store_returns
+     preAggregation: on
+     Predicates: [28: sr_customer_sk, INT, true] IS NOT NULL
+     partitionsRatio=1/1, tabletsRatio=16/16
+     tabletList=205728,205730,205732,205734,205736,205738,205740,205742,205744,205746 ...
+     actualRows=287514, avgRowSize=4.0
+     cardinality: 258763
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (26: sr_returned_date_sk)
+     column statistics: 
+     * sr_item_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * sr_ticket_number-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * sr_returned_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * sr_customer_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 6(F02)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 04
+
+  3:Project
+  |  output columns:
+  |  101 <-> [101: d_date_sk, INT, false]
+  |  cardinality: 25827
+  |  column statistics: 
+  |  * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  2:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: [107: d_year, INT, true] = 2001, [109: d_moy, INT, true] = 8
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=205568,205570,205572,205574,205576
+     actualRows=73049, avgRowSize=3.0
+     cardinality: 25827
+     column statistics: 
+     * d_date_sk-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * d_year-->[2001.0, 2001.0, 0.0, 1.0, 1.0] UNKNOWN
+     * d_moy-->[8.0, 8.0, 0.0, 1.0, 1.0] UNKNOWN

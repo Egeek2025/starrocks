@@ -1,0 +1,725 @@
+PLAN FRAGMENT 0(F16)
+  Output Exprs:118: i_category | 114: i_brand | 184: s_store_name | 196: s_company_name | 157: d_year | 159: d_moy | 209: spark_avg(208: spark_sum, 0) | 208: spark_sum | 313: spark_sum | 418: spark_sum
+  Input Partition: UNPARTITIONED
+  RESULT SINK
+
+  41:Project
+  |  output columns:
+  |  114 <-> [114: i_brand, VARCHAR, true]
+  |  118 <-> [118: i_category, VARCHAR, true]
+  |  157 <-> [157: d_year, INT, true]
+  |  159 <-> [159: d_moy, INT, true]
+  |  184 <-> [184: s_store_name, VARCHAR, true]
+  |  196 <-> [196: s_company_name, VARCHAR, true]
+  |  208 <-> [208: spark_sum, DECIMAL128(17,2), true]
+  |  209 <-> [209: spark_avg(208: spark_sum, 0), DECIMAL128(21,6), true]
+  |  313 <-> [313: spark_sum, DECIMAL128(17,2), true]
+  |  418 <-> [418: spark_sum, DECIMAL128(17,2), true]
+  |  limit: 100
+  |  cardinality: 100
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0014005602240896359, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1999.0, 1999.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.5, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_avg(208: spark_sum, 0)-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  40:MERGING-EXCHANGE
+     distribution type: GATHER
+     limit: 100
+     cardinality: 100
+     column statistics: 
+     * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0014005602240896359, 16.11639, 713.0] ESTIMATE
+     * i_category-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 5.88914, 10.0] ESTIMATE
+     * d_year-->[1999.0, 1999.0, 0.0, 4.0, 3.0] ESTIMATE
+     * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+     * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+     * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.5, 6.9510978043912175, 1.0] ESTIMATE
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_avg(208: spark_sum, 0)-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * rank()-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.11639, 713.0] ESTIMATE
+     * i_category-->[4.9E-324, 1.7976931348623157E308, 0.0, 5.88914, 10.0] ESTIMATE
+     * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 3.9081836327345307, 10.0] ESTIMATE
+     * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 6.9510978043912175, 1.0] ESTIMATE
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_decimal_check-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+     * spark_add-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+
+PLAN FRAGMENT 1(F13)
+
+  Input Partition: HASH_PARTITIONED: 223: i_category, 219: i_brand, 289: s_store_name, 301: s_company_name, 423: spark_add
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 40
+
+  39:TOP-N
+  |  order by: [421, DECIMAL128(22,6), true] ASC, [184, VARCHAR, true] ASC
+  |  offset: 0
+  |  limit: 100
+  |  cardinality: 100
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0014005602240896359, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1999.0, 1999.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.5, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_avg(208: spark_sum, 0)-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.0, 5.88914, 10.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_check-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_add-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  38:Project
+  |  output columns:
+  |  114 <-> [114: i_brand, VARCHAR, true]
+  |  118 <-> [118: i_category, VARCHAR, true]
+  |  157 <-> [157: d_year, INT, true]
+  |  159 <-> [159: d_moy, INT, true]
+  |  184 <-> [184: s_store_name, VARCHAR, true]
+  |  196 <-> [196: s_company_name, VARCHAR, true]
+  |  208 <-> [208: spark_sum, DECIMAL128(17,2), true]
+  |  209 <-> [209: spark_avg(208: spark_sum, 0), DECIMAL128(21,6), true]
+  |  313 <-> [313: spark_sum, DECIMAL128(17,2), true]
+  |  418 <-> [418: spark_sum, DECIMAL128(17,2), true]
+  |  421 <-> spark_decimal_check[([208: spark_sum, DECIMAL128(17,2), true] - [209: spark_avg(208: spark_sum, 0), DECIMAL128(21,6), true], [208: spark_sum, DECIMAL128(17,2), true], [209: spark_avg(208: spark_sum, 0), DECIMAL128(21,6), true], 0); args: DECIMAL128,DECIMAL128,DECIMAL128,TINYINT; result: DECIMAL128(22,6); args nullable: true; result nullable: true]
+  |  cardinality: 16901
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0014005602240896359, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1999.0, 1999.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.5, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_avg(208: spark_sum, 0)-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_check-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  37:HASH JOIN
+  |  join op: INNER JOIN (BUCKET_SHUFFLE(S))
+  |  equal join conjunct: [118: i_category, VARCHAR, true] = [328: i_category, VARCHAR, true]
+  |  equal join conjunct: [114: i_brand, VARCHAR, true] = [324: i_brand, VARCHAR, true]
+  |  equal join conjunct: [184: s_store_name, VARCHAR, true] = [394: s_store_name, VARCHAR, true]
+  |  equal join conjunct: [196: s_company_name, VARCHAR, true] = [406: s_company_name, VARCHAR, true]
+  |  equal join conjunct: [210: rank(), BIGINT, true] = [422: spark_subtract, BIGINT, true]
+  |  build runtime filters:
+  |  - filter_id = 8, build_expr = (328: i_category), remote = true
+  |  - filter_id = 9, build_expr = (324: i_brand), remote = true
+  |  - filter_id = 10, build_expr = (394: s_store_name), remote = true
+  |  - filter_id = 11, build_expr = (406: s_company_name), remote = true
+  |  - filter_id = 12, build_expr = (422: spark_subtract), remote = true
+  |  output columns: 114, 118, 157, 159, 184, 196, 208, 209, 313, 418
+  |  cardinality: 16901
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0014005602240896359, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1999.0, 1999.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.5, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_avg(208: spark_sum, 0)-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.0, 5.88914, 10.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_decimal_check-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_add-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----36:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [328: i_category, VARCHAR, true], [324: i_brand, VARCHAR, true], [394: s_store_name, VARCHAR, true], [406: s_company_name, VARCHAR, true], [422: spark_subtract, BIGINT, true]
+  |       cardinality: 16901
+  |    
+  31:Project
+  |  output columns:
+  |  114 <-> [114: i_brand, VARCHAR, true]
+  |  118 <-> [118: i_category, VARCHAR, true]
+  |  157 <-> [157: d_year, INT, true]
+  |  159 <-> [159: d_moy, INT, true]
+  |  184 <-> [184: s_store_name, VARCHAR, true]
+  |  196 <-> [196: s_company_name, VARCHAR, true]
+  |  208 <-> [208: spark_sum, DECIMAL128(17,2), true]
+  |  209 <-> [209: spark_avg(208: spark_sum, 0), DECIMAL128(21,6), true]
+  |  210 <-> [210: rank(), BIGINT, true]
+  |  313 <-> [313: spark_sum, DECIMAL128(17,2), true]
+  |  cardinality: 16901
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0014005602240896359, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1999.0, 1999.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.5, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_avg(208: spark_sum, 0)-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  30:HASH JOIN
+  |  join op: INNER JOIN (PARTITIONED)
+  |  equal join conjunct: [223: i_category, VARCHAR, true] = [118: i_category, VARCHAR, true]
+  |  equal join conjunct: [219: i_brand, VARCHAR, true] = [114: i_brand, VARCHAR, true]
+  |  equal join conjunct: [289: s_store_name, VARCHAR, true] = [184: s_store_name, VARCHAR, true]
+  |  equal join conjunct: [301: s_company_name, VARCHAR, true] = [196: s_company_name, VARCHAR, true]
+  |  equal join conjunct: [423: spark_add, BIGINT, true] = [210: rank(), BIGINT, true]
+  |  build runtime filters:
+  |  - filter_id = 3, build_expr = (118: i_category), remote = true
+  |  - filter_id = 4, build_expr = (114: i_brand), remote = true
+  |  - filter_id = 5, build_expr = (184: s_store_name), remote = true
+  |  - filter_id = 6, build_expr = (196: s_company_name), remote = true
+  |  - filter_id = 7, build_expr = (210: rank()), remote = true
+  |  output columns: 114, 118, 157, 159, 184, 196, 208, 209, 210, 313
+  |  cardinality: 16901
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0014005602240896359, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1999.0, 1999.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.5, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_avg(208: spark_sum, 0)-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.0, 5.88914, 10.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_add-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  |----29:EXCHANGE
+  |       distribution type: SHUFFLE
+  |       partition exprs: [118: i_category, VARCHAR, true], [114: i_brand, VARCHAR, true], [184: s_store_name, VARCHAR, true], [196: s_company_name, VARCHAR, true], [210: rank(), BIGINT, true]
+  |       cardinality: 1896
+  |       probe runtime filters:
+  |       - filter_id = 8, probe_expr = (118: i_category)
+  |       - filter_id = 9, probe_expr = (114: i_brand)
+  |       - filter_id = 10, probe_expr = (184: s_store_name)
+  |       - filter_id = 11, probe_expr = (196: s_company_name)
+  |       - filter_id = 12, probe_expr = (210: rank())
+  |    
+  25:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [223: i_category, VARCHAR, true], [219: i_brand, VARCHAR, true], [289: s_store_name, VARCHAR, true], [301: s_company_name, VARCHAR, true], [423: spark_add, BIGINT, true]
+     cardinality: 16901
+     probe runtime filters:
+     - filter_id = 8, probe_expr = (223: i_category)
+     - filter_id = 9, probe_expr = (219: i_brand)
+     - filter_id = 10, probe_expr = (289: s_store_name)
+     - filter_id = 11, probe_expr = (301: s_company_name)
+     - filter_id = 12, probe_expr = (423: spark_add)
+
+PLAN FRAGMENT 2(F14)
+
+  Input Partition: HASH_PARTITIONED: 13: i_category, 9: i_brand, 79: s_store_name, 91: s_company_name
+  OutPut Partition: HASH_PARTITIONED: 328: i_category, 324: i_brand, 394: s_store_name, 406: s_company_name, 422: spark_subtract
+  OutPut Exchange Id: 36
+
+  35:Project
+  |  output columns:
+  |  324 <-> [324: i_brand, VARCHAR, true]
+  |  328 <-> [328: i_category, VARCHAR, true]
+  |  394 <-> [394: s_store_name, VARCHAR, true]
+  |  406 <-> [406: s_company_name, VARCHAR, true]
+  |  418 <-> [418: spark_sum, DECIMAL128(17,2), true]
+  |  422 <-> spark_subtract[([420: rank(), BIGINT, true], 1, 0); args: BIGINT,BIGINT,TINYINT; result: BIGINT; args nullable: true; result nullable: true]
+  |  cardinality: 16901
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.0, 5.88914, 10.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_subtract-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  34:SELECT
+  |  predicates: 328: i_category IS NOT NULL, 324: i_brand IS NOT NULL, 394: s_store_name IS NOT NULL, 406: s_company_name IS NOT NULL, spark_subtract(420: rank(), 1, 0) IS NOT NULL
+  |  cardinality: 16901
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.0, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1998.0, 2000.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_subtract-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  33:Project
+  |  output columns:
+  |  324 <-> [9: i_brand, VARCHAR, true]
+  |  328 <-> [13: i_category, VARCHAR, true]
+  |  394 <-> [79: s_store_name, VARCHAR, true]
+  |  406 <-> [91: s_company_name, VARCHAR, true]
+  |  418 <-> [103: spark_sum, DECIMAL128(17,2), true]
+  |  420 <-> [105: rank(), BIGINT, true]
+  |  cardinality: 16901
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.0, 5.88914, 10.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  32:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [13: i_category, VARCHAR, true], [9: i_brand, VARCHAR, true], [79: s_store_name, VARCHAR, true], [91: s_company_name, VARCHAR, true]
+     cardinality: 10417
+
+PLAN FRAGMENT 3(F11)
+
+  Input Partition: HASH_PARTITIONED: 13: i_category, 9: i_brand, 79: s_store_name, 91: s_company_name
+  OutPut Partition: HASH_PARTITIONED: 118: i_category, 114: i_brand, 184: s_store_name, 196: s_company_name, 210: rank()
+  OutPut Exchange Id: 29
+
+  28:SELECT
+  |  predicates: 157: d_year = 1999, 209: spark_avg(208: spark_sum, 0) > 0, if(209: spark_avg(208: spark_sum, 0) > 0, spark_decimal_divide(abs(spark_decimal_check(CAST(208: spark_sum AS DECIMAL128(22,2)) - CAST(209: spark_avg(208: spark_sum, 0) AS DECIMAL128(22,6)), 208: spark_sum, 209: spark_avg(208: spark_sum, 0), 0)), 209: spark_avg(208: spark_sum, 0), 0), NULL) > 0.1
+  |  cardinality: 1896
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0014005602240896359, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1999.0, 1999.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.5, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_avg(208: spark_sum, 0)-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  27:Project
+  |  output columns:
+  |  114 <-> [9: i_brand, VARCHAR, true]
+  |  118 <-> [13: i_category, VARCHAR, true]
+  |  157 <-> [52: d_year, INT, true]
+  |  159 <-> [54: d_moy, INT, true]
+  |  184 <-> [79: s_store_name, VARCHAR, true]
+  |  196 <-> [91: s_company_name, VARCHAR, true]
+  |  208 <-> [103: spark_sum, DECIMAL128(17,2), true]
+  |  209 <-> [104: spark_avg(103: spark_sum, 0), DECIMAL128(21,6), true]
+  |  210 <-> [105: rank(), BIGINT, true]
+  |  cardinality: 1896
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0014005602240896359, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1999.0, 1999.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.5, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_avg(208: spark_sum, 0)-->[0.0, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  26:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [13: i_category, VARCHAR, true], [9: i_brand, VARCHAR, true], [79: s_store_name, VARCHAR, true], [91: s_company_name, VARCHAR, true]
+     cardinality: 10417
+     probe runtime filters:
+     - filter_id = 8, probe_expr = (13: i_category), partition_exprs = (13: i_category,9: i_brand,79: s_store_name,91: s_company_name,105: rank())
+     - filter_id = 9, probe_expr = (9: i_brand), partition_exprs = (13: i_category,9: i_brand,79: s_store_name,91: s_company_name,105: rank())
+     - filter_id = 10, probe_expr = (79: s_store_name), partition_exprs = (13: i_category,9: i_brand,79: s_store_name,91: s_company_name,105: rank())
+     - filter_id = 11, probe_expr = (91: s_company_name), partition_exprs = (13: i_category,9: i_brand,79: s_store_name,91: s_company_name,105: rank())
+     - filter_id = 12, probe_expr = (105: rank()), partition_exprs = (13: i_category,9: i_brand,79: s_store_name,91: s_company_name,105: rank())
+
+PLAN FRAGMENT 4(F09)
+
+  Input Partition: HASH_PARTITIONED: 13: i_category, 9: i_brand, 79: s_store_name, 91: s_company_name
+  OutPut Partition: HASH_PARTITIONED: 223: i_category, 219: i_brand, 289: s_store_name, 301: s_company_name, 423: spark_add
+  OutPut Exchange Id: 25
+
+  24:Project
+  |  output columns:
+  |  219 <-> [219: i_brand, VARCHAR, true]
+  |  223 <-> [223: i_category, VARCHAR, true]
+  |  289 <-> [289: s_store_name, VARCHAR, true]
+  |  301 <-> [301: s_company_name, VARCHAR, true]
+  |  313 <-> [313: spark_sum, DECIMAL128(17,2), true]
+  |  423 <-> spark_add[([315: rank(), BIGINT, true], 1, 0); args: BIGINT,BIGINT,TINYINT; result: BIGINT; args nullable: true; result nullable: true]
+  |  cardinality: 16901
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.0, 5.88914, 10.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_add-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  23:SELECT
+  |  predicates: 223: i_category IS NOT NULL, 219: i_brand IS NOT NULL, 289: s_store_name IS NOT NULL, 301: s_company_name IS NOT NULL, spark_add(315: rank(), 1, 0) IS NOT NULL
+  |  cardinality: 16901
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.0, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1998.0, 2000.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_add-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  22:Project
+  |  output columns:
+  |  219 <-> [9: i_brand, VARCHAR, true]
+  |  223 <-> [13: i_category, VARCHAR, true]
+  |  289 <-> [79: s_store_name, VARCHAR, true]
+  |  301 <-> [91: s_company_name, VARCHAR, true]
+  |  313 <-> [103: spark_sum, DECIMAL128(17,2), true]
+  |  315 <-> [105: rank(), BIGINT, true]
+  |  cardinality: 16901
+  |  probe runtime filters:
+  |  - filter_id = 3, probe_expr = (223: i_category), partition_exprs = (223: i_category,219: i_brand,289: s_store_name,301: s_company_name,spark_add(315: rank(), 1, 0))
+  |  - filter_id = 4, probe_expr = (219: i_brand), partition_exprs = (223: i_category,219: i_brand,289: s_store_name,301: s_company_name,spark_add(315: rank(), 1, 0))
+  |  - filter_id = 5, probe_expr = (289: s_store_name), partition_exprs = (223: i_category,219: i_brand,289: s_store_name,301: s_company_name,spark_add(315: rank(), 1, 0))
+  |  - filter_id = 6, probe_expr = (301: s_company_name), partition_exprs = (223: i_category,219: i_brand,289: s_store_name,301: s_company_name,spark_add(315: rank(), 1, 0))
+  |  - filter_id = 7, probe_expr = (spark_add(315: rank(), 1, 0)), partition_exprs = (223: i_category,219: i_brand,289: s_store_name,301: s_company_name,spark_add(315: rank(), 1, 0))
+  |  - filter_id = 8, probe_expr = (223: i_category), partition_exprs = (223: i_category,219: i_brand,289: s_store_name,301: s_company_name,spark_add(315: rank(), 1, 0))
+  |  - filter_id = 9, probe_expr = (219: i_brand), partition_exprs = (223: i_category,219: i_brand,289: s_store_name,301: s_company_name,spark_add(315: rank(), 1, 0))
+  |  - filter_id = 10, probe_expr = (289: s_store_name), partition_exprs = (223: i_category,219: i_brand,289: s_store_name,301: s_company_name,spark_add(315: rank(), 1, 0))
+  |  - filter_id = 11, probe_expr = (301: s_company_name), partition_exprs = (223: i_category,219: i_brand,289: s_store_name,301: s_company_name,spark_add(315: rank(), 1, 0))
+  |  - filter_id = 12, probe_expr = (spark_add(315: rank(), 1, 0)), partition_exprs = (223: i_category,219: i_brand,289: s_store_name,301: s_company_name,spark_add(315: rank(), 1, 0))
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.0, 5.88914, 10.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  21:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [13: i_category, VARCHAR, true], [9: i_brand, VARCHAR, true], [79: s_store_name, VARCHAR, true], [91: s_company_name, VARCHAR, true]
+     cardinality: 10417
+
+PLAN FRAGMENT 5(F08)
+  Output Exprs:9: i_brand | 13: i_category | 52: d_year | 54: d_moy | 79: s_store_name | 91: s_company_name | 103: spark_sum | 104: spark_avg(103: spark_sum, 0) | 105: rank()
+  Input Partition: HASH_PARTITIONED: 13: i_category, 9: i_brand, 79: s_store_name, 91: s_company_name
+  MultiCastDataSinks:
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 21
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 26
+  OutPut Partition: RANDOM
+  OutPut Exchange Id: 32
+
+  20:SELECT
+  |  predicates: (((431: expr) AND (spark_subtract(105: rank(), 1, 0) IS NOT NULL)) OR ((431: expr) AND (spark_add(105: rank(), 1, 0) IS NOT NULL))) OR (((52: d_year = 1999) AND (428: expr)) AND (if(428: expr, spark_decimal_divide(abs(spark_decimal_check(CAST(103: spark_sum AS DECIMAL128(22,2)) - CAST(104: spark_avg(103: spark_sum, 0) AS DECIMAL128(22,6)), 103: spark_sum, 104: spark_avg(103: spark_sum, 0), 0)), 104: spark_avg(103: spark_sum, 0), 0), NULL) > 0.1))
+  |    common sub expr:
+  |    <slot 424> : 13: i_category IS NOT NULL
+  |    <slot 425> : 9: i_brand IS NOT NULL
+  |    <slot 426> : 79: s_store_name IS NOT NULL
+  |    <slot 427> : 91: s_company_name IS NOT NULL
+  |    <slot 428> : 104: spark_avg(103: spark_sum, 0) > 0
+  |    <slot 429> : (424: expr) AND (425: expr)
+  |    <slot 430> : (426: expr) AND (427: expr)
+  |    <slot 431> : (429: expr) AND (430: expr)
+  |  cardinality: 10417
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.0, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1998.0, 2000.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.0, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_avg(103: spark_sum, 0)-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  19:ANALYTIC
+  |  functions: [, spark_avg[([103: spark_sum, DECIMAL128(17,2), true], 0); args: DECIMAL128,TINYINT; result: DECIMAL128(21,6); args nullable: true; result nullable: true], ]
+  |  partition by: [13: i_category, VARCHAR, true], [9: i_brand, VARCHAR, true], [79: s_store_name, VARCHAR, true], [91: s_company_name, VARCHAR, true], [52: d_year, INT, true]
+  |  cardinality: 22755
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0014005602240896359, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1998.0, 2000.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.5, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * spark_avg(103: spark_sum, 0)-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  18:ANALYTIC
+  |  functions: [, rank[(); args: ; result: BIGINT; args nullable: false; result nullable: true], ]
+  |  partition by: [13: i_category, VARCHAR, true], [9: i_brand, VARCHAR, true], [79: s_store_name, VARCHAR, true], [91: s_company_name, VARCHAR, true]
+  |  order by: [52: d_year, INT, true] ASC, [54: d_moy, INT, true] ASC
+  |  window: RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+  |  cardinality: 22755
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0014005602240896359, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1998.0, 2000.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.5, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  * rank()-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  17:SORT
+  |  order by: [13, VARCHAR, true] ASC, [9, VARCHAR, true] ASC, [79, VARCHAR, true] ASC, [91, VARCHAR, true] ASC, [52, INT, true] ASC, [54, INT, true] ASC
+  |  analytic partition by: [13: i_category, VARCHAR, true], [9: i_brand, VARCHAR, true], [79: s_store_name, VARCHAR, true], [91: s_company_name, VARCHAR, true]
+  |  offset: 0
+  |  cardinality: 22755
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0014005602240896359, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1998.0, 2000.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.5, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  16:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [13: i_category, VARCHAR, true], [9: i_brand, VARCHAR, true], [79: s_store_name, VARCHAR, true], [91: s_company_name, VARCHAR, true]
+     cardinality: 22755
+
+PLAN FRAGMENT 6(F07)
+
+  Input Partition: HASH_PARTITIONED: 13: i_category, 9: i_brand, 79: s_store_name, 91: s_company_name, 52: d_year, 54: d_moy
+  OutPut Partition: HASH_PARTITIONED: 13: i_category, 9: i_brand, 79: s_store_name, 91: s_company_name
+  OutPut Exchange Id: 16
+
+  15:AGGREGATE (merge finalize)
+  |  aggregate: spark_sum[([103: spark_sum, VARBINARY, true], 0); args: DECIMAL64,TINYINT; result: DECIMAL128(17,2); args nullable: true; result nullable: true]
+  |  group by: [13: i_category, VARCHAR, true], [9: i_brand, VARCHAR, true], [79: s_store_name, VARCHAR, true], [91: s_company_name, VARCHAR, true], [52: d_year, INT, true], [54: d_moy, INT, true]
+  |  cardinality: 22755
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0014005602240896359, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1998.0, 2000.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.5, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  14:EXCHANGE
+     distribution type: SHUFFLE
+     partition exprs: [13: i_category, VARCHAR, true], [9: i_brand, VARCHAR, true], [79: s_store_name, VARCHAR, true], [91: s_company_name, VARCHAR, true], [52: d_year, INT, true], [54: d_moy, INT, true]
+     cardinality: 22755
+
+PLAN FRAGMENT 7(F00)
+
+  Input Partition: RANDOM
+  OutPut Partition: HASH_PARTITIONED: 13: i_category, 9: i_brand, 79: s_store_name, 91: s_company_name, 52: d_year, 54: d_moy
+  OutPut Exchange Id: 14
+
+  13:AGGREGATE (update serialize)
+  |  STREAMING
+  |  aggregate: spark_sum[([36: ss_sales_price, DECIMAL64(7,2), true], 0); args: DECIMAL64,TINYINT; result: VARBINARY; args nullable: true; result nullable: true]
+  |  group by: [13: i_category, VARCHAR, true], [9: i_brand, VARCHAR, true], [79: s_store_name, VARCHAR, true], [91: s_company_name, VARCHAR, true], [52: d_year, INT, true], [54: d_moy, INT, true]
+  |  cardinality: 22755
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0014005602240896359, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 5.88914, 10.0] ESTIMATE
+  |  * d_year-->[1998.0, 2000.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.09090909090909091, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.5, 6.9510978043912175, 1.0] ESTIMATE
+  |  * spark_sum-->[-Infinity, Infinity, 0.0, 1.0, 1.0] UNKNOWN
+  |  
+  12:Project
+  |  output columns:
+  |  9 <-> [9: i_brand, CHAR, true]
+  |  13 <-> [13: i_category, CHAR, true]
+  |  36 <-> [36: ss_sales_price, DECIMAL64(7,2), true]
+  |  52 <-> [52: d_year, INT, true]
+  |  54 <-> [54: d_moy, INT, true]
+  |  79 <-> [79: s_store_name, VARCHAR, true]
+  |  91 <-> [91: s_company_name, VARCHAR, true]
+  |  cardinality: 8937748
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0025533333333333332, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.0023666666666666667, 5.88914, 10.0] ESTIMATE
+  |  * ss_sales_price-->[0.0, 200.0, 0.044999514249711985, 8.0, 19854.0] ESTIMATE
+  |  * d_year-->[1998.0, 2000.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 6.9510978043912175, 1.0] ESTIMATE
+  |  
+  11:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [23: ss_item_sk, INT, false] = [1: i_item_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 2, build_expr = (1: i_item_sk), remote = false
+  |  output columns: 9, 13, 36, 52, 54, 79, 91
+  |  cardinality: 8937748
+  |  column statistics: 
+  |  * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0025533333333333332, 16.11639, 713.0] ESTIMATE
+  |  * i_category-->[4.9E-324, 1.7976931348623157E308, 0.0023666666666666667, 5.88914, 10.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * ss_sales_price-->[0.0, 200.0, 0.044999514249711985, 8.0, 19854.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * d_year-->[1998.0, 2000.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 6.9510978043912175, 1.0] ESTIMATE
+  |  
+  |----10:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 300000
+  |    
+  8:Project
+  |  output columns:
+  |  23 <-> [23: ss_item_sk, INT, false]
+  |  36 <-> [36: ss_sales_price, DECIMAL64(7,2), true]
+  |  52 <-> [52: d_year, INT, true]
+  |  54 <-> [54: d_moy, INT, true]
+  |  79 <-> [79: s_store_name, VARCHAR, true]
+  |  91 <-> [91: s_company_name, VARCHAR, true]
+  |  cardinality: 8971383
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sales_price-->[0.0, 200.0, 0.044999514249711985, 8.0, 19854.0] ESTIMATE
+  |  * d_year-->[1998.0, 2000.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 6.9510978043912175, 1.0] ESTIMATE
+  |  
+  7:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [31: ss_store_sk, INT, true] = [74: s_store_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 1, build_expr = (74: s_store_sk), remote = false
+  |  output columns: 23, 36, 52, 54, 79, 91
+  |  cardinality: 8971383
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  * ss_sales_price-->[0.0, 200.0, 0.044999514249711985, 8.0, 19854.0] ESTIMATE
+  |  * d_year-->[1998.0, 2000.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * s_store_sk-->[1.0, 1000.0, 0.0, 4.0, 500.0] ESTIMATE
+  |  * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 3.9081836327345307, 10.0] ESTIMATE
+  |  * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 6.9510978043912175, 1.0] ESTIMATE
+  |  
+  |----6:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 1002
+  |    
+  4:Project
+  |  output columns:
+  |  23 <-> [23: ss_item_sk, INT, false]
+  |  31 <-> [31: ss_store_sk, INT, true]
+  |  36 <-> [36: ss_sales_price, DECIMAL64(7,2), true]
+  |  52 <-> [52: d_year, INT, true]
+  |  54 <-> [54: d_moy, INT, true]
+  |  cardinality: 9403400
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_sales_price-->[0.0, 200.0, 0.044999514249711985, 8.0, 19854.0] ESTIMATE
+  |  * d_year-->[1998.0, 2000.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  
+  3:HASH JOIN
+  |  join op: INNER JOIN (BROADCAST)
+  |  equal join conjunct: [25: ss_sold_date_sk, INT, true] = [46: d_date_sk, INT, false]
+  |  build runtime filters:
+  |  - filter_id = 0, build_expr = (46: d_date_sk), remote = false
+  |  output columns: 23, 31, 36, 52, 54
+  |  cardinality: 9403400
+  |  column statistics: 
+  |  * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+  |  * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+  |  * ss_sales_price-->[0.0, 200.0, 0.044999514249711985, 8.0, 19854.0] ESTIMATE
+  |  * d_date_sk-->[2450816.0, 2452642.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  * d_year-->[1998.0, 2000.0, 0.0, 4.0, 3.0] ESTIMATE
+  |  * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+  |  
+  |----2:EXCHANGE
+  |       distribution type: BROADCAST
+  |       cardinality: 6
+  |    
+  0:OlapScanNode
+     table: store_sales, rollup: r1
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14709,14711,14713,14715,14717
+     actualRows=0, avgRowSize=20.0
+     cardinality: 2879987999
+     probe runtime filters:
+     - filter_id = 0, probe_expr = (25: ss_sold_date_sk)
+     - filter_id = 1, probe_expr = (31: ss_store_sk)
+     - filter_id = 2, probe_expr = (23: ss_item_sk)
+     column statistics: 
+     * ss_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+     * ss_sold_date_sk-->[2450816.0, 2452642.0, 0.04500048022595944, 4.0, 1824.0] ESTIMATE
+     * ss_store_sk-->[1.0, 1000.0, 0.04499048261485481, 4.0, 500.0] ESTIMATE
+     * ss_sales_price-->[0.0, 200.0, 0.044999514249711985, 8.0, 19854.0] ESTIMATE
+
+PLAN FRAGMENT 8(F05)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 10
+
+  9:OlapScanNode
+     table: item, rollup: item
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14614,14616,14618,14620,14622
+     actualRows=0, avgRowSize=26.00553
+     cardinality: 300000
+     column statistics: 
+     * i_item_sk-->[1.0, 300000.0, 0.0, 4.0, 301129.0] ESTIMATE
+     * i_brand-->[4.9E-324, 1.7976931348623157E308, 0.0025533333333333332, 16.11639, 713.0] ESTIMATE
+     * i_category-->[4.9E-324, 1.7976931348623157E308, 0.0023666666666666667, 5.88914, 10.0] ESTIMATE
+
+PLAN FRAGMENT 9(F03)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 06
+
+  5:OlapScanNode
+     table: store, rollup: store
+     preAggregation: on
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14670,14672,14674,14676,14678
+     actualRows=0, avgRowSize=14.859282
+     cardinality: 1002
+     column statistics: 
+     * s_store_sk-->[1.0, 1002.0, 0.0, 4.0, 1003.0] ESTIMATE
+     * s_store_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 3.9081836327345307, 10.0] ESTIMATE
+     * s_company_name-->[4.9E-324, 1.7976931348623157E308, 0.006986027944111776, 6.9510978043912175, 1.0] ESTIMATE
+
+PLAN FRAGMENT 10(F01)
+
+  Input Partition: RANDOM
+  OutPut Partition: UNPARTITIONED
+  OutPut Exchange Id: 02
+
+  1:OlapScanNode
+     table: date_dim, rollup: date_dim
+     preAggregation: on
+     Predicates: (([52: d_year, INT, true] = 1999) OR (([52: d_year, INT, true] = 1998) AND ([54: d_moy, INT, true] = 12))) OR (([52: d_year, INT, true] = 2000) AND ([54: d_moy, INT, true] = 1)), [52: d_year, INT, true] IN (1999, 1998, 2000)
+     partitionsRatio=1/1, tabletsRatio=5/5
+     tabletList=14558,14560,14562,14564,14566
+     actualRows=0, avgRowSize=12.0
+     cardinality: 6
+     column statistics: 
+     * d_date_sk-->[2415022.0, 2488070.0, 0.0, 4.0, 6.23614106460151] ESTIMATE
+     * d_year-->[1998.0, 2000.0, 0.0, 4.0, 3.0] ESTIMATE
+     * d_moy-->[1.0, 12.0, 0.0, 4.0, 6.23614106460151] ESTIMATE

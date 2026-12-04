@@ -1,0 +1,2645 @@
+diff --git a/fe/fe-core/src/main/java/com/starrocks/catalog/FunctionSet.java b/fe/fe-core/src/main/java/com/starrocks/catalog/FunctionSet.java
+index 09955679e42..04e58455e4b 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/catalog/FunctionSet.java
++++ b/fe/fe-core/src/main/java/com/starrocks/catalog/FunctionSet.java
+@@ -421,7 +421,7 @@ public class FunctionSet {
+     public static final String SPARK_UPPER = "spark_upper";
+     public static final String SPARK_LOWER = "spark_lower";
+     // Spark's string cast of BOOLEAN (true/false) and of DOUBLE/FLOAT (Java Double/Float.toString) (N-I7, N-I8);
+-    // the DOUBLE/FLOAT functions take a constant TINYINT digit mode, see SparkFunctionRewriter.SPARK_DIGIT_MODE.
++    // the DOUBLE/FLOAT functions take a constant TINYINT digit mode, see SparkSemantics.DigitMode.
+     public static final String SPARK_BOOL_TO_STRING = "spark_bool_to_string";
+     public static final String SPARK_DOUBLE_TO_STRING = "spark_double_to_string";
+     public static final String SPARK_FLOAT_TO_STRING = "spark_float_to_string";
+@@ -430,6 +430,20 @@ public class FunctionSet {
+     public static final String SPARK_DECIMAL_TO_SMALLINT = "spark_decimal_to_smallint";
+     public static final String SPARK_DECIMAL_TO_INT = "spark_decimal_to_int";
+     public static final String SPARK_DECIMAL_TO_BIGINT = "spark_decimal_to_bigint";
++    // Spark's integer cast of a timestamp: the epoch seconds of the wall clock in the session time zone, floored. The
++    // second argument is the constant nullOnOverflow flag: false wraps to the low bits (Spark 3.5), true returns
++    // NULL when the seconds do not fit the type (Spark 4.2).
++    public static final String SPARK_TIMESTAMP_TO_TINYINT = "spark_timestamp_to_tinyint";
++    public static final String SPARK_TIMESTAMP_TO_SMALLINT = "spark_timestamp_to_smallint";
++    public static final String SPARK_TIMESTAMP_TO_INT = "spark_timestamp_to_int";
++    public static final String SPARK_TIMESTAMP_TO_BIGINT = "spark_timestamp_to_bigint";
++    // Spark's split(str, regex, limit) with a positive limit; the last argument is the constant legacyTruncate flag:
++    // true for Spark 3.5, false for Spark 4.2 (they differ for an empty regex)
++    public static final String SPARK_SPLIT = "spark_split";
++    // shiftleft/shiftright/shiftrightunsigned: Java << >> >>> on an INT or a BIGINT value with an INT amount.
++    public static final String SPARK_SHIFT_LEFT = "spark_shift_left";
++    public static final String SPARK_SHIFT_RIGHT = "spark_shift_right";
++    public static final String SPARK_SHIFT_RIGHT_UNSIGNED = "spark_shift_right_unsigned";
+     public static final String ARRAY_CONCAT = "array_concat";
+     public static final String ARRAY_DIFFERENCE = "array_difference";
+     public static final String ARRAY_INTERSECT = "array_intersect";
+@@ -1349,6 +1363,8 @@ public class FunctionSet {
+         addBuiltin(AggregateFunction.createBuiltin(SPARK_COLLECT_SET,
+                 Lists.newArrayList(AnyElementType.ANY_ELEMENT), AnyArrayType.ANY_ARRAY, AnyStructType.ANY_STRUCT, true,
+                 true, true, true));
++        // spark_collect_set(value, dedup_nan) needs no second signature: the registered one has varargs, and
++        // FunctionAnalyzer fixes the argument types of the call (see SparkFunctionRewriter#rewriteCollectSet).
+ 
+         // Spark avg(DECIMAL) returns DECIMAL(min(p + 4, 38), min(s + 4, 38)). The DECIMAL32/64/128
+         // argument types are wildcard signatures; DecimalV3FunctionAnalyzer's spark_avg branch fixes
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkAstBuilder.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkAstBuilder.java
+index 21d3855a87e..6a3948d1bfd 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkAstBuilder.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkAstBuilder.java
+@@ -60,8 +60,10 @@ public class SparkAstBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
+      *                        (e.g. spark_default_catalog). May be null.
+      */
+     public SparkAstBuilder(SessionVariable sessionVariable) {
++        // the snapshot of the statement being parsed: SparkDialect#parse opens it as the scope of the parse, a builder
++        // made outside of it computes its own from the session
+         exprBuilder = new SparkExprBuilder(this, SparkFunctionCallTranslator.INSTANCE,
+-                sessionVariable != null && sessionVariable.isSparkAnsiEnabled());
++                SparkSemantics.of(sessionVariable));
+         register(new SparkRelationBuilder(this, sessionVariable));
+         register(exprBuilder);
+         register(new SparkStatementBuilder(this, sessionVariable));
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkCaseInsensitiveNames.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkCaseInsensitiveNames.java
+index 2c9fc4a06ea..89b7ebf1e1c 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkCaseInsensitiveNames.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkCaseInsensitiveNames.java
+@@ -70,8 +70,10 @@ public final class SparkCaseInsensitiveNames {
+      * Other statements, a session with {@code spark_case_sensitive = true} and a missing session leave things alone.
+      */
+     public static Scope bind(ConnectContext context, StatementBase statement) {
++        // This is the one place that has no call node to carry a snapshot (the metadata lookup is a session level
++        // switch), so it computes the semantics of the session; SparkSemanticsUsageTest lists it as the exception.
+         if (context == null || statement == null || statement.getParsedDialect() != ParsedDialect.SPARK
+-                || context.getSessionVariable().isSparkCaseSensitive()) {
++                || SparkSemantics.of(context.getSessionVariable()).caseSensitive()) {
+             return Scope.NOOP;
+         }
+         boolean previous = context.isMetadataNameCaseInsensitive();
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkDialect.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkDialect.java
+index 0241aa1891e..f3396ebb05b 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkDialect.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkDialect.java
+@@ -57,29 +57,37 @@ public class SparkDialect implements SqlDialect {
+ 
+     @Override
+     public List<StatementBase> parse(String sql, SessionVariable sessionVariable) {
+-        try {
+-            List<SparkSqlBaseParser.SingleStatementContext> contexts =
+-                    new SparkParser(sessionVariable).parseStatements(sql);
+-            if (contexts.isEmpty()) {
+-                // nothing but whitespace or comments, let the StarRocks parser decide
+-                throw new SparkUnsupportedException("No statement found");
+-            }
+-            SparkAstBuilder builder = new SparkAstBuilder(sessionVariable);
+-            List<StatementBase> statements = new ArrayList<>(contexts.size());
+-            for (int idx = 0; idx < contexts.size(); ++idx) {
+-                ParseNode node = builder.visit(contexts.get(idx));
+-                if (!(node instanceof StatementBase)) {
+-                    throw SparkAstBuilder.unsupported(contexts.get(idx));
+-                }
+-                StatementBase statement = (StatementBase) node;
+-                statement.setOrigStmt(new OriginStatement(sql, idx));
+-                statement.setParsedDialect(ParsedDialect.SPARK);
+-                statements.add(statement);
+-            }
+-            return statements;
++        // one snapshot per statement list: the parser, the builders and the function translator read it, and the
++        // calls it creates carry it to the analyzer. It is closed on every exit, the downgrade included, so the
++        // StarRocks parser that a fallback runs never sees it.
++        SparkSemantics semantics = SparkSemantics.of(sessionVariable);
++        try (SparkSemantics.Scope ignored = SparkSemantics.enter(semantics)) {
++            return parseWithSemantics(sql, sessionVariable);
+         } catch (SparkUnsupportedException | ParsingException e) {
+             LOG.debug("Spark parse sql [{}] error, cause by {}", sql, e.getMessage());
+             return DialectDowngradePolicy.rollback(this, sql, sessionVariable, e);
+         }
+     }
++
++    private List<StatementBase> parseWithSemantics(String sql, SessionVariable sessionVariable) {
++        List<SparkSqlBaseParser.SingleStatementContext> contexts =
++                new SparkParser(sessionVariable).parseStatements(sql);
++        if (contexts.isEmpty()) {
++            // nothing but whitespace or comments, let the StarRocks parser decide
++            throw new SparkUnsupportedException("No statement found");
++        }
++        SparkAstBuilder builder = new SparkAstBuilder(sessionVariable);
++        List<StatementBase> statements = new ArrayList<>(contexts.size());
++        for (int idx = 0; idx < contexts.size(); ++idx) {
++            ParseNode node = builder.visit(contexts.get(idx));
++            if (!(node instanceof StatementBase)) {
++                throw SparkAstBuilder.unsupported(contexts.get(idx));
++            }
++            StatementBase statement = (StatementBase) node;
++            statement.setOrigStmt(new OriginStatement(sql, idx));
++            statement.setParsedDialect(ParsedDialect.SPARK);
++            statements.add(statement);
++        }
++        return statements;
++    }
+ }
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkExprBuilder.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkExprBuilder.java
+index 94539a4f6f2..d49e451d6e8 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkExprBuilder.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkExprBuilder.java
+@@ -134,22 +134,22 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
+     private final SparkAstBuilder root;
+     private final SparkFunctionCallTranslator functionTranslator;
+     // Spark folds a constant string cast to an integer at parse time, and in ANSI mode an invalid or
+-    // out-of-range literal is an error instead of NULL.
+-    private final boolean ansiEnabled;
++    // out-of-range literal is an error instead of NULL. The snapshot is the one of the statement being parsed.
++    private final SparkSemantics semantics;
+ 
+     public SparkExprBuilder(SparkAstBuilder root) {
+         this(root, SparkFunctionCallTranslator.INSTANCE);
+     }
+ 
+     public SparkExprBuilder(SparkAstBuilder root, SparkFunctionCallTranslator functionTranslator) {
+-        this(root, functionTranslator, false);
++        this(root, functionTranslator, SparkSemantics.defaults());
+     }
+ 
+     public SparkExprBuilder(SparkAstBuilder root, SparkFunctionCallTranslator functionTranslator,
+-                            boolean ansiEnabled) {
++                            SparkSemantics semantics) {
+         this.root = root;
+         this.functionTranslator = functionTranslator;
+-        this.ansiEnabled = ansiEnabled;
++        this.semantics = semantics;
+     }
+ 
+     private Expr expr(ParseTree tree) {
+@@ -615,6 +615,12 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
+ 
+     @Override
+     public ParseNode visitColumnReference(SparkSqlBaseParser.ColumnReferenceContext ctx) {
++        // In Spark 4.2 SESSION_USER is a keyword of the primary expression, like CURRENT_USER, so the unparenthesized
++        // word is the user function even when a column has that name (a quoted `session_user` is still a column).
++        // Spark 3.5 resolves it as a column.
++        if (semantics.isV42() && ctx.identifier().getText().equalsIgnoreCase("session_user")) {
++            return new InformationFunction(FunctionSet.SPARK_CURRENT_USER.toUpperCase(), pos(ctx));
++        }
+         String name = SparkParserUtils.identifier(ctx.identifier());
+         return new SlotRef(QualifiedName.of(List.of(name), pos(ctx)));
+     }
+@@ -702,17 +708,21 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
+         if (value instanceof StringLiteral && isSparkStringParsedIntegral(targetType.getPrimitiveType())) {
+             // TRY_CAST always parses the strict integer form, while CAST parses the lenient form in non ANSI mode
+             // and the strict form in ANSI mode; a parse failure is an error only for CAST in ANSI mode.
++            boolean ansiEnabled = semantics.ansi();
+             return foldStringCast(((StringLiteral) value).getValue(), targetType, ansiEnabled || tryCast,
+                     ansiEnabled && !tryCast, pos(ctx));
+         }
+-        // A DECIMAL literal is marked as well: CAST(12345678901.9 AS INT) wraps in Spark like a DECIMAL column (N-S4)
+-        boolean markedSource = !(value instanceof LiteralExpr) || value instanceof DecimalLiteral;
++        // A DECIMAL literal is marked as well: CAST(12345678901.9 AS INT) wraps in Spark like a DECIMAL column (N-S4).
++        // So is a DATE or TIMESTAMP literal: the integer of a timestamp is its epoch seconds and the one of a date
++        // is NULL, like for a column, which is decided by SparkFunctionRewriter once the type is known.
++        boolean markedSource = !(value instanceof LiteralExpr) || value instanceof DecimalLiteral
++                || value instanceof DateLiteral;
+         if (!tryCast && markedSource && isSparkStringParsedIntegral(targetType.getPrimitiveType())) {
+             // A non-constant source needs the Spark parser at runtime: the source type is not known until analysis,
+             // so the call is only marked here and rewritten by SparkFunctionRewriter once the types are known.
+             String marker = castSourceMarker(targetType.getPrimitiveType());
+             FunctionCallExpr source = new FunctionCallExpr(marker, Lists.newArrayList(value), pos(ctx));
+-            source.setSparkDialect(true);
++            source.setSparkSemantics(SparkSemantics.current());
+             return new CastExpr(new TypeDef(targetType), source, pos(ctx));
+         }
+         CastExpr cast = new CastExpr(new TypeDef(targetType), value, pos(ctx));
+@@ -722,7 +732,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
+             // marker that SparkFunctionRewriter turns into the Spark backend function or into an identity coalesce.
+             FunctionCallExpr marker = new FunctionCallExpr(SparkFunctionRewriter.CAST_STRING_SOURCE_MARKER,
+                     Lists.newArrayList(cast), pos(ctx));
+-            marker.setSparkDialect(true);
++            marker.setSparkSemantics(SparkSemantics.current());
+             return marker;
+         }
+         return cast;
+@@ -869,7 +879,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
+         }
+         FunctionCallExpr call = new FunctionCallExpr(FunctionSet.NAMED_STRUCT, args, pos(ctx));
+         // the analyzer reports the duplicate field name of a Spark struct with the Spark specific message
+-        call.setSparkDialect(true);
++        call.setSparkSemantics(SparkSemantics.current());
+         return call;
+     }
+ 
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkSemantics.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkSemantics.java
+new file mode 100644
+index 00000000000..0c8509bdf0d
+--- /dev/null
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkSemantics.java
+@@ -0,0 +1,287 @@
++// Copyright 2021-present StarRocks, Inc. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     https://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package com.starrocks.connector.parser.spark;
++
++import com.starrocks.qe.SessionVariable;
++import com.starrocks.sql.analyzer.SemanticException;
++
++import java.util.Locale;
++import java.util.Objects;
++
++/**
++ * The Spark semantics a statement was written for: an immutable snapshot of the spark_* session variables, computed
++ * once per statement when the Spark dialect parses it. Everything that depends on the Spark version or on a Spark
++ * configuration reads the snapshot, never the session: the parser reads it through {@link #current()} while a
++ * statement is parsed ({@link #enter}), the analyzer reads the snapshot that the parser attached to the call nodes
++ * ({@code FunctionCallExpr#getSparkSemantics}). A version difference is therefore written into the rewritten SQL
++ * (a function name or a constant argument), which is what a view stores, so a view keeps the semantics of the
++ * session that created it and the backend never reads a spark_* variable.
++ *
++ * <p>{@link #of(SessionVariable)} is the only place that reads the raw variables; {@code SparkSemanticsUsageTest}
++ * keeps it that way.
++ */
++public final class SparkSemantics {
++    /** The Spark version whose semantics are emulated. */
++    public enum Version {
++        V3_5("3.5"),
++        V4_2("4.2");
++
++        private final String text;
++
++        Version(String text) {
++            this.text = text;
++        }
++
++        /** The value of the spark_version variable. */
++        public String text() {
++            return text;
++        }
++
++        /**
++         * @throws IllegalArgumentException if the text is none of the versions
++         */
++        public static Version parse(String text) {
++            String trimmed = text == null ? "" : text.trim();
++            for (Version version : values()) {
++                if (version.text.equals(trimmed)) {
++                    return version;
++                }
++            }
++            throw new IllegalArgumentException("spark_version must be one of 3.5, 4.2");
++        }
++    }
++
++    /** spark.sql.legacy.timeParserPolicy. */
++    public enum TimeParserPolicy {
++        LEGACY,
++        CORRECTED,
++        EXCEPTION
++    }
++
++    /**
++     * The digit generation of Double.toString/Float.toString, the constant argument of
++     * {@code spark_double_to_string}/{@code spark_float_to_string}: Java 8 through 17 (Spark 3.5.2) or Java 19 and
++     * later (Spark 4.2 on Java 21). The codes are the values of the backend's DigitMode.
++     */
++    public enum DigitMode {
++        JDK17(0),
++        SHORTEST(1);
++
++        private final int code;
++
++        DigitMode(int code) {
++            this.code = code;
++        }
++
++        public int code() {
++            return code;
++        }
++    }
++
++    private static final String DEFAULT_RAW = "default";
++
++    private static final SparkSemantics DEFAULTS = new SparkSemantics(Version.V3_5, false,
++            TimeParserPolicy.EXCEPTION, true, DigitMode.JDK17, false);
++
++    private static final ThreadLocal<SparkSemantics> CURRENT = new ThreadLocal<>();
++
++    private final Version version;
++    private final boolean ansi;
++    private final TimeParserPolicy requestedTimeParserPolicy;
++    private final boolean sizeOfNull;
++    private final DigitMode digitMode;
++    private final boolean caseSensitive;
++
++    private SparkSemantics(Version version, boolean ansi, TimeParserPolicy requestedTimeParserPolicy,
++                           boolean sizeOfNull, DigitMode digitMode, boolean caseSensitive) {
++        this.version = version;
++        this.ansi = ansi;
++        this.requestedTimeParserPolicy = requestedTimeParserPolicy;
++        this.sizeOfNull = sizeOfNull;
++        this.digitMode = digitMode;
++        this.caseSensitive = caseSensitive;
++    }
++
++    /** Spark 3.5 with its defaults: ANSI off, EXCEPTION, size(NULL) = -1, the JDK 17 digits, case insensitive. */
++    public static SparkSemantics defaults() {
++        return DEFAULTS;
++    }
++
++    /**
++     * The one factory: computes the effective values from the raw variables. A null session gives the defaults.
++     *
++     * @throws SemanticException if a variable holds a value that SET would have rejected (it was set by a path
++     *                           that skips the SET analyzer, such as a SET_VAR hint or a user property)
++     */
++    public static SparkSemantics of(SessionVariable sv) {
++        if (sv == null) {
++            return DEFAULTS;
++        }
++        Version version;
++        try {
++            version = Version.parse(sv.getSparkVersion());
++        } catch (IllegalArgumentException e) {
++            throw new SemanticException("spark_version must be one of 3.5, 4.2, got '%s'", sv.getSparkVersion());
++        }
++        boolean v42 = version == Version.V4_2;
++        boolean ansi = ansi(sv.getSparkAnsiEnabledRaw(), v42);
++        TimeParserPolicy policy = timeParserPolicy(sv.getSparkTimeParserPolicy(), v42);
++        boolean sizeOfNull = sv.getSparkLegacySizeOfNullRaw() && !ansi;
++        DigitMode digitMode = v42 ? DigitMode.SHORTEST : DigitMode.JDK17;
++        return new SparkSemantics(version, ansi, policy, sizeOfNull, digitMode, sv.isSparkCaseSensitive());
++    }
++
++    private static boolean ansi(String raw, boolean v42) {
++        String value = raw == null ? DEFAULT_RAW : raw.trim().toLowerCase(Locale.ROOT);
++        switch (value) {
++            case DEFAULT_RAW:
++                return v42;
++            case "true":
++                return true;
++            case "false":
++                return false;
++            default:
++                throw new SemanticException("spark_ansi_enabled must be one of default, true, false, got '%s'", raw);
++        }
++    }
++
++    private static TimeParserPolicy timeParserPolicy(String raw, boolean v42) {
++        String value = raw == null ? DEFAULT_RAW : raw.trim();
++        if (value.equalsIgnoreCase(DEFAULT_RAW)) {
++            return v42 ? TimeParserPolicy.CORRECTED : TimeParserPolicy.EXCEPTION;
++        }
++        try {
++            return TimeParserPolicy.valueOf(value.toUpperCase(Locale.ROOT));
++        } catch (IllegalArgumentException e) {
++            throw new SemanticException(
++                    "spark_time_parser_policy must be one of default, LEGACY, CORRECTED, EXCEPTION, got '%s'", raw);
++        }
++    }
++
++    // ------------------------------------------- the parse time scope -------------------------------------------
++
++    /** Restores the previous snapshot of the thread when closed. */
++    public static final class Scope implements AutoCloseable {
++        private final SparkSemantics previous;
++        private boolean closed;
++
++        private Scope(SparkSemantics previous) {
++            this.previous = previous;
++        }
++
++        @Override
++        public void close() {
++            if (closed) {
++                return;
++            }
++            closed = true;
++            if (previous == null) {
++                CURRENT.remove();
++            } else {
++                CURRENT.set(previous);
++            }
++        }
++    }
++
++    /**
++     * Makes the snapshot the one that {@link #current()} returns on this thread until the scope is closed. The
++     * Spark dialect opens it around the parsing of a statement list; scopes nest.
++     */
++    public static Scope enter(SparkSemantics semantics) {
++        Objects.requireNonNull(semantics, "semantics");
++        Scope scope = new Scope(CURRENT.get());
++        CURRENT.set(semantics);
++        return scope;
++    }
++
++    /**
++     * The snapshot of the statement being parsed on this thread, the defaults outside a scope. For parse time code
++     * only (the AST builders and the function translator): analysis time code must read the snapshot that the
++     * parser attached to the node, because the analysis of a statement runs under another session state and, for a
++     * view, another statement.
++     */
++    public static SparkSemantics current() {
++        SparkSemantics semantics = CURRENT.get();
++        return semantics == null ? DEFAULTS : semantics;
++    }
++
++    // --------------------------------------------------- values --------------------------------------------------
++
++    public Version version() {
++        return version;
++    }
++
++    public boolean isV42() {
++        return version == Version.V4_2;
++    }
++
++    /** The effective spark.sql.ansi.enabled. */
++    public boolean ansi() {
++        return ansi;
++    }
++
++    /**
++     * The policy the dialect implements: EXCEPTION behaves as CORRECTED in this phase (the difference is that
++     * EXCEPTION raises when the two other policies would disagree), see {@link #requestedTimeParserPolicy()}.
++     */
++    public TimeParserPolicy timeParserPolicy() {
++        return requestedTimeParserPolicy == TimeParserPolicy.EXCEPTION
++                ? TimeParserPolicy.CORRECTED : requestedTimeParserPolicy;
++    }
++
++    /** The effective policy as the session asked for it, for warnings and EXPLAIN. */
++    public TimeParserPolicy requestedTimeParserPolicy() {
++        return requestedTimeParserPolicy;
++    }
++
++    /** The effective spark.sql.legacy.sizeOfNull: the variable's value and ANSI mode off. */
++    public boolean sizeOfNull() {
++        return sizeOfNull;
++    }
++
++    public DigitMode digitMode() {
++        return digitMode;
++    }
++
++    public boolean caseSensitive() {
++        return caseSensitive;
++    }
++
++    @Override
++    public boolean equals(Object o) {
++        if (this == o) {
++            return true;
++        }
++        if (!(o instanceof SparkSemantics)) {
++            return false;
++        }
++        SparkSemantics that = (SparkSemantics) o;
++        return version == that.version && ansi == that.ansi
++                && requestedTimeParserPolicy == that.requestedTimeParserPolicy && sizeOfNull == that.sizeOfNull
++                && digitMode == that.digitMode && caseSensitive == that.caseSensitive;
++    }
++
++    @Override
++    public int hashCode() {
++        return Objects.hash(version, ansi, requestedTimeParserPolicy, sizeOfNull, digitMode, caseSensitive);
++    }
++
++    @Override
++    public String toString() {
++        return "SparkSemantics{version=" + version.text() + ", ansi=" + ansi + ", timeParserPolicy="
++                + requestedTimeParserPolicy + ", sizeOfNull=" + sizeOfNull + ", digitMode=" + digitMode
++                + ", caseSensitive=" + caseSensitive + "}";
++    }
++}
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/Spark2SRFunctionCallTransformer.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/Spark2SRFunctionCallTransformer.java
+index b368a3074d9..380e7a942c4 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/Spark2SRFunctionCallTransformer.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/Spark2SRFunctionCallTransformer.java
+@@ -14,6 +14,7 @@
+ 
+ package com.starrocks.connector.parser.spark.function;
+ 
++import com.starrocks.connector.parser.spark.SparkSemantics;
+ import com.starrocks.sql.ast.expression.Expr;
+ import com.starrocks.sql.ast.expression.FunctionCallExpr;
+ import com.starrocks.sql.parser.NodePosition;
+@@ -93,7 +94,7 @@ public final class Spark2SRFunctionCallTransformer {
+ 
+         /** The call is left as it is: it keeps its Spark meaning for the analyzer. */
+         public Expr same() {
+-            raw.setSparkDialect(true);
++            raw.setSparkSemantics(SparkSemantics.current());
+             return raw;
+         }
+ 
+@@ -132,7 +133,7 @@ public final class Spark2SRFunctionCallTransformer {
+         renamed.setIgnoreNulls(call.raw().getIgnoreNulls());
+         // The call still comes from the Spark dialect: mean/try_avg must reach the analysis time rewrite that
+         // turns avg(DECIMAL) into spark_avg, exactly like a call written as avg.
+-        renamed.setSparkDialect(true);
++        renamed.setSparkSemantics(SparkSemantics.current());
+         return renamed;
+     }
+ 
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/Spark42NewFunctions.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/Spark42NewFunctions.java
+new file mode 100644
+index 00000000000..c3110bf0c38
+--- /dev/null
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/Spark42NewFunctions.java
+@@ -0,0 +1,89 @@
++// Copyright 2021-present StarRocks, Inc. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     https://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package com.starrocks.connector.parser.spark.function;
++
++import java.util.Arrays;
++import java.util.Collections;
++import java.util.Locale;
++import java.util.Set;
++import java.util.TreeSet;
++
++/**
++ * The functions that Spark 4.2.0 registers and Spark 3.5.2 does not (handbook research/evidence-v42/
++ * R2-functions-grammar.md, table A1 and the three new table valued functions), except {@code session_user}, which
++ * the dialect implements for Spark 4.2. A call to one of them in a Spark 4.2 statement is rejected with
++ * {@code Spark 4.2 function is not supported yet: <name>} unless the dialect already has a rule or a rejection reason
++ * for the name (for example {@code try_mod} and {@code percentile_cont}); in a Spark 3.5 statement nothing changes
++ * (the name is an unresolved routine there, as in Spark 3.5).
++ *
++ * <p>The list holds the registered names as R2 prints them, including the operators {@code <<}, {@code >>} and
++ * {@code >>>} and the virtual {@code between}, which are never function call names; they keep the count equal to R2.
++ */
++public final class Spark42NewFunctions {
++    /** The size of the list: the 133 names of table A1 and the 3 table valued functions, minus session_user. */
++    public static final int COUNT = 135;
++
++    private static final Set<String> NAMES = Collections.unmodifiableSet(new TreeSet<>(Arrays.asList(
++            "<<", ">>", ">>>", "approx_top_k", "approx_top_k_accumulate", "approx_top_k_combine",
++            "approx_top_k_estimate", "between", "bitmap_and_agg", "collate", "collation", "collations",
++            "current_path", "current_time", "dayname", "from_avro", "from_protobuf", "from_xml",
++            "is_valid_utf8", "is_valid_variant", "is_variant_null", "kll_merge_agg_bigint",
++            "kll_merge_agg_double", "kll_merge_agg_float", "kll_sketch_agg_bigint", "kll_sketch_agg_double",
++            "kll_sketch_agg_float", "kll_sketch_get_n_bigint", "kll_sketch_get_n_double",
++            "kll_sketch_get_n_float", "kll_sketch_get_quantile_bigint", "kll_sketch_get_quantile_double",
++            "kll_sketch_get_quantile_float", "kll_sketch_get_rank_bigint", "kll_sketch_get_rank_double",
++            "kll_sketch_get_rank_float", "kll_sketch_merge_bigint", "kll_sketch_merge_double",
++            "kll_sketch_merge_float", "kll_sketch_to_string_bigint", "kll_sketch_to_string_double",
++            "kll_sketch_to_string_float", "listagg", "make_time", "make_valid_utf8", "measure", "monthname",
++            "nullifzero", "parse_json", "percentile_cont", "percentile_disc", "quote", "randstr",
++            "schema_of_avro", "schema_of_variant", "schema_of_variant_agg", "schema_of_xml", "st_asbinary",
++            "st_geogfromwkb", "st_geomfromwkb", "st_setsrid", "st_srid", "string_agg", "theta_difference",
++            "theta_intersection", "theta_intersection_agg", "theta_sketch_agg", "theta_sketch_estimate",
++            "theta_union", "theta_union_agg", "time", "time_bucket", "time_diff", "time_from_micros",
++            "time_from_millis", "time_from_seconds", "time_to_micros", "time_to_millis", "time_to_seconds",
++            "time_trunc", "to_avro", "to_protobuf", "to_time", "to_variant_object", "to_xml",
++            "try_make_interval", "try_make_timestamp", "try_make_timestamp_ltz", "try_make_timestamp_ntz",
++            "try_mod", "try_parse_json", "try_parse_url", "try_reflect", "try_to_date", "try_to_time",
++            "try_url_decode", "try_validate_utf8", "try_variant_get", "tuple_difference_double",
++            "tuple_difference_integer", "tuple_difference_theta_double", "tuple_difference_theta_integer",
++            "tuple_intersection_agg_double", "tuple_intersection_agg_integer", "tuple_intersection_double",
++            "tuple_intersection_integer", "tuple_intersection_theta_double",
++            "tuple_intersection_theta_integer", "tuple_sketch_agg_double", "tuple_sketch_agg_integer",
++            "tuple_sketch_estimate_double", "tuple_sketch_estimate_integer", "tuple_sketch_summary_double",
++            "tuple_sketch_summary_integer", "tuple_sketch_theta_double", "tuple_sketch_theta_integer",
++            "tuple_union_agg_double", "tuple_union_agg_integer", "tuple_union_double", "tuple_union_integer",
++            "tuple_union_theta_double", "tuple_union_theta_integer", "uniform", "validate_utf8",
++            "variant_explode", "variant_explode_outer", "variant_get", "vector_avg",
++            "vector_cosine_similarity", "vector_inner_product", "vector_l2_distance", "vector_norm",
++            "vector_normalize", "vector_sum", "zeroifnull"
++    )));
++
++    private Spark42NewFunctions() {
++    }
++
++    public static boolean isNewFunction(String sparkName) {
++        return sparkName != null && NAMES.contains(sparkName.toLowerCase(Locale.ROOT));
++    }
++
++    /** The names, sorted. */
++    public static Set<String> names() {
++        return NAMES;
++    }
++
++    /** The error message of a call in a Spark 4.2 statement. */
++    public static String unsupportedMessage(String sparkName) {
++        return "Spark 4.2 function is not supported yet: " + sparkName;
++    }
++}
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkExprs.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkExprs.java
+index c4d538fa40b..d97f2e3fefc 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkExprs.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkExprs.java
+@@ -15,6 +15,7 @@
+ package com.starrocks.connector.parser.spark.function;
+ 
+ import com.google.common.collect.Lists;
++import com.starrocks.connector.parser.spark.SparkSemantics;
+ import com.starrocks.sql.ast.QualifiedName;
+ import com.starrocks.sql.ast.expression.ArithmeticExpr;
+ import com.starrocks.sql.ast.expression.BinaryPredicate;
+@@ -67,13 +68,13 @@ public final class SparkExprs {
+     /** A call that keeps the Spark meaning of its name until the analyzer has seen the argument types. */
+     public static FunctionCallExpr sparkFn(String name, List<Expr> args, NodePosition pos) {
+         FunctionCallExpr call = new FunctionCallExpr(name, Lists.newArrayList(args), pos);
+-        call.setSparkDialect(true);
++        call.setSparkSemantics(SparkSemantics.current());
+         return call;
+     }
+ 
+     public static FunctionCallExpr sparkFn(String name, FunctionParams params, NodePosition pos) {
+         FunctionCallExpr call = new FunctionCallExpr(name, params, pos);
+-        call.setSparkDialect(true);
++        call.setSparkSemantics(SparkSemantics.current());
+         return call;
+     }
+ 
+@@ -81,7 +82,7 @@ public final class SparkExprs {
+     public static FunctionCallExpr unsupported(String function, String reason, NodePosition pos) {
+         FunctionCallExpr call = new FunctionCallExpr(SparkFunctionRewriter.UNSUPPORTED_MARKER,
+                 Lists.newArrayList(new StringLiteral(function), new StringLiteral(reason)), pos);
+-        call.setSparkDialect(true);
++        call.setSparkSemantics(SparkSemantics.current());
+         return call;
+     }
+ 
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkFunctionCallTranslator.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkFunctionCallTranslator.java
+index 4c76658b769..5e875e40499 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkFunctionCallTranslator.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkFunctionCallTranslator.java
+@@ -15,7 +15,9 @@
+ package com.starrocks.connector.parser.spark.function;
+ 
+ import com.google.common.base.Strings;
++import com.starrocks.connector.parser.spark.SparkSemantics;
+ import com.starrocks.connector.parser.udf.BusinessUdfAliasRewriter;
++import com.starrocks.sql.analyzer.SemanticException;
+ import com.starrocks.sql.ast.expression.Expr;
+ import com.starrocks.sql.ast.expression.FunctionCallExpr;
+ 
+@@ -27,12 +29,14 @@ import java.util.Locale;
+  * An analytic call (OVER) is translated first and wrapped afterwards, so the result must stay a
+  * {@link FunctionCallExpr} for those.
+  *
+- * <p>The translation has three steps:
++ * <p>The translation has these steps:
+  * <ol>
+  *   <li>a rule of {@link Spark2SRFunctionCallTransformer} (renames and templates that do not need argument
+  *   types);</li>
+  *   <li>a function on the {@link SparkFunctionCatalog} list is marked so that the analyzer rejects it with the
+  *   reason ({@link SparkFunctionRewriter#UNSUPPORTED_MARKER});</li>
++ *   <li>in a Spark 4.2 statement, a function that only Spark 4.2 has ({@link Spark42NewFunctions}) is rejected
++ *   with {@code Spark 4.2 function is not supported yet};</li>
+  *   <li>any other call is left as it is and marked as a Spark call, so that the analyzer can still rewrite it by
+  *   argument type (size, concat, length, round, first/last, sequence, ...).</li>
+  * </ol>
+@@ -52,7 +56,7 @@ public class SparkFunctionCallTranslator {
+         // time. The plain to_char and the two argument to_date are not in this set: they keep the Spark adapter
+         // translations below, because their patterns are Java patterns rather than the Oracle format model.
+         if (BusinessUdfAliasRewriter.mustReachAnalysis(name)) {
+-            call.setSparkDialect(true);
++            call.setSparkSemantics(SparkSemantics.current());
+             return call;
+         }
+         Expr translated = Spark2SRFunctionCallTransformer.convert(name, call);
+@@ -63,7 +67,12 @@ public class SparkFunctionCallTranslator {
+         if (reason != null) {
+             return SparkExprs.unsupported(name, reason, call.getPos());
+         }
+-        call.setSparkDialect(true);
++        // A function that exists in Spark 4.2 only. A SemanticException is not a dialect error, so the statement
++        // is not handed to the StarRocks parser, which would run a StarRocks function of the same name.
++        if (SparkSemantics.current().isV42() && Spark42NewFunctions.isNewFunction(name)) {
++            throw new SemanticException(Spark42NewFunctions.unsupportedMessage(name), call.getPos());
++        }
++        call.setSparkSemantics(SparkSemantics.current());
+         return call;
+     }
+ }
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkFunctionRewriter.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkFunctionRewriter.java
+index 474964fb8e2..7f186a714af 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkFunctionRewriter.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkFunctionRewriter.java
+@@ -16,11 +16,13 @@ package com.starrocks.connector.parser.spark.function;
+ 
+ import com.google.common.collect.Lists;
+ import com.starrocks.catalog.FunctionSet;
++import com.starrocks.connector.parser.spark.SparkSemantics;
+ import com.starrocks.qe.ConnectContext;
+ import com.starrocks.sql.analyzer.SemanticException;
+ import com.starrocks.sql.ast.expression.ArithmeticExpr;
+ import com.starrocks.sql.ast.expression.ArrayExpr;
+ import com.starrocks.sql.ast.expression.BinaryType;
++import com.starrocks.sql.ast.expression.BoolLiteral;
+ import com.starrocks.sql.ast.expression.CastExpr;
+ import com.starrocks.sql.ast.expression.CollectionElementExpr;
+ import com.starrocks.sql.ast.expression.Expr;
+@@ -79,13 +81,13 @@ public final class SparkFunctionRewriter {
+      * The digit generation of {@code spark_double_to_string} / {@code spark_float_to_string}: the backend renders
+      * the value with the Java rules of Double.toString/Float.toString, and the digits come either from the
+      * FloatingDecimal algorithm of Java 8 through 17 (JDK-4511638, not always the shortest) or from the shortest
+-     * round-trip algorithm of Java 19 and later. Spark 3.5.2 runs on Java 8/11/17 only, so the dialect writes
+-     * {@link #DIGIT_MODE_JDK17}. The mode is a constant argument written at analysis time, so a persisted view keeps
+-     * it whatever the session or the frontend JVM; Spark 4.2 on Java 21 will only change {@link #SPARK_DIGIT_MODE}.
++     * round-trip algorithm of Java 19 and later. Spark 3.5.2 runs on Java 8/11/17 only, Spark 4.2 on Java 21. The
++     * mode is a constant argument written at analysis time from {@link SparkSemantics#digitMode()}, so a persisted
++     * view keeps it whatever the session or the frontend JVM. The two values are the codes of
++     * {@link SparkSemantics.DigitMode}.
+      */
+-    public static final int DIGIT_MODE_JDK17 = 0;
+-    public static final int DIGIT_MODE_SHORTEST = 1;
+-    static final int SPARK_DIGIT_MODE = DIGIT_MODE_JDK17;
++    public static final int DIGIT_MODE_JDK17 = SparkSemantics.DigitMode.JDK17.code();
++    public static final int DIGIT_MODE_SHORTEST = SparkSemantics.DigitMode.SHORTEST.code();
+ 
+     /**
+      * The names handled by the switch of {@link #rewriteInPlace}, kept in sync with it. A rewrite is conditional:
+@@ -96,7 +98,8 @@ public final class SparkFunctionRewriter {
+             "size", "concat", "concat_ws", "length", "if", "nullif", "round", "pmod", "avg", "sum", "ceil",
+             "ceiling", "floor", "percentile_approx", "first", "last", "first_value", "last_value", "sequence",
+             "spark_months_between", "spark_cast_tinyint_source", "spark_cast_smallint_source",
+-            "spark_cast_int_source", "spark_cast_bigint_source", CAST_STRING_SOURCE_MARKER)));
++            "spark_cast_int_source", "spark_cast_bigint_source", CAST_STRING_SOURCE_MARKER,
++            "spark_collect_set", "shiftleft", "shiftright", "shiftrightunsigned")));
+ 
+     private SparkFunctionRewriter() {
+     }
+@@ -115,6 +118,12 @@ public final class SparkFunctionRewriter {
+ 
+         /** An independent copy of an analyzed expression, analyzed again: the expression is used a second time. */
+         Expr copyOf(Expr analyzed);
++
++        /**
++         * The Spark semantics the call was written for: the snapshot that the parser attached to the call being
++         * rewritten, never the state of the session that analyzes it.
++         */
++        SparkSemantics semantics();
+     }
+ 
+     /**
+@@ -168,18 +177,29 @@ public final class SparkFunctionRewriter {
+                 // the non ANSI parser returns an INT and the enclosing TINYINT cast narrows it to NULL when the
+                 // value is out of range; the ANSI variant has to check the TINYINT range itself and raise instead
+                 return rewriteCastSource(node, args, ctx, "spark_string_to_int", "spark_string_to_tinyint",
+-                        FunctionSet.SPARK_DECIMAL_TO_TINYINT);
++                        FunctionSet.SPARK_DECIMAL_TO_TINYINT, FunctionSet.SPARK_TIMESTAMP_TO_TINYINT,
++                        IntegerType.TINYINT);
+             case "spark_cast_smallint_source":
+                 return rewriteCastSource(node, args, ctx, "spark_string_to_int", "spark_string_to_smallint",
+-                        FunctionSet.SPARK_DECIMAL_TO_SMALLINT);
++                        FunctionSet.SPARK_DECIMAL_TO_SMALLINT, FunctionSet.SPARK_TIMESTAMP_TO_SMALLINT,
++                        IntegerType.SMALLINT);
+             case "spark_cast_int_source":
+                 return rewriteCastSource(node, args, ctx, "spark_string_to_int", "spark_string_to_int",
+-                        FunctionSet.SPARK_DECIMAL_TO_INT);
++                        FunctionSet.SPARK_DECIMAL_TO_INT, FunctionSet.SPARK_TIMESTAMP_TO_INT, IntegerType.INT);
+             case "spark_cast_bigint_source":
+                 return rewriteCastSource(node, args, ctx, "spark_string_to_bigint", "spark_string_to_bigint",
+-                        FunctionSet.SPARK_DECIMAL_TO_BIGINT);
++                        FunctionSet.SPARK_DECIMAL_TO_BIGINT, FunctionSet.SPARK_TIMESTAMP_TO_BIGINT,
++                        IntegerType.BIGINT);
+             case CAST_STRING_SOURCE_MARKER:
+-                return rewriteCastStringSource(node, args);
++                return rewriteCastStringSource(node, args, ctx);
++            case FunctionSet.SPARK_COLLECT_SET:
++                return rewriteCollectSet(node, args, ctx);
++            case "shiftleft":
++                return rewriteShift(node, args, ctx, FunctionSet.SPARK_SHIFT_LEFT);
++            case "shiftright":
++                return rewriteShift(node, args, ctx, FunctionSet.SPARK_SHIFT_RIGHT);
++            case "shiftrightunsigned":
++                return rewriteShift(node, args, ctx, FunctionSet.SPARK_SHIFT_RIGHT_UNSIGNED);
+             default:
+                 return false;
+         }
+@@ -211,22 +231,30 @@ public final class SparkFunctionRewriter {
+      * Rewrites the marker an unanalyzable {@code CAST(source AS TINYINT/SMALLINT/INT/BIGINT)} leaves at parse time
+      * (see the Spark expression builder): the source type decides the target. A string source is parsed by Spark's
+      * own integer parser in the backend: the lenient parser in non ANSI mode (whose INT result the enclosing cast
+-     * narrows, giving NULL out of range) and the strict ANSI variant when the session has ANSI mode on. A DECIMAL
++     * narrows, giving NULL out of range) and the strict ANSI variant when the statement has ANSI mode on. A DECIMAL
+      * source (DECIMAL32/64/128, the Spark DECIMALs) runs {@code fromDecimal} in non ANSI mode: Spark truncates the
+      * value toward zero and keeps the low bits of the integer (Decimal.toLong, then toInt/toShort/toByte), so an
+      * out of range value wraps (12345678901.9 AS INT is -539222987) where the StarRocks cast returns NULL. In ANSI
+      * mode the DECIMAL source keeps the StarRocks cast, which returns NULL out of range (Spark raises
+-     * CAST_OVERFLOW there; not emulated). Any other source keeps the StarRocks cast semantics: the marker becomes
+-     * an identity {@code coalesce(source)}, so the enclosing CAST still applies, and a single argument means the
+-     * source is evaluated only once. The choice is made here, at analysis time, so a view keeps it.
++     * CAST_OVERFLOW there; not emulated).
++     *
++     * <p>A DATETIME source is the epoch seconds of the wall clock in the session time zone, rounded down, not the
++     * {@code yyyyMMddHHmmss} number of the StarRocks cast ({@code fromTimestamp}, with the constant flag
++     * {@code nullOnOverflow}): Spark 3.5 keeps the low bits of the seconds (the integer cast wraps) and Spark 4.2
++     * returns NULL when the seconds do not fit the target type. A DATE source is NULL in both versions. Any other
++     * source keeps the StarRocks cast semantics: the marker becomes an identity {@code coalesce(source)}, so the
++     * enclosing CAST still applies, and a single argument means the source is evaluated only once. The choice is
++     * made here, at analysis time, from the snapshot of the statement, so a view keeps it.
+      */
+     private static boolean rewriteCastSource(FunctionCallExpr node, List<Expr> args, Context ctx, String lenient,
+-                                             String ansi, String fromDecimal) {
++                                             String ansi, String fromDecimal, String fromTimestamp,
++                                             Type targetType) {
+         if (args.size() != 1) {
+             throw new SemanticException("Spark CAST source marker expects exactly one argument");
+         }
+         Type type = args.get(0).getType();
+-        boolean ansiEnabled = ctx.session().getSessionVariable().isSparkAnsiEnabled();
++        SparkSemantics semantics = ctx.semantics();
++        boolean ansiEnabled = semantics.ansi();
+         if (type != null && type.isStringType()) {
+             return replace(node, ansiEnabled ? ansi + "_ansi" : lenient, args);
+         }
+@@ -234,6 +262,17 @@ public final class SparkFunctionRewriter {
+             // the backend function returns the target type itself, so the enclosing CAST is an identity
+             return replace(node, fromDecimal, args);
+         }
++        if (type != null && type.isDatetime()) {
++            // the flag is the only version difference: 3.5 wraps (false), 4.2 returns NULL on overflow (true)
++            return replace(node, fromTimestamp,
++                    Lists.newArrayList(args.get(0), new BoolLiteral(semantics.isV42())));
++        }
++        if (type != null && type.isDate()) {
++            // cast(date as integer) is NULL in Spark 3.5 and 4.2; the typed NULL keeps the enclosing CAST an identity
++            Expr typedNull = cast(targetType, nul());
++            ctx.analyze(typedNull);
++            return replace(node, FunctionSet.COALESCE, Lists.newArrayList(typedNull));
++        }
+         return replace(node, FunctionSet.COALESCE, args);
+     }
+ 
+@@ -248,7 +287,7 @@ public final class SparkFunctionRewriter {
+      * (a coalesce of a VARBINARY source itself does not resolve in StarRocks), and a single argument coalesce is
+      * simplified away by the optimizer, so predicate pushdown and pruning see the plain cast.
+      */
+-    private static boolean rewriteCastStringSource(FunctionCallExpr node, List<Expr> args) {
++    private static boolean rewriteCastStringSource(FunctionCallExpr node, List<Expr> args, Context ctx) {
+         if (args.size() != 1) {
+             throw new SemanticException("Spark CAST source marker expects exactly one argument");
+         }
+@@ -257,12 +296,58 @@ public final class SparkFunctionRewriter {
+             Expr source = cast.getChild(0);
+             String function = sparkToStringFunction(source.getType());
+             if (function != null) {
+-                return replace(node, function, sparkToStringArgs(function, source));
++                return replace(node, function, sparkToStringArgs(function, source, ctx));
+             }
+         }
+         return replace(node, FunctionSet.COALESCE, args);
+     }
+ 
++    /**
++     * {@code spark_collect_set(x)} of a DOUBLE or FLOAT: Spark 3.5 keeps every NaN as a distinct element and Spark
++     * 4.2 keeps one (both treat 0.0 and -0.0 as equal, which the backend does for both). The backend aggregate takes
++     * the choice as a constant second argument {@code dedup_nan}, written here from the snapshot of the statement.
++     * Any other element type has nothing to decide (a NaN inside an array element is deduplicated by both versions),
++     * and the call already carrying the argument is left alone.
++     */
++    private static boolean rewriteCollectSet(FunctionCallExpr node, List<Expr> args, Context ctx) {
++        if (args.size() != 1) {
++            return false;
++        }
++        Type type = args.get(0).getType();
++        if (type == null || !type.isFloatingPointType()) {
++            return false;
++        }
++        return replace(node, FunctionSet.SPARK_COLLECT_SET,
++                Lists.newArrayList(args.get(0), new BoolLiteral(ctx.semantics().isV42())));
++    }
++
++    /**
++     * {@code shiftleft/shiftright/shiftrightunsigned(value, amount)} (and the {@code <<}, {@code >>}, {@code >>>}
++     * operators of Spark 4.2, which the parser builds as these calls). Spark takes an INT or a BIGINT value and an
++     * INT amount, casts every other operand type to INT, and returns the type of the value: TINYINT, SMALLINT and
++     * the literals of a narrower type are INT results, and the amount is taken modulo the width of the value. The
++     * backend functions spark_shift_* have exactly the (INT, INT) and (BIGINT, INT) signatures. The StarRocks
++     * bit_shift_* functions do not: they take a BIGINT amount, keep a TINYINT result (so the unsigned shift of -8
++     * as TINYINT is 124 instead of 2147483644) and do not take the amount modulo the width.
++     */
++    private static boolean rewriteShift(FunctionCallExpr node, List<Expr> args, Context ctx, String target) {
++        if (args.size() != 2) {
++            return false;
++        }
++        Type valueType = args.get(0).getType();
++        Expr value = valueType != null && valueType.isBigint() ? args.get(0) : sparkIntOperand(args.get(0), ctx);
++        return replace(node, target, Lists.newArrayList(value, sparkIntOperand(args.get(1), ctx)));
++    }
++
++    private static Expr sparkIntOperand(Expr arg, Context ctx) {
++        if (arg.getType() != null && arg.getType().isInt()) {
++            return arg;
++        }
++        Expr casted = cast(IntegerType.INT, arg);
++        ctx.analyze(casted);
++        return casted;
++    }
++
+     /** The backend function that renders a value of the type as Spark's string cast does, or null if they agree. */
+     private static String sparkToStringFunction(Type type) {
+         if (type == null) {
+@@ -281,10 +366,10 @@ public final class SparkFunctionRewriter {
+     }
+ 
+     /** The arguments of a spark_*_to_string call: the DOUBLE/FLOAT functions take the constant digit mode. */
+-    private static List<Expr> sparkToStringArgs(String function, Expr source) {
++    private static List<Expr> sparkToStringArgs(String function, Expr source, Context ctx) {
+         List<Expr> args = Lists.newArrayList(source);
+         if (!FunctionSet.SPARK_BOOL_TO_STRING.equals(function)) {
+-            args.add(new IntLiteral(SPARK_DIGIT_MODE, IntegerType.TINYINT));
++            args.add(new IntLiteral(ctx.semantics().digitMode().code(), IntegerType.TINYINT));
+         }
+         return args;
+     }
+@@ -299,7 +384,7 @@ public final class SparkFunctionRewriter {
+         if (function == null) {
+             return arg;
+         }
+-        FunctionCallExpr rendered = fn(function, sparkToStringArgs(function, arg));
++        FunctionCallExpr rendered = fn(function, sparkToStringArgs(function, arg, ctx));
+         ctx.analyze(rendered);
+         return rendered;
+     }
+@@ -324,7 +409,7 @@ public final class SparkFunctionRewriter {
+             return false;
+         }
+         Type type = args.get(0).getType();
+-        boolean legacy = ctx.session() == null || ctx.session().getSessionVariable().isSparkLegacySizeOfNull();
++        boolean legacy = ctx.semantics().sizeOfNull();
+         if (type.isNull()) {
+             if (legacy) {
+                 return replace(node, "ifnull", Lists.newArrayList(args.get(0), lit(-1)));
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkMathAggFunctions.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkMathAggFunctions.java
+index 742e8cae6b2..80da07e77b9 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkMathAggFunctions.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkMathAggFunctions.java
+@@ -16,6 +16,7 @@ package com.starrocks.connector.parser.spark.function;
+ 
+ import com.google.common.collect.Lists;
+ import com.starrocks.catalog.FunctionSet;
++import com.starrocks.connector.parser.spark.SparkSemantics;
+ import com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.Call;
+ import com.starrocks.sql.ast.expression.ArithmeticExpr;
+ import com.starrocks.sql.ast.expression.ArrayExpr;
+@@ -75,9 +76,6 @@ final class SparkMathAggFunctions {
+         alias("any", "bool_or");
+         alias("some", "bool_or");
+         alias("approx_percentile", "percentile_approx");
+-        alias("shiftleft", "bit_shift_left");
+-        alias("shiftright", "bit_shift_right");
+-        alias("shiftrightunsigned", "bit_shift_right_logical");
+         alias("try_mod", "mod");
+         alias("array_size", "array_length");
+     }
+@@ -112,6 +110,14 @@ final class SparkMathAggFunctions {
+     }
+ 
+     private static void registerMath() {
++        // shiftleft/shiftright/shiftrightunsigned (and the <<, >>, >>> operators of Spark 4.2, which the parser
++        // builds as these calls): Java shifts on an INT or a BIGINT value and an INT amount, the result has the type
++        // of the value. The operand types are known at analysis time only, SparkFunctionRewriter turns the call into
++        // spark_shift_*. The StarRocks bit_shift_* functions differ (BIGINT amount, a TINYINT stays a TINYINT, no
++        // modulo of the amount), which is the 124 that bit_shift_right_logical(-8, 1) returned for a TINYINT.
++        for (String name : new String[] {"shiftleft", "shiftright", "shiftrightunsigned"}) {
++            register(name, c -> c.size() == 2 ? SparkExprs.sparkFn(name, c.args(), c.pos()) : null);
++        }
+         // sign(NaN) is NaN in Spark and 0 in StarRocks; the result is DOUBLE in both (StarRocks returns FLOAT)
+         register("signum", c -> c.size() == 1 ? fn("spark_sign", c.arg(0)) : null);
+         register("sign", c -> c.size() == 1 ? fn("spark_sign", c.arg(0)) : null);
+@@ -310,7 +316,12 @@ final class SparkMathAggFunctions {
+      * input, no array_remove pass and no coalesce around the result.
+      */
+     private static Expr collectResult(Call c, Expr value, boolean distinct) {
+-        return fn(distinct ? "spark_collect_set" : "spark_collect_list", value);
++        if (distinct) {
++            // marked as a Spark call: the analyzer adds the NaN handling of the version (dedup_nan) for DOUBLE and
++            // FLOAT, see SparkFunctionRewriter#rewriteCollectSet
++            return SparkExprs.sparkFn(FunctionSet.SPARK_COLLECT_SET, Lists.newArrayList(value), c.pos());
++        }
++        return fn("spark_collect_list", value);
+     }
+ 
+     private static void registerRuntimeConcepts() {
+@@ -332,7 +343,7 @@ final class SparkMathAggFunctions {
+         // call and would otherwise fail to resolve. Use the same information functions as the keyword form so
+         // that both spellings agree. A call with an argument is left as written, so the resolver reports it
+         // instead of silently resolving it as the zero argument information function. session_user is not a
+-        // Spark 3.5.2 function (it fails as an unresolved routine), so it is deliberately not registered.
++        // Spark 3.5.2 function (it fails as an unresolved routine), so it is registered for Spark 4.2 only, below.
+         // Spark returns the bare user name ("app"), the StarRocks USER/CURRENT_USER the MySQL form
+         // 'user'@'host', which a row filter such as current_user() = 'alice' never matches (N-I2 of the second
+         // 2026-11-11 review): both names run SPARK_CURRENT_USER, folded at analysis to the user the statement
+@@ -341,5 +352,11 @@ final class SparkMathAggFunctions {
+                 ? new InformationFunction(FunctionSet.SPARK_CURRENT_USER.toUpperCase(), c.pos()) : null);
+         register("current_user", c -> c.size() == 0
+                 ? new InformationFunction(FunctionSet.SPARK_CURRENT_USER.toUpperCase(), c.pos()) : null);
++        // session_user() is a Spark 4.0 function, the same CurrentUser expression as current_user(); Spark 3.5 has no
++        // such function, so the call stays unregistered there and fails as an unresolved routine. The callback runs
++        // at parse time, so the snapshot of the statement being parsed decides. The unparenthesized form is handled
++        // by SparkExprBuilder#visitColumnReference (in Spark 4.2 it is a grammar keyword, not a column).
++        register("session_user", c -> c.size() == 0 && SparkSemantics.current().isV42()
++                ? new InformationFunction(FunctionSet.SPARK_CURRENT_USER.toUpperCase(), c.pos()) : null);
+     }
+ }
+diff --git a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkStringFunctions.java b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkStringFunctions.java
+index 8d3696b2f8f..3a9c2099e84 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkStringFunctions.java
++++ b/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/function/SparkStringFunctions.java
+@@ -15,10 +15,12 @@
+ package com.starrocks.connector.parser.spark.function;
+ 
+ import com.starrocks.catalog.FunctionSet;
++import com.starrocks.connector.parser.spark.SparkSemantics;
+ import com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.Call;
+ import com.starrocks.sql.ast.expression.ArithmeticExpr;
+ import com.starrocks.sql.ast.expression.ArrayExpr;
+ import com.starrocks.sql.ast.expression.BinaryType;
++import com.starrocks.sql.ast.expression.BoolLiteral;
+ import com.starrocks.sql.ast.expression.CollectionElementExpr;
+ import com.starrocks.sql.ast.expression.Expr;
+ import com.starrocks.sql.ast.expression.IntLiteral;
+@@ -384,7 +386,12 @@ final class SparkStringFunctions {
+                 return fn("split", c.arg(0), c.arg(1));
+             }
+             if (hasLimit) {
+-                return fn("regexp_split", c.arg(0), c.arg(1), new IntLiteral(limit, IntegerType.INT));
++                // an empty regex with a limit differs between the versions (Spark 3.5 returns the first limit
++                // characters, Spark 4.2 the first limit - 1 characters and the rest), so the choice is the constant
++                // legacy_truncate; it is fixed here, from the snapshot of the statement being parsed
++                boolean legacyTruncate = !SparkSemantics.current().isV42();
++                return fn(FunctionSet.SPARK_SPLIT, c.arg(0), c.arg(1), new IntLiteral(limit, IntegerType.INT),
++                        new BoolLiteral(legacyTruncate));
+             }
+             return fn("regexp_split", c.arg(0), c.arg(1));
+         });
+diff --git a/fe/fe-core/src/main/java/com/starrocks/qe/SessionVariable.java b/fe/fe-core/src/main/java/com/starrocks/qe/SessionVariable.java
+index a999b98cf0c..c898ed2a1e8 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/qe/SessionVariable.java
++++ b/fe/fe-core/src/main/java/com/starrocks/qe/SessionVariable.java
+@@ -921,10 +921,13 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
+     public static final String ENABLE_DIALECT_DOWNGRADE = "enable_dialect_downgrade";
+ 
+     // Spark SQL dialect (sql_dialect = 'spark') switches. They only take effect for the Spark dialect.
+-    // The Spark version whose semantics are emulated
++    // The Spark version whose semantics are emulated: 3.5 or 4.2
+     public static final String SPARK_VERSION = "spark_version";
+-    // spark.sql.ansi.enabled
++    // spark.sql.ansi.enabled: default (follows the version: off for 3.5, on for 4.2), true or false
+     public static final String SPARK_ANSI_ENABLED = "spark_ansi_enabled";
++    // spark.sql.legacy.timeParserPolicy: default (follows the version: EXCEPTION for 3.5, CORRECTED for 4.2),
++    // LEGACY, CORRECTED or EXCEPTION
++    public static final String SPARK_TIME_PARSER_POLICY = "spark_time_parser_policy";
+     // spark.sql.caseSensitive
+     public static final String SPARK_CASE_SENSITIVE = "spark_case_sensitive";
+     // spark.sql.legacy.sizeOfNull
+@@ -2939,8 +2942,13 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
+     @VarAttr(name = SPARK_VERSION)
+     private String sparkVersion = "3.5";
+ 
++    // "default", "true" or "false" (lower case), validated by SetStmtAnalyzer. Only SparkSemantics reads it.
+     @VarAttr(name = SPARK_ANSI_ENABLED)
+-    private boolean sparkAnsiEnabled = false;
++    private String sparkAnsiEnabled = "default";
++
++    // "default" (lower case), "LEGACY", "CORRECTED" or "EXCEPTION" (upper case), validated by SetStmtAnalyzer.
++    @VarAttr(name = SPARK_TIME_PARSER_POLICY)
++    private String sparkTimeParserPolicy = "default";
+ 
+     @VarAttr(name = SPARK_CASE_SENSITIVE)
+     private boolean sparkCaseSensitive = false;
+@@ -5482,14 +5490,29 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
+         this.sparkVersion = sparkVersion;
+     }
+ 
+-    public boolean isSparkAnsiEnabled() {
++    /** The raw value: default, true or false. The effective value is SparkSemantics#ansi. */
++    public String getSparkAnsiEnabledRaw() {
+         return sparkAnsiEnabled;
+     }
+ 
+-    public void setSparkAnsiEnabled(boolean sparkAnsiEnabled) {
++    public void setSparkAnsiEnabledRaw(String sparkAnsiEnabled) {
+         this.sparkAnsiEnabled = sparkAnsiEnabled;
+     }
+ 
++    /** Sets an explicit true or false (the form the variable had before the third state was added). */
++    public void setSparkAnsiEnabled(boolean sparkAnsiEnabled) {
++        this.sparkAnsiEnabled = String.valueOf(sparkAnsiEnabled);
++    }
++
++    /** The raw value: default, LEGACY, CORRECTED or EXCEPTION. The effective value is SparkSemantics. */
++    public String getSparkTimeParserPolicy() {
++        return sparkTimeParserPolicy;
++    }
++
++    public void setSparkTimeParserPolicy(String sparkTimeParserPolicy) {
++        this.sparkTimeParserPolicy = sparkTimeParserPolicy;
++    }
++
+     public boolean isSparkCaseSensitive() {
+         return sparkCaseSensitive;
+     }
+@@ -5498,7 +5521,8 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
+         this.sparkCaseSensitive = sparkCaseSensitive;
+     }
+ 
+-    public boolean isSparkLegacySizeOfNull() {
++    /** The raw value; the effective value (off when ANSI is on) is SparkSemantics#sizeOfNull. */
++    public boolean getSparkLegacySizeOfNullRaw() {
+         return sparkLegacySizeOfNull;
+     }
+ 
+diff --git a/fe/fe-core/src/main/java/com/starrocks/qe/SparkConfMapper.java b/fe/fe-core/src/main/java/com/starrocks/qe/SparkConfMapper.java
+index 6766fead32c..48011f2bf53 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/qe/SparkConfMapper.java
++++ b/fe/fe-core/src/main/java/com/starrocks/qe/SparkConfMapper.java
+@@ -50,12 +50,16 @@ public final class SparkConfMapper {
+             "^(spark\\.executor\\..*|spark\\.driver\\..*|spark\\.sql\\.adaptive\\..*|spark\\.sql\\.files\\..*"
+                     + "|spark\\.sql\\.shuffle\\.partitions|spark\\.sql\\.parquet\\..*|spark\\.sql\\.orc\\..*"
+                     + "|spark\\.sql\\.hive\\..*|spark\\.sql\\.catalogimplementation|spark\\.sql\\.sources\\.default"
+-                    + "|spark\\.sql\\.mapkeydedup.*|spark\\.sql\\.legacy\\.timeparserpolicy|spark\\.default\\..*"
++                    + "|spark\\.sql\\.mapkeydedup.*|spark\\.default\\..*"
+                     + "|spark\\.dynamicallocation\\..*|spark\\.serializer|spark\\.speculation.*|spark\\.memory\\..*"
+                     + "|spark\\.hadoop\\..*|spark\\.app\\..*|spark\\.ui\\..*|spark\\.network\\..*"
+                     + "|hive\\.exec\\.dynamic\\.partition.*|hive\\.exec\\.max\\.dynamic\\.partitions.*"
+                     + "|hive\\.exec\\.compress\\..*|hive\\.optimize\\..*|mapreduce\\..*|mapred\\..*)$");
+ 
++    /** EXCEPTION raises when LEGACY and CORRECTED would disagree; the dialect cannot, so it runs CORRECTED. */
++    static final String EXCEPTION_POLICY_NOTICE = "spark.sql.legacy.timeParserPolicy=EXCEPTION is treated as "
++            + "CORRECTED: the dialect does not raise when LEGACY and CORRECTED would give different results";
++
+     private SparkConfMapper() {
+     }
+ 
+@@ -117,6 +121,8 @@ public final class SparkConfMapper {
+                 return SessionVariable.TIME_ZONE;
+             case "spark.sql.legacy.sizeofnull":
+                 return SessionVariable.SPARK_LEGACY_SIZE_OF_NULL;
++            case "spark.sql.legacy.timeparserpolicy":
++                return SessionVariable.SPARK_TIME_PARSER_POLICY;
+             case "spark.sql.sources.partitionoverwritemode":
+                 return SessionVariable.SPARK_PARTITION_OVERWRITE_MODE;
+             case "spark.sql.defaultcatalog":
+@@ -136,7 +142,12 @@ public final class SparkConfMapper {
+         Result result = new Result();
+         if (!isConfKey(key)) {
+             // a StarRocks session variable
+-            return result.variable(key, value);
++            result.variable(key, value);
++            if (SessionVariable.SPARK_TIME_PARSER_POLICY.equalsIgnoreCase(key)
++                    && value.trim().equalsIgnoreCase("EXCEPTION")) {
++                result.notice(EXCEPTION_POLICY_NOTICE, false);
++            }
++            return result;
+         }
+         String lower = key.toLowerCase(Locale.ROOT);
+         switch (lower) {
+@@ -155,6 +166,14 @@ public final class SparkConfMapper {
+             case "spark.sql.legacy.sizeofnull":
+                 return result.variable(SessionVariable.SPARK_LEGACY_SIZE_OF_NULL,
+                         String.valueOf(parseBool(key, value)));
++            case "spark.sql.legacy.timeparserpolicy":
++                String policy = value.trim().toUpperCase(Locale.ROOT);
++                if (!policy.equals("LEGACY") && !policy.equals("CORRECTED") && !policy.equals("EXCEPTION")) {
++                    throw new SparkUnsupportedException("Spark SQL syntax is not supported yet: invalid value '"
++                            + value + "' of " + key + ", expect LEGACY, CORRECTED or EXCEPTION");
++                }
++                result.variable(SessionVariable.SPARK_TIME_PARSER_POLICY, policy);
++                return policy.equals("EXCEPTION") ? result.notice(EXCEPTION_POLICY_NOTICE, false) : result;
+             case "spark.sql.sources.partitionoverwritemode":
+                 String mode = value.toLowerCase(Locale.ROOT);
+                 if (!mode.equals("static") && !mode.equals("dynamic")) {
+diff --git a/fe/fe-core/src/main/java/com/starrocks/sql/analyzer/ExpressionAnalyzer.java b/fe/fe-core/src/main/java/com/starrocks/sql/analyzer/ExpressionAnalyzer.java
+index 2c55af42d0a..62356271789 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/sql/analyzer/ExpressionAnalyzer.java
++++ b/fe/fe-core/src/main/java/com/starrocks/sql/analyzer/ExpressionAnalyzer.java
+@@ -40,6 +40,7 @@ import com.starrocks.cluster.ClusterNamespace;
+ import com.starrocks.common.AnalysisException;
+ import com.starrocks.common.DdlException;
+ import com.starrocks.connector.parser.spark.function.SparkFunctionAlignment;
++import com.starrocks.connector.parser.spark.SparkSemantics;
+ import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
+ import com.starrocks.connector.parser.udf.BusinessUdfAliasRewriter;
+ import com.starrocks.qe.ConnectContext;
+@@ -663,7 +664,9 @@ public class ExpressionAnalyzer {
+                 }
+                 if (sparkElementAt) {
+                     // Spark element_at: a negative index counts from the end of the array
+-                    SparkFunctionRewriter.rewriteElementAt(node, sparkRewriteContext(scope));
++                    // the element access carries no snapshot and its rewrite does not depend on the Spark version
++                    SparkFunctionRewriter.rewriteElementAt(node,
++                            sparkRewriteContext(SparkSemantics.defaults(), scope));
+                     subscript = node.getChild(1);
+                 }
+                 if (zeroBased) {
+@@ -1191,7 +1194,8 @@ public class ExpressionAnalyzer {
+             }
+ 
+             // Spark dialect: rewrites that depend on the argument types, in place like the date_part rewrite above
+-            if (node.isSparkDialect() && SparkFunctionRewriter.rewriteInPlace(node, sparkRewriteContext(scope))) {
++            if (node.isSparkDialect() && SparkFunctionRewriter.rewriteInPlace(node,
++                    sparkRewriteContext(node.getSparkSemantics(), scope))) {
+                 return visitFunctionCall(node, scope);
+             }
+ 
+@@ -1224,13 +1228,27 @@ public class ExpressionAnalyzer {
+             return null;
+         }
+ 
+-        private SparkFunctionRewriter.Context sparkRewriteContext(Scope scope) {
++        // spark_collect_set(value, dedup_nan): the Spark dialect writes the second argument, a constant BOOLEAN that
++        // is not collected (see SparkFunctionRewriter#rewriteCollectSet)
++        private boolean isCollectSetWithDedupNan(String fnName, int start, FunctionCallExpr node) {
++            return fnName.equals(FunctionSet.SPARK_COLLECT_SET) && start == 2 && node.getChildren().size() == 2
++                    && node.getChild(1) instanceof BoolLiteral;
++        }
++
++        // the semantics are the snapshot the parser attached to the call: the rewrite is the one the statement was
++        // written for, whatever the session is by now
++        private SparkFunctionRewriter.Context sparkRewriteContext(SparkSemantics semantics, Scope scope) {
+             return new SparkFunctionRewriter.Context() {
+                 @Override
+                 public ConnectContext session() {
+                     return session;
+                 }
+ 
++                @Override
++                public SparkSemantics semantics() {
++                    return semantics;
++                }
++
+                 @Override
+                 public void analyze(Expr node) {
+                     visit(node, scope);
+@@ -1479,7 +1497,8 @@ public class ExpressionAnalyzer {
+ 
+                     } else if ((fnName.equals(FunctionSet.ARRAY_AGG) ||
+                                 fnName.equals(FunctionSet.SPARK_COLLECT_LIST) ||
+-                                fnName.equals(FunctionSet.SPARK_COLLECT_SET)) && start != 1) {
++                                fnName.equals(FunctionSet.SPARK_COLLECT_SET)) && start != 1 &&
++                               !isCollectSetWithDedupNan(fnName, start, node)) {
+                         throw new SemanticException(fnName + " should have exact one output expressions before" +
+                                 " [ORDER BY]", node.getPos());
+                     }
+diff --git a/fe/fe-core/src/main/java/com/starrocks/sql/analyzer/FunctionAnalyzer.java b/fe/fe-core/src/main/java/com/starrocks/sql/analyzer/FunctionAnalyzer.java
+index 42873cc8231..bea5b40536b 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/sql/analyzer/FunctionAnalyzer.java
++++ b/fe/fe-core/src/main/java/com/starrocks/sql/analyzer/FunctionAnalyzer.java
+@@ -1297,8 +1297,11 @@ public class FunctionAnalyzer {
+             }
+         }
+         ArrayList<Type> structTypes = new ArrayList<>(argsTypes.length);
+-        for (Type t : argsTypes) {
+-            structTypes.add(new ArrayType(t));
++        // spark_collect_set(value, dedup_nan) collects the value only: the flag is a constant of the function, so the
++        // state keeps the layout of the one argument form
++        int collected = fnName.equals(FunctionSet.SPARK_COLLECT_SET) ? 1 : argsTypes.length;
++        for (int i = 0; i < collected; ++i) {
++            structTypes.add(new ArrayType(argsTypes[i]));
+         }
+         return Pair.create(argsTypes, new StructType(structTypes));
+     }
+diff --git a/fe/fe-core/src/main/java/com/starrocks/sql/analyzer/SetStmtAnalyzer.java b/fe/fe-core/src/main/java/com/starrocks/sql/analyzer/SetStmtAnalyzer.java
+index 999d4ba6c38..053286c9bd9 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/sql/analyzer/SetStmtAnalyzer.java
++++ b/fe/fe-core/src/main/java/com/starrocks/sql/analyzer/SetStmtAnalyzer.java
+@@ -30,6 +30,7 @@ import com.starrocks.common.util.ParseUtil;
+ import com.starrocks.common.util.TimeUtils;
+ import com.starrocks.connector.ConnectorSinkShuffleMode;
+ import com.starrocks.connector.PlanMode;
++import com.starrocks.connector.parser.spark.SparkSemantics;
+ import com.starrocks.datacache.DataCachePopulateMode;
+ import com.starrocks.monitor.unit.TimeValue;
+ import com.starrocks.mysql.privilege.AuthPlugin;
+@@ -74,6 +75,7 @@ import org.apache.commons.lang3.StringUtils;
+ 
+ import java.util.ArrayList;
+ import java.util.List;
++import java.util.Locale;
+ import java.util.Map;
+ 
+ public class SetStmtAnalyzer {
+@@ -283,6 +285,40 @@ public class SetStmtAnalyzer {
+             }
+         }
+ 
++        // Spark dialect switches: the values are stored in their canonical spelling, SparkSemantics reads them
++        if (variable.equalsIgnoreCase(SessionVariable.SPARK_VERSION)) {
++            try {
++                resolvedExpression = new StringLiteral(
++                        SparkSemantics.Version.parse(resolvedExpression.getStringValue()).text());
++            } catch (IllegalArgumentException e) {
++                throw new SemanticException(String.format("%s must be one of 3.5, 4.2, got '%s'",
++                        SessionVariable.SPARK_VERSION, resolvedExpression.getStringValue()));
++            }
++        }
++
++        if (variable.equalsIgnoreCase(SessionVariable.SPARK_ANSI_ENABLED)) {
++            String value = resolvedExpression.getStringValue().trim().toLowerCase(Locale.ROOT);
++            if (!value.equals("default") && !value.equals("true") && !value.equals("false")) {
++                throw new SemanticException(String.format("%s must be one of default, true, false, got '%s'",
++                        SessionVariable.SPARK_ANSI_ENABLED, resolvedExpression.getStringValue()));
++            }
++            resolvedExpression = new StringLiteral(value);
++        }
++
++        if (variable.equalsIgnoreCase(SessionVariable.SPARK_TIME_PARSER_POLICY)) {
++            String value = resolvedExpression.getStringValue().trim();
++            if (value.equalsIgnoreCase("default")) {
++                value = "default";
++            } else if (EnumUtils.isValidEnumIgnoreCase(SparkSemantics.TimeParserPolicy.class, value)) {
++                value = value.toUpperCase(Locale.ROOT);
++            } else {
++                throw new SemanticException(String.format(
++                        "%s must be one of default, LEGACY, CORRECTED, EXCEPTION, got '%s'",
++                        SessionVariable.SPARK_TIME_PARSER_POLICY, resolvedExpression.getStringValue()));
++            }
++            resolvedExpression = new StringLiteral(value);
++        }
++
+         if (variable.equalsIgnoreCase(SessionVariable.CBO_EQ_BASE_TYPE)) {
+             String baseType = resolvedExpression.getStringValue();
+             if (!baseType.equalsIgnoreCase(SessionVariableConstants.VARCHAR) &&
+diff --git a/fe/fe-core/src/main/java/com/starrocks/sql/ast/expression/FunctionCallExpr.java b/fe/fe-core/src/main/java/com/starrocks/sql/ast/expression/FunctionCallExpr.java
+index a369e7672d3..3f948fd4620 100644
+--- a/fe/fe-core/src/main/java/com/starrocks/sql/ast/expression/FunctionCallExpr.java
++++ b/fe/fe-core/src/main/java/com/starrocks/sql/ast/expression/FunctionCallExpr.java
+@@ -40,6 +40,7 @@ import com.google.common.collect.ImmutableSet;
+ import com.starrocks.catalog.AggregateFunction;
+ import com.starrocks.catalog.Function;
+ import com.starrocks.catalog.FunctionSet;
++import com.starrocks.connector.parser.spark.SparkSemantics;
+ import com.starrocks.sql.ast.AstVisitor;
+ import com.starrocks.sql.ast.AstVisitorExtendInterface;
+ import com.starrocks.sql.ast.FunctionRef;
+@@ -65,9 +66,12 @@ public class FunctionCallExpr extends Expr {
+     private boolean isMergeAggFn;
+ 
+     // The call was written in the Spark dialect and the function must keep its Spark semantics: the analyzer may
+-    // rewrite it by argument type (see SparkFunctionRewriter). Marked per node, not per session, so the calls of a
+-    // view body or of a statement that fell back to the StarRocks parser are left alone. It is not part of equals().
+-    private boolean sparkDialect = false;
++    // rewrite it by argument type (see SparkFunctionRewriter). The snapshot is the Spark semantics of the statement
++    // the call was parsed in (version, ANSI, ...); the analyzer reads it instead of the session, so the rewrite is
++    // the one the statement was written for. Marked per node, not per session, so the calls of a view body or of a
++    // statement that fell back to the StarRocks parser are left alone. Null for a call that is not a Spark call.
++    // It is not part of equals().
++    private SparkSemantics sparkSemantics = null;
+ 
+     // TODO(yan): add more known functions which are monotonic.
+     private static final ImmutableSet<String> MONOTONIC_FUNCTION_SET =
+@@ -78,11 +82,16 @@ public class FunctionCallExpr extends Expr {
+     }
+ 
+     public boolean isSparkDialect() {
+-        return sparkDialect;
++        return sparkSemantics != null;
+     }
+ 
+-    public void setSparkDialect(boolean sparkDialect) {
+-        this.sparkDialect = sparkDialect;
++    /** The Spark semantics the call was parsed under, null for a call that is not a Spark dialect call. */
++    public SparkSemantics getSparkSemantics() {
++        return sparkSemantics;
++    }
++
++    public void setSparkSemantics(SparkSemantics sparkSemantics) {
++        this.sparkSemantics = sparkSemantics;
+     }
+ 
+     public void setIsAnalyticFnCall(boolean v) {
+@@ -196,7 +205,7 @@ public class FunctionCallExpr extends Expr {
+         // Just inherit the function object from 'e'.
+         fn = e.fn;
+         this.isMergeAggFn = e.isMergeAggFn;
+-        this.sparkDialect = e.sparkDialect;
++        this.sparkSemantics = e.sparkSemantics;
+         if (params.exprs() != null) {
+             children.addAll(params.exprs());
+         }
+@@ -218,7 +227,7 @@ public class FunctionCallExpr extends Expr {
+             fnParams = new FunctionParams(other.fnParams.isDistinct(), children, other.fnParams.getOrderByElements());
+         }
+         this.isMergeAggFn = other.isMergeAggFn;
+-        this.sparkDialect = other.sparkDialect;
++        this.sparkSemantics = other.sparkSemantics;
+     }
+ 
+     public static final Set<String> NULLABLE_SAME_WITH_CHILDREN_FUNCTIONS =
+diff --git a/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkCommandMiscTest.java b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkCommandMiscTest.java
+index 8f0350f6479..3558ba1a022 100644
+--- a/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkCommandMiscTest.java
++++ b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkCommandMiscTest.java
+@@ -186,9 +186,10 @@ public class SparkCommandMiscTest extends SparkTestBase {
+         // the spark_* variables exist with the documented defaults
+         SessionVariable sv = new SessionVariable();
+         Assertions.assertEquals("3.5", sv.getSparkVersion());
+-        Assertions.assertFalse(sv.isSparkAnsiEnabled());
++        Assertions.assertEquals("default", sv.getSparkAnsiEnabledRaw());
++        Assertions.assertEquals("default", sv.getSparkTimeParserPolicy());
+         Assertions.assertFalse(sv.isSparkCaseSensitive());
+-        Assertions.assertTrue(sv.isSparkLegacySizeOfNull());
++        Assertions.assertTrue(sv.getSparkLegacySizeOfNullRaw());
+         Assertions.assertEquals("default_catalog", sv.getSparkDefaultCatalog());
+         Assertions.assertEquals("static", sv.getSparkPartitionOverwriteMode());
+         Assertions.assertFalse(sv.isSparkStrictConf());
+diff --git a/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkCommandSetTest.java b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkCommandSetTest.java
+index 49260b4e253..e42cc64a672 100644
+--- a/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkCommandSetTest.java
++++ b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkCommandSetTest.java
+@@ -62,7 +62,9 @@ public class SparkCommandSetTest extends SparkTestBase {
+         sv.setTimeZone(timeZone);
+         sv.setQueryTimeoutS(queryTimeout);
+         sv.setSparkStrictConf(false);
+-        sv.setSparkAnsiEnabled(false);
++        sv.setSparkAnsiEnabledRaw("default");
++        sv.setSparkTimeParserPolicy("default");
++        sv.setSparkVersion("3.5");
+         sv.setSparkLegacySizeOfNull(true);
+         sv.setSparkPartitionOverwriteMode("static");
+     }
+@@ -171,23 +173,25 @@ public class SparkCommandSetTest extends SparkTestBase {
+     @Test
+     public void testExecuteMappedAndPassThroughVariables() throws Exception {
+         executeSet("set spark.sql.legacy.sizeOfNull=false");
+-        Assertions.assertFalse(connectContext.getSessionVariable().isSparkLegacySizeOfNull());
++        Assertions.assertFalse(connectContext.getSessionVariable().getSparkLegacySizeOfNullRaw());
+         executeSet("set spark.sql.sources.partitionOverwriteMode=dynamic");
+         Assertions.assertEquals("dynamic", connectContext.getSessionVariable().getSparkPartitionOverwriteMode());
+         executeSet("set query_timeout = 123");
+         Assertions.assertEquals(123, connectContext.getSessionVariable().getQueryTimeoutS());
+         executeSet("reset spark.sql.legacy.sizeOfNull");
+-        Assertions.assertTrue(connectContext.getSessionVariable().isSparkLegacySizeOfNull());
++        Assertions.assertTrue(connectContext.getSessionVariable().getSparkLegacySizeOfNullRaw());
+     }
+ 
+     @Test
+     public void testAnsiModeSetsSqlModeBits() throws Exception {
+         long bits = SqlModeHelper.MODE_ERROR_IF_OVERFLOW | SqlModeHelper.MODE_ERROR_FOR_DIVISION_BY_ZERO;
+         executeSet("set spark.sql.ansi.enabled=true");
+-        Assertions.assertTrue(connectContext.getSessionVariable().isSparkAnsiEnabled());
++        Assertions.assertTrue(SparkSemantics.of(connectContext.getSessionVariable()).ansi());
++        Assertions.assertEquals("true", connectContext.getSessionVariable().getSparkAnsiEnabledRaw());
+         Assertions.assertEquals(bits, connectContext.getSessionVariable().getSqlMode() & bits);
+         executeSet("set spark.sql.ansi.enabled=false");
+-        Assertions.assertFalse(connectContext.getSessionVariable().isSparkAnsiEnabled());
++        Assertions.assertFalse(SparkSemantics.of(connectContext.getSessionVariable()).ansi());
++        Assertions.assertEquals("false", connectContext.getSessionVariable().getSparkAnsiEnabledRaw());
+         Assertions.assertEquals(0, connectContext.getSessionVariable().getSqlMode() & bits);
+     }
+ 
+@@ -232,4 +236,114 @@ public class SparkCommandSetTest extends SparkTestBase {
+         Assertions.assertEquals(1, SparkConfMapper.set("spark.sql.autoBroadcastJoinThreshold", "10485760")
+                 .getNotices().size());
+     }
++
++    // ------------------------------------ spark_version, spark_ansi_enabled, spark_time_parser_policy -------------
++
++    @Test
++    public void testSparkVersionAcceptsTheTwoVersions() throws Exception {
++        Assertions.assertEquals("3.5", connectContext.getSessionVariable().getSparkVersion());
++        executeSet("set spark_version = '4.2'");
++        Assertions.assertEquals("4.2", connectContext.getSessionVariable().getSparkVersion());
++        Assertions.assertTrue(SparkSemantics.of(connectContext.getSessionVariable()).isV42());
++        executeSet("set spark_version = '3.5'");
++        Assertions.assertEquals("3.5", connectContext.getSessionVariable().getSparkVersion());
++        // the unquoted decimal literal is the same value
++        executeSet("set spark_version = 4.2");
++        Assertions.assertEquals("4.2", connectContext.getSessionVariable().getSparkVersion());
++    }
++
++    @Test
++    public void testSparkVersionRejectsOtherValues() {
++        for (String value : new String[] {"'5.0'", "'4.1'", "'3.5.2'", "'4'", "'latest'", "''"}) {
++            analyzeFail("set spark_version = " + value, "spark_version must be one of 3.5, 4.2");
++        }
++        // the Spark conf form of the version does not exist: it is a configuration of the cluster
++        Assertions.assertEquals("3.5", connectContext.getSessionVariable().getSparkVersion());
++    }
++
++    @Test
++    public void testSparkAnsiEnabledIsAThreeStateVariable() throws Exception {
++        SessionVariable sv = connectContext.getSessionVariable();
++        Assertions.assertEquals("default", sv.getSparkAnsiEnabledRaw());
++        // the old spelling of the variable (a boolean) is still valid, and the value is stored in lower case
++        executeSet("set spark_ansi_enabled = true");
++        Assertions.assertEquals("true", sv.getSparkAnsiEnabledRaw());
++        executeSet("set spark_ansi_enabled = 'FALSE'");
++        Assertions.assertEquals("false", sv.getSparkAnsiEnabledRaw());
++        executeSet("set spark_ansi_enabled = 'Default'");
++        Assertions.assertEquals("default", sv.getSparkAnsiEnabledRaw());
++        analyzeFail("set spark_ansi_enabled = 'maybe'", "spark_ansi_enabled must be one of default, true, false");
++        analyzeFail("set spark_ansi_enabled = 2", "spark_ansi_enabled must be one of default, true, false");
++        // the Spark conf maps to the same variable and RESET goes back to default, not to false
++        executeSet("set spark.sql.ansi.enabled=true");
++        Assertions.assertEquals("true", sv.getSparkAnsiEnabledRaw());
++        executeSet("reset spark.sql.ansi.enabled");
++        Assertions.assertEquals("default", sv.getSparkAnsiEnabledRaw());
++    }
++
++    @Test
++    public void testSparkAnsiDefaultFollowsTheVersion() throws Exception {
++        SessionVariable sv = connectContext.getSessionVariable();
++        Assertions.assertFalse(SparkSemantics.of(sv).ansi());
++        executeSet("set spark_version = '4.2'");
++        Assertions.assertTrue(SparkSemantics.of(sv).ansi());
++        executeSet("set spark.sql.ansi.enabled=false");
++        Assertions.assertFalse(SparkSemantics.of(sv).ansi(), "an explicit value wins over the version");
++    }
++
++    @Test
++    public void testTimeParserPolicyConfigurationMapsToTheVariable() throws Exception {
++        SessionVariable sv = connectContext.getSessionVariable();
++        Assertions.assertEquals(List.of(SessionVariable.SPARK_TIME_PARSER_POLICY),
++                variableNames(parseSet("set spark.sql.legacy.timeParserPolicy=LEGACY")));
++        Assertions.assertEquals(SessionVariable.SPARK_TIME_PARSER_POLICY,
++                SparkConfMapper.variableOf("spark.sql.legacy.timeParserPolicy"));
++        Assertions.assertEquals("default", sv.getSparkTimeParserPolicy());
++        executeSet("set spark.sql.legacy.timeParserPolicy=LEGACY");
++        Assertions.assertEquals("LEGACY", sv.getSparkTimeParserPolicy());
++        Assertions.assertEquals(SparkSemantics.TimeParserPolicy.LEGACY,
++                SparkSemantics.of(sv).timeParserPolicy());
++        // the value is case insensitive, as in Spark, and stored in upper case
++        executeSet("set spark.sql.legacy.timeParserPolicy='corrected'");
++        Assertions.assertEquals("CORRECTED", sv.getSparkTimeParserPolicy());
++        executeSet("reset spark.sql.legacy.timeParserPolicy");
++        Assertions.assertEquals("default", sv.getSparkTimeParserPolicy());
++        // it is not an absorbed configuration any more: no "ignored" notice for a valid value
++        Assertions.assertTrue(parseSet("set spark.sql.legacy.timeParserPolicy=CORRECTED").getNotices().isEmpty());
++    }
++
++    @Test
++    public void testTimeParserPolicyVariableValues() throws Exception {
++        SessionVariable sv = connectContext.getSessionVariable();
++        for (String value : new String[] {"LEGACY", "CORRECTED", "EXCEPTION"}) {
++            executeSet("set spark_time_parser_policy = '" + value.toLowerCase() + "'");
++            Assertions.assertEquals(value, sv.getSparkTimeParserPolicy());
++        }
++        executeSet("set spark_time_parser_policy = 'DEFAULT'");
++        Assertions.assertEquals("default", sv.getSparkTimeParserPolicy());
++        analyzeFail("set spark_time_parser_policy = 'sometimes'",
++                "spark_time_parser_policy must be one of default, LEGACY, CORRECTED, EXCEPTION");
++        SparkStatementTestUtils.assertRejected("set spark.sql.legacy.timeParserPolicy=foo",
++                "LEGACY, CORRECTED or EXCEPTION");
++    }
++
++    @Test
++    public void testExceptionPolicyIsTreatedAsCorrectedWithANotice() throws Exception {
++        // the 4.1 line has no SHOW WARNINGS sink, so the notice is logged by SparkSetStmt#beforeExecute
++        SparkSetStmt conf = parseSet("set spark.sql.legacy.timeParserPolicy=EXCEPTION");
++        Assertions.assertEquals(1, conf.getNotices().size());
++        Assertions.assertTrue(conf.getNotices().get(0).getMessage().contains("treated as CORRECTED"),
++                conf.getNotices().get(0).getMessage());
++        Assertions.assertFalse(conf.getNotices().get(0).isUnknownKey());
++        SparkSetStmt direct = parseSet("set spark_time_parser_policy = 'exception'");
++        Assertions.assertEquals(1, direct.getNotices().size());
++        // LEGACY and CORRECTED leave no notice
++        Assertions.assertTrue(parseSet("set spark_time_parser_policy = 'LEGACY'").getNotices().isEmpty());
++        executeSet("set spark.sql.legacy.timeParserPolicy=EXCEPTION");
++        SessionVariable sv = connectContext.getSessionVariable();
++        Assertions.assertEquals("EXCEPTION", sv.getSparkTimeParserPolicy());
++        SparkSemantics semantics = SparkSemantics.of(sv);
++        Assertions.assertEquals(SparkSemantics.TimeParserPolicy.EXCEPTION, semantics.requestedTimeParserPolicy());
++        Assertions.assertEquals(SparkSemantics.TimeParserPolicy.CORRECTED, semantics.timeParserPolicy());
++    }
+ }
+diff --git a/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkFunctionTest.java b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkFunctionTest.java
+index b1bff7da803..2ca259c5b08 100644
+--- a/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkFunctionTest.java
++++ b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkFunctionTest.java
+@@ -50,7 +50,7 @@ public class SparkFunctionTest extends SparkTestBase {
+         // trap 12: a start position of 0 is the first character in Spark
+         assertPlanContains("select substring(ta, 0, 2) from tall", "substring", ", 1, 2)");
+         // trap 10: the delimiter of split is a regular expression, the limit keeps the first parts
+-        assertPlanContains("select split(ta, ',', 2) from tall", "regexp_split");
++        assertPlanContains("select split(ta, ',', 2) from tall", "spark_split");
+         assertPlanContains("select split(ta, ',') from tall", "split");
+         assertPlanContains("select regexp_extract(ta, 'a(b)', 1) from tall", "regexp_extract");
+         assertPlanContains("select regexp_replace(ta, 'a(b)', '$1') from tall", "regexp_replace");
+diff --git a/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkSemanticsTest.java b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkSemanticsTest.java
+new file mode 100644
+index 00000000000..5935fc1fbab
+--- /dev/null
++++ b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkSemanticsTest.java
+@@ -0,0 +1,214 @@
++// Copyright 2021-present StarRocks, Inc. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     https://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package com.starrocks.connector.parser.spark;
++
++import com.starrocks.connector.parser.spark.SparkSemantics.DigitMode;
++import com.starrocks.connector.parser.spark.SparkSemantics.TimeParserPolicy;
++import com.starrocks.connector.parser.spark.SparkSemantics.Version;
++import com.starrocks.qe.SessionVariable;
++import com.starrocks.sql.analyzer.SemanticException;
++import org.junit.jupiter.api.Assertions;
++import org.junit.jupiter.api.Test;
++
++/**
++ * The effective values of the Spark semantics snapshot (spec phase 1, S2): version x ANSI x time parser policy x
++ * size of NULL, and the parse time scope. A pure unit test: it needs no cluster.
++ */
++public class SparkSemanticsTest {
++    private static SessionVariable session(String version, String ansi, String policy, boolean sizeOfNull) {
++        SessionVariable sv = new SessionVariable();
++        sv.setSparkVersion(version);
++        sv.setSparkAnsiEnabledRaw(ansi);
++        sv.setSparkTimeParserPolicy(policy);
++        sv.setSparkLegacySizeOfNull(sizeOfNull);
++        return sv;
++    }
++
++    @Test
++    public void testDefaultsAreSpark35() {
++        SparkSemantics defaults = SparkSemantics.defaults();
++        Assertions.assertEquals(Version.V3_5, defaults.version());
++        Assertions.assertFalse(defaults.isV42());
++        Assertions.assertFalse(defaults.ansi());
++        Assertions.assertEquals(TimeParserPolicy.EXCEPTION, defaults.requestedTimeParserPolicy());
++        Assertions.assertEquals(TimeParserPolicy.CORRECTED, defaults.timeParserPolicy());
++        Assertions.assertTrue(defaults.sizeOfNull());
++        Assertions.assertEquals(DigitMode.JDK17, defaults.digitMode());
++        Assertions.assertFalse(defaults.caseSensitive());
++        // a null session and a session with the variables left alone both give the defaults
++        Assertions.assertEquals(defaults, SparkSemantics.of(null));
++        Assertions.assertEquals(defaults, SparkSemantics.of(new SessionVariable()));
++        Assertions.assertEquals(defaults.hashCode(), SparkSemantics.of(new SessionVariable()).hashCode());
++    }
++
++    @Test
++    public void testVersionDefaultsFollowTheVersion() {
++        SparkSemantics v35 = SparkSemantics.of(session("3.5", "default", "default", true));
++        Assertions.assertFalse(v35.ansi());
++        Assertions.assertEquals(TimeParserPolicy.EXCEPTION, v35.requestedTimeParserPolicy());
++        Assertions.assertTrue(v35.sizeOfNull());
++        Assertions.assertEquals(DigitMode.JDK17, v35.digitMode());
++
++        SparkSemantics v42 = SparkSemantics.of(session("4.2", "default", "default", true));
++        Assertions.assertTrue(v42.isV42());
++        Assertions.assertTrue(v42.ansi(), "default follows the version: ANSI is on in Spark 4.2");
++        Assertions.assertEquals(TimeParserPolicy.CORRECTED, v42.requestedTimeParserPolicy());
++        Assertions.assertFalse(v42.sizeOfNull(), "size of NULL is off whenever ANSI is on");
++        Assertions.assertEquals(DigitMode.SHORTEST, v42.digitMode());
++    }
++
++    @Test
++    public void testAnsiMatrix() {
++        for (String version : new String[] {"3.5", "4.2"}) {
++            boolean v42 = version.equals("4.2");
++            for (String raw : new String[] {"default", "true", "false", "TRUE", "False"}) {
++                boolean expected = raw.equalsIgnoreCase("default") ? v42 : Boolean.parseBoolean(raw);
++                SparkSemantics semantics = SparkSemantics.of(session(version, raw, "default", true));
++                Assertions.assertEquals(expected, semantics.ansi(), version + "/" + raw);
++                // the legacy size of NULL needs ANSI off; the variable is only the permission
++                Assertions.assertEquals(!expected, semantics.sizeOfNull(), version + "/" + raw);
++                Assertions.assertFalse(SparkSemantics.of(session(version, raw, "default", false)).sizeOfNull(),
++                        version + "/" + raw + " with the variable off");
++            }
++        }
++        // the ANSI value is independent of the digit mode and of the policy
++        SparkSemantics v35Ansi = SparkSemantics.of(session("3.5", "true", "default", true));
++        Assertions.assertEquals(DigitMode.JDK17, v35Ansi.digitMode());
++        Assertions.assertEquals(TimeParserPolicy.EXCEPTION, v35Ansi.requestedTimeParserPolicy());
++    }
++
++    @Test
++    public void testTimeParserPolicyMatrix() {
++        for (String version : new String[] {"3.5", "4.2"}) {
++            boolean v42 = version.equals("4.2");
++            Assertions.assertEquals(v42 ? TimeParserPolicy.CORRECTED : TimeParserPolicy.EXCEPTION,
++                    SparkSemantics.of(session(version, "default", "default", true)).requestedTimeParserPolicy());
++            for (TimeParserPolicy policy : TimeParserPolicy.values()) {
++                SparkSemantics semantics = SparkSemantics.of(session(version, "default", policy.name(), true));
++                Assertions.assertEquals(policy, semantics.requestedTimeParserPolicy(), version + "/" + policy);
++                // EXCEPTION behaves as CORRECTED in phase 1; LEGACY and CORRECTED are what they say
++                TimeParserPolicy implemented = policy == TimeParserPolicy.EXCEPTION
++                        ? TimeParserPolicy.CORRECTED : policy;
++                Assertions.assertEquals(implemented, semantics.timeParserPolicy(), version + "/" + policy);
++            }
++        }
++        // the lower case spelling is accepted by the factory too (a SET_VAR hint skips the SET analyzer)
++        Assertions.assertEquals(TimeParserPolicy.LEGACY,
++                SparkSemantics.of(session("3.5", "default", "legacy", true)).requestedTimeParserPolicy());
++    }
++
++    @Test
++    public void testCaseSensitiveIsCopiedFromTheSession() {
++        SessionVariable sv = new SessionVariable();
++        sv.setSparkCaseSensitive(true);
++        Assertions.assertTrue(SparkSemantics.of(sv).caseSensitive());
++    }
++
++    @Test
++    public void testVersionParse() {
++        Assertions.assertEquals(Version.V3_5, Version.parse("3.5"));
++        Assertions.assertEquals(Version.V4_2, Version.parse(" 4.2 "));
++        Assertions.assertEquals("3.5", Version.V3_5.text());
++        Assertions.assertEquals("4.2", Version.V4_2.text());
++        for (String bad : new String[] {"4.1", "4", "3.5.2", "", "spark", null}) {
++            IllegalArgumentException e = Assertions.assertThrows(IllegalArgumentException.class,
++                    () -> Version.parse(bad), String.valueOf(bad));
++            Assertions.assertTrue(e.getMessage().contains("3.5, 4.2"), e.getMessage());
++        }
++    }
++
++    @Test
++    public void testInvalidRawValuesAreSemanticErrors() {
++        // reachable only through a path that skips SetStmtAnalyzer (SET_VAR hint, user property)
++        Assertions.assertThrows(SemanticException.class,
++                () -> SparkSemantics.of(session("5.0", "default", "default", true)));
++        Assertions.assertThrows(SemanticException.class,
++                () -> SparkSemantics.of(session("3.5", "maybe", "default", true)));
++        Assertions.assertThrows(SemanticException.class,
++                () -> SparkSemantics.of(session("3.5", "default", "sometimes", true)));
++    }
++
++    @Test
++    public void testDigitModeCodesAreTheBackendCodes() {
++        Assertions.assertEquals(0, DigitMode.JDK17.code());
++        Assertions.assertEquals(1, DigitMode.SHORTEST.code());
++    }
++
++    @Test
++    public void testEqualsDistinguishesEveryField() {
++        SparkSemantics base = SparkSemantics.of(session("3.5", "false", "LEGACY", true));
++        Assertions.assertEquals(base, SparkSemantics.of(session("3.5", "false", "LEGACY", true)));
++        Assertions.assertNotEquals(base, SparkSemantics.of(session("4.2", "false", "LEGACY", true)));
++        Assertions.assertNotEquals(base, SparkSemantics.of(session("3.5", "true", "LEGACY", true)));
++        Assertions.assertNotEquals(base, SparkSemantics.of(session("3.5", "false", "CORRECTED", true)));
++        Assertions.assertNotEquals(base, SparkSemantics.of(session("3.5", "false", "LEGACY", false)));
++        SessionVariable caseSensitive = session("3.5", "false", "LEGACY", true);
++        caseSensitive.setSparkCaseSensitive(true);
++        Assertions.assertNotEquals(base, SparkSemantics.of(caseSensitive));
++        Assertions.assertTrue(base.toString().contains("version=3.5"), base.toString());
++    }
++
++    @Test
++    public void testScopeNestsAndRestores() {
++        SparkSemantics v42 = SparkSemantics.of(session("4.2", "default", "default", true));
++        SparkSemantics v35Ansi = SparkSemantics.of(session("3.5", "true", "default", true));
++        Assertions.assertEquals(SparkSemantics.defaults(), SparkSemantics.current(), "outside any scope");
++        try (SparkSemantics.Scope outer = SparkSemantics.enter(v42)) {
++            Assertions.assertEquals(v42, SparkSemantics.current());
++            try (SparkSemantics.Scope inner = SparkSemantics.enter(v35Ansi)) {
++                Assertions.assertEquals(v35Ansi, SparkSemantics.current());
++            }
++            Assertions.assertEquals(v42, SparkSemantics.current(), "close restores the previous snapshot");
++            Assertions.assertNotNull(outer);
++        }
++        Assertions.assertEquals(SparkSemantics.defaults(), SparkSemantics.current());
++    }
++
++    @Test
++    public void testScopeClosesOnException() {
++        SparkSemantics v42 = SparkSemantics.of(session("4.2", "default", "default", true));
++        Assertions.assertThrows(IllegalStateException.class, () -> {
++            try (SparkSemantics.Scope ignored = SparkSemantics.enter(v42)) {
++                throw new IllegalStateException("boom");
++            }
++        });
++        Assertions.assertEquals(SparkSemantics.defaults(), SparkSemantics.current());
++    }
++
++    @Test
++    public void testScopeIsPerThread() throws Exception {
++        SparkSemantics v42 = SparkSemantics.of(session("4.2", "default", "default", true));
++        try (SparkSemantics.Scope ignored = SparkSemantics.enter(v42)) {
++            SparkSemantics[] seen = new SparkSemantics[1];
++            Thread other = new Thread(() -> seen[0] = SparkSemantics.current());
++            other.start();
++            other.join();
++            Assertions.assertEquals(SparkSemantics.defaults(), seen[0]);
++        }
++    }
++
++    @Test
++    public void testClosingTwiceDoesNotClobberTheOuterScope() {
++        SparkSemantics v42 = SparkSemantics.of(session("4.2", "default", "default", true));
++        SparkSemantics v35Ansi = SparkSemantics.of(session("3.5", "true", "default", true));
++        try (SparkSemantics.Scope outer = SparkSemantics.enter(v42)) {
++            SparkSemantics.Scope inner = SparkSemantics.enter(v35Ansi);
++            inner.close();
++            inner.close();
++            Assertions.assertEquals(v42, SparkSemantics.current());
++            Assertions.assertNotNull(outer);
++        }
++    }
++}
+diff --git a/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkSemanticsUsageTest.java b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkSemanticsUsageTest.java
+new file mode 100644
+index 00000000000..9197ac49fdd
+--- /dev/null
++++ b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkSemanticsUsageTest.java
+@@ -0,0 +1,156 @@
++// Copyright 2021-present StarRocks, Inc. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     https://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package com.starrocks.connector.parser.spark;
++
++import org.junit.jupiter.api.Assertions;
++import org.junit.jupiter.api.Assumptions;
++import org.junit.jupiter.api.Test;
++
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.nio.file.Paths;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Set;
++import java.util.regex.Pattern;
++import java.util.stream.Collectors;
++import java.util.stream.Stream;
++
++/**
++ * Keeps the Spark semantics snapshot the only reader of the spark_* session variables (spec phase 1, S2 item 3). A
++ * Spark dialect behavior that reads the session directly would change when the session changes between the time the
++ * statement is written and the time it is analyzed, and would make a view drift from the semantics it was created
++ * with. Three rules, applied to the sources with the comments removed:
++ *
++ * <ol>
++ *   <li>the raw getters of the variables are called by {@code SparkSemantics} only;</li>
++ *   <li>{@code SparkSemantics.of(} is called by the parser entry points that start a statement
++ *   ({@code SparkDialect}, {@code SparkAstBuilder}) and by {@code SparkCaseInsensitiveNames}, which has no call node
++ *   to carry a snapshot (the metadata lookup is a switch of the session);</li>
++ *   <li>the analysis time code never calls {@code SparkSemantics.current()}: it reads the snapshot of the node.</li>
++ * </ol>
++ */
++public class SparkSemanticsUsageTest {
++    private static final String[] RAW_GETTERS = {"getSparkAnsiEnabledRaw", "getSparkVersion",
++            "getSparkTimeParserPolicy", "getSparkLegacySizeOfNullRaw", "isSparkCaseSensitive"};
++
++    // rule 1: SparkSemantics.java is the only caller of the raw getters (SessionVariable defines them)
++    private static final Set<String> RAW_GETTER_CALLERS = Set.of("SparkSemantics.java", "SessionVariable.java");
++
++    // rule 2: where a snapshot may be computed from a session
++    private static final Set<String> OF_CALLERS = Set.of("SparkSemantics.java", "SparkDialect.java",
++            "SparkAstBuilder.java", "SparkCaseInsensitiveNames.java");
++
++    // rule 3: analysis time code, which must not read the snapshot of the thread
++    private static final Set<String> ANALYSIS_TIME = Set.of("SparkFunctionRewriter.java", "ExpressionAnalyzer.java",
++            "FunctionAnalyzer.java", "SparkFunctionAlignment.java", "DecimalV3FunctionAnalyzer.java");
++
++    private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
++    private static final Pattern LINE_COMMENT = Pattern.compile("//[^\\n]*");
++
++    private static Path sourceRoot() {
++        Path root = Paths.get(System.getProperty("user.dir"), "src", "main", "java");
++        Assumptions.assumeTrue(Files.isDirectory(root), "sources not found: " + root);
++        return root;
++    }
++
++    private static String code(Path file) throws IOException {
++        String content = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
++        content = BLOCK_COMMENT.matcher(content).replaceAll(" ");
++        return LINE_COMMENT.matcher(content).replaceAll(" ");
++    }
++
++    private static List<Path> javaFiles(Path root) throws IOException {
++        try (Stream<Path> files = Files.walk(root)) {
++            return files.filter(f -> f.toString().endsWith(".java")).collect(Collectors.toList());
++        }
++    }
++
++    @Test
++    public void testOnlySparkSemanticsReadsTheRawVariables() throws IOException {
++        Path root = sourceRoot();
++        List<String> violations = new ArrayList<>();
++        for (Path file : javaFiles(root)) {
++            if (RAW_GETTER_CALLERS.contains(file.getFileName().toString())) {
++                continue;
++            }
++            String code = code(file);
++            for (String getter : RAW_GETTERS) {
++                if (code.contains(getter + "(")) {
++                    violations.add(root.relativize(file) + " calls " + getter);
++                }
++            }
++        }
++        Assertions.assertTrue(violations.isEmpty(),
++                "read the spark_* variables through SparkSemantics (the snapshot of the statement): " + violations);
++    }
++
++    @Test
++    public void testSnapshotIsComputedOnlyWhereAStatementStarts() throws IOException {
++        Path root = sourceRoot();
++        List<String> violations = new ArrayList<>();
++        for (Path file : javaFiles(root)) {
++            if (OF_CALLERS.contains(file.getFileName().toString())) {
++                continue;
++            }
++            if (Pattern.compile("SparkSemantics\\s*\\.\\s*of\\s*\\(").matcher(code(file)).find()) {
++                violations.add(root.relativize(file).toString());
++            }
++        }
++        Assertions.assertTrue(violations.isEmpty(),
++                "SparkSemantics.of(session) is for the parser entry points: " + violations);
++    }
++
++    @Test
++    public void testAnalysisTimeCodeNeverReadsTheThreadSnapshot() throws IOException {
++        Path root = sourceRoot();
++        List<String> violations = new ArrayList<>();
++        int checked = 0;
++        for (Path file : javaFiles(root)) {
++            if (!ANALYSIS_TIME.contains(file.getFileName().toString())) {
++                continue;
++            }
++            checked++;
++            if (Pattern.compile("SparkSemantics\\s*\\.\\s*current\\s*\\(").matcher(code(file)).find()) {
++                violations.add(root.relativize(file).toString());
++            }
++        }
++        Assertions.assertEquals(ANALYSIS_TIME.size(), checked, "an analysis time file moved: update the list");
++        Assertions.assertTrue(violations.isEmpty(),
++                "analysis time code reads the snapshot of the call node (getSparkSemantics), never current(): "
++                        + violations);
++    }
++
++    @Test
++    public void testNoClassOutsideTheSparkPackageHoldsTheOldDialectFlag() throws IOException {
++        // FunctionCallExpr keeps the snapshot, not a flag: setSparkDialect(boolean) on an expression is gone
++        Path root = sourceRoot();
++        Pattern oldSetter = Pattern.compile("\\.setSparkDialect\\s*\\(\\s*(true|false)\\s*\\)");
++        List<String> violations = new ArrayList<>();
++        for (Path file : javaFiles(root)) {
++            String name = file.getFileName().toString();
++            // CallOperator keeps a plain boolean, set from FunctionCallExpr#isSparkDialect
++            if (name.equals("CallOperator.java") || name.equals("SqlToScalarOperatorTranslator.java")) {
++                continue;
++            }
++            if (oldSetter.matcher(code(file)).find()) {
++                violations.add(root.relativize(file).toString());
++            }
++        }
++        Assertions.assertTrue(violations.isEmpty(), "use setSparkSemantics: " + violations);
++    }
++}
+diff --git a/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkVersionAlignmentTest.java b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkVersionAlignmentTest.java
+new file mode 100644
+index 00000000000..a3dde5b2ee5
+--- /dev/null
++++ b/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkVersionAlignmentTest.java
+@@ -0,0 +1,588 @@
++// Copyright 2021-present StarRocks, Inc. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     https://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package com.starrocks.connector.parser.spark;
++
++import com.starrocks.catalog.FunctionSet;
++import com.starrocks.connector.parser.spark.function.Spark42NewFunctions;
++import com.starrocks.connector.parser.spark.function.SparkFunctionAlignment;
++import com.starrocks.qe.SessionVariable;
++import com.starrocks.server.GlobalStateMgr;
++import com.starrocks.sql.analyzer.Analyzer;
++import com.starrocks.sql.analyzer.AstToStringBuilder;
++import com.starrocks.sql.analyzer.SemanticException;
++import com.starrocks.sql.ast.CreateViewStmt;
++import com.starrocks.sql.ast.QueryStatement;
++import com.starrocks.sql.ast.SelectRelation;
++import com.starrocks.sql.ast.StatementBase;
++import com.starrocks.sql.ast.expression.BoolLiteral;
++import com.starrocks.sql.ast.expression.Expr;
++import com.starrocks.sql.ast.expression.FunctionCallExpr;
++import com.starrocks.sql.ast.expression.InformationFunction;
++import com.starrocks.sql.ast.expression.IntLiteral;
++import com.starrocks.sql.parser.SqlParser;
++import com.starrocks.type.IntegerType;
++import com.starrocks.type.Type;
++import org.junit.jupiter.api.AfterEach;
++import org.junit.jupiter.api.Assertions;
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.Test;
++
++import java.util.List;
++import java.util.TreeSet;
++import java.util.regex.Pattern;
++
++/**
++ * The version differences of the Spark dialect that phase 1 fixes in the rewritten SQL (spec phase 1, S4: V1, V6,
++ * V8 shifts, V9a-V9d) and the snapshot design behind them: what a statement is rewritten to depends on the Spark
++ * semantics it was parsed under, never on the session that analyzes it, so a view keeps the version it was created
++ * with. The expected values come from handbook research/evidence-p1/expected.md (measured on Spark 3.5.2 and 4.2.0
++ * with ansi=false, timeParserPolicy=LEGACY); the backend functions are tested by the backend tests, here only the
++ * function names and the constant arguments are pinned. The 4.2 sessions set spark_ansi_enabled=false as the
++ * production configuration does (the default of the variable follows the version, and ANSI is phase 2).
++ */
++public class SparkVersionAlignmentTest extends SparkTestBase {
++    @BeforeAll
++    public static void beforeClass() throws Exception {
++        SparkTestBase.beforeClass();
++    }
++
++    @AfterEach
++    public void restoreSession() {
++        SessionVariable sv = connectContext.getSessionVariable();
++        sv.setSparkVersion("3.5");
++        sv.setSparkAnsiEnabledRaw("default");
++        sv.setSparkTimeParserPolicy("default");
++        sv.setSqlDialect("spark");
++    }
++
++    private static void useVersion(String version) {
++        connectContext.getSessionVariable().setSparkVersion(version);
++        // phase 1 aligns ansi=false; the default of the variable would turn ANSI on for 4.2
++        connectContext.getSessionVariable().setSparkAnsiEnabledRaw("false");
++    }
++
++    private static Expr output(String sql) {
++        StatementBase statement = analyzeSuccess(sql);
++        SelectRelation relation = (SelectRelation) ((QueryStatement) statement).getQueryRelation();
++        return relation.getOutputExpression().get(0);
++    }
++
++    /** The first call of the function in the tree, null if there is none. */
++    private static FunctionCallExpr find(Expr expr, String function) {
++        if (expr instanceof FunctionCallExpr
++                && ((FunctionCallExpr) expr).getFunctionName().equalsIgnoreCase(function)) {
++            return (FunctionCallExpr) expr;
++        }
++        for (Expr child : expr.getChildren()) {
++            FunctionCallExpr found = find(child, function);
++            if (found != null) {
++                return found;
++            }
++        }
++        return null;
++    }
++
++    private static boolean flag(FunctionCallExpr call, int index) {
++        Expr argument = call.getChild(index);
++        Assertions.assertTrue(argument instanceof BoolLiteral,
++                "argument " + index + " of " + call.getFunctionName() + " is " + argument.getClass().getSimpleName());
++        return ((BoolLiteral) argument).getValue();
++    }
++
++    private static CreateViewStmt createView(String name, String select) throws Exception {
++        // starRocksAssert.withView parses with the StarRocks grammar only, so the statement is parsed with the
++        // session dialect (Spark) and handed to the metastore the way withView does
++        CreateViewStmt createView = (CreateViewStmt) SqlParser.parse("CREATE VIEW " + name + " AS " + select,
++                connectContext.getSessionVariable()).get(0);
++        Analyzer.analyze(createView, connectContext);
++        GlobalStateMgr.getCurrentState().getLocalMetastore().createView(createView);
++        return createView;
++    }
++
++    // ------------------------------------------------ V1 timestamp to integer ------------------------------------
++
++    @Test
++    public void testTimestampToIntegerCastIsTheBackendFunctionWithTheVersionFlag() {
++        String[][] targets = {
++                {"tinyint", FunctionSet.SPARK_TIMESTAMP_TO_TINYINT},
++                {"smallint", FunctionSet.SPARK_TIMESTAMP_TO_SMALLINT},
++                {"int", FunctionSet.SPARK_TIMESTAMP_TO_INT}, {"bigint", FunctionSet.SPARK_TIMESTAMP_TO_BIGINT}};
++        Type[] types = {IntegerType.TINYINT, IntegerType.SMALLINT, IntegerType.INT, IntegerType.BIGINT};
++        for (String version : new String[] {"3.5", "4.2"}) {
++            useVersion(version);
++            boolean nullOnOverflow = version.equals("4.2");
++            for (int i = 0; i < targets.length; i++) {
++                for (String source : new String[] {"th", "timestamp'2300-01-01 00:00:00'",
++                        "cast('1900-01-01 00:00:00' as timestamp)"}) {
++                    String sql = "select cast(" + source + " as " + targets[i][0] + ") from tall";
++                    Expr result = output(sql);
++                    FunctionCallExpr call = find(result, targets[i][1]);
++                    Assertions.assertNotNull(call, version + ": " + sql + " -> " + AstToStringBuilder.toString(result));
++                    Assertions.assertEquals(2, call.getChildren().size(), sql);
++                    Assertions.assertEquals(nullOnOverflow, flag(call, 1), version + ": " + sql);
++                    Assertions.assertEquals(types[i], result.getType(), sql);
++                }
++            }
++        }
++    }
++
++    @Test
++    public void testTimestampToIntegerIsNotTheNumberOfTheDigits() throws Exception {
++        // the StarRocks cast of a DATETIME to an integer is the number yyyyMMddHHmmss (23000101000000 for bigint),
++        // which is wrong in both Spark versions (bigint 10413763200 for timestamp'2300-01-01 00:00:00')
++        assertPlanContains("select cast(th as bigint) from tall", "spark_timestamp_to_bigint(");
++        assertPlanContains("select cast(th as int) from tall", "spark_timestamp_to_int(");
++        assertPlanContains("select cast(timestamp'2300-01-01 00:00:00' as smallint) from tall",
++                "spark_timestamp_to_smallint(");
++    }
++
++    @Test
++    public void testDateToIntegerIsNullInBothVersions() {
++        for (String version : new String[] {"3.5", "4.2"}) {
++            useVersion(version);
++            for (String source : new String[] {"ti", "date'2026-01-01'"}) {
++                for (String target : new String[] {"tinyint", "smallint", "int", "bigint"}) {
++                    String sql = "select cast(" + source + " as " + target + ") from tall";
++                    Expr result = output(sql);
++                    String text = AstToStringBuilder.toString(result);
++                    Assertions.assertNull(find(result, FunctionSet.SPARK_TIMESTAMP_TO_INT), version + ": " + text);
++                    Assertions.assertNull(find(result, FunctionSet.SPARK_TIMESTAMP_TO_BIGINT), version + ": " + text);
++                    Assertions.assertTrue(text.toUpperCase().contains("NULL"), version + ": " + sql + " -> " + text);
++                    Assertions.assertFalse(text.contains("20260101"), text);
++                }
++            }
++        }
++    }
++
++    @Test
++    public void testOtherIntegerCastsAreUnchanged() throws Exception {
++        for (String version : new String[] {"3.5", "4.2"}) {
++            useVersion(version);
++            // a numeric source keeps the StarRocks cast, a DECIMAL source keeps the N-S4 function (non ANSI)
++            assertPlanNotContains("select cast(td as int) from tall", "spark_timestamp");
++            assertPlanContains("select cast(tj as int) from tall", "spark_decimal_to_int(");
++            assertPlanContains("select cast(ta as int) from tall", "spark_string_to_int");
++        }
++        // TRY_CAST is a different Spark expression and is not rewritten by this change
++        useVersion("3.5");
++        assertPlanNotContains("select try_cast(th as int) from tall", "spark_timestamp");
++    }
++
++    // ------------------------------------------------ V6 digits of Double.toString -------------------------------
++
++    @Test
++    public void testDoubleToStringDigitModeFollowsTheVersion() {
++        for (String version : new String[] {"3.5", "4.2"}) {
++            useVersion(version);
++            int expected = version.equals("4.2") ? 1 : 0;
++            for (String column : new String[] {"tf", "te"}) {
++                Expr result = output("select cast(" + column + " as string) from tall");
++                FunctionCallExpr call = find(result, column.equals("tf")
++                        ? FunctionSet.SPARK_DOUBLE_TO_STRING : FunctionSet.SPARK_FLOAT_TO_STRING);
++                Assertions.assertNotNull(call, AstToStringBuilder.toString(result));
++                Assertions.assertEquals(expected, ((IntLiteral) call.getChild(1)).getLongValue(), version + column);
++            }
++            // the implicit string cast of concat takes the same mode
++            FunctionCallExpr concat = find(output("select concat('a', tf) from tall"),
++                    FunctionSet.SPARK_DOUBLE_TO_STRING);
++            Assertions.assertNotNull(concat);
++            Assertions.assertEquals(expected, ((IntLiteral) concat.getChild(1)).getLongValue());
++        }
++    }
++
++    // ------------------------------------------------ V8 shiftleft / shiftright / shiftrightunsigned --------------
++
++    @Test
++    public void testShiftFunctionsAreTheSparkBackendFunctionsInBothVersions() {
++        String[][] names = {{"shiftleft", FunctionSet.SPARK_SHIFT_LEFT}, {"shiftright", FunctionSet.SPARK_SHIFT_RIGHT},
++                {"shiftrightunsigned", FunctionSet.SPARK_SHIFT_RIGHT_UNSIGNED}};
++        for (String version : new String[] {"3.5", "4.2"}) {
++            useVersion(version);
++            for (String[] name : names) {
++                // INT value, INT amount: INT
++                Expr intShift = output("select " + name[0] + "(5, 1) from tall");
++                Assertions.assertNotNull(find(intShift, name[1]), AstToStringBuilder.toString(intShift));
++                Assertions.assertEquals(IntegerType.INT, intShift.getType(), name[0]);
++                // the narrower integer types are INT in Spark, so the result is INT (typeof(tinyint << 1) = int)
++                Assertions.assertEquals(IntegerType.INT,
++                        output("select " + name[0] + "(cast(1 as tinyint), 1) from tall").getType(), name[0]);
++                Assertions.assertEquals(IntegerType.INT,
++                        output("select " + name[0] + "(cast(1 as smallint), 1) from tall").getType(), name[0]);
++                Assertions.assertEquals(IntegerType.INT, output("select " + name[0] + "(tb, 1) from tall").getType());
++                Assertions.assertEquals(IntegerType.INT, output("select " + name[0] + "(tc, 1) from tall").getType());
++                // BIGINT value: BIGINT; the amount of a BIGINT amount is an INT (typeof(5 << cast(1 as bigint)) = int)
++                Assertions.assertEquals(IntegerType.BIGINT,
++                        output("select " + name[0] + "(1L, 1) from tall").getType());
++                Assertions.assertEquals(IntegerType.BIGINT,
++                        output("select " + name[0] + "(td, 1) from tall").getType());
++                Assertions.assertEquals(IntegerType.INT,
++                        output("select " + name[0] + "(5, cast(1 as bigint)) from tall").getType(), name[0]);
++                FunctionCallExpr bigAmount = find(output("select " + name[0] + "(td, td) from tall"), name[1]);
++                Assertions.assertNotNull(bigAmount);
++                Assertions.assertEquals(IntegerType.INT, bigAmount.getChild(1).getType());
++            }
++        }
++    }
++
++    @Test
++    public void testShiftNeverRunsTheStarRocksBitShift() throws Exception {
++        // bit_shift_right_logical(-8 as tinyint, 1) is 124 in StarRocks, 2147483644 in Spark
++        assertPlanNotContains("select shiftrightunsigned(cast(-8 as tinyint), 1) from tall", "bit_shift");
++        assertPlanContains("select shiftrightunsigned(cast(-8 as tinyint), 1) from tall",
++                "spark_shift_right_unsigned(");
++        // the wrong arity is not a shift call at all
++        analyzeFail("select shiftleft(1) from tall", "shiftleft");
++    }
++
++    // ------------------------------------------------ V9a split ---------------------------------------------------
++
++    @Test
++    public void testSplitWithAPositiveLimitCarriesLegacyTruncate() {
++        for (String version : new String[] {"3.5", "4.2"}) {
++            useVersion(version);
++            boolean legacyTruncate = version.equals("3.5");
++            for (String sql : new String[] {"select split(ta, '', 2) from tall", "select split(ta, ',', 3) from tall",
++                    "select split(ta, '[,;]', 1) from tall"}) {
++                Expr result = output(sql);
++                FunctionCallExpr call = find(result, FunctionSet.SPARK_SPLIT);
++                Assertions.assertNotNull(call, version + ": " + sql + " -> " + AstToStringBuilder.toString(result));
++                Assertions.assertEquals(4, call.getChildren().size(), sql);
++                Assertions.assertEquals(legacyTruncate, flag(call, 3), version + ": " + sql);
++                Assertions.assertTrue(call.getChild(2) instanceof IntLiteral, sql);
++                Assertions.assertTrue(result.getType().isArrayType(), sql);
++            }
++        }
++    }
++
++    @Test
++    public void testSplitWithoutALimitKeepsTheCurrentPath() throws Exception {
++        for (String version : new String[] {"3.5", "4.2"}) {
++            useVersion(version);
++            // limit <= 0 is no limit in Spark, the two versions agree
++            for (String sql : new String[] {"select split(ta, ',') from tall", "select split(ta, ',', 0) from tall",
++                    "select split(ta, ',', -1) from tall", "select split(ta, '[,;]') from tall"}) {
++                Assertions.assertNull(find(output(sql), FunctionSet.SPARK_SPLIT), version + ": " + sql);
++            }
++            // the limit has to be a constant
++            analyzeFail("select split(ta, ',', tc) from tall", "limit of split must be a constant");
++        }
++    }
++
++    // ------------------------------------------------ V9b collect_set ---------------------------------------------
++
++    @Test
++    public void testCollectSetOfFloatingPointCarriesDedupNan() {
++        for (String version : new String[] {"3.5", "4.2"}) {
++            useVersion(version);
++            boolean dedupNan = version.equals("4.2");
++            for (String column : new String[] {"tf", "te"}) {
++                Expr result = output("select collect_set(" + column + ") from tall");
++                FunctionCallExpr call = find(result, FunctionSet.SPARK_COLLECT_SET);
++                Assertions.assertNotNull(call, AstToStringBuilder.toString(result));
++                Assertions.assertEquals(2, call.getChildren().size(), version + column);
++                Assertions.assertEquals(dedupNan, flag(call, 1), version + column);
++                Assertions.assertTrue(result.getType().isArrayType());
++            }
++        }
++    }
++
++    @Test
++    public void testCollectSetOfOtherTypesIsUnchanged() {
++        for (String version : new String[] {"3.5", "4.2"}) {
++            useVersion(version);
++            for (String column : new String[] {"v1", "tj", "ta", "th"}) {
++                String table = column.startsWith("v") ? "t0" : "tall";
++                FunctionCallExpr call = find(output("select collect_set(" + column + ") from " + table),
++                        FunctionSet.SPARK_COLLECT_SET);
++                Assertions.assertNotNull(call, column);
++                Assertions.assertEquals(1, call.getChildren().size(), version + column);
++            }
++            // collect_list has nothing to decide
++            FunctionCallExpr list = find(output("select collect_list(tf) from tall"), "spark_collect_list");
++            Assertions.assertNotNull(list);
++            Assertions.assertEquals(1, list.getChildren().size());
++        }
++    }
++
++    @Test
++    public void testCollectSetOfFloatingPointPlans() throws Exception {
++        for (String version : new String[] {"3.5", "4.2"}) {
++            useVersion(version);
++            assertPlanContains("select collect_set(tf) from tall", "spark_collect_set");
++            assertPlanContains("select ta, collect_set(tf) from tall group by ta", "spark_collect_set");
++            assertPlanContains("select collect_set(tf) filter (where tc > 0) from tall", "spark_collect_set");
++        }
++    }
++
++    // ------------------------------------------------ V9c session_user ---------------------------------------------
++
++    private static InformationFunction informationFunction(String sql) {
++        Expr expr = output(sql);
++        Assertions.assertTrue(expr instanceof InformationFunction, sql + " is " + expr.getClass().getName());
++        return (InformationFunction) expr;
++    }
++
++    @Test
++    public void testSessionUserInSpark42IsTheBareUserName() {
++        useVersion("4.2");
++        for (String sql : new String[] {"select session_user()", "select session_user", "select SESSION_USER",
++                "select Session_User()", "select current_user()"}) {
++            InformationFunction function = informationFunction(sql);
++            Assertions.assertEquals(FunctionSet.SPARK_CURRENT_USER.toUpperCase(), function.getFuncType(), sql);
++            Assertions.assertEquals("root", function.getStrValue(), sql);
++        }
++        // the same node as current_user, also inside an expression
++        Assertions.assertEquals(informationFunction("select current_user()").getFuncType(),
++                informationFunction("select session_user()").getFuncType());
++    }
++
++    @Test
++    public void testSessionUserInSpark35IsNotAFunctionNorAKeyword() {
++        useVersion("3.5");
++        analyzeFail("select session_user()", "No matching function");
++        // without parentheses it is an ordinary column name in Spark 3.5 (UNRESOLVED_COLUMN)
++        analyzeFail("select session_user", "session_user");
++    }
++
++    @Test
++    public void testQuotedSessionUserIsAColumnAndArgumentsAreStillAnError() {
++        useVersion("4.2");
++        // a quoted identifier is not the keyword
++        analyzeFail("select `session_user` from tall", "session_user");
++        analyzeFail("select session_user(1)", "No matching function");
++        // a column reference with a qualifier is not the keyword either
++        analyzeFail("select tall.session_user from tall", "session_user");
++    }
++
++    // ------------------------------------------------ V9d functions of Spark 4.2 only -----------------------------
++
++    @Test
++    public void testSpark42FunctionsAreRejectedInSpark42() {
++        useVersion("4.2");
++        for (String sql : new String[] {"select dayname(th) from tall", "select monthname(th) from tall",
++                "select zeroifnull(tc) from tall", "select nullifzero(tc) from tall", "select listagg(ta) from tall",
++                "select vector_sum(tf) from tall", "select kll_sketch_agg_double(tf) from tall"}) {
++            String name = sql.substring("select ".length(), sql.indexOf('('));
++            SemanticException e = Assertions.assertThrows(SemanticException.class, () -> parseOne(sql), sql);
++            Assertions.assertTrue(e.getMessage().contains("Spark 4.2 function is not supported yet: " + name),
++                    e.getMessage());
++        }
++    }
++
++    @Test
++    public void testSpark42FunctionErrorIsNotRescuedByTheStarRocksParser() {
++        // a SemanticException is not a dialect error: with the downgrade on, the StarRocks parser must not get the
++        // statement (it would run its own dayname)
++        useVersion("4.2");
++        connectContext.getSessionVariable().setEnableDialectDowngrade(true);
++        Assertions.assertThrows(SemanticException.class, () -> parseOne("select dayname(th) from tall"));
++        connectContext.getSessionVariable().setEnableDialectDowngrade(false);
++        try {
++            Assertions.assertThrows(SemanticException.class, () -> parseOne("select dayname(th) from tall"));
++        } finally {
++            connectContext.getSessionVariable().setEnableDialectDowngrade(true);
++        }
++    }
++
++    @Test
++    public void testSpark42FunctionsAreUntouchedInSpark35() {
++        useVersion("3.5");
++        for (String sql : new String[] {"select dayname(th) from tall", "select zeroifnull(tc) from tall",
++                "select vector_sum(tf) from tall"}) {
++            try {
++                parseOne(sql);
++                analyzeSuccess(sql);
++            } catch (RuntimeException e) {
++                // the name is unresolved or StarRocks resolves it: either way it is not the 4.2 message
++                Assertions.assertFalse(e.getMessage().contains("Spark 4.2 function"), e.getMessage());
++            }
++        }
++    }
++
++    @Test
++    public void testFunctionsWithARuleKeepTheirRuleInSpark42() {
++        useVersion("4.2");
++        // try_mod is an alias of mod and current_time has a rejection reason; the 4.2 list does not override them
++        parseOne("select try_mod(tc, 3) from tall");
++        parseOne("select current_time() from tall");
++        analyzeFail("select current_time() from tall", "is not supported in the Spark dialect");
++    }
++
++    @Test
++    public void testSpark42NewFunctionList() {
++        Assertions.assertEquals(Spark42NewFunctions.COUNT, Spark42NewFunctions.names().size());
++        Assertions.assertEquals(135, Spark42NewFunctions.names().size(),
++                "R2-functions-grammar.md A1: 133 names and 3 table valued functions, minus session_user");
++        Assertions.assertFalse(Spark42NewFunctions.isNewFunction("session_user"), "implemented for Spark 4.2");
++        Assertions.assertTrue(Spark42NewFunctions.isNewFunction("percentile_cont"));
++        Assertions.assertTrue(Spark42NewFunctions.isNewFunction("DAYNAME"));
++        Assertions.assertFalse(Spark42NewFunctions.isNewFunction("abs"));
++        Assertions.assertFalse(Spark42NewFunctions.isNewFunction(null));
++        for (String name : Spark42NewFunctions.names()) {
++            Assertions.assertEquals(name.toLowerCase(), name);
++            Assertions.assertTrue(name.matches("[a-z0-9_]+|<<|>>|>>>"), name);
++        }
++        // the names are new: Spark 3.5.2 has none of them, except the operator-like between
++        TreeSet<String> shared = new TreeSet<>(SparkFunctionAlignment.sparkFunctionNames());
++        shared.retainAll(Spark42NewFunctions.names());
++        Assertions.assertEquals(new TreeSet<>(List.of("between")), shared);
++    }
++
++    // ------------------------------------------------ the snapshot design ----------------------------------------
++
++    @Test
++    public void testCallsCarryTheSnapshotOfTheStatement() {
++        for (String version : new String[] {"3.5", "4.2"}) {
++            useVersion(version);
++            StatementBase statement = parseOne("select abs(v1), size(array(1)) from t0");
++            SelectRelation relation = (SelectRelation) ((QueryStatement) statement).getQueryRelation();
++            SparkSemantics expected = SparkSemantics.of(connectContext.getSessionVariable());
++            for (int i = 0; i < 2; i++) {
++                Expr expr = relation.getSelectList().getItems().get(i).getExpr();
++                Assertions.assertTrue(expr instanceof FunctionCallExpr, expr.getClass().getSimpleName());
++                FunctionCallExpr call = (FunctionCallExpr) expr;
++                Assertions.assertTrue(call.isSparkDialect());
++                Assertions.assertEquals(expected, call.getSparkSemantics());
++                // a copy keeps the snapshot
++                Assertions.assertEquals(expected, ((FunctionCallExpr) call.clone()).getSparkSemantics());
++            }
++        }
++        // the parse time scope is closed: nothing leaks to the next parse on the thread
++        Assertions.assertEquals(SparkSemantics.defaults(), SparkSemantics.current());
++    }
++
++    @Test
++    public void testStarRocksDialectCallsCarryNoSnapshot() {
++        connectContext.getSessionVariable().setSqlDialect("StarRocks");
++        try {
++            StatementBase statement = parseOne("select abs(v1) from t0");
++            SelectRelation relation = (SelectRelation) ((QueryStatement) statement).getQueryRelation();
++            FunctionCallExpr call = (FunctionCallExpr) relation.getSelectList().getItems().get(0).getExpr();
++            Assertions.assertFalse(call.isSparkDialect());
++            Assertions.assertNull(call.getSparkSemantics());
++        } finally {
++            connectContext.getSessionVariable().setSqlDialect("spark");
++        }
++    }
++
++    @Test
++    public void testAnalysisReadsTheSnapshotNotTheSession() {
++        // parsed as 3.5, analyzed after the session moved to 4.2: the rewrite is the 3.5 one (and the reverse)
++        for (String[] versions : new String[][] {{"3.5", "4.2"}, {"4.2", "3.5"}}) {
++            useVersion(versions[0]);
++            StatementBase statement = parseOne(
++                    "select cast(th as int), split(ta, '', 2), collect_set(tf) from tall group by th, ta");
++            useVersion(versions[1]);
++            Analyzer.analyze(statement, connectContext);
++            SelectRelation relation = (SelectRelation) ((QueryStatement) statement).getQueryRelation();
++            boolean parsedAs42 = versions[0].equals("4.2");
++            Assertions.assertEquals(parsedAs42,
++                    flag(find(relation.getOutputExpression().get(0), FunctionSet.SPARK_TIMESTAMP_TO_INT), 1),
++                    versions[0] + " -> " + versions[1]);
++            Assertions.assertEquals(!parsedAs42,
++                    flag(find(relation.getOutputExpression().get(1), FunctionSet.SPARK_SPLIT), 3));
++            Assertions.assertEquals(parsedAs42,
++                    flag(find(relation.getOutputExpression().get(2), FunctionSet.SPARK_COLLECT_SET), 1));
++        }
++    }
++
++    @Test
++    public void testSnapshotDecidesAnsiAndSizeOfNullAtAnalysis() {
++        // size(NULL) is -1 only while the legacy flag holds and ANSI is off: the snapshot says which
++        useVersion("3.5");
++        connectContext.getSessionVariable().setSparkAnsiEnabledRaw("false");
++        StatementBase legacy = parseOne("select size(cast(null as array<int>)) from tall");
++        connectContext.getSessionVariable().setSparkAnsiEnabledRaw("true");
++        Analyzer.analyze(legacy, connectContext);
++        Assertions.assertTrue(AstToStringBuilder.toString(((SelectRelation) ((QueryStatement) legacy)
++                .getQueryRelation()).getOutputExpression().get(0)).contains("-1"));
++    }
++
++    // ------------------------------------------------ views keep the version ---------------------------------------
++
++    private static final Pattern TIMESTAMP_FLAG = Pattern.compile("spark_timestamp_to_int\\([^()]*,\\s*(true|false)\\)",
++            Pattern.CASE_INSENSITIVE);
++    private static final Pattern SPLIT_FLAG = Pattern.compile("spark_split\\([^()]*,\\s*(true|false)\\)",
++            Pattern.CASE_INSENSITIVE);
++    private static final Pattern COLLECT_FLAG = Pattern.compile("spark_collect_set\\([^()]*,\\s*(true|false)\\)",
++            Pattern.CASE_INSENSITIVE);
++    private static final Pattern DIGIT_MODE = Pattern.compile("spark_double_to_string\\([^()]*,\\s*(\\d)\\)",
++            Pattern.CASE_INSENSITIVE);
++
++    private static String flagIn(Pattern pattern, String definition) {
++        java.util.regex.Matcher matcher = pattern.matcher(definition);
++        Assertions.assertTrue(matcher.find(), pattern + " not found in " + definition);
++        return matcher.group(1).toLowerCase();
++    }
++
++    private void assertViewKeepsTheVersion(String createdIn, String queriedIn, String name) throws Exception {
++        useVersion(createdIn);
++        boolean created42 = createdIn.equals("4.2");
++        CreateViewStmt view = createView(name, "select cast(th as int) as c, split(ta, '', 2) as s, "
++                + "cast(tf as string) as d, collect_set(tf) as cs from tall group by th, ta, tf");
++        String definition = view.getInlineViewDef();
++        Assertions.assertEquals(String.valueOf(created42), flagIn(TIMESTAMP_FLAG, definition), definition);
++        Assertions.assertEquals(String.valueOf(!created42), flagIn(SPLIT_FLAG, definition), definition);
++        Assertions.assertEquals(created42 ? "1" : "0", flagIn(DIGIT_MODE, definition), definition);
++        // the aggregate is in the view only when the group by does not hide it; check it where it is visible
++        if (definition.toLowerCase().contains("spark_collect_set(")) {
++            Assertions.assertEquals(String.valueOf(created42), flagIn(COLLECT_FLAG, definition), definition);
++        }
++
++        // query the view from a session of the other version, once in the default dialect (the view body is
++        // StarRocks SQL, parsed without a snapshot) and once in the Spark dialect
++        useVersion(queriedIn);
++        connectContext.getSessionVariable().setSqlDialect("StarRocks");
++        try {
++            assertPlanContains("select c, s, d from " + name, "spark_timestamp_to_int", "spark_split",
++                    "spark_double_to_string");
++        } finally {
++            connectContext.getSessionVariable().setSqlDialect("spark");
++        }
++        assertPlanContains("select c, s, d from " + name, "spark_timestamp_to_int", "spark_split",
++                "spark_double_to_string");
++    }
++
++    @Test
++    public void testViewCreatedIn35KeepsThe35RewriteWhenQueriedIn42() throws Exception {
++        assertViewKeepsTheVersion("3.5", "4.2", "v_spark_p1_from35");
++    }
++
++    @Test
++    public void testViewCreatedIn42KeepsThe42RewriteWhenQueriedIn35() throws Exception {
++        assertViewKeepsTheVersion("4.2", "3.5", "v_spark_p1_from42");
++    }
++
++    @Test
++    public void testAllCastsAreRewrittenOnceInAView() throws Exception {
++        // the stored text has to parse again as StarRocks SQL: no marker function may survive
++        useVersion("4.2");
++        CreateViewStmt view = createView("v_spark_p1_markers",
++                "select cast(th as bigint) a, cast(ti as int) b, shiftleft(tc, 1) c, "
++                        + "shiftrightunsigned(td, 1) d from tall");
++        String definition = view.getInlineViewDef().toLowerCase();
++        Assertions.assertFalse(definition.contains("spark_cast_"), definition);
++        Assertions.assertFalse(definition.contains("shiftleft"), definition);
++        Assertions.assertTrue(definition.contains("spark_shift_left("), definition);
++        Assertions.assertTrue(definition.contains("spark_shift_right_unsigned("), definition);
++        Assertions.assertTrue(definition.contains("spark_timestamp_to_bigint("), definition);
++        connectContext.getSessionVariable().setSqlDialect("StarRocks");
++        try {
++            assertPlanContains("select a, b, c, d from v_spark_p1_markers", "spark_shift_left");
++        } finally {
++            connectContext.getSessionVariable().setSqlDialect("spark");
++        }
++    }
++}
+diff --git a/gensrc/script/functions.py b/gensrc/script/functions.py
+index 66f23584748..723c3852c7a 100644
+--- a/gensrc/script/functions.py
++++ b/gensrc/script/functions.py
+@@ -1660,4 +1660,33 @@ vectorized_functions = [
+      'MathFunctions::spark_decimal_to_integral<TYPE_INT>'],
+     [400076, 'spark_decimal_to_bigint', True, False, 'BIGINT', ['DECIMAL128'],
+      'MathFunctions::spark_decimal_to_integral<TYPE_BIGINT>'],
++    # CAST(DATETIME AS integer) in the Spark dialect (spec phase 1 V1): the epoch seconds of the wall clock in the
++    # session time zone, floored. The second argument is the constant null_on_overflow flag the FE fixes at analysis
++    # time: false keeps the low bits of the seconds (Spark 3.5), true returns NULL out of range (Spark 4.2); the
++    # BIGINT variant ignores it.
++    [400077, 'spark_timestamp_to_tinyint', True, False, 'TINYINT', ['DATETIME', 'BOOLEAN'],
++     'SparkDateFunctions::timestamp_to_integral<TYPE_TINYINT>'],
++    [400078, 'spark_timestamp_to_smallint', True, False, 'SMALLINT', ['DATETIME', 'BOOLEAN'],
++     'SparkDateFunctions::timestamp_to_integral<TYPE_SMALLINT>'],
++    [400079, 'spark_timestamp_to_int', True, False, 'INT', ['DATETIME', 'BOOLEAN'],
++     'SparkDateFunctions::timestamp_to_integral<TYPE_INT>'],
++    [400080, 'spark_timestamp_to_bigint', True, False, 'BIGINT', ['DATETIME', 'BOOLEAN'],
++     'SparkDateFunctions::timestamp_to_integral<TYPE_BIGINT>'],
++    # split(str, regex, limit) with a positive constant limit (spec phase 1 V9a). legacy_truncate is the constant the
++    # FE fixes at analysis time: it only matters for an empty regex, where Spark 3.5 returns the first limit single
++    # characters and Spark 4.2 the first limit - 1 characters and the rest as the last element.
++    [400081, 'spark_split', True, False, 'ARRAY_VARCHAR', ['VARCHAR', 'VARCHAR', 'INT', 'BOOLEAN'],
++     'SparkStringFunctions::split'],
++    # shiftleft/shiftright/shiftrightunsigned (spec phase 1 V8): Java << >> >>> with the amount taken modulo the
++    # width of the value (31 for INT, 63 for BIGINT).
++    [400082, 'spark_shift_left', True, False, 'INT', ['INT', 'INT'], 'MathFunctions::spark_shift_left<TYPE_INT>'],
++    [400083, 'spark_shift_left', True, False, 'BIGINT', ['BIGINT', 'INT'],
++     'MathFunctions::spark_shift_left<TYPE_BIGINT>'],
++    [400084, 'spark_shift_right', True, False, 'INT', ['INT', 'INT'], 'MathFunctions::spark_shift_right<TYPE_INT>'],
++    [400085, 'spark_shift_right', True, False, 'BIGINT', ['BIGINT', 'INT'],
++     'MathFunctions::spark_shift_right<TYPE_BIGINT>'],
++    [400086, 'spark_shift_right_unsigned', True, False, 'INT', ['INT', 'INT'],
++     'MathFunctions::spark_shift_right_unsigned<TYPE_INT>'],
++    [400087, 'spark_shift_right_unsigned', True, False, 'BIGINT', ['BIGINT', 'INT'],
++     'MathFunctions::spark_shift_right_unsigned<TYPE_BIGINT>'],
+ ]

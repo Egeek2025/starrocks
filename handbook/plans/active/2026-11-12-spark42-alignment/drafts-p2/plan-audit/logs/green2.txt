@@ -1,0 +1,84 @@
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.743 s -- in com.starrocks.connector.parser.spark.SparkStatementDialectGuardTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.991 s -- in com.starrocks.connector.parser.spark.SparkParserMemoryTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.321 s -- in com.starrocks.connector.parser.spark.SparkExprSnapshotTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.734 s -- in com.starrocks.connector.parser.spark.SparkConvRadixTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.969 s -- in com.starrocks.connector.parser.spark.function.SparkAggregateNoAggStateTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.179 s -- in com.starrocks.connector.parser.spark.SparkTemporalClauseTest
+[INFO] Tests run: 20, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.444 s -- in com.starrocks.connector.parser.spark.SparkCommandSetTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.470 s -- in com.starrocks.connector.parser.spark.SparkFunctionDispositionTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.687 s -- in com.starrocks.connector.parser.spark.function.SparkFunctionAlignmentGuardTest
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.903 s -- in com.starrocks.connector.parser.spark.SparkVersion42PlanTest
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.558 s -- in com.starrocks.connector.parser.spark.SparkDecimalFunctionAlignmentTest
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 10.47 s -- in com.starrocks.connector.parser.spark.SparkDateArithmeticTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.477 s -- in com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.620 s -- in com.starrocks.connector.parser.spark.SparkParserThroughputTest
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.033 s -- in com.starrocks.connector.parser.spark.SparkPercentileApproxAlignmentTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 13.62 s -- in com.starrocks.connector.parser.spark.SparkTPCDSPlanTest
+[INFO] Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.637 s -- in com.starrocks.connector.parser.spark.SparkTypeCoercionFunctionTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.187 s -- in com.starrocks.connector.parser.spark.SparkConstantFunctionsGuardTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.521 s -- in com.starrocks.connector.parser.spark.SparkTypeCoercionAnalyzerTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.317 s -- in com.starrocks.connector.parser.spark.SparkDialectHooksGateTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.894 s -- in com.starrocks.connector.parser.spark.SparkFunctionTest
+2026-11-18 14:42:22 [main] WARN  DialectDowngradePolicy:55 - StarRocks parse sql [select ,1 from t0 where 1 in ()] error, cause by com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 7. Detail message: Unexpected input ',', the most similar input is {a legal identifier}.
+2026-11-18 14:42:22 [main] WARN  DialectDowngradePolicy:55 - StarRocks parse sql [select ,1 from t0 where 1 in ()] error, cause by com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 7. Detail message: Unexpected input ',', the most similar input is {a legal identifier}.
+2026-11-18 14:42:22 [main] WARN  DialectDowngradePolicy:55 - StarRocks parse sql [select 1 +* 2, 1 in ()] error, cause by com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 10. Detail message: Unexpected input '*', the most similar input is {a legal identifier}.
+2026-11-18 14:42:22 [main] WARN  DialectDowngradePolicy:55 - StarRocks parse sql [select 1 +* 2, 1 in ()] error, cause by com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 10. Detail message: Unexpected input '*', the most similar input is {a legal identifier}.
+2026-11-18 14:42:22 [main] WARN  DialectDowngradePolicy:55 - StarRocks parse sql [select 1 |> select 2] error, cause by com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 10. Detail message: Unexpected input '>', the most similar input is {a legal identifier}.
+2026-11-18 14:42:22 [main] WARN  DialectDowngradePolicy:55 - StarRocks parse sql [from (select 1 a) t |> select a] error, cause by com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 0. Detail message: Unexpected input 'from', the most similar input is {'DROP', 'COMMIT', 'RESUME', 'REVOKE', 'RECOVER', '(', ';'}.
+2026-11-18 14:42:22 [main] WARN  DialectDowngradePolicy:55 - StarRocks parse sql [begin select 1; end] error, cause by com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 6. Detail message: Unexpected input 'select', the most similar input is {<EOF>, ';'}.
+2026-11-18 14:42:22 [main] WARN  DialectDowngradePolicy:55 - StarRocks parse sql [declare x int default 1] error, cause by com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 0. Detail message: Unexpected input 'declare', the most similar input is {'DESCRIBE', 'DEALLOCATE', 'CLEAR', 'DELETE', 'CREATE', '(', ';'}.
+2026-11-18 14:42:22 [main] WARN  DialectDowngradePolicy:55 - StarRocks parse sql [select v1:a from t0] error, cause by com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 9. Detail message: Unexpected input ':', the most similar input is {<EOF>, ';'}.
+[INFO] Tests run: 27, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.603 s -- in com.starrocks.connector.parser.spark.SparkVersion42ParserTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.305 s -- in com.starrocks.connector.parser.spark.SparkTypeNamesTest
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.192 s -- in com.starrocks.connector.parser.spark.SparkStatementDmlTest
+[INFO] Tests run: 34, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 11.46 s -- in com.starrocks.connector.parser.spark.SparkFunctionAlignmentTest
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.357 s -- in com.starrocks.connector.parser.spark.SparkAnsiReuseAcrossSessionsTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.630 s -- in com.starrocks.connector.parser.spark.SparkSemanticsTest
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.676 s -- in com.starrocks.connector.parser.spark.SparkStatementInsertTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.431 s -- in com.starrocks.connector.parser.spark.SparkLowCardinalityTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.388 s -- in com.starrocks.connector.parser.spark.SparkWideningCastPruningTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.266 s -- in com.starrocks.connector.parser.spark.SparkCaseSensitivityTest
+2026-11-18 14:42:31 [main] WARN  DialectDowngradePolicy:55 - StarRocks parse sql [SELECT TRANSFORM(v1) USING 'cat' FROM t0] error, cause by com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 21. Detail message: Unexpected input 'USING', the most similar input is {<EOF>, ';'}.
+2026-11-18 14:42:31 [main] WARN  DialectDowngradePolicy:55 - StarRocks parse sql [SELECT TRANSFORM(v1) USING 'cat' FROM t0] error, cause by com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 21. Detail message: Unexpected input 'USING', the most similar input is {<EOF>, ';'}.
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.389 s -- in com.starrocks.connector.parser.spark.SparkSqlReplayTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.301 s -- in com.starrocks.connector.parser.spark.SparkTypeCoercionResultTypeTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.656 s -- in com.starrocks.connector.parser.spark.SparkConstantFoldingTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.334 s -- in com.starrocks.connector.parser.spark.SparkTypeCoercionBooleanTest
+[INFO] Tests run: 27, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 11.64 s -- in com.starrocks.connector.parser.spark.SparkParserBasicTest
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.974 s -- in com.starrocks.connector.parser.spark.SparkDateTimeFormatAlignmentTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.901 s -- in com.starrocks.connector.parser.spark.SparkAnsiLazyEvaluationTest
+[INFO] Tests run: 36, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 10.17 s -- in com.starrocks.connector.parser.spark.SparkQueryExtTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.606 s -- in com.starrocks.connector.parser.spark.SparkTypeCoercionLiteralTest
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.641 s -- in com.starrocks.connector.parser.spark.SparkParserTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.072 s -- in com.starrocks.connector.parser.spark.SparkAnsiViewFreezeTest
+[INFO] Tests run: 28, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.703 s -- in com.starrocks.connector.parser.spark.SparkAnsiArithmeticRewriteTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.479 s -- in com.starrocks.connector.parser.spark.SparkDecimalCheckNullFoldTest
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.106 s -- in com.starrocks.connector.parser.spark.SparkCommandMiscTest
+[INFO] Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.929 s -- in com.starrocks.connector.parser.spark.SparkTypeCoercionTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.641 s -- in com.starrocks.connector.parser.spark.SparkTryFunctionVersionTest
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.367 s -- in com.starrocks.connector.parser.spark.SparkCurrentLikeTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.683 s -- in com.starrocks.connector.parser.spark.SparkInformationFunctionAlignmentTest
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 11.99 s -- in com.starrocks.connector.parser.spark.SparkOutputColumnNameTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.121 s -- in com.starrocks.connector.parser.spark.SparkAnsiUnaryMinusTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.869 s -- in com.starrocks.connector.parser.spark.SparkDistinctAggregationTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.854 s -- in com.starrocks.connector.parser.spark.SparkAnsiArrayIndexTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.979 s -- in com.starrocks.connector.parser.spark.SparkRegexpSliceAlignmentTest
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.467 s -- in com.starrocks.connector.parser.spark.SparkFunctionSemanticsTest
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.092 s -- in com.starrocks.connector.parser.spark.SparkStatementShowTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.389 s -- in com.starrocks.connector.parser.spark.SparkStringCastTypeTest
+2026-11-18 14:42:51 [main] WARN  DialectDowngradePolicy:55 - StarRocks parse sql [select 1 from t0 where v1 = =] error, cause by com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 26. Detail message: Unexpected input '=', the most similar input is {<EOF>, ';'}.
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.101 s -- in com.starrocks.connector.parser.spark.SparkDowngradeTest
+[INFO] Tests run: 16, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.268 s -- in com.starrocks.connector.parser.spark.SparkStatementDdlTest
+[INFO] Tests run: 34, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 10.03 s -- in com.starrocks.connector.parser.spark.SparkVersionAlignmentTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.132 s -- in com.starrocks.catalog.FunctionSetTest
+	at org.junit.platform.engine.support.hierarchical.Hi[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 14.20 s -- in com.starrocks.connector.parser.spark.SparkSemanticsUsageTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.577 s -- in com.starrocks.sql.plan.LowCardinalityAggStateTest
+[INFO] Tests run: 41, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 11.97 s -- in com.starrocks.sql.plan.LowCardinalityArrayTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.021 s -- in com.starrocks.sql.plan.LowCardinalityCrossDbViewTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 13.03 s -- in com.starrocks.sql.plan.LowCardinalityDumpReplayTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.876 s -- in com.starrocks.sql.plan.LowCardinalityJoinTest
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 20.56 s -- in com.starrocks.connector.parser.spark.SparkAnsiConjunctGroupingTest
+[INFO] Tests run: 75, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 15.11 s -- in com.starrocks.sql.plan.LowCardinalityTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 61.49 s -- in com.starrocks.sql.plan.SparkPlanAuditDump
+[INFO] Tests run: 760, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS

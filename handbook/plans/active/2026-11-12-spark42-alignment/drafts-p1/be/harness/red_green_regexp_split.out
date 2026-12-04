@@ -1,0 +1,21 @@
+== RED: regexp_split.cpp @ HEAD
+FAIL split('abcd','',1) = LOOP(token_begin=nullptr after 1 token(s), the real BE appends it until the query exceeds the memory limit)  want [abcd]
+FAIL split('abcd','',2) = LOOP(token_begin=nullptr after 2 token(s), the real BE appends it until the query exceeds the memory limit)  want [a,bcd]
+FAIL split('abcd','',3) = LOOP(token_begin=nullptr after 3 token(s), the real BE appends it until the query exceeds the memory limit)  want [a,b,cd]
+FAIL split('abcd','',4) = LOOP(token_begin=nullptr after 4 token(s), the real BE appends it until the query exceeds the memory limit)  want [a,b,c,d]
+ok   split('abcd','',5) = [a,b,c,d]
+ok   split('abcd','',-1) = [a,b,c,d]
+FAIL split('ab','',2) = LOOP(token_begin=nullptr after 2 token(s), the real BE appends it until the query exceeds the memory limit)  want [a,b]
+FAIL split('a','',1) = LOOP(token_begin=nullptr after 1 token(s), the real BE appends it until the query exceeds the memory limit)  want [a]
+ok   split('a','',2) = [a]
+== GREEN: regexp_split.cpp with the fix
+ok   split('abcd','',1) = [abcd]
+ok   split('abcd','',2) = [a,bcd]
+ok   split('abcd','',3) = [a,b,cd]
+ok   split('abcd','',4) = [a,b,c,d]
+ok   split('abcd','',5) = [a,b,c,d]
+ok   split('abcd','',-1) = [a,b,c,d]
+ok   split('ab','',2) = [a,b]
+ok   split('a','',1) = [a]
+ok   split('a','',2) = [a]
+exit=0

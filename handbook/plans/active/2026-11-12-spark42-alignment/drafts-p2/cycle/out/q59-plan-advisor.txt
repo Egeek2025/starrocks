@@ -1,0 +1,4 @@
+01a1eed7-e94a-7cbe-b996-1f8cf0a41cf0 | query_time=5073ms | [PlanNode 5] (StreamingAggTuningGuide) | avg_tuned=2252ms | optimized=4 | useful=true
+01a1eed7-4e82-72a2-b60b-d300337b0c1c | query_time=5429ms | [PlanNode 5] (StreamingAggTuningGuide) | avg_tuned=2325ms | optimized=8 | useful=true
+01a1eecf-1d86-7ee8-8e4b-4d072b589f0f | query_time=6104ms | [PlanNode 5] (StreamingAggTuningGuide) | avg_tuned=0ms | optimized=0 | useful=true
+rc=0 elapsed .128685238 s | query_time=ms |  | avg_tuned=ms | optimized= | useful=

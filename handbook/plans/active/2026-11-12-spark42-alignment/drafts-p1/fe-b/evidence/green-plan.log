@@ -1,0 +1,596 @@
+mocked frontend running in dir: /tmp/STARROCKS_HOME1297328604334320429/fe/mocked/test/e17ee79d-fbd2-4035-9539-04aa19a1e992/
+2026-11-12 08:44:53 [main] WARN  MockedFrontend:345 - globalStateMgr is not ready, wait for 1 second
+2026-11-12 08:44:54 [main] WARN  MockedFrontend:345 - globalStateMgr is not ready, wait for 1 second
+2026-11-12 08:44:54 [fe] WARN  StateChangeExecutor:62 - notify new FE type transfer: LEADER
+[2026-11-12 08:44:54] notify new FE type transfer: LEADER
+[2026-11-12 08:44:55] leader finished to replay journal, can write now.
+2026-11-12 08:44:55 [table-keeper] WARN  TableKeeper:64 - database not exists: _statistics_
+2026-11-12 08:44:55 [table-keeper] WARN  TableKeeper:64 - database not exists: _statistics_
+2026-11-12 08:44:55 [table-keeper] WARN  TableKeeper:64 - database not exists: _statistics_
+2026-11-12 08:44:55 [table-keeper] WARN  TableKeeper:64 - database not exists: _statistics_
+2026-11-12 08:44:55 [table-keeper] WARN  TableKeeper:64 - database not exists: _statistics_
+2026-11-12 08:44:55 [routine-load-task-scheduler] WARN  RoutineLoadTaskScheduler:117 - no available be slot to scheduler tasks, wait for 10 seconds to scheduler again, you can set max_routine_load_task_num_per_be bigger in fe.conf, current value is 16
+2026-11-12 08:44:55 [pipe-scheduler] WARN  PipeScheduler:67 - Successfully recover all pipes
+2026-11-12 08:44:55 [heartbeat-mgr-pool-0] WARN  MachineInfo:195 - cannot get mac address of network interface lo
+2026-11-12 08:44:55 [predicate-columns-daemon-thread] WARN  PredicateColumnsMgr:321 - system table of predicate_columns is still not ready
+2026-11-12 08:44:55 [predicate-columns-daemon-thread] WARN  PredicateColumnsMgr:332 - system table of external_predicate_columns is still not ready
+Fe process is started with runMode:shared_nothing
+
+Test run finished after 7601 ms
+[         2 containers found      ]
+[         0 containers skipped    ]
+[         2 containers started    ]
+[         0 containers aborted    ]
+[         2 containers successful ]
+[         0 containers failed     ]
+[         4 tests found           ]
+[         0 tests skipped         ]
+[         4 tests started         ]
+[         0 tests aborted         ]
+[         4 tests successful      ]
+[         0 tests failed          ]
+
+Nov 12, 2026 8:44:59 AM com.baidu.jprotobuf.pbrpc.client.ProtobufRpcProxy proxy
+INFO: Use global share channel pool to create protobuf RPC proxy with interface interface com.starrocks.rpc.PBackendService
+Nov 12, 2026 8:44:59 AM com.baidu.jprotobuf.pbrpc.transport.ChannelPoolObjectFactory wrap
+SEVERE: failed to get result from stp
+io.netty.channel.AbstractChannel$AnnotatedConnectException: Connection refused: /127.0.0.1:8001
+Caused by: java.net.ConnectException: Connection refused
+	at java.base/sun.nio.ch.Net.pollConnect(Native Method)
+	at java.base/sun.nio.ch.Net.pollConnectNow(Net.java:684)
+	at java.base/sun.nio.ch.SocketChannelImpl.finishConnect(SocketChannelImpl.java:946)
+	at io.netty.channel.socket.nio.NioSocketChannel.doFinishConnect(NioSocketChannel.java:336)
+	at io.netty.channel.nio.AbstractNioChannel$AbstractNioUnsafe.finishConnect(AbstractNioChannel.java:339)
+	at io.netty.channel.nio.NioEventLoop.processSelectedKey(NioEventLoop.java:784)
+	at io.netty.channel.nio.NioEventLoop.processSelectedKeysOptimized(NioEventLoop.java:732)
+	at io.netty.channel.nio.NioEventLoop.processSelectedKeys(NioEventLoop.java:658)
+	at io.netty.channel.nio.NioEventLoop.run(NioEventLoop.java:562)
+	at io.netty.util.concurrent.SingleThreadEventExecutor$4.run(SingleThreadEventExecutor.java:1007)
+	at io.netty.util.internal.ThreadExecutorMap$2.run(ThreadExecutorMap.java:74)
+	at io.netty.util.concurrent.FastThreadLocalRunnable.run(FastThreadLocalRunnable.java:30)
+	at java.base/java.lang.Thread.run(Thread.java:842)
+
+Nov 12, 2026 8:44:59 AM com.baidu.jprotobuf.pbrpc.transport.ChannelPoolObjectFactory wrap
+SEVERE: failed to get result from stp
+io.netty.channel.AbstractChannel$AnnotatedConnectException: Connection refused: /127.0.0.1:8001
+Caused by: java.net.ConnectException: Connection refused
+	at java.base/sun.nio.ch.Net.pollConnect(Native Method)
+	at java.base/sun.nio.ch.Net.pollConnectNow(Net.java:684)
+	at java.base/sun.nio.ch.SocketChannelImpl.finishConnect(SocketChannelImpl.java:946)
+	at io.netty.channel.socket.nio.NioSocketChannel.doFinishConnect(NioSocketChannel.java:336)
+	at io.netty.channel.nio.AbstractNioChannel$AbstractNioUnsafe.finishConnect(AbstractNioChannel.java:339)
+	at io.netty.channel.nio.NioEventLoop.processSelectedKey(NioEventLoop.java:784)
+	at io.netty.channel.nio.NioEventLoop.processSelectedKeysOptimized(NioEventLoop.java:732)
+	at io.netty.channel.nio.NioEventLoop.processSelectedKeys(NioEventLoop.java:658)
+	at io.netty.channel.nio.NioEventLoop.run(NioEventLoop.java:562)
+	at io.netty.util.concurrent.SingleThreadEventExecutor$4.run(SingleThreadEventExecutor.java:1007)
+	at io.netty.util.internal.ThreadExecutorMap$2.run(ThreadExecutorMap.java:74)
+	at io.netty.util.concurrent.FastThreadLocalRunnable.run(FastThreadLocalRunnable.java:30)
+	at java.base/java.lang.Thread.run(Thread.java:842)
+
+Nov 12, 2026 8:44:59 AM com.baidu.jprotobuf.pbrpc.transport.ChannelPool getChannel
+SEVERE: Unable to validate object
+java.util.NoSuchElementException: Unable to validate object
+	at org.apache.commons.pool2.impl.GenericObjectPool.borrowObject(GenericObjectPool.java:506)
+	at org.apache.commons.pool2.impl.GenericObjectPool.borrowObject(GenericObjectPool.java:363)
+	at com.baidu.jprotobuf.pbrpc.transport.ChannelPool.getChannel(ChannelPool.java:80)
+	at com.baidu.jprotobuf.pbrpc.transport.RpcChannel.getConnection(RpcChannel.java:77)
+	at com.baidu.jprotobuf.pbrpc.client.ProtobufRpcProxy.invoke(ProtobufRpcProxy.java:504)
+	at jdk.proxy2/jdk.proxy2.$Proxy36.execPlanFragmentAsync(Unknown Source)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:568)
+	at com.starrocks.rpc.LegacyTimeoutFuture.lambda$wrapService$0(LegacyTimeoutFuture.java:81)
+	at jdk.proxy2/jdk.proxy2.$Proxy37.execPlanFragmentAsync(Unknown Source)
+	at com.starrocks.rpc.PBackendServiceWithMetrics.execPlanFragmentAsync(PBackendServiceWithMetrics.java:60)
+	at com.starrocks.rpc.BackendServiceClient.lambda$sendPlanFragmentAsync$0(BackendServiceClient.java:154)
+	at com.starrocks.rpc.BackendServiceClient.sendRequestAsync(BackendServiceClient.java:125)
+	at com.starrocks.rpc.BackendServiceClient.sendPlanFragmentAsync(BackendServiceClient.java:153)
+	at com.starrocks.rpc.BackendServiceClient.execPlanFragmentAsync(BackendServiceClient.java:189)
+	at com.starrocks.qe.scheduler.dag.FragmentInstanceExecState.deployAsync(FragmentInstanceExecState.java:201)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1511)
+	at com.starrocks.qe.scheduler.Deployer.deployFragments(Deployer.java:212)
+	at com.starrocks.qe.scheduler.dag.AllAtOnceExecutionSchedule.schedule(AllAtOnceExecutionSchedule.java:149)
+	at com.starrocks.qe.DefaultCoordinator.deliverExecFragments(DefaultCoordinator.java:710)
+	at com.starrocks.qe.DefaultCoordinator.startScheduling(DefaultCoordinator.java:598)
+	at com.starrocks.qe.scheduler.Coordinator.exec(Coordinator.java:96)
+	at com.starrocks.qe.StmtExecutor.executeStmtWithExecPlan(StmtExecutor.java:3898)
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:236)
+	at com.starrocks.sql.optimizer.statistics.ColumnMinMaxMgr$CacheLoader.lambda$asyncLoad$1(ColumnMinMaxMgr.java:227)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:842)
+
+Nov 12, 2026 8:44:59 AM com.baidu.jprotobuf.pbrpc.transport.ChannelPool getChannel
+SEVERE: Unable to validate object
+java.util.NoSuchElementException: Unable to validate object
+	at org.apache.commons.pool2.impl.GenericObjectPool.borrowObject(GenericObjectPool.java:506)
+	at org.apache.commons.pool2.impl.GenericObjectPool.borrowObject(GenericObjectPool.java:363)
+	at com.baidu.jprotobuf.pbrpc.transport.ChannelPool.getChannel(ChannelPool.java:80)
+	at com.baidu.jprotobuf.pbrpc.transport.RpcChannel.getConnection(RpcChannel.java:77)
+	at com.baidu.jprotobuf.pbrpc.client.ProtobufRpcProxy.invoke(ProtobufRpcProxy.java:504)
+	at jdk.proxy2/jdk.proxy2.$Proxy36.execPlanFragmentAsync(Unknown Source)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:568)
+	at com.starrocks.rpc.LegacyTimeoutFuture.lambda$wrapService$0(LegacyTimeoutFuture.java:81)
+	at jdk.proxy2/jdk.proxy2.$Proxy37.execPlanFragmentAsync(Unknown Source)
+	at com.starrocks.rpc.PBackendServiceWithMetrics.execPlanFragmentAsync(PBackendServiceWithMetrics.java:60)
+	at com.starrocks.rpc.BackendServiceClient.lambda$sendPlanFragmentAsync$0(BackendServiceClient.java:154)
+	at com.starrocks.rpc.BackendServiceClient.sendRequestAsync(BackendServiceClient.java:125)
+	at com.starrocks.rpc.BackendServiceClient.sendPlanFragmentAsync(BackendServiceClient.java:153)
+	at com.starrocks.rpc.BackendServiceClient.execPlanFragmentAsync(BackendServiceClient.java:189)
+	at com.starrocks.qe.scheduler.dag.FragmentInstanceExecState.deployAsync(FragmentInstanceExecState.java:201)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1511)
+	at com.starrocks.qe.scheduler.Deployer.deployFragments(Deployer.java:212)
+	at com.starrocks.qe.scheduler.dag.AllAtOnceExecutionSchedule.schedule(AllAtOnceExecutionSchedule.java:149)
+	at com.starrocks.qe.DefaultCoordinator.deliverExecFragments(DefaultCoordinator.java:710)
+	at com.starrocks.qe.DefaultCoordinator.startScheduling(DefaultCoordinator.java:598)
+	at com.starrocks.qe.scheduler.Coordinator.exec(Coordinator.java:96)
+	at com.starrocks.qe.StmtExecutor.executeStmtWithExecPlan(StmtExecutor.java:3898)
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:236)
+	at com.starrocks.sql.optimizer.statistics.ColumnMinMaxMgr$CacheLoader.lambda$asyncLoad$1(ColumnMinMaxMgr.java:227)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:842)
+
+Nov 12, 2026 8:45:00 AM com.baidu.jprotobuf.pbrpc.transport.RpcChannelFutureListener operationComplete
+WARNING: build channel:[id: 0xbd38b16d, L:null ! R:/127.0.0.1:8001] failed
+Nov 12, 2026 8:45:00 AM com.baidu.jprotobuf.pbrpc.transport.RpcChannelFutureListener operationComplete
+WARNING: build channel:[id: 0xc238b747, L:null ! R:/127.0.0.1:8001] failed
+Nov 12, 2026 8:45:00 AM com.baidu.jprotobuf.pbrpc.transport.ChannelPoolObjectFactory wrap
+SEVERE: failed to get result from stp
+io.netty.channel.AbstractChannel$AnnotatedConnectException: Connection refused: /127.0.0.1:8001
+Caused by: java.net.ConnectException: Connection refused
+	at java.base/sun.nio.ch.Net.pollConnect(Native Method)
+	at java.base/sun.nio.ch.Net.pollConnectNow(Net.java:684)
+	at java.base/sun.nio.ch.SocketChannelImpl.finishConnect(SocketChannelImpl.java:946)
+	at io.netty.channel.socket.nio.NioSocketChannel.doFinishConnect(NioSocketChannel.java:336)
+	at io.netty.channel.nio.AbstractNioChannel$AbstractNioUnsafe.finishConnect(AbstractNioChannel.java:339)
+	at io.netty.channel.nio.NioEventLoop.processSelectedKey(NioEventLoop.java:784)
+	at io.netty.channel.nio.NioEventLoop.processSelectedKeysOptimized(NioEventLoop.java:732)
+	at io.netty.channel.nio.NioEventLoop.processSelectedKeys(NioEventLoop.java:658)
+	at io.netty.channel.nio.NioEventLoop.run(NioEventLoop.java:562)
+	at io.netty.util.concurrent.SingleThreadEventExecutor$4.run(SingleThreadEventExecutor.java:1007)
+	at io.netty.util.internal.ThreadExecutorMap$2.run(ThreadExecutorMap.java:74)
+	at io.netty.util.concurrent.FastThreadLocalRunnable.run(FastThreadLocalRunnable.java:30)
+	at java.base/java.lang.Thread.run(Thread.java:842)
+
+Nov 12, 2026 8:45:00 AM com.baidu.jprotobuf.pbrpc.transport.RpcChannelFutureListener operationComplete
+WARNING: build channel:[id: 0xe9e8eb0d, L:null ! R:/127.0.0.1:8001] failed
+Nov 12, 2026 8:45:00 AM com.baidu.jprotobuf.pbrpc.transport.ChannelPool getChannel
+SEVERE: Unable to validate object
+java.util.NoSuchElementException: Unable to validate object
+	at org.apache.commons.pool2.impl.GenericObjectPool.borrowObject(GenericObjectPool.java:506)
+	at org.apache.commons.pool2.impl.GenericObjectPool.borrowObject(GenericObjectPool.java:363)
+	at com.baidu.jprotobuf.pbrpc.transport.ChannelPool.getChannel(ChannelPool.java:80)
+	at com.baidu.jprotobuf.pbrpc.transport.RpcChannel.getConnection(RpcChannel.java:77)
+	at com.baidu.jprotobuf.pbrpc.client.ProtobufRpcProxy.invoke(ProtobufRpcProxy.java:504)
+	at jdk.proxy2/jdk.proxy2.$Proxy36.execPlanFragmentAsync(Unknown Source)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:568)
+	at com.starrocks.rpc.LegacyTimeoutFuture.lambda$wrapService$0(LegacyTimeoutFuture.java:81)
+	at jdk.proxy2/jdk.proxy2.$Proxy37.execPlanFragmentAsync(Unknown Source)
+	at com.starrocks.rpc.PBackendServiceWithMetrics.execPlanFragmentAsync(PBackendServiceWithMetrics.java:60)
+	at com.starrocks.rpc.BackendServiceClient.lambda$sendPlanFragmentAsync$0(BackendServiceClient.java:154)
+	at com.starrocks.rpc.BackendServiceClient.sendRequestAsync(BackendServiceClient.java:136)
+	at com.starrocks.rpc.BackendServiceClient.sendPlanFragmentAsync(BackendServiceClient.java:153)
+	at com.starrocks.rpc.BackendServiceClient.execPlanFragmentAsync(BackendServiceClient.java:189)
+	at com.starrocks.qe.scheduler.dag.FragmentInstanceExecState.deployAsync(FragmentInstanceExecState.java:201)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1511)
+	at com.starrocks.qe.scheduler.Deployer.deployFragments(Deployer.java:212)
+	at com.starrocks.qe.scheduler.dag.AllAtOnceExecutionSchedule.schedule(AllAtOnceExecutionSchedule.java:149)
+	at com.starrocks.qe.DefaultCoordinator.deliverExecFragments(DefaultCoordinator.java:710)
+	at com.starrocks.qe.DefaultCoordinator.startScheduling(DefaultCoordinator.java:598)
+	at com.starrocks.qe.scheduler.Coordinator.exec(Coordinator.java:96)
+	at com.starrocks.qe.StmtExecutor.executeStmtWithExecPlan(StmtExecutor.java:3898)
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:236)
+	at com.starrocks.sql.optimizer.statistics.ColumnMinMaxMgr$CacheLoader.lambda$asyncLoad$1(ColumnMinMaxMgr.java:227)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:842)
+
+Nov 12, 2026 8:45:00 AM com.baidu.jprotobuf.pbrpc.transport.ChannelPoolObjectFactory wrap
+SEVERE: failed to get result from stp
+io.netty.channel.AbstractChannel$AnnotatedConnectException: Connection refused: /127.0.0.1:8001
+Caused by: java.net.ConnectException: Connection refused
+	at java.base/sun.nio.ch.Net.pollConnect(Native Method)
+	at java.base/sun.nio.ch.Net.pollConnectNow(Net.java:684)
+	at java.base/sun.nio.ch.SocketChannelImpl.finishConnect(SocketChannelImpl.java:946)
+	at io.netty.channel.socket.nio.NioSocketChannel.doFinishConnect(NioSocketChannel.java:336)
+	at io.netty.channel.nio.AbstractNioChannel$AbstractNioUnsafe.finishConnect(AbstractNioChannel.java:339)
+	at io.netty.channel.nio.NioEventLoop.processSelectedKey(NioEventLoop.java:784)
+	at io.netty.channel.nio.NioEventLoop.processSelectedKeysOptimized(NioEventLoop.java:732)
+	at io.netty.channel.nio.NioEventLoop.processSelectedKeys(NioEventLoop.java:658)
+	at io.netty.channel.nio.NioEventLoop.run(NioEventLoop.java:562)
+	at io.netty.util.concurrent.SingleThreadEventExecutor$4.run(SingleThreadEventExecutor.java:1007)
+	at io.netty.util.internal.ThreadExecutorMap$2.run(ThreadExecutorMap.java:74)
+	at io.netty.util.concurrent.FastThreadLocalRunnable.run(FastThreadLocalRunnable.java:30)
+	at java.base/java.lang.Thread.run(Thread.java:842)
+
+Nov 12, 2026 8:45:00 AM com.baidu.jprotobuf.pbrpc.transport.RpcChannelFutureListener operationComplete
+WARNING: build channel:[id: 0x4c1b5b1d, L:null ! R:/127.0.0.1:8001] failed
+Nov 12, 2026 8:45:00 AM com.baidu.jprotobuf.pbrpc.transport.ChannelPool getChannel
+SEVERE: Unable to validate object
+java.util.NoSuchElementException: Unable to validate object
+	at org.apache.commons.pool2.impl.GenericObjectPool.borrowObject(GenericObjectPool.java:506)
+	at org.apache.commons.pool2.impl.GenericObjectPool.borrowObject(GenericObjectPool.java:363)
+	at com.baidu.jprotobuf.pbrpc.transport.ChannelPool.getChannel(ChannelPool.java:80)
+	at com.baidu.jprotobuf.pbrpc.transport.RpcChannel.getConnection(RpcChannel.java:77)
+	at com.baidu.jprotobuf.pbrpc.client.ProtobufRpcProxy.invoke(ProtobufRpcProxy.java:504)
+	at jdk.proxy2/jdk.proxy2.$Proxy36.execPlanFragmentAsync(Unknown Source)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:568)
+	at com.starrocks.rpc.LegacyTimeoutFuture.lambda$wrapService$0(LegacyTimeoutFuture.java:81)
+	at jdk.proxy2/jdk.proxy2.$Proxy37.execPlanFragmentAsync(Unknown Source)
+	at com.starrocks.rpc.PBackendServiceWithMetrics.execPlanFragmentAsync(PBackendServiceWithMetrics.java:60)
+	at com.starrocks.rpc.BackendServiceClient.lambda$sendPlanFragmentAsync$0(BackendServiceClient.java:154)
+	at com.starrocks.rpc.BackendServiceClient.sendRequestAsync(BackendServiceClient.java:136)
+	at com.starrocks.rpc.BackendServiceClient.sendPlanFragmentAsync(BackendServiceClient.java:153)
+	at com.starrocks.rpc.BackendServiceClient.execPlanFragmentAsync(BackendServiceClient.java:189)
+	at com.starrocks.qe.scheduler.dag.FragmentInstanceExecState.deployAsync(FragmentInstanceExecState.java:201)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1511)
+	at com.starrocks.qe.scheduler.Deployer.deployFragments(Deployer.java:212)
+	at com.starrocks.qe.scheduler.dag.AllAtOnceExecutionSchedule.schedule(AllAtOnceExecutionSchedule.java:149)
+	at com.starrocks.qe.DefaultCoordinator.deliverExecFragments(DefaultCoordinator.java:710)
+	at com.starrocks.qe.DefaultCoordinator.startScheduling(DefaultCoordinator.java:598)
+	at com.starrocks.qe.scheduler.Coordinator.exec(Coordinator.java:96)
+	at com.starrocks.qe.StmtExecutor.executeStmtWithExecPlan(StmtExecutor.java:3898)
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:236)
+	at com.starrocks.sql.optimizer.statistics.ColumnMinMaxMgr$CacheLoader.lambda$asyncLoad$1(ColumnMinMaxMgr.java:227)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:842)
+
+2026-11-12 08:45:00 [cache-stats-0] WARN  BackendServiceClient:138 - Execute plan fragment retry failed, address=127.0.0.1:8001
+java.lang.RuntimeException: Unable to validate object
+	at com.baidu.jprotobuf.pbrpc.transport.ChannelPool.getChannel(ChannelPool.java:86) ~[jprotobuf-rpc-core-1.0.0.jar:?]
+	at com.baidu.jprotobuf.pbrpc.transport.RpcChannel.getConnection(RpcChannel.java:77) ~[jprotobuf-rpc-core-1.0.0.jar:?]
+	at com.baidu.jprotobuf.pbrpc.client.ProtobufRpcProxy.invoke(ProtobufRpcProxy.java:504) ~[jprotobuf-rpc-core-1.0.0.jar:?]
+	at jdk.proxy2.$Proxy36.execPlanFragmentAsync(Unknown Source) ~[?:?]
+	at jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method) ~[?:?]
+	at jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77) ~[?:?]
+	at jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43) ~[?:?]
+	at java.lang.reflect.Method.invoke(Method.java:568) ~[?:?]
+	at com.starrocks.rpc.LegacyTimeoutFuture.lambda$wrapService$0(LegacyTimeoutFuture.java:81) ~[classes/:?]
+	at jdk.proxy2.$Proxy37.execPlanFragmentAsync(Unknown Source) ~[?:?]
+	at com.starrocks.rpc.PBackendServiceWithMetrics.execPlanFragmentAsync(PBackendServiceWithMetrics.java:60) ~[classes/:?]
+	at com.starrocks.rpc.BackendServiceClient.lambda$sendPlanFragmentAsync$0(BackendServiceClient.java:154) ~[classes/:?]
+	at com.starrocks.rpc.BackendServiceClient.sendRequestAsync(BackendServiceClient.java:136) ~[classes/:?]
+	at com.starrocks.rpc.BackendServiceClient.sendPlanFragmentAsync(BackendServiceClient.java:153) ~[classes/:?]
+	at com.starrocks.rpc.BackendServiceClient.execPlanFragmentAsync(BackendServiceClient.java:189) ~[classes/:?]
+	at com.starrocks.qe.scheduler.dag.FragmentInstanceExecState.deployAsync(FragmentInstanceExecState.java:201) ~[classes/:?]
+	at java.util.ArrayList.forEach(ArrayList.java:1511) ~[?:?]
+	at com.starrocks.qe.scheduler.Deployer.deployFragments(Deployer.java:212) ~[classes/:?]
+	at com.starrocks.qe.scheduler.dag.AllAtOnceExecutionSchedule.schedule(AllAtOnceExecutionSchedule.java:149) ~[classes/:?]
+	at com.starrocks.qe.DefaultCoordinator.deliverExecFragments(DefaultCoordinator.java:710) ~[classes/:?]
+	at com.starrocks.qe.DefaultCoordinator.startScheduling(DefaultCoordinator.java:598) ~[classes/:?]
+	at com.starrocks.qe.scheduler.Coordinator.exec(Coordinator.java:96) ~[classes/:?]
+	at com.starrocks.qe.StmtExecutor.executeStmtWithExecPlan(StmtExecutor.java:3898) ~[classes/:?]
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:236) ~[classes/:?]
+	at com.starrocks.sql.optimizer.statistics.ColumnMinMaxMgr$CacheLoader.lambda$asyncLoad$1(ColumnMinMaxMgr.java:227) ~[classes/:?]
+	at java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635) ~[?:?]
+	at java.lang.Thread.run(Thread.java:842) ~[?:?]
+Caused by: java.util.NoSuchElementException: Unable to validate object
+	at org.apache.commons.pool2.impl.GenericObjectPool.borrowObject(GenericObjectPool.java:506) ~[commons-pool2-2.3.jar:2.3]
+	at org.apache.commons.pool2.impl.GenericObjectPool.borrowObject(GenericObjectPool.java:363) ~[commons-pool2-2.3.jar:2.3]
+	at com.baidu.jprotobuf.pbrpc.transport.ChannelPool.getChannel(ChannelPool.java:80) ~[jprotobuf-rpc-core-1.0.0.jar:?]
+	... 28 more
+2026-11-12 08:45:00 [cache-stats-1] WARN  BackendServiceClient:138 - Execute plan fragment retry failed, address=127.0.0.1:8001
+java.lang.RuntimeException: Unable to validate object
+	at com.baidu.jprotobuf.pbrpc.transport.ChannelPool.getChannel(ChannelPool.java:86) ~[jprotobuf-rpc-core-1.0.0.jar:?]
+	at com.baidu.jprotobuf.pbrpc.transport.RpcChannel.getConnection(RpcChannel.java:77) ~[jprotobuf-rpc-core-1.0.0.jar:?]
+	at com.baidu.jprotobuf.pbrpc.client.ProtobufRpcProxy.invoke(ProtobufRpcProxy.java:504) ~[jprotobuf-rpc-core-1.0.0.jar:?]
+	at jdk.proxy2.$Proxy36.execPlanFragmentAsync(Unknown Source) ~[?:?]
+	at jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method) ~[?:?]
+	at jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77) ~[?:?]
+	at jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43) ~[?:?]
+	at java.lang.reflect.Method.invoke(Method.java:568) ~[?:?]
+	at com.starrocks.rpc.LegacyTimeoutFuture.lambda$wrapService$0(LegacyTimeoutFuture.java:81) ~[classes/:?]
+	at jdk.proxy2.$Proxy37.execPlanFragmentAsync(Unknown Source) ~[?:?]
+	at com.starrocks.rpc.PBackendServiceWithMetrics.execPlanFragmentAsync(PBackendServiceWithMetrics.java:60) ~[classes/:?]
+	at com.starrocks.rpc.BackendServiceClient.lambda$sendPlanFragmentAsync$0(BackendServiceClient.java:154) ~[classes/:?]
+	at com.starrocks.rpc.BackendServiceClient.sendRequestAsync(BackendServiceClient.java:136) ~[classes/:?]
+	at com.starrocks.rpc.BackendServiceClient.sendPlanFragmentAsync(BackendServiceClient.java:153) ~[classes/:?]
+	at com.starrocks.rpc.BackendServiceClient.execPlanFragmentAsync(BackendServiceClient.java:189) ~[classes/:?]
+	at com.starrocks.qe.scheduler.dag.FragmentInstanceExecState.deployAsync(FragmentInstanceExecState.java:201) ~[classes/:?]
+	at java.util.ArrayList.forEach(ArrayList.java:1511) ~[?:?]
+	at com.starrocks.qe.scheduler.Deployer.deployFragments(Deployer.java:212) ~[classes/:?]
+	at com.starrocks.qe.scheduler.dag.AllAtOnceExecutionSchedule.schedule(AllAtOnceExecutionSchedule.java:149) ~[classes/:?]
+	at com.starrocks.qe.DefaultCoordinator.deliverExecFragments(DefaultCoordinator.java:710) ~[classes/:?]
+	at com.starrocks.qe.DefaultCoordinator.startScheduling(DefaultCoordinator.java:598) ~[classes/:?]
+	at com.starrocks.qe.scheduler.Coordinator.exec(Coordinator.java:96) ~[classes/:?]
+	at com.starrocks.qe.StmtExecutor.executeStmtWithExecPlan(StmtExecutor.java:3898) ~[classes/:?]
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:236) ~[classes/:?]
+	at com.starrocks.sql.optimizer.statistics.ColumnMinMaxMgr$CacheLoader.lambda$asyncLoad$1(ColumnMinMaxMgr.java:227) ~[classes/:?]
+	at java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635) ~[?:?]
+	at java.lang.Thread.run(Thread.java:842) ~[?:?]
+Caused by: java.util.NoSuchElementException: Unable to validate object
+	at org.apache.commons.pool2.impl.GenericObjectPool.borrowObject(GenericObjectPool.java:506) ~[commons-pool2-2.3.jar:2.3]
+	at org.apache.commons.pool2.impl.GenericObjectPool.borrowObject(GenericObjectPool.java:363) ~[commons-pool2-2.3.jar:2.3]
+	at com.baidu.jprotobuf.pbrpc.transport.ChannelPool.getChannel(ChannelPool.java:80) ~[jprotobuf-rpc-core-1.0.0.jar:?]
+	... 28 more
+2026-11-12 08:45:00 [cache-stats-0] WARN  FragmentInstanceExecState:325 - exec plan fragment failed, errmsg=Unable to validate object, host: 127.0.0.1 backend [id=10001] [host=127.0.0.1], code=THRIFT_RPC_ERROR, fragmentId=F01, backend=127.0.0.1:8000
+2026-11-12 08:45:00 [cache-stats-1] WARN  FragmentInstanceExecState:325 - exec plan fragment failed, errmsg=Unable to validate object, host: 127.0.0.1 backend [id=10001] [host=127.0.0.1], code=THRIFT_RPC_ERROR, fragmentId=F01, backend=127.0.0.1:8000
+2026-11-12 08:45:00 [cache-stats-1] WARN  SimpleScheduler:92 - add black list: 10001, at: 2026-11-12T08:45:00.038531985
+2026-11-12 08:45:00 [cache-stats-0] WARN  SimpleScheduler:92 - add black list: 10001, at: 2026-11-12T08:45:00.038473814
+2026-11-12 08:45:00 [cache-stats-0] WARN  StmtExecutor:3908 - Failed to execute executeStmtWithExecPlan
+com.starrocks.rpc.RpcException: rpc failed with 127.0.0.1: Unable to validate object, host: 127.0.0.1 backend [id=10001] [host=127.0.0.1]
+	at com.starrocks.qe.DefaultCoordinator.handleErrorExecution(DefaultCoordinator.java:802) ~[classes/:?]
+	at com.starrocks.qe.scheduler.Deployer.waitForDeploymentCompletion(Deployer.java:395) ~[classes/:?]
+	at com.starrocks.qe.scheduler.Deployer.deployFragments(Deployer.java:215) ~[classes/:?]
+	at com.starrocks.qe.scheduler.dag.AllAtOnceExecutionSchedule.schedule(AllAtOnceExecutionSchedule.java:149) ~[classes/:?]
+	at com.starrocks.qe.DefaultCoordinator.deliverExecFragments(DefaultCoordinator.java:710) ~[classes/:?]
+	at com.starrocks.qe.DefaultCoordinator.startScheduling(DefaultCoordinator.java:598) ~[classes/:?]
+	at com.starrocks.qe.scheduler.Coordinator.exec(Coordinator.java:96) ~[classes/:?]
+	at com.starrocks.qe.StmtExecutor.executeStmtWithExecPlan(StmtExecutor.java:3898) ~[classes/:?]
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:236) ~[classes/:?]
+	at com.starrocks.sql.optimizer.statistics.ColumnMinMaxMgr$CacheLoader.lambda$asyncLoad$1(ColumnMinMaxMgr.java:227) ~[classes/:?]
+	at java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635) ~[?:?]
+	at java.lang.Thread.run(Thread.java:842) ~[?:?]
+2026-11-12 08:45:00 [cache-stats-1] WARN  StmtExecutor:3908 - Failed to execute executeStmtWithExecPlan
+com.starrocks.rpc.RpcException: rpc failed with 127.0.0.1: Unable to validate object, host: 127.0.0.1 backend [id=10001] [host=127.0.0.1]
+	at com.starrocks.qe.DefaultCoordinator.handleErrorExecution(DefaultCoordinator.java:802) ~[classes/:?]
+	at com.starrocks.qe.scheduler.Deployer.waitForDeploymentCompletion(Deployer.java:395) ~[classes/:?]
+	at com.starrocks.qe.scheduler.Deployer.deployFragments(Deployer.java:215) ~[classes/:?]
+	at com.starrocks.qe.scheduler.dag.AllAtOnceExecutionSchedule.schedule(AllAtOnceExecutionSchedule.java:149) ~[classes/:?]
+	at com.starrocks.qe.DefaultCoordinator.deliverExecFragments(DefaultCoordinator.java:710) ~[classes/:?]
+	at com.starrocks.qe.DefaultCoordinator.startScheduling(DefaultCoordinator.java:598) ~[classes/:?]
+	at com.starrocks.qe.scheduler.Coordinator.exec(Coordinator.java:96) ~[classes/:?]
+	at com.starrocks.qe.StmtExecutor.executeStmtWithExecPlan(StmtExecutor.java:3898) ~[classes/:?]
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:236) ~[classes/:?]
+	at com.starrocks.sql.optimizer.statistics.ColumnMinMaxMgr$CacheLoader.lambda$asyncLoad$1(ColumnMinMaxMgr.java:227) ~[classes/:?]
+	at java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635) ~[?:?]
+	at java.lang.Thread.run(Thread.java:842) ~[?:?]
+2026-11-12 08:45:00 [cache-stats-1] ERROR SimpleExecutor:242 - ColumnMinMaxMgr execute SQL failed select min(v2) as min, max(v2) as max from `default_catalog`.`test`.`t0`[_META_];
+com.starrocks.sql.analyzer.SemanticException: Getting analyzing error. Detail message: ColumnMinMaxMgrexecute sql failed with status: rpc failed with 127.0.0.1: Unable to validate object, host: 127.0.0.1 backend [id=10001] [host=127.0.0.1].
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:238) ~[classes/:?]
+	at com.starrocks.sql.optimizer.statistics.ColumnMinMaxMgr$CacheLoader.lambda$asyncLoad$1(ColumnMinMaxMgr.java:227) ~[classes/:?]
+	at java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635) ~[?:?]
+	at java.lang.Thread.run(Thread.java:842) ~[?:?]
+2026-11-12 08:45:00 [cache-stats-0] ERROR SimpleExecutor:242 - ColumnMinMaxMgr execute SQL failed select min(v1) as min, max(v1) as max from `default_catalog`.`test`.`t0`[_META_];
+com.starrocks.sql.analyzer.SemanticException: Getting analyzing error. Detail message: ColumnMinMaxMgrexecute sql failed with status: rpc failed with 127.0.0.1: Unable to validate object, host: 127.0.0.1 backend [id=10001] [host=127.0.0.1].
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:238) ~[classes/:?]
+	at com.starrocks.sql.optimizer.statistics.ColumnMinMaxMgr$CacheLoader.lambda$asyncLoad$1(ColumnMinMaxMgr.java:227) ~[classes/:?]
+	at java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635) ~[?:?]
+	at java.lang.Thread.run(Thread.java:842) ~[?:?]
+2026-11-12 08:45:00 [cache-stats-1] WARN  ColumnMinMaxMgr:238 - get MinMax for column: (id)-1:10003:v2, error: Getting analyzing error. Detail message: ColumnMinMaxMgrexecute sql failed: select min(v2) as min, max(v2) as max from `default_catalog`.`test`.`t0`[_META_];.
+com.starrocks.sql.analyzer.SemanticException: Getting analyzing error. Detail message: ColumnMinMaxMgrexecute sql failed: select min(v2) as min, max(v2) as max from `default_catalog`.`test`.`t0`[_META_];.
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:243) ~[classes/:?]
+	at com.starrocks.sql.optimizer.statistics.ColumnMinMaxMgr$CacheLoader.lambda$asyncLoad$1(ColumnMinMaxMgr.java:227) ~[classes/:?]
+	at java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635) ~[?:?]
+	at java.lang.Thread.run(Thread.java:842) ~[?:?]
+Caused by: com.starrocks.sql.analyzer.SemanticException: Getting analyzing error. Detail message: ColumnMinMaxMgrexecute sql failed with status: rpc failed with 127.0.0.1: Unable to validate object, host: 127.0.0.1 backend [id=10001] [host=127.0.0.1].
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:238) ~[classes/:?]
+	... 5 more
+2026-11-12 08:45:00 [cache-stats-0] WARN  ColumnMinMaxMgr:238 - get MinMax for column: (id)-1:10003:v1, error: Getting analyzing error. Detail message: ColumnMinMaxMgrexecute sql failed: select min(v1) as min, max(v1) as max from `default_catalog`.`test`.`t0`[_META_];.
+com.starrocks.sql.analyzer.SemanticException: Getting analyzing error. Detail message: ColumnMinMaxMgrexecute sql failed: select min(v1) as min, max(v1) as max from `default_catalog`.`test`.`t0`[_META_];.
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:243) ~[classes/:?]
+	at com.starrocks.sql.optimizer.statistics.ColumnMinMaxMgr$CacheLoader.lambda$asyncLoad$1(ColumnMinMaxMgr.java:227) ~[classes/:?]
+	at java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136) ~[?:?]
+	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635) ~[?:?]
+	at java.lang.Thread.run(Thread.java:842) ~[?:?]
+Caused by: com.starrocks.sql.analyzer.SemanticException: Getting analyzing error. Detail message: ColumnMinMaxMgrexecute sql failed with status: rpc failed with 127.0.0.1: Unable to validate object, host: 127.0.0.1 backend [id=10001] [host=127.0.0.1].
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:238) ~[classes/:?]
+	... 5 more
+2026-11-12 08:45:25 [table-keeper] WARN  TableKeeper:64 - database not exists: _statistics_
+2026-11-12 08:45:25 [table-keeper] WARN  TableKeeper:64 - database not exists: _statistics_
+2026-11-12 08:45:25 [table-keeper] WARN  TableKeeper:64 - database not exists: _statistics_
+2026-11-12 08:45:25 [table-keeper] WARN  TableKeeper:64 - database not exists: _statistics_
+2026-11-12 08:45:25 [table-keeper] WARN  TableKeeper:64 - database not exists: _statistics_
+2026-11-12 08:45:55 [table-keeper] WARN  TableKeeper:64 - database not exists: _statistics_
+2026-11-12 08:45:55 [table-keeper] WARN  TableKeeper:64 - database not exists: _statistics_
+2026-11-12 08:45:55 [table-keeper] WARN  TableKeeper:64 - database not exists: _statistics_
+2026-11-12 08:45:55 [table-keeper] WARN  TableKeeper:64 - database not exists: _statistics_
+2026-11-12 08:45:55 [table-keeper] WARN  TableKeeper:64 - database not exists: _statistics_
+2026-11-12 08:45:55 [predicate-columns-daemon-thread] WARN  PredicateColumnsMgr:321 - system table of predicate_columns is still not ready
+2026-11-12 08:45:55 [predicate-columns-daemon-thread] WARN  PredicateColumnsMgr:332 - system table of external_predicate_columns is still not ready
+2026-11-12 08:45:55 [statistics-meta-manager] WARN  StmtExecutor:910 - Generate exec plan failed. Planner profile: query_id=01a1cd37-e6e5-77ab-b637-367035a18028, sql=DELETE FROM column_statistics WHERE TABLE_ID IN (10033, 10003, 10023, 10039, 10013) AND PARTITION_ID NOT IN (10032, 10002, 10022, 10038, 10012), err=SemanticException: Getting analyzing error. Detail message: Tablet lost replicas. Check if any backend is down or not. tablet_id: 10091, replicas: 10001:1/-1/1/0:NORMAL:ALIVE,. Check quorum number failed(OlapTableSink): BeReplicaSize:0, quorum:1., profile=Planner:
+
+2026-11-12 08:46:25 [table-keeper] ERROR SimpleExecutor:259 - RepoExecutorexecute DDL error: CREATE TABLE IF NOT EXISTS tablet_write_log_history (be_id bigint NOT NULL, begin_time datetime NOT NULL, finish_time datetime NOT NULL, txn_id bigint, tablet_id bigint, table_id bigint, partition_id bigint, log_type varchar(64), input_rows bigint, input_bytes bigint, output_rows bigint, output_bytes bigint, input_segments int, output_segments int, label varchar(1024), compaction_score bigint, compaction_type varchar(64), sst_input_files int, sst_input_bytes bigint, sst_output_files int, sst_output_bytes bigint) PARTITION BY date_trunc('DAY', finish_time) DISTRIBUTED BY HASH(tablet_id) BUCKETS 3 PROPERTIES( 'partition_live_number' = '7')
+com.starrocks.common.DdlException: Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [10001], table=tablet_write_log_history, replication_num=3, default_replication_num=3
+	at com.starrocks.server.LocalMetastore.createOlapTablets(LocalMetastore.java:2598) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createPartition(LocalMetastore.java:2041) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createPartition(LocalMetastore.java:1987) ~[classes/:?]
+	at com.starrocks.server.OlapTableFactory.createTable(OlapTableFactory.java:884) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createTable(LocalMetastore.java:970) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createTable(LocalMetastore.java:912) ~[classes/:?]
+	at com.starrocks.server.MetadataMgr.createTable(MetadataMgr.java:329) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.lambda$visitCreateTableStatement$4(DDLStmtExecutor.java:328) ~[classes/:?]
+	at com.starrocks.common.ErrorReport.wrapWithRuntimeException(ErrorReport.java:128) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.visitCreateTableStatement(DDLStmtExecutor.java:327) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.visitCreateTableStatement(DDLStmtExecutor.java:223) ~[classes/:?]
+	at com.starrocks.sql.ast.CreateTableStmt.accept(CreateTableStmt.java:352) ~[classes/:?]
+	at com.starrocks.sql.ast.AstVisitor.visit(AstVisitor.java:95) ~[fe-parser-4.1.jar:?]
+	at com.starrocks.qe.DDLStmtExecutor.execute(DDLStmtExecutor.java:208) ~[classes/:?]
+	at com.starrocks.qe.SimpleExecutor.executeDDL(SimpleExecutor.java:254) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper.createTable(TableKeeper.java:96) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper.run(TableKeeper.java:68) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper$TableKeeperDaemon.runAfterCatalogReady(TableKeeper.java:224) ~[classes/:?]
+	at com.starrocks.common.util.FrontendDaemon.runOneCycle(FrontendDaemon.java:78) ~[classes/:?]
+	at com.starrocks.common.util.Daemon.run(Daemon.java:98) ~[classes/:?]
+2026-11-12 08:46:25 [table-keeper] ERROR TableKeeper:76 - error happens in Keeper: com.starrocks.common.DdlException: Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [10001], table=tablet_write_log_history, replication_num=3, default_replication_num=3
+java.lang.RuntimeException: com.starrocks.common.DdlException: Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [10001], table=tablet_write_log_history, replication_num=3, default_replication_num=3
+	at com.starrocks.qe.SimpleExecutor.executeDDL(SimpleExecutor.java:260) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper.createTable(TableKeeper.java:96) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper.run(TableKeeper.java:68) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper$TableKeeperDaemon.runAfterCatalogReady(TableKeeper.java:224) ~[classes/:?]
+	at com.starrocks.common.util.FrontendDaemon.runOneCycle(FrontendDaemon.java:78) ~[classes/:?]
+	at com.starrocks.common.util.Daemon.run(Daemon.java:98) ~[classes/:?]
+Caused by: com.starrocks.common.DdlException: Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [10001], table=tablet_write_log_history, replication_num=3, default_replication_num=3
+	at com.starrocks.server.LocalMetastore.createOlapTablets(LocalMetastore.java:2598) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createPartition(LocalMetastore.java:2041) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createPartition(LocalMetastore.java:1987) ~[classes/:?]
+	at com.starrocks.server.OlapTableFactory.createTable(OlapTableFactory.java:884) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createTable(LocalMetastore.java:970) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createTable(LocalMetastore.java:912) ~[classes/:?]
+	at com.starrocks.server.MetadataMgr.createTable(MetadataMgr.java:329) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.lambda$visitCreateTableStatement$4(DDLStmtExecutor.java:328) ~[classes/:?]
+	at com.starrocks.common.ErrorReport.wrapWithRuntimeException(ErrorReport.java:128) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.visitCreateTableStatement(DDLStmtExecutor.java:327) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.visitCreateTableStatement(DDLStmtExecutor.java:223) ~[classes/:?]
+	at com.starrocks.sql.ast.CreateTableStmt.accept(CreateTableStmt.java:352) ~[classes/:?]
+	at com.starrocks.sql.ast.AstVisitor.visit(AstVisitor.java:95) ~[fe-parser-4.1.jar:?]
+	at com.starrocks.qe.DDLStmtExecutor.execute(DDLStmtExecutor.java:208) ~[classes/:?]
+	at com.starrocks.qe.SimpleExecutor.executeDDL(SimpleExecutor.java:254) ~[classes/:?]
+	... 5 more
+2026-11-12 08:46:55 [table-keeper] ERROR SimpleExecutor:259 - RepoExecutorexecute DDL error: CREATE TABLE IF NOT EXISTS tablet_write_log_history (be_id bigint NOT NULL, begin_time datetime NOT NULL, finish_time datetime NOT NULL, txn_id bigint, tablet_id bigint, table_id bigint, partition_id bigint, log_type varchar(64), input_rows bigint, input_bytes bigint, output_rows bigint, output_bytes bigint, input_segments int, output_segments int, label varchar(1024), compaction_score bigint, compaction_type varchar(64), sst_input_files int, sst_input_bytes bigint, sst_output_files int, sst_output_bytes bigint) PARTITION BY date_trunc('DAY', finish_time) DISTRIBUTED BY HASH(tablet_id) BUCKETS 3 PROPERTIES( 'partition_live_number' = '7')
+com.starrocks.common.DdlException: Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [10001], table=tablet_write_log_history, replication_num=3, default_replication_num=3
+	at com.starrocks.server.LocalMetastore.createOlapTablets(LocalMetastore.java:2598) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createPartition(LocalMetastore.java:2041) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createPartition(LocalMetastore.java:1987) ~[classes/:?]
+	at com.starrocks.server.OlapTableFactory.createTable(OlapTableFactory.java:884) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createTable(LocalMetastore.java:970) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createTable(LocalMetastore.java:912) ~[classes/:?]
+	at com.starrocks.server.MetadataMgr.createTable(MetadataMgr.java:329) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.lambda$visitCreateTableStatement$4(DDLStmtExecutor.java:328) ~[classes/:?]
+	at com.starrocks.common.ErrorReport.wrapWithRuntimeException(ErrorReport.java:128) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.visitCreateTableStatement(DDLStmtExecutor.java:327) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.visitCreateTableStatement(DDLStmtExecutor.java:223) ~[classes/:?]
+	at com.starrocks.sql.ast.CreateTableStmt.accept(CreateTableStmt.java:352) ~[classes/:?]
+	at com.starrocks.sql.ast.AstVisitor.visit(AstVisitor.java:95) ~[fe-parser-4.1.jar:?]
+	at com.starrocks.qe.DDLStmtExecutor.execute(DDLStmtExecutor.java:208) ~[classes/:?]
+	at com.starrocks.qe.SimpleExecutor.executeDDL(SimpleExecutor.java:254) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper.createTable(TableKeeper.java:96) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper.run(TableKeeper.java:68) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper$TableKeeperDaemon.runAfterCatalogReady(TableKeeper.java:224) ~[classes/:?]
+	at com.starrocks.common.util.FrontendDaemon.runOneCycle(FrontendDaemon.java:78) ~[classes/:?]
+	at com.starrocks.common.util.Daemon.run(Daemon.java:98) ~[classes/:?]
+2026-11-12 08:46:55 [table-keeper] ERROR TableKeeper:76 - error happens in Keeper: com.starrocks.common.DdlException: Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [10001], table=tablet_write_log_history, replication_num=3, default_replication_num=3
+java.lang.RuntimeException: com.starrocks.common.DdlException: Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [10001], table=tablet_write_log_history, replication_num=3, default_replication_num=3
+	at com.starrocks.qe.SimpleExecutor.executeDDL(SimpleExecutor.java:260) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper.createTable(TableKeeper.java:96) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper.run(TableKeeper.java:68) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper$TableKeeperDaemon.runAfterCatalogReady(TableKeeper.java:224) ~[classes/:?]
+	at com.starrocks.common.util.FrontendDaemon.runOneCycle(FrontendDaemon.java:78) ~[classes/:?]
+	at com.starrocks.common.util.Daemon.run(Daemon.java:98) ~[classes/:?]
+Caused by: com.starrocks.common.DdlException: Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [10001], table=tablet_write_log_history, replication_num=3, default_replication_num=3
+	at com.starrocks.server.LocalMetastore.createOlapTablets(LocalMetastore.java:2598) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createPartition(LocalMetastore.java:2041) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createPartition(LocalMetastore.java:1987) ~[classes/:?]
+	at com.starrocks.server.OlapTableFactory.createTable(OlapTableFactory.java:884) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createTable(LocalMetastore.java:970) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createTable(LocalMetastore.java:912) ~[classes/:?]
+	at com.starrocks.server.MetadataMgr.createTable(MetadataMgr.java:329) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.lambda$visitCreateTableStatement$4(DDLStmtExecutor.java:328) ~[classes/:?]
+	at com.starrocks.common.ErrorReport.wrapWithRuntimeException(ErrorReport.java:128) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.visitCreateTableStatement(DDLStmtExecutor.java:327) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.visitCreateTableStatement(DDLStmtExecutor.java:223) ~[classes/:?]
+	at com.starrocks.sql.ast.CreateTableStmt.accept(CreateTableStmt.java:352) ~[classes/:?]
+	at com.starrocks.sql.ast.AstVisitor.visit(AstVisitor.java:95) ~[fe-parser-4.1.jar:?]
+	at com.starrocks.qe.DDLStmtExecutor.execute(DDLStmtExecutor.java:208) ~[classes/:?]
+	at com.starrocks.qe.SimpleExecutor.executeDDL(SimpleExecutor.java:254) ~[classes/:?]
+	... 5 more
+2026-11-12 08:46:55 [predicate-columns-daemon-thread] WARN  StmtExecutor:3908 - Failed to execute executeStmtWithExecPlan
+com.starrocks.qe.scheduler.NonRecoverableException: Backend node not found. Check if any backend node is down.backend: [127.0.0.1 alive: true inBlacklist: true] 
+	at com.starrocks.qe.scheduler.DefaultWorkerProvider.reportWorkerNotFoundException(DefaultWorkerProvider.java:315) ~[classes/:?]
+	at com.starrocks.qe.scheduler.DefaultWorkerProvider.reportDataNodeNotFoundException(DefaultWorkerProvider.java:232) ~[classes/:?]
+	at com.starrocks.qe.NormalBackendSelector.computeScanRangeAssignment(NormalBackendSelector.java:121) ~[classes/:?]
+	at com.starrocks.qe.scheduler.assignment.LocalFragmentAssignmentStrategy.assignScanRangesToWorker(LocalFragmentAssignmentStrategy.java:105) ~[classes/:?]
+	at com.starrocks.qe.scheduler.assignment.LocalFragmentAssignmentStrategy.assignFragmentToWorker(LocalFragmentAssignmentStrategy.java:76) ~[classes/:?]
+	at com.starrocks.qe.CoordinatorPreprocessor.computeFragmentInstances(CoordinatorPreprocessor.java:271) ~[classes/:?]
+	at com.starrocks.qe.CoordinatorPreprocessor.prepareExec(CoordinatorPreprocessor.java:227) ~[classes/:?]
+	at com.starrocks.qe.DefaultCoordinator.prepareExec(DefaultCoordinator.java:524) ~[classes/:?]
+	at com.starrocks.qe.DefaultCoordinator.startScheduling(DefaultCoordinator.java:586) ~[classes/:?]
+	at com.starrocks.qe.scheduler.Coordinator.exec(Coordinator.java:96) ~[classes/:?]
+	at com.starrocks.qe.StmtExecutor.executeStmtWithExecPlan(StmtExecutor.java:3898) ~[classes/:?]
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:236) ~[classes/:?]
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:134) ~[classes/:?]
+	at com.starrocks.statistic.columns.PredicateColumnsStorage.restore(PredicateColumnsStorage.java:257) ~[classes/:?]
+	at com.starrocks.statistic.columns.PredicateColumnsMgr.restore(PredicateColumnsMgr.java:261) ~[classes/:?]
+	at com.starrocks.statistic.columns.PredicateColumnsMgr$DaemonThread.runAfterCatalogReady(PredicateColumnsMgr.java:323) ~[classes/:?]
+	at com.starrocks.common.util.FrontendDaemon.runOneCycle(FrontendDaemon.java:78) ~[classes/:?]
+	at com.starrocks.common.util.Daemon.run(Daemon.java:98) ~[classes/:?]
+2026-11-12 08:46:55 [predicate-columns-daemon-thread] ERROR SimpleExecutor:242 - predicate_column execute SQL failed SELECT fe_id, db_id,  table_id,  column_id, usage, last_used, created FROM _statistics_.predicate_columns WHERE true  AND fe_id = '2'
+com.starrocks.sql.analyzer.SemanticException: Getting analyzing error. Detail message: predicate_columnexecute sql failed with status: Backend node not found. Check if any backend node is down.backend: [127.0.0.1 alive: true inBlacklist: true] .
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:238) ~[classes/:?]
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:134) ~[classes/:?]
+	at com.starrocks.statistic.columns.PredicateColumnsStorage.restore(PredicateColumnsStorage.java:257) ~[classes/:?]
+	at com.starrocks.statistic.columns.PredicateColumnsMgr.restore(PredicateColumnsMgr.java:261) ~[classes/:?]
+	at com.starrocks.statistic.columns.PredicateColumnsMgr$DaemonThread.runAfterCatalogReady(PredicateColumnsMgr.java:323) ~[classes/:?]
+	at com.starrocks.common.util.FrontendDaemon.runOneCycle(FrontendDaemon.java:78) ~[classes/:?]
+	at com.starrocks.common.util.Daemon.run(Daemon.java:98) ~[classes/:?]
+2026-11-12 08:46:55 [predicate-columns-daemon-thread] ERROR Daemon:100 - daemon thread got exception. name: predicate-columns-daemon-thread
+com.starrocks.sql.analyzer.SemanticException: Getting analyzing error. Detail message: predicate_columnexecute sql failed: SELECT fe_id, db_id,  table_id,  column_id, usage, last_used, created FROM _statistics_.predicate_columns WHERE true  AND fe_id = '2'.
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:243) ~[classes/:?]
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:134) ~[classes/:?]
+	at com.starrocks.statistic.columns.PredicateColumnsStorage.restore(PredicateColumnsStorage.java:257) ~[classes/:?]
+	at com.starrocks.statistic.columns.PredicateColumnsMgr.restore(PredicateColumnsMgr.java:261) ~[classes/:?]
+	at com.starrocks.statistic.columns.PredicateColumnsMgr$DaemonThread.runAfterCatalogReady(PredicateColumnsMgr.java:323) ~[classes/:?]
+	at com.starrocks.common.util.FrontendDaemon.runOneCycle(FrontendDaemon.java:78) ~[classes/:?]
+	at com.starrocks.common.util.Daemon.run(Daemon.java:98) ~[classes/:?]
+Caused by: com.starrocks.sql.analyzer.SemanticException: Getting analyzing error. Detail message: predicate_columnexecute sql failed with status: Backend node not found. Check if any backend node is down.backend: [127.0.0.1 alive: true inBlacklist: true] .
+	at com.starrocks.qe.SimpleExecutor.executeDQL(SimpleExecutor.java:238) ~[classes/:?]
+	... 6 more
+2026-11-12 08:47:25 [table-keeper] ERROR SimpleExecutor:259 - RepoExecutorexecute DDL error: CREATE TABLE IF NOT EXISTS tablet_write_log_history (be_id bigint NOT NULL, begin_time datetime NOT NULL, finish_time datetime NOT NULL, txn_id bigint, tablet_id bigint, table_id bigint, partition_id bigint, log_type varchar(64), input_rows bigint, input_bytes bigint, output_rows bigint, output_bytes bigint, input_segments int, output_segments int, label varchar(1024), compaction_score bigint, compaction_type varchar(64), sst_input_files int, sst_input_bytes bigint, sst_output_files int, sst_output_bytes bigint) PARTITION BY date_trunc('DAY', finish_time) DISTRIBUTED BY HASH(tablet_id) BUCKETS 3 PROPERTIES( 'partition_live_number' = '7')
+com.starrocks.common.DdlException: Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [10001], table=tablet_write_log_history, replication_num=3, default_replication_num=3
+	at com.starrocks.server.LocalMetastore.createOlapTablets(LocalMetastore.java:2598) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createPartition(LocalMetastore.java:2041) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createPartition(LocalMetastore.java:1987) ~[classes/:?]
+	at com.starrocks.server.OlapTableFactory.createTable(OlapTableFactory.java:884) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createTable(LocalMetastore.java:970) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createTable(LocalMetastore.java:912) ~[classes/:?]
+	at com.starrocks.server.MetadataMgr.createTable(MetadataMgr.java:329) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.lambda$visitCreateTableStatement$4(DDLStmtExecutor.java:328) ~[classes/:?]
+	at com.starrocks.common.ErrorReport.wrapWithRuntimeException(ErrorReport.java:128) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.visitCreateTableStatement(DDLStmtExecutor.java:327) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.visitCreateTableStatement(DDLStmtExecutor.java:223) ~[classes/:?]
+	at com.starrocks.sql.ast.CreateTableStmt.accept(CreateTableStmt.java:352) ~[classes/:?]
+	at com.starrocks.sql.ast.AstVisitor.visit(AstVisitor.java:95) ~[fe-parser-4.1.jar:?]
+	at com.starrocks.qe.DDLStmtExecutor.execute(DDLStmtExecutor.java:208) ~[classes/:?]
+	at com.starrocks.qe.SimpleExecutor.executeDDL(SimpleExecutor.java:254) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper.createTable(TableKeeper.java:96) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper.run(TableKeeper.java:68) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper$TableKeeperDaemon.runAfterCatalogReady(TableKeeper.java:224) ~[classes/:?]
+	at com.starrocks.common.util.FrontendDaemon.runOneCycle(FrontendDaemon.java:78) ~[classes/:?]
+	at com.starrocks.common.util.Daemon.run(Daemon.java:98) ~[classes/:?]
+2026-11-12 08:47:25 [table-keeper] ERROR TableKeeper:76 - error happens in Keeper: com.starrocks.common.DdlException: Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [10001], table=tablet_write_log_history, replication_num=3, default_replication_num=3
+java.lang.RuntimeException: com.starrocks.common.DdlException: Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [10001], table=tablet_write_log_history, replication_num=3, default_replication_num=3
+	at com.starrocks.qe.SimpleExecutor.executeDDL(SimpleExecutor.java:260) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper.createTable(TableKeeper.java:96) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper.run(TableKeeper.java:68) ~[classes/:?]
+	at com.starrocks.scheduler.history.TableKeeper$TableKeeperDaemon.runAfterCatalogReady(TableKeeper.java:224) ~[classes/:?]
+	at com.starrocks.common.util.FrontendDaemon.runOneCycle(FrontendDaemon.java:78) ~[classes/:?]
+	at com.starrocks.common.util.Daemon.run(Daemon.java:98) ~[classes/:?]
+Caused by: com.starrocks.common.DdlException: Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [10001], table=tablet_write_log_history, replication_num=3, default_replication_num=3
+	at com.starrocks.server.LocalMetastore.createOlapTablets(LocalMetastore.java:2598) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createPartition(LocalMetastore.java:2041) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createPartition(LocalMetastore.java:1987) ~[classes/:?]
+	at com.starrocks.server.OlapTableFactory.createTable(OlapTableFactory.java:884) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createTable(LocalMetastore.java:970) ~[classes/:?]
+	at com.starrocks.server.LocalMetastore.createTable(LocalMetastore.java:912) ~[classes/:?]
+	at com.starrocks.server.MetadataMgr.createTable(MetadataMgr.java:329) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.lambda$visitCreateTableStatement$4(DDLStmtExecutor.java:328) ~[classes/:?]
+	at com.starrocks.common.ErrorReport.wrapWithRuntimeException(ErrorReport.java:128) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.visitCreateTableStatement(DDLStmtExecutor.java:327) ~[classes/:?]
+	at com.starrocks.qe.DDLStmtExecutor$StmtExecutorVisitor.visitCreateTableStatement(DDLStmtExecutor.java:223) ~[classes/:?]
+	at com.starrocks.sql.ast.CreateTableStmt.accept(CreateTableStmt.java:352) ~[classes/:?]
+	at com.starrocks.sql.ast.AstVisitor.visit(AstVisitor.java:95) ~[fe-parser-4.1.jar:?]
+	at com.starrocks.qe.DDLStmtExecutor.execute(DDLStmtExecutor.java:208) ~[classes/:?]
+	at com.starrocks.qe.SimpleExecutor.executeDDL(SimpleExecutor.java:254) ~[classes/:?]
+	... 5 more

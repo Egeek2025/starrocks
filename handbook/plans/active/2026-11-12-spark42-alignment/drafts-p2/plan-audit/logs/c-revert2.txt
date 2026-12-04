@@ -1,0 +1,5 @@
+[ERROR] Tests run: 4, Failures: 2, Errors: 0, Skipped: 0,  <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkSplitPartRaisingTest
+[ERROR] com.starrocks.connector.parser.spark.SparkSplitPartRaisingTest.testRuntimePartNumberIsGroupedWithItsGuard --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkSplitPartRaisingTest.testRuntimePartNumberStaysInItsBranch --  <<< FAILURE!
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0,  -- in com.starrocks.connector.parser.spark.SparkAnsiLazyEvaluationTest
+[ERROR] Tests run: 17, Failures: 2, Errors: 0, Skipped: 0

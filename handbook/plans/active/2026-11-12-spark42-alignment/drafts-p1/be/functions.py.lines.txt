@@ -1,0 +1,29 @@
+    # CAST(TIMESTAMP AS TINYINT/SMALLINT/INT/BIGINT) in the Spark dialect (spark 4.2 alignment, phase 1 V1). The
+    # second argument is the constant null_on_overflow flag the FE sets from the Spark version (false: low bits,
+    # Spark 3.5; true: NULL when out of range, Spark 4.2). BIGINT ignores it.
+    [400077, 'spark_timestamp_to_tinyint', True, False, 'TINYINT', ['DATETIME', 'BOOLEAN'],
+     'SparkDateFunctions::timestamp_to_integral<TYPE_TINYINT>'],
+    [400078, 'spark_timestamp_to_smallint', True, False, 'SMALLINT', ['DATETIME', 'BOOLEAN'],
+     'SparkDateFunctions::timestamp_to_integral<TYPE_SMALLINT>'],
+    [400079, 'spark_timestamp_to_int', True, False, 'INT', ['DATETIME', 'BOOLEAN'],
+     'SparkDateFunctions::timestamp_to_integral<TYPE_INT>'],
+    [400080, 'spark_timestamp_to_bigint', True, False, 'BIGINT', ['DATETIME', 'BOOLEAN'],
+     'SparkDateFunctions::timestamp_to_integral<TYPE_BIGINT>'],
+    # split(str, regex, limit) in the Spark dialect (phase 1 V9): the empty regex cuts the string into characters,
+    # the last argument is the constant legacy_truncate flag (true: Spark 3.5 keeps the first `limit` characters,
+    # false: Spark 4.2 keeps limit-1 characters and the rest). The regex has to be a constant (prepare/close are the
+    # ones of regexp_split).
+    [400081, 'spark_split', True, True, 'ARRAY_VARCHAR', ['VARCHAR', 'VARCHAR', 'INT', 'BOOLEAN'],
+     'StringFunctions::spark_split', 'StringFunctions::regexp_extract_prepare', 'StringFunctions::regexp_close'],
+    # shiftleft/shiftright/shiftrightunsigned (and the 4.2 operators << >> >>>): Java semantics, the FE widens
+    # TINYINT/SMALLINT operands to INT and converts the distance to INT.
+    [400082, 'spark_shift_left', True, False, 'INT', ['INT', 'INT'], 'MathFunctions::spark_shift_left<TYPE_INT>'],
+    [400083, 'spark_shift_left', True, False, 'BIGINT', ['BIGINT', 'INT'],
+     'MathFunctions::spark_shift_left<TYPE_BIGINT>'],
+    [400084, 'spark_shift_right', True, False, 'INT', ['INT', 'INT'], 'MathFunctions::spark_shift_right<TYPE_INT>'],
+    [400085, 'spark_shift_right', True, False, 'BIGINT', ['BIGINT', 'INT'],
+     'MathFunctions::spark_shift_right<TYPE_BIGINT>'],
+    [400086, 'spark_shift_right_unsigned', True, False, 'INT', ['INT', 'INT'],
+     'MathFunctions::spark_shift_right_unsigned<TYPE_INT>'],
+    [400087, 'spark_shift_right_unsigned', True, False, 'BIGINT', ['BIGINT', 'INT'],
+     'MathFunctions::spark_shift_right_unsigned<TYPE_BIGINT>'],

@@ -1,0 +1,36 @@
+[ERROR] Tests run: 5, Failures: 4, Errors: 0, Skipped: 0,  <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkDateTimeFoldingTest
+[ERROR] com.starrocks.connector.parser.spark.SparkDateTimeFoldingTest.testFromUnixtimeFoldsLikeTheBackend --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkDateTimeFoldingTest.testDayPartitionsArePruned --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkDateTimeFoldingTest.testToDateFoldsLikeTheBackend --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkDateTimeFoldingTest.testDateFormatFoldsLikeTheBackend --  <<< FAILURE!
+[ERROR] Tests run: 3, Failures: 3, Errors: 0, Skipped: 0,  <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkTPCDSPlanTest
+[ERROR] com.starrocks.connector.parser.spark.SparkTPCDSPlanTest.testQ1CorrelatedDecimalComparisonBecomesInnerJoin --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkTPCDSPlanTest.testQ6DecimalMultiplyBySubqueryPlansTheSubqueryOnce --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkTPCDSPlanTest.testQ24aJoinOrderIsTheNativeOne --  <<< FAILURE!
+[ERROR] Tests run: 4, Failures: 2, Errors: 0, Skipped: 0,  <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkSplitPartRaisingTest
+[ERROR] com.starrocks.connector.parser.spark.SparkSplitPartRaisingTest.testRuntimePartNumberIsGroupedWithItsGuard --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkSplitPartRaisingTest.testRuntimePartNumberStaysInItsBranch --  <<< FAILURE!
+[ERROR] Tests run: 8, Failures: 7, Errors: 0, Skipped: 0,  <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest
+[ERROR] com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest.testCasts --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest.testRound --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest.testMath --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest.testDecimalArithmeticAndCheck --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest.testAggregates --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest.testUpperLower --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkStatisticsEquivalentsTest.testIntegralArithmeticWithEvalMode --  <<< FAILURE!
+[ERROR] Tests run: 4, Failures: 4, Errors: 0, Skipped: 0,  <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkLowCardinalityTest
+[ERROR] com.starrocks.connector.parser.spark.SparkLowCardinalityTest.testSplitPartUsesTheDictionaryV1 --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkLowCardinalityTest.testSplitPartUsesTheDictionaryV2 --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkLowCardinalityTest.testUpperLowerUseTheDictionaryV1 --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkLowCardinalityTest.testUpperLowerUseTheDictionaryV2 --  <<< FAILURE!
+[ERROR] Tests run: 3, Failures: 2, Errors: 0, Skipped: 0,  <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkWideningCastPruningTest
+[ERROR] com.starrocks.connector.parser.spark.SparkWideningCastPruningTest.testWideningCastKeepsPruningLegacy --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkWideningCastPruningTest.testWideningCastKeepsPruningAnsi --  <<< FAILURE!
+[ERROR] Tests run: 3, Failures: 2, Errors: 0, Skipped: 0,  <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkExplainCostsTest
+[ERROR] com.starrocks.connector.parser.spark.SparkExplainCostsTest.testExplainCostsIsParsedBySpark --  <<< FAILURE!
+[ERROR] com.starrocks.connector.parser.spark.SparkExplainCostsTest.testExplainCostsOfInsertIsParsedBySpark --  <<< FAILURE!
+[ERROR] Tests run: 13, Failures: 1, Errors: 0, Skipped: 0,  <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkAnsiLazyEvaluationTest
+[ERROR] com.starrocks.connector.parser.spark.SparkAnsiLazyEvaluationTest.testFeRaisingFunctionListMatchesBackend --  <<< FAILURE!
+[ERROR] Tests run: 2, Failures: 1, Errors: 0, Skipped: 0,  <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkDecimalCheckNullFoldTest
+[ERROR] com.starrocks.connector.parser.spark.SparkDecimalCheckNullFoldTest.testNullOperandFoldsToNull --  <<< FAILURE!
+[ERROR] Tests run: 45, Failures: 26, Errors: 0, Skipped: 0

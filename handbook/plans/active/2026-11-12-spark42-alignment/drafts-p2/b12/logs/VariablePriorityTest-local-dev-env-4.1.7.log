@@ -1,0 +1,1571 @@
+Found python3, version: Python 3.10.12
+Apache Maven 3.6.3
+Maven home: /usr/share/maven
+Java version: 17.0.16, vendor: Ubuntu, runtime: /usr/lib/jvm/java-17-openjdk-amd64
+Default locale: en_US, platform encoding: UTF-8
+OS name: "linux", version: "5.4.0-162-generic", arch: "amd64", family: "unix"
+Found python3, version: Python 3.10.12
+Apache Maven 3.6.3
+Maven home: /usr/share/maven
+Java version: 17.0.16, vendor: Ubuntu, runtime: /usr/lib/jvm/java-17-openjdk-amd64
+Default locale: en_US, platform encoding: UTF-8
+OS name: "linux", version: "5.4.0-162-generic", arch: "amd64", family: "unix"
+*********************************
+  Starting to Run FE Unit Tests  
+*********************************
+Unit test parallel is: 16
+Async-profiler is disabled (explicitly disabled)
+Run test: VariablePriorityTest,!com.starrocks.sql.dump.QueryDumpRegressionTest,!com.starrocks.sql.dump.QueryDumpCaseRewriter
+[INFO] Scanning for projects...
+[WARNING] 
+[WARNING] Some problems were encountered while building the effective model for com.starrocks:spark-dpp:jar:4.1
+[WARNING] The expression ${version} is deprecated. Please use ${project.version} instead.
+[WARNING] 
+[WARNING] It is highly recommended to fix these problems because they threaten the stability of your build.
+[WARNING] 
+[WARNING] For this reason, future Maven versions might no longer support building such malformed projects.
+[WARNING] 
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Build Order:
+[INFO] 
+[INFO] starrocks-fe                                                       [pom]
+[INFO] fe-grammar                                                         [jar]
+[INFO] fe-grammar-spark                                                   [jar]
+[INFO] fe-type                                                            [jar]
+[INFO] fe-parser                                                          [jar]
+[INFO] fe-spi                                                             [jar]
+[INFO] fe-utils                                                           [jar]
+[INFO] fe-testing                                                         [jar]
+[INFO] spark-dpp                                                          [jar]
+[INFO] hive-udf                                                           [jar]
+[INFO] fe-core                                                            [jar]
+[INFO] fe-server                                                          [jar]
+[INFO] 
+[INFO] Using the MultiThreadedBuilder implementation with a thread count of 16
+[INFO] 
+[INFO] ---------------------< com.starrocks:starrocks-fe >---------------------
+[INFO] Building starrocks-fe 4.1                                         [1/12]
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- maven-enforcer-plugin:3.5.0:enforce (ban-vulnerable-dependencies) @ starrocks-fe ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] 
+[INFO] ----------------------< com.starrocks:fe-grammar >----------------------
+[INFO] 
+[INFO] -----------------------< com.starrocks:fe-type >------------------------
+[INFO] Building fe-grammar 4.1                                           [2/12]
+[INFO] 
+[INFO] Building fe-type 4.1                                              [3/12]
+[INFO] 
+[INFO] -------------------< com.starrocks:fe-grammar-spark >-------------------
+[INFO] 
+[INFO] Building fe-grammar-spark 4.1                                     [4/12]
+[INFO] -----------------------< com.starrocks:fe-utils >-----------------------
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] ----------------------< com.starrocks:fe-testing >----------------------
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] Building fe-testing 4.1                                           [6/12]
+[INFO] Building fe-utils 4.1                                             [5/12]
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] ------------------------< com.starrocks:fe-spi >------------------------
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] Building fe-spi 4.1                                               [7/12]
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- maven-enforcer-plugin:3.5.0:enforce (ban-vulnerable-dependencies) @ fe-testing ---
+[INFO] 
+[INFO] --- maven-enforcer-plugin:3.5.0:enforce (ban-vulnerable-dependencies) @ fe-grammar-spark ---
+[INFO] 
+[INFO] --- maven-enforcer-plugin:3.5.0:enforce (ban-vulnerable-dependencies) @ fe-grammar ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- maven-checkstyle-plugin:3.1.1:check (validate) @ fe-testing ---
+[INFO] 
+[INFO] --- maven-enforcer-plugin:3.5.0:enforce (ban-vulnerable-dependencies) @ fe-spi ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] 
+[INFO] --- antlr4-maven-plugin:4.9.3:antlr4 (antlr) @ fe-grammar-spark ---
+[INFO] --- antlr4-maven-plugin:4.9.3:antlr4 (antlr) @ fe-grammar ---
+[INFO] 
+[INFO] --- maven-enforcer-plugin:3.5.0:enforce (ban-vulnerable-dependencies) @ fe-utils ---
+[INFO] 
+[INFO] --- maven-enforcer-plugin:3.5.0:enforce (ban-vulnerable-dependencies) @ fe-type ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:resources (default-resources) @ fe-utils ---
+[INFO] --- maven-resources-plugin:2.6:resources (default-resources) @ fe-type ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:resources (default-resources) @ fe-spi ---
+[INFO] ANTLR 4: Processing source directory /workspace/fe/fe-grammar/src/main/antlr/com/starrocks/grammar
+[INFO] ANTLR 4: Processing source directory /workspace/fe/fe-grammar-spark/src/main/antlr/com/starrocks/sql/parser/spark/gen
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] skip non existing resourceDirectory /workspace/fe/fe-type/src/main/resources
+[INFO] skip non existing resourceDirectory /workspace/fe/fe-utils/src/main/resources
+[INFO] 
+[INFO] skip non existing resourceDirectory /workspace/fe/fe-spi/src/main/resources
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.1:compile (default-compile) @ fe-type ---
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.13.0:compile (default-compile) @ fe-utils ---
+[INFO] --- maven-compiler-plugin:3.1:compile (default-compile) @ fe-spi ---
+[INFO] Changes detected - recompiling the module!
+[INFO] Changes detected - recompiling the module!
+[INFO] Compiling 11 source files to /workspace/fe/fe-spi/target/classes
+[INFO] Compiling 33 source files to /workspace/fe/fe-type/target/classes
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 3 source files with javac [debug release 8] to target/classes
+[INFO] Processing grammar: SparkSqlBaseLexer.g4
+[INFO] Processing grammar: StarRocksLex.g4
+[INFO] Processing grammar: SparkSqlBaseParser.g4
+[INFO] Processing grammar: StarRocks.g4
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:testResources (default-testResources) @ fe-spi ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] skip non existing resourceDirectory /workspace/fe/fe-spi/src/test/resources
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.1:testCompile (default-testCompile) @ fe-spi ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- maven-surefire-plugin:2.12.4:test (default-test) @ fe-spi ---
+[INFO] Starting audit...
+Audit done.
+[INFO] No tests to run.
+[INFO] You have 0 Checkstyle violations.
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:resources (default-resources) @ fe-testing ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] skip non existing resourceDirectory /workspace/fe/fe-testing/src/main/resources
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.13.0:compile (default-compile) @ fe-testing ---
+[INFO] 
+[INFO] --- maven-jar-plugin:2.4:jar (default-jar) @ fe-spi ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 8 source files with javac [debug release 8] to target/classes
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:testResources (default-testResources) @ fe-utils ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] Copying 1 resource
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.13.0:testCompile (default-testCompile) @ fe-utils ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 2 source files with javac [debug release 8] to target/test-classes
+[INFO] Building jar: /workspace/fe/fe-spi/target/fe-spi-4.1.jar
+[INFO] /workspace/fe/fe-testing/src/main/java/com/starrocks/common/jmockit/AutoType.java: Some input files use unchecked or unsafe operations.
+[INFO] /workspace/fe/fe-testing/src/main/java/com/starrocks/common/jmockit/AutoType.java: Recompile with -Xlint:unchecked for details.
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:testResources (default-testResources) @ fe-testing ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] skip non existing resourceDirectory /workspace/fe/fe-testing/src/test/resources
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.13.0:testCompile (default-testCompile) @ fe-testing ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- maven-surefire-plugin:3.2.5:test (default-test) @ fe-testing ---
+[WARNING] /workspace/fe/fe-type/src/main/java/com/starrocks/type/StructField.java: Some input files use or override a deprecated API.
+[WARNING] /workspace/fe/fe-type/src/main/java/com/starrocks/type/StructField.java: Recompile with -Xlint:deprecation for details.
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:testResources (default-testResources) @ fe-type ---
+[WARNING] warning(131): StarRocks.g4:2399:7: greedy block ()+ contains wildcard; the non-greedy syntax ()+? may be preferred
+[WARNING] /workspace/fe/StarRocks.g4 [2399:7]: greedy block ()+ contains wildcard; the non-greedy syntax ()+? may be preferred
+[INFO] 
+[INFO] --- maven-surefire-plugin:3.2.5:test (default-test) @ fe-utils ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] skip non existing resourceDirectory /workspace/fe/fe-type/src/test/resources
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.1:testCompile (default-testCompile) @ fe-type ---
+[INFO] Changes detected - recompiling the module!
+[INFO] Compiling 2 source files to /workspace/fe/fe-type/target/test-classes
+[INFO] No tests to run.
+[INFO] 
+[INFO] --- maven-jar-plugin:2.4:jar (default-jar) @ fe-testing ---
+[INFO] 
+[INFO] --- maven-jar-plugin:2.4:jar (default-jar) @ fe-utils ---
+[INFO] Building jar: /workspace/fe/fe-utils/target/fe-utils-4.1.jar
+[INFO] Building jar: /workspace/fe/fe-testing/target/fe-testing-4.1.jar
+[INFO] 
+[INFO] ----------------------< com.starrocks:spark-dpp >-----------------------
+[INFO] 
+[INFO] Building spark-dpp 4.1                                            [8/12]
+[INFO] -----------------------< com.starrocks:hive-udf >-----------------------
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] Building hive-udf 4.1                                             [9/12]
+[INFO] --------------------------------[ jar ]---------------------------------
+[WARNING] *****************************************************************
+[WARNING] * Your build is requesting parallel execution, but project      *
+[WARNING] * contains the following plugin(s) that have goals not marked   *
+[WARNING] * as @threadSafe to support parallel building.                  *
+[WARNING] * While this /may/ work fine, please look for plugin updates    *
+[WARNING] * and/or request plugins be made thread-safe.                   *
+[WARNING] * If reporting an issue, report it against the plugin in        *
+[WARNING] * question, not against maven-core                              *
+[WARNING] *****************************************************************
+[WARNING] The following plugins are not marked @threadSafe in spark-dpp:
+[WARNING] org.apache.maven.plugins:maven-assembly-plugin:2.2-beta-5
+[WARNING] Enable debug to see more precisely which goals are not marked @threadSafe.
+[WARNING] *****************************************************************
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:resources (default-resources) @ fe-grammar-spark ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] skip non existing resourceDirectory /workspace/fe/fe-grammar-spark/src/main/resources
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.1:compile (default-compile) @ fe-grammar-spark ---
+[INFO] Changes detected - recompiling the module!
+[INFO] Compiling 6 source files to /workspace/fe/fe-grammar-spark/target/classes
+[INFO] 
+[INFO] --- maven-surefire-plugin:2.12.4:test (default-test) @ fe-type ---
+[INFO] 
+[INFO] --- maven-jar-plugin:2.4:jar (default-jar) @ fe-type ---
+[INFO] Building jar: /workspace/fe/fe-type/target/fe-type-4.1.jar
+[INFO] 
+[INFO] --- maven-enforcer-plugin:3.5.0:enforce (ban-vulnerable-dependencies) @ hive-udf ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:resources (default-resources) @ hive-udf ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] skip non existing resourceDirectory /workspace/fe/plugin/hive-udf/src/main/resources
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.13.0:compile (default-compile) @ hive-udf ---
+[INFO] 
+[INFO] --- maven-enforcer-plugin:3.5.0:enforce (ban-vulnerable-dependencies) @ spark-dpp ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 10 source files with javac [debug release 8] to target/classes
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- maven-checkstyle-plugin:3.1.1:check (validate) @ spark-dpp ---
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:resources (default-resources) @ fe-grammar ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] skip non existing resourceDirectory /workspace/fe/fe-grammar/src/main/resources
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.1:compile (default-compile) @ fe-grammar ---
+[INFO] Changes detected - recompiling the module!
+[INFO] Compiling 7 source files to /workspace/fe/fe-grammar/target/classes
+[INFO] /workspace/fe/plugin/hive-udf/src/main/java/com/starrocks/hive/udf/UDAFBitmapAgg.java: Some input files use or override a deprecated API.
+[INFO] /workspace/fe/plugin/hive-udf/src/main/java/com/starrocks/hive/udf/UDAFBitmapAgg.java: Recompile with -Xlint:deprecation for details.
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:testResources (default-testResources) @ hive-udf ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] skip non existing resourceDirectory /workspace/fe/plugin/hive-udf/src/test/resources
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.13.0:testCompile (default-testCompile) @ hive-udf ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- maven-surefire-plugin:3.2.5:test (default-test) @ hive-udf ---
+[INFO] No tests to run.
+[INFO] 
+[INFO] --- maven-jar-plugin:2.4:jar (default-jar) @ hive-udf ---
+[INFO] Building jar: /workspace/fe/plugin/hive-udf/target/hive-udf-4.1.jar
+[INFO] 
+[INFO] --- maven-shade-plugin:3.5.2:shade (default) @ hive-udf ---
+[INFO] Including com.starrocks:fe-utils:jar:4.1 in the shaded jar.
+[INFO] Including com.google.guava:guava:jar:33.7.2-jre in the shaded jar.
+[INFO] Including com.google.guava:failureaccess:jar:1.0.3 in the shaded jar.
+[INFO] Including com.google.guava:listenablefuture:jar:9999.0-empty-to-avoid-conflict-with-guava in the shaded jar.
+[INFO] Including org.jspecify:jspecify:jar:1.0.1 in the shaded jar.
+[INFO] Including com.google.errorprone:error_prone_annotations:jar:2.50.0 in the shaded jar.
+[INFO] Including com.google.j2objc:j2objc-annotations:jar:3.1 in the shaded jar.
+[INFO] Including org.roaringbitmap:RoaringBitmap:jar:0.8.13 in the shaded jar.
+[INFO] Including org.roaringbitmap:shims:jar:0.8.13 in the shaded jar.
+[INFO] No artifact matching filter org.apache.logging.log4j:*
+[INFO] Minimizing jar com.starrocks:hive-udf:jar:4.1
+[WARNING] Removing module-info from hive-udf-4.1.jar
+[INFO] Dependency-reduced POM written at: /workspace/fe/plugin/hive-udf/dependency-reduced-pom.xml
+[WARNING] Discovered module-info.class. Shading will break its strong encapsulation.
+[WARNING] Discovered module-info.class. Shading will break its strong encapsulation.
+[WARNING] failureaccess-1.0.3.jar, guava-33.7.2-jre.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/LICENSE
+[WARNING] RoaringBitmap-0.8.13.jar, error_prone_annotations-2.50.0.jar, failureaccess-1.0.3.jar, fe-utils-4.1.jar, guava-33.7.2-jre.jar, hive-udf-4.1.jar, j2objc-annotations-3.1.jar, jspecify-1.0.1.jar, listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar, shims-0.8.13.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/MANIFEST.MF
+[WARNING] error_prone_annotations-2.50.0.jar, failureaccess-1.0.3.jar, j2objc-annotations-3.1.jar define 1 overlapping classes: 
+[WARNING]   - META-INF.versions.9.module-info
+[WARNING] maven-shade-plugin has detected that some files are
+[WARNING] present in two or more JARs. When this happens, only one
+[WARNING] single version of the file is copied to the uber jar.
+[WARNING] Usually this is not harmful and you can skip these warnings,
+[WARNING] otherwise try to manually exclude artifacts based on
+[WARNING] mvn dependency:tree -Ddetail=true and the above output.
+[WARNING] See https://maven.apache.org/plugins/maven-shade-plugin/
+[INFO] Minimized 2211 -> 183 (8%)
+[INFO] Replacing original artifact with shaded artifact.
+[INFO] Replacing /workspace/fe/plugin/hive-udf/target/hive-udf-4.1.jar with /workspace/fe/plugin/hive-udf/target/hive-udf-4.1-shaded.jar
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:testResources (default-testResources) @ fe-grammar-spark ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] skip non existing resourceDirectory /workspace/fe/fe-grammar-spark/src/test/resources
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.1:testCompile (default-testCompile) @ fe-grammar-spark ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- maven-surefire-plugin:2.12.4:test (default-test) @ fe-grammar-spark ---
+[INFO] No tests to run.
+[INFO] 
+[INFO] --- maven-jar-plugin:2.4:jar (default-jar) @ fe-grammar-spark ---
+[INFO] Building jar: /workspace/fe/fe-grammar-spark/target/fe-grammar-spark-4.1.jar
+[INFO] Starting audit...
+Audit done.
+[INFO] You have 0 Checkstyle violations.
+[INFO] 
+[INFO] --- maven-clean-plugin:3.1.0:clean (auto-clean) @ spark-dpp ---
+[INFO] Deleting /workspace/fe/plugin/spark-dpp/target
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:resources (default-resources) @ spark-dpp ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] skip non existing resourceDirectory /workspace/fe/plugin/spark-dpp/src/main/resources
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.13.0:compile (default-compile) @ spark-dpp ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 20 source files with javac [debug release 8] to target/classes
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:testResources (default-testResources) @ fe-grammar ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] skip non existing resourceDirectory /workspace/fe/fe-grammar/src/test/resources
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.1:testCompile (default-testCompile) @ fe-grammar ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- maven-surefire-plugin:2.12.4:test (default-test) @ fe-grammar ---
+[INFO] No tests to run.
+[INFO] 
+[INFO] --- maven-jar-plugin:2.4:jar (default-jar) @ fe-grammar ---
+[INFO] /workspace/fe/plugin/spark-dpp/src/main/java/com/starrocks/load/loadv2/dpp/SparkDpp.java: /workspace/fe/plugin/spark-dpp/src/main/java/com/starrocks/load/loadv2/dpp/SparkDpp.java uses or overrides a deprecated API.
+[INFO] /workspace/fe/plugin/spark-dpp/src/main/java/com/starrocks/load/loadv2/dpp/SparkDpp.java: Recompile with -Xlint:deprecation for details.
+[INFO] /workspace/fe/plugin/spark-dpp/src/main/java/com/starrocks/load/loadv2/dpp/GlobalDictBuilder.java: Some input files use unchecked or unsafe operations.
+[INFO] /workspace/fe/plugin/spark-dpp/src/main/java/com/starrocks/load/loadv2/dpp/GlobalDictBuilder.java: Recompile with -Xlint:unchecked for details.
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:testResources (default-testResources) @ spark-dpp ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] Copying 1 resource
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.13.0:testCompile (default-testCompile) @ spark-dpp ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 9 source files with javac [debug release 8] to target/test-classes
+[INFO] Building jar: /workspace/fe/fe-grammar/target/fe-grammar-4.1.jar
+[INFO] 
+[INFO] ----------------------< com.starrocks:fe-parser >-----------------------
+[INFO] Building fe-parser 4.1                                           [10/12]
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- maven-enforcer-plugin:3.5.0:enforce (ban-vulnerable-dependencies) @ fe-parser ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- maven-checkstyle-plugin:3.1.1:check (validate) @ fe-parser ---
+[INFO] 
+[INFO] --- maven-surefire-plugin:3.2.5:test (default-test) @ spark-dpp ---
+[INFO] 
+[INFO] --- maven-jar-plugin:2.4:jar (default-jar) @ spark-dpp ---
+[INFO] Building jar: /workspace/fe/plugin/spark-dpp/target/spark-dpp-4.1.jar
+[INFO] 
+[INFO] --- maven-dependency-plugin:3.1.1:copy-dependencies (copy-dependencies) @ spark-dpp ---
+[INFO] Copying fe-testing-4.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/fe-testing-4.1.jar
+[INFO] Copying fe-utils-4.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/fe-utils-4.1.jar
+[INFO] Copying commons-codec-1.13.jar to /workspace/fe/plugin/spark-dpp/target/lib/commons-codec-1.13.jar
+[INFO] Copying commons-lang3-3.18.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/commons-lang3-3.18.0.jar
+[INFO] Copying netty-handler-4.1.137.Final.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-handler-4.1.137.Final.jar
+[INFO] Copying netty-common-4.1.137.Final.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-common-4.1.137.Final.jar
+[INFO] Copying netty-resolver-4.1.137.Final.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-resolver-4.1.137.Final.jar
+[INFO] Copying netty-buffer-4.1.137.Final.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-buffer-4.1.137.Final.jar
+[INFO] Copying netty-transport-4.1.137.Final.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-transport-4.1.137.Final.jar
+[INFO] Copying netty-transport-native-unix-common-4.1.137.Final.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-transport-native-unix-common-4.1.137.Final.jar
+[INFO] Copying netty-codec-4.1.137.Final.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-codec-4.1.137.Final.jar
+[INFO] Copying gson-2.8.9.jar to /workspace/fe/plugin/spark-dpp/target/lib/gson-2.8.9.jar
+[INFO] Copying jmockit-1.49.4.jar to /workspace/fe/plugin/spark-dpp/target/lib/jmockit-1.49.4.jar
+[INFO] Copying spotbugs-annotations-4.7.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/spotbugs-annotations-4.7.3.jar
+[INFO] Copying objenesis-3.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/objenesis-3.3.jar
+[INFO] Copying junit-jupiter-5.8.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/junit-jupiter-5.8.2.jar
+[INFO] Copying junit-jupiter-api-5.8.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/junit-jupiter-api-5.8.2.jar
+[INFO] Copying opentest4j-1.2.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/opentest4j-1.2.0.jar
+[INFO] Copying junit-platform-commons-1.8.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/junit-platform-commons-1.8.2.jar
+[INFO] Copying apiguardian-api-1.1.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/apiguardian-api-1.1.2.jar
+[INFO] Copying junit-jupiter-params-5.8.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/junit-jupiter-params-5.8.2.jar
+[INFO] Copying junit-jupiter-engine-5.8.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/junit-jupiter-engine-5.8.2.jar
+[INFO] Copying junit-platform-engine-1.8.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/junit-platform-engine-1.8.2.jar
+[INFO] Copying RoaringBitmap-0.8.13.jar to /workspace/fe/plugin/spark-dpp/target/lib/RoaringBitmap-0.8.13.jar
+[INFO] Copying shims-0.8.13.jar to /workspace/fe/plugin/spark-dpp/target/lib/shims-0.8.13.jar
+[INFO] Copying lz4-java-1.11.4.jar to /workspace/fe/plugin/spark-dpp/target/lib/lz4-java-1.11.4.jar
+[INFO] Copying spark-core_2.12-3.5.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/spark-core_2.12-3.5.7.jar
+[INFO] Copying avro-1.12.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/avro-1.12.0.jar
+[INFO] Copying jackson-core-2.21.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/jackson-core-2.21.7.jar
+[INFO] Copying avro-mapred-1.11.4.jar to /workspace/fe/plugin/spark-dpp/target/lib/avro-mapred-1.11.4.jar
+[INFO] Copying chill_2.12-0.10.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/chill_2.12-0.10.0.jar
+[INFO] Copying chill-java-0.10.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/chill-java-0.10.0.jar
+[INFO] Copying xbean-asm9-shaded-4.23.jar to /workspace/fe/plugin/spark-dpp/target/lib/xbean-asm9-shaded-4.23.jar
+[INFO] Copying spark-launcher_2.12-3.5.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/spark-launcher_2.12-3.5.7.jar
+[INFO] Copying spark-kvstore_2.12-3.5.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/spark-kvstore_2.12-3.5.7.jar
+[INFO] Copying leveldbjni-all-1.8.jar to /workspace/fe/plugin/spark-dpp/target/lib/leveldbjni-all-1.8.jar
+[INFO] Copying jackson-annotations-2.21.jar to /workspace/fe/plugin/spark-dpp/target/lib/jackson-annotations-2.21.jar
+[INFO] Copying spark-network-common_2.12-3.5.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/spark-network-common_2.12-3.5.7.jar
+[INFO] Copying tink-1.9.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/tink-1.9.0.jar
+[INFO] Copying joda-time-2.12.5.jar to /workspace/fe/plugin/spark-dpp/target/lib/joda-time-2.12.5.jar
+[INFO] Copying spark-network-shuffle_2.12-3.5.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/spark-network-shuffle_2.12-3.5.7.jar
+[INFO] Copying spark-unsafe_2.12-3.5.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/spark-unsafe_2.12-3.5.7.jar
+[INFO] Copying spark-common-utils_2.12-3.5.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/spark-common-utils_2.12-3.5.7.jar
+[INFO] Copying jul-to-slf4j-1.7.30.jar to /workspace/fe/plugin/spark-dpp/target/lib/jul-to-slf4j-1.7.30.jar
+[INFO] Copying jcl-over-slf4j-2.0.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/jcl-over-slf4j-2.0.7.jar
+[INFO] Copying log4j-1.2-api-2.19.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/log4j-1.2-api-2.19.0.jar
+[INFO] Copying activation-1.1.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/activation-1.1.1.jar
+[INFO] Copying curator-recipes-2.13.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/curator-recipes-2.13.0.jar
+[INFO] Copying curator-framework-2.13.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/curator-framework-2.13.0.jar
+[INFO] Copying jakarta.servlet-api-4.0.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/jakarta.servlet-api-4.0.3.jar
+[INFO] Copying commons-math3-3.6.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/commons-math3-3.6.1.jar
+[INFO] Copying commons-text-1.10.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/commons-text-1.10.0.jar
+[INFO] Copying commons-io-2.16.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/commons-io-2.16.1.jar
+[INFO] Copying commons-collections4-4.4.jar to /workspace/fe/plugin/spark-dpp/target/lib/commons-collections4-4.4.jar
+[INFO] Copying jsr305-3.0.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/jsr305-3.0.2.jar
+[INFO] Copying compress-lzf-1.1.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/compress-lzf-1.1.2.jar
+[INFO] Copying snappy-java-1.1.10.9.jar to /workspace/fe/plugin/spark-dpp/target/lib/snappy-java-1.1.10.9.jar
+[INFO] Copying zstd-jni-1.5.7-15.jar to /workspace/fe/plugin/spark-dpp/target/lib/zstd-jni-1.5.7-15.jar
+[INFO] Copying scala-xml_2.12-2.1.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/scala-xml_2.12-2.1.0.jar
+[INFO] Copying scala-collection-compat_2.12-2.7.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/scala-collection-compat_2.12-2.7.0.jar
+[INFO] Copying scala-reflect-2.12.18.jar to /workspace/fe/plugin/spark-dpp/target/lib/scala-reflect-2.12.18.jar
+[INFO] Copying json4s-jackson_2.12-3.7.0-M11.jar to /workspace/fe/plugin/spark-dpp/target/lib/json4s-jackson_2.12-3.7.0-M11.jar
+[INFO] Copying json4s-core_2.12-3.7.0-M11.jar to /workspace/fe/plugin/spark-dpp/target/lib/json4s-core_2.12-3.7.0-M11.jar
+[INFO] Copying json4s-ast_2.12-3.7.0-M11.jar to /workspace/fe/plugin/spark-dpp/target/lib/json4s-ast_2.12-3.7.0-M11.jar
+[INFO] Copying json4s-scalap_2.12-3.7.0-M11.jar to /workspace/fe/plugin/spark-dpp/target/lib/json4s-scalap_2.12-3.7.0-M11.jar
+[INFO] Copying jersey-client-2.40.jar to /workspace/fe/plugin/spark-dpp/target/lib/jersey-client-2.40.jar
+[INFO] Copying jakarta.ws.rs-api-2.1.6.jar to /workspace/fe/plugin/spark-dpp/target/lib/jakarta.ws.rs-api-2.1.6.jar
+[INFO] Copying jakarta.inject-2.6.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/jakarta.inject-2.6.1.jar
+[INFO] Copying jersey-common-2.40.jar to /workspace/fe/plugin/spark-dpp/target/lib/jersey-common-2.40.jar
+[INFO] Copying jakarta.annotation-api-1.3.5.jar to /workspace/fe/plugin/spark-dpp/target/lib/jakarta.annotation-api-1.3.5.jar
+[INFO] Copying osgi-resource-locator-1.0.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/osgi-resource-locator-1.0.3.jar
+[INFO] Copying jersey-server-2.40.jar to /workspace/fe/plugin/spark-dpp/target/lib/jersey-server-2.40.jar
+[INFO] Copying jakarta.validation-api-2.0.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/jakarta.validation-api-2.0.2.jar
+[INFO] Copying jersey-container-servlet-2.40.jar to /workspace/fe/plugin/spark-dpp/target/lib/jersey-container-servlet-2.40.jar
+[INFO] Copying jersey-container-servlet-core-2.40.jar to /workspace/fe/plugin/spark-dpp/target/lib/jersey-container-servlet-core-2.40.jar
+[INFO] Copying jersey-hk2-2.40.jar to /workspace/fe/plugin/spark-dpp/target/lib/jersey-hk2-2.40.jar
+[INFO] Copying hk2-locator-2.6.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/hk2-locator-2.6.1.jar
+[INFO] Copying aopalliance-repackaged-2.6.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/aopalliance-repackaged-2.6.1.jar
+[INFO] Copying hk2-api-2.6.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/hk2-api-2.6.1.jar
+[INFO] Copying hk2-utils-2.6.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/hk2-utils-2.6.1.jar
+[INFO] Copying javassist-3.29.2-GA.jar to /workspace/fe/plugin/spark-dpp/target/lib/javassist-3.29.2-GA.jar
+[INFO] Copying netty-all-4.1.137.Final.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-all-4.1.137.Final.jar
+[INFO] Copying netty-codec-http-4.1.137.Final.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-codec-http-4.1.137.Final.jar
+[INFO] Copying netty-codec-http2-4.1.137.Final.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-codec-http2-4.1.137.Final.jar
+[INFO] Copying netty-codec-socks-4.1.137.Final.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-codec-socks-4.1.137.Final.jar
+[INFO] Copying netty-handler-proxy-4.1.137.Final.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-handler-proxy-4.1.137.Final.jar
+[INFO] Copying netty-transport-classes-epoll-4.1.137.Final.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-transport-classes-epoll-4.1.137.Final.jar
+[INFO] Copying netty-transport-classes-kqueue-4.1.137.Final.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-transport-classes-kqueue-4.1.137.Final.jar
+[INFO] Copying netty-transport-native-epoll-4.1.137.Final-linux-riscv64.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-transport-native-epoll-4.1.137.Final-linux-riscv64.jar
+[INFO] Copying netty-transport-native-epoll-4.1.137.Final-linux-x86_64.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-transport-native-epoll-4.1.137.Final-linux-x86_64.jar
+[INFO] Copying netty-transport-native-epoll-4.1.137.Final-linux-aarch_64.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-transport-native-epoll-4.1.137.Final-linux-aarch_64.jar
+[INFO] Copying netty-transport-native-kqueue-4.1.137.Final-osx-aarch_64.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-transport-native-kqueue-4.1.137.Final-osx-aarch_64.jar
+[INFO] Copying netty-transport-native-kqueue-4.1.137.Final-osx-x86_64.jar to /workspace/fe/plugin/spark-dpp/target/lib/netty-transport-native-kqueue-4.1.137.Final-osx-x86_64.jar
+[INFO] Copying metrics-core-4.2.19.jar to /workspace/fe/plugin/spark-dpp/target/lib/metrics-core-4.2.19.jar
+[INFO] Copying metrics-jvm-4.2.19.jar to /workspace/fe/plugin/spark-dpp/target/lib/metrics-jvm-4.2.19.jar
+[INFO] Copying metrics-json-4.2.19.jar to /workspace/fe/plugin/spark-dpp/target/lib/metrics-json-4.2.19.jar
+[INFO] Copying metrics-graphite-4.2.19.jar to /workspace/fe/plugin/spark-dpp/target/lib/metrics-graphite-4.2.19.jar
+[INFO] Copying metrics-jmx-4.2.19.jar to /workspace/fe/plugin/spark-dpp/target/lib/metrics-jmx-4.2.19.jar
+[INFO] Copying jackson-databind-2.21.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/jackson-databind-2.21.7.jar
+[INFO] Copying jackson-module-scala_2.12-2.15.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/jackson-module-scala_2.12-2.15.2.jar
+[INFO] Copying paranamer-2.8.jar to /workspace/fe/plugin/spark-dpp/target/lib/paranamer-2.8.jar
+[INFO] Copying oro-2.0.8.jar to /workspace/fe/plugin/spark-dpp/target/lib/oro-2.0.8.jar
+[INFO] Copying pickle-1.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/pickle-1.3.jar
+[INFO] Copying py4j-0.10.9.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/py4j-0.10.9.7.jar
+[INFO] Copying spark-tags_2.12-3.5.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/spark-tags_2.12-3.5.7.jar
+[INFO] Copying commons-crypto-1.1.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/commons-crypto-1.1.0.jar
+[INFO] Copying spark-sql_2.12-3.5.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/spark-sql_2.12-3.5.7.jar
+[INFO] Copying rocksdbjni-8.3.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/rocksdbjni-8.3.2.jar
+[INFO] Copying univocity-parsers-2.9.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/univocity-parsers-2.9.1.jar
+[INFO] Copying spark-sketch_2.12-3.5.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/spark-sketch_2.12-3.5.7.jar
+[INFO] Copying orc-core-1.9.7-shaded-protobuf.jar to /workspace/fe/plugin/spark-dpp/target/lib/orc-core-1.9.7-shaded-protobuf.jar
+[INFO] Copying orc-shims-1.9.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/orc-shims-1.9.7.jar
+[INFO] Copying annotations-17.0.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/annotations-17.0.0.jar
+[INFO] Copying threeten-extra-1.7.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/threeten-extra-1.7.1.jar
+[INFO] Copying orc-mapreduce-1.9.7-shaded-protobuf.jar to /workspace/fe/plugin/spark-dpp/target/lib/orc-mapreduce-1.9.7-shaded-protobuf.jar
+[INFO] Copying hive-storage-api-2.8.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/hive-storage-api-2.8.1.jar
+[INFO] Copying hadoop-common-3.4.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/hadoop-common-3.4.3.jar
+[INFO] Copying hadoop-shaded-protobuf_3_25-1.5.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar
+[INFO] Copying hadoop-annotations-3.4.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/hadoop-annotations-3.4.3.jar
+[INFO] Copying hadoop-shaded-guava-1.5.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/hadoop-shaded-guava-1.5.0.jar
+[INFO] Copying commons-cli-1.4.jar to /workspace/fe/plugin/spark-dpp/target/lib/commons-cli-1.4.jar
+[INFO] Copying httpclient-4.5.13.jar to /workspace/fe/plugin/spark-dpp/target/lib/httpclient-4.5.13.jar
+[INFO] Copying httpcore-4.4.13.jar to /workspace/fe/plugin/spark-dpp/target/lib/httpcore-4.4.13.jar
+[INFO] Copying commons-logging-1.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/commons-logging-1.2.jar
+[INFO] Copying commons-net-3.9.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/commons-net-3.9.0.jar
+[INFO] Copying javax.servlet-api-3.1.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/javax.servlet-api-3.1.0.jar
+[INFO] Copying jakarta.activation-api-1.2.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/jakarta.activation-api-1.2.1.jar
+[INFO] Copying jetty-server-9.4.58.v20250814.jar to /workspace/fe/plugin/spark-dpp/target/lib/jetty-server-9.4.58.v20250814.jar
+[INFO] Copying jetty-http-9.4.58.v20250814.jar to /workspace/fe/plugin/spark-dpp/target/lib/jetty-http-9.4.58.v20250814.jar
+[INFO] Copying jetty-io-9.4.58.v20250814.jar to /workspace/fe/plugin/spark-dpp/target/lib/jetty-io-9.4.58.v20250814.jar
+[INFO] Copying jetty-util-9.4.58.v20250814.jar to /workspace/fe/plugin/spark-dpp/target/lib/jetty-util-9.4.58.v20250814.jar
+[INFO] Copying jetty-servlet-9.4.58.v20250814.jar to /workspace/fe/plugin/spark-dpp/target/lib/jetty-servlet-9.4.58.v20250814.jar
+[INFO] Copying jetty-security-9.4.58.v20250814.jar to /workspace/fe/plugin/spark-dpp/target/lib/jetty-security-9.4.58.v20250814.jar
+[INFO] Copying jetty-util-ajax-9.4.58.v20250814.jar to /workspace/fe/plugin/spark-dpp/target/lib/jetty-util-ajax-9.4.58.v20250814.jar
+[INFO] Copying jetty-webapp-9.4.58.v20250814.jar to /workspace/fe/plugin/spark-dpp/target/lib/jetty-webapp-9.4.58.v20250814.jar
+[INFO] Copying jetty-xml-9.4.58.v20250814.jar to /workspace/fe/plugin/spark-dpp/target/lib/jetty-xml-9.4.58.v20250814.jar
+[INFO] Copying jsp-api-2.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/jsp-api-2.1.jar
+[INFO] Copying jersey-core-1.19.4.jar to /workspace/fe/plugin/spark-dpp/target/lib/jersey-core-1.19.4.jar
+[INFO] Copying jersey-servlet-1.19.4.jar to /workspace/fe/plugin/spark-dpp/target/lib/jersey-servlet-1.19.4.jar
+[INFO] Copying jersey-json-1.22.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/jersey-json-1.22.0.jar
+[INFO] Copying jaxb-impl-2.2.3-1.jar to /workspace/fe/plugin/spark-dpp/target/lib/jaxb-impl-2.2.3-1.jar
+[INFO] Copying jaxb-api-2.2.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/jaxb-api-2.2.2.jar
+[INFO] Copying stax-api-1.0-2.jar to /workspace/fe/plugin/spark-dpp/target/lib/stax-api-1.0-2.jar
+[INFO] Copying jettison-1.5.4.jar to /workspace/fe/plugin/spark-dpp/target/lib/jettison-1.5.4.jar
+[INFO] Copying jersey-server-1.19.4.jar to /workspace/fe/plugin/spark-dpp/target/lib/jersey-server-1.19.4.jar
+[INFO] Copying commons-configuration2-2.10.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/commons-configuration2-2.10.1.jar
+[INFO] Copying slf4j-api-1.7.30.jar to /workspace/fe/plugin/spark-dpp/target/lib/slf4j-api-1.7.30.jar
+[INFO] Copying re2j-1.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/re2j-1.1.jar
+[INFO] Copying hadoop-auth-3.4.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/hadoop-auth-3.4.3.jar
+[INFO] Copying nimbus-jose-jwt-9.37.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/nimbus-jose-jwt-9.37.2.jar
+[INFO] Copying jcip-annotations-1.0-1.jar to /workspace/fe/plugin/spark-dpp/target/lib/jcip-annotations-1.0-1.jar
+[INFO] Copying kerb-util-2.0.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/kerb-util-2.0.3.jar
+[INFO] Copying kerby-config-2.0.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/kerby-config-2.0.3.jar
+[INFO] Copying kerb-crypto-2.0.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/kerb-crypto-2.0.3.jar
+[INFO] Copying jsch-0.1.55.jar to /workspace/fe/plugin/spark-dpp/target/lib/jsch-0.1.55.jar
+[INFO] Copying curator-client-5.2.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/curator-client-5.2.0.jar
+[INFO] Copying commons-compress-1.26.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/commons-compress-1.26.1.jar
+[INFO] Copying bcprov-jdk18on-1.86.jar to /workspace/fe/plugin/spark-dpp/target/lib/bcprov-jdk18on-1.86.jar
+[INFO] Copying kerb-core-2.0.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/kerb-core-2.0.3.jar
+[INFO] Copying kerby-pkix-2.0.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/kerby-pkix-2.0.3.jar
+[INFO] Copying kerby-asn1-2.0.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/kerby-asn1-2.0.3.jar
+[INFO] Copying kerby-util-2.0.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/kerby-util-2.0.3.jar
+[INFO] Copying stax2-api-4.2.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/stax2-api-4.2.1.jar
+[INFO] Copying woodstox-core-5.4.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/woodstox-core-5.4.0.jar
+[INFO] Copying dnsjava-3.6.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/dnsjava-3.6.3.jar
+[INFO] Copying parquet-column-1.18.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/parquet-column-1.18.1.jar
+[INFO] Copying parquet-encoding-1.18.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/parquet-encoding-1.18.1.jar
+[INFO] Copying jts-core-1.20.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/jts-core-1.20.0.jar
+[INFO] Copying parquet-hadoop-1.18.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/parquet-hadoop-1.18.1.jar
+[INFO] Copying parquet-format-structures-1.18.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/parquet-format-structures-1.18.1.jar
+[INFO] Copying javax.annotation-api-1.3.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/javax.annotation-api-1.3.2.jar
+[INFO] Copying parquet-jackson-1.18.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/parquet-jackson-1.18.1.jar
+[INFO] Copying aircompressor-2.0.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/aircompressor-2.0.3.jar
+[INFO] Copying commons-pool-1.6.jar to /workspace/fe/plugin/spark-dpp/target/lib/commons-pool-1.6.jar
+[INFO] Copying parquet-common-1.18.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/parquet-common-1.18.1.jar
+[INFO] Copying commons-collections-3.2.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/commons-collections-3.2.2.jar
+[INFO] Copying scala-library-2.12.10.jar to /workspace/fe/plugin/spark-dpp/target/lib/scala-library-2.12.10.jar
+[INFO] Copying kryo-shaded-4.0.2.jar to /workspace/fe/plugin/spark-dpp/target/lib/kryo-shaded-4.0.2.jar
+[INFO] Copying minlog-1.3.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/minlog-1.3.0.jar
+[INFO] Copying spark-catalyst_2.12-3.5.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/spark-catalyst_2.12-3.5.7.jar
+[INFO] Copying spark-sql-api_2.12-3.5.7.jar to /workspace/fe/plugin/spark-dpp/target/lib/spark-sql-api_2.12-3.5.7.jar
+[INFO] Copying scala-parser-combinators_2.12-2.3.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/scala-parser-combinators_2.12-2.3.0.jar
+[INFO] Copying antlr4-runtime-4.9.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/antlr4-runtime-4.9.3.jar
+[INFO] Copying arrow-vector-18.0.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/arrow-vector-18.0.0.jar
+[INFO] Copying arrow-format-18.0.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/arrow-format-18.0.0.jar
+[INFO] Copying arrow-memory-core-18.0.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/arrow-memory-core-18.0.0.jar
+[INFO] Copying jackson-datatype-jsr310-2.18.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/jackson-datatype-jsr310-2.18.0.jar
+[INFO] Copying flatbuffers-java-24.3.25.jar to /workspace/fe/plugin/spark-dpp/target/lib/flatbuffers-java-24.3.25.jar
+[INFO] Copying arrow-memory-netty-18.0.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/arrow-memory-netty-18.0.0.jar
+[INFO] Copying arrow-memory-netty-buffer-patch-18.0.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/arrow-memory-netty-buffer-patch-18.0.0.jar
+[INFO] Copying janino-3.1.9.jar to /workspace/fe/plugin/spark-dpp/target/lib/janino-3.1.9.jar
+[INFO] Copying commons-compiler-3.1.9.jar to /workspace/fe/plugin/spark-dpp/target/lib/commons-compiler-3.1.9.jar
+[INFO] Copying datasketches-java-3.3.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/datasketches-java-3.3.0.jar
+[INFO] Copying datasketches-memory-2.1.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/datasketches-memory-2.1.0.jar
+[INFO] Copying guava-33.7.2-jre.jar to /workspace/fe/plugin/spark-dpp/target/lib/guava-33.7.2-jre.jar
+[INFO] Copying failureaccess-1.0.3.jar to /workspace/fe/plugin/spark-dpp/target/lib/failureaccess-1.0.3.jar
+[INFO] Copying listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar to /workspace/fe/plugin/spark-dpp/target/lib/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar
+[INFO] Copying jspecify-1.0.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/jspecify-1.0.1.jar
+[INFO] Copying error_prone_annotations-2.50.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/error_prone_annotations-2.50.0.jar
+[INFO] Copying j2objc-annotations-3.1.jar to /workspace/fe/plugin/spark-dpp/target/lib/j2objc-annotations-3.1.jar
+[INFO] Copying log4j-slf4j-impl-2.19.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/log4j-slf4j-impl-2.19.0.jar
+[INFO] Copying log4j-api-2.19.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/log4j-api-2.19.0.jar
+[INFO] Copying log4j-core-2.19.0.jar to /workspace/fe/plugin/spark-dpp/target/lib/log4j-core-2.19.0.jar
+[INFO] 
+[INFO] --- maven-assembly-plugin:2.2-beta-5:single (make-assembly) @ spark-dpp ---
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] com/ already added, skipping
+[INFO] com/starrocks/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/com.starrocks/ already added, skipping
+[INFO] Starting audit...
+Audit done.
+[INFO] You have 0 Checkstyle violations.
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:resources (default-resources) @ fe-parser ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] skip non existing resourceDirectory /workspace/fe/fe-parser/src/main/resources
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.1:compile (default-compile) @ fe-parser ---
+[INFO] Changes detected - recompiling the module!
+[INFO] Compiling 409 source files to /workspace/fe/fe-parser/target/classes
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] com/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] com/ already added, skipping
+[INFO] com/google/ already added, skipping
+[INFO] com/google/common/ already added, skipping
+[INFO] com/google/common/util/ already added, skipping
+[INFO] com/google/common/util/concurrent/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/com.google.guava/ already added, skipping
+[INFO] META-INF/LICENSE already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/com.google.guava/ already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] module-info.class already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/versions/ already added, skipping
+[INFO] META-INF/versions/9/ already added, skipping
+[INFO] META-INF/versions/9/com/ already added, skipping
+[INFO] META-INF/versions/9/com/google/ already added, skipping
+[INFO] com/ already added, skipping
+[INFO] com/google/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/versions/9/module-info.class already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/versions/ already added, skipping
+[INFO] META-INF/versions/9/ already added, skipping
+[INFO] com/ already added, skipping
+[INFO] com/google/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/versions/9/module-info.class already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] org/ already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] org/ already added, skipping
+[INFO] org/roaringbitmap/ already added, skipping
+[INFO] META-INF/versions/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] io/ already added, skipping
+[INFO] io/netty/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/io.netty/ already added, skipping
+[INFO] META-INF/native-image/ already added, skipping
+[INFO] META-INF/native-image/io.netty/ already added, skipping
+[INFO] META-INF/io.netty.versions.properties already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] io/ already added, skipping
+[INFO] io/netty/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/io.netty/ already added, skipping
+[INFO] META-INF/io.netty.versions.properties already added, skipping
+[INFO] META-INF/INDEX.LIST already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] io/ already added, skipping
+[INFO] io/netty/ already added, skipping
+[INFO] META-INF/native-image/ already added, skipping
+[INFO] META-INF/native-image/io.netty/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/io.netty/ already added, skipping
+[INFO] META-INF/io.netty.versions.properties already added, skipping
+[INFO] META-INF/INDEX.LIST already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] io/ already added, skipping
+[INFO] io/netty/ already added, skipping
+[INFO] META-INF/native-image/ already added, skipping
+[INFO] META-INF/native-image/io.netty/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/io.netty/ already added, skipping
+[INFO] META-INF/io.netty.versions.properties already added, skipping
+[INFO] META-INF/INDEX.LIST already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] io/ already added, skipping
+[INFO] io/netty/ already added, skipping
+[INFO] io/netty/channel/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/io.netty/ already added, skipping
+[INFO] META-INF/io.netty.versions.properties already added, skipping
+[INFO] META-INF/INDEX.LIST already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] io/ already added, skipping
+[INFO] io/netty/ already added, skipping
+[INFO] io/netty/handler/ already added, skipping
+[INFO] META-INF/native-image/ already added, skipping
+[INFO] META-INF/native-image/io.netty/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/io.netty/ already added, skipping
+[INFO] META-INF/io.netty.versions.properties already added, skipping
+[INFO] META-INF/INDEX.LIST already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] com/ already added, skipping
+[INFO] com/google/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] module-info.class already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] Building jar: /workspace/fe/plugin/spark-dpp/target/spark-dpp-4.1-jar-with-dependencies.jar
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] com/ already added, skipping
+[INFO] com/starrocks/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/com.starrocks/ already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] com/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] com/ already added, skipping
+[INFO] com/google/ already added, skipping
+[INFO] com/google/common/ already added, skipping
+[INFO] com/google/common/util/ already added, skipping
+[INFO] com/google/common/util/concurrent/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/com.google.guava/ already added, skipping
+[INFO] META-INF/LICENSE already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/com.google.guava/ already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] module-info.class already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/versions/ already added, skipping
+[INFO] META-INF/versions/9/ already added, skipping
+[INFO] META-INF/versions/9/com/ already added, skipping
+[INFO] META-INF/versions/9/com/google/ already added, skipping
+[INFO] com/ already added, skipping
+[INFO] com/google/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/versions/9/module-info.class already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/versions/ already added, skipping
+[INFO] META-INF/versions/9/ already added, skipping
+[INFO] com/ already added, skipping
+[INFO] com/google/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/versions/9/module-info.class already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] org/ already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] org/ already added, skipping
+[INFO] org/roaringbitmap/ already added, skipping
+[INFO] META-INF/versions/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] io/ already added, skipping
+[INFO] io/netty/ already added, skipping
+[WARNING] /workspace/fe/fe-parser/src/main/java/com/starrocks/sql/ast/AstVisitor.java: Some input files use or override a deprecated API.
+[WARNING] /workspace/fe/fe-parser/src/main/java/com/starrocks/sql/ast/AstVisitor.java: Recompile with -Xlint:deprecation for details.
+[WARNING] /workspace/fe/fe-parser/src/main/java/com/starrocks/sql/ast/TreeNode.java: Some input files use unchecked or unsafe operations.
+[WARNING] /workspace/fe/fe-parser/src/main/java/com/starrocks/sql/ast/TreeNode.java: Recompile with -Xlint:unchecked for details.
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:testResources (default-testResources) @ fe-parser ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/io.netty/ already added, skipping
+[INFO] Copying 1 resource
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.1:testCompile (default-testCompile) @ fe-parser ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- maven-surefire-plugin:2.12.4:test (default-test) @ fe-parser ---
+[INFO] 
+[INFO] --- maven-jar-plugin:2.4:jar (default-jar) @ fe-parser ---
+[INFO] META-INF/native-image/ already added, skipping
+[INFO] META-INF/native-image/io.netty/ already added, skipping
+[INFO] META-INF/io.netty.versions.properties already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] io/ already added, skipping
+[INFO] io/netty/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/io.netty/ already added, skipping
+[INFO] Building jar: /workspace/fe/fe-parser/target/fe-parser-4.1.jar
+[INFO] META-INF/io.netty.versions.properties already added, skipping
+[INFO] META-INF/INDEX.LIST already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] io/ already added, skipping
+[INFO] io/netty/ already added, skipping
+[INFO] META-INF/native-image/ already added, skipping
+[INFO] META-INF/native-image/io.netty/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/io.netty/ already added, skipping
+[INFO] META-INF/io.netty.versions.properties already added, skipping
+[INFO] META-INF/INDEX.LIST already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] io/ already added, skipping
+[INFO] io/netty/ already added, skipping
+[INFO] META-INF/native-image/ already added, skipping
+[INFO] META-INF/native-image/io.netty/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/io.netty/ already added, skipping
+[INFO] META-INF/io.netty.versions.properties already added, skipping
+[INFO] META-INF/INDEX.LIST already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] io/ already added, skipping
+[INFO] io/netty/ already added, skipping
+[INFO] io/netty/channel/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/io.netty/ already added, skipping
+[INFO] META-INF/io.netty.versions.properties already added, skipping
+[INFO] META-INF/INDEX.LIST already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] io/ already added, skipping
+[INFO] io/netty/ already added, skipping
+[INFO] io/netty/handler/ already added, skipping
+[INFO] META-INF/native-image/ already added, skipping
+[INFO] META-INF/native-image/io.netty/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] META-INF/maven/io.netty/ already added, skipping
+[INFO] META-INF/io.netty.versions.properties already added, skipping
+[INFO] META-INF/INDEX.LIST already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] com/ already added, skipping
+[INFO] com/google/ already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] module-info.class already added, skipping
+[INFO] META-INF/ already added, skipping
+[INFO] META-INF/MANIFEST.MF already added, skipping
+[INFO] META-INF/maven/ already added, skipping
+[INFO] 
+[INFO] --- maven-shade-plugin:3.5.2:shade (default) @ spark-dpp ---
+[INFO] Including com.starrocks:fe-testing:jar:4.1 in the shaded jar.
+[INFO] Including com.starrocks:fe-utils:jar:4.1 in the shaded jar.
+[INFO] Including io.netty:netty-handler:jar:4.1.137.Final in the shaded jar.
+[INFO] Including io.netty:netty-common:jar:4.1.137.Final in the shaded jar.
+[INFO] Including io.netty:netty-resolver:jar:4.1.137.Final in the shaded jar.
+[INFO] Including io.netty:netty-buffer:jar:4.1.137.Final in the shaded jar.
+[INFO] Including io.netty:netty-transport:jar:4.1.137.Final in the shaded jar.
+[INFO] Including io.netty:netty-transport-native-unix-common:jar:4.1.137.Final in the shaded jar.
+[INFO] Including io.netty:netty-codec:jar:4.1.137.Final in the shaded jar.
+[INFO] Including com.google.code.gson:gson:jar:2.8.9 in the shaded jar.
+[INFO] Including org.roaringbitmap:RoaringBitmap:jar:0.8.13 in the shaded jar.
+[INFO] Including org.roaringbitmap:shims:jar:0.8.13 in the shaded jar.
+[INFO] Including at.yawk.lz4:lz4-java:jar:1.11.4 in the shaded jar.
+[INFO] Including com.google.guava:guava:jar:33.7.2-jre in the shaded jar.
+[INFO] Including com.google.guava:failureaccess:jar:1.0.3 in the shaded jar.
+[INFO] Including com.google.guava:listenablefuture:jar:9999.0-empty-to-avoid-conflict-with-guava in the shaded jar.
+[INFO] Including org.jspecify:jspecify:jar:1.0.1 in the shaded jar.
+[INFO] Including com.google.errorprone:error_prone_annotations:jar:2.50.0 in the shaded jar.
+[INFO] Including com.google.j2objc:j2objc-annotations:jar:3.1 in the shaded jar.
+[INFO] Dependency-reduced POM written at: /workspace/fe/plugin/spark-dpp/dependency-reduced-pom.xml
+[WARNING] Discovered module-info.class. Shading will break its strong encapsulation.
+[WARNING] Discovered module-info.class. Shading will break its strong encapsulation.
+[WARNING] Discovered module-info.class. Shading will break its strong encapsulation.
+[WARNING] failureaccess-1.0.3.jar, guava-33.7.2-jre.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/LICENSE
+[WARNING] netty-buffer-4.1.137.Final.jar, netty-codec-4.1.137.Final.jar, netty-common-4.1.137.Final.jar, netty-handler-4.1.137.Final.jar, netty-resolver-4.1.137.Final.jar, netty-transport-4.1.137.Final.jar, netty-transport-native-unix-common-4.1.137.Final.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/io.netty.versions.properties
+[WARNING] RoaringBitmap-0.8.13.jar, error_prone_annotations-2.50.0.jar, failureaccess-1.0.3.jar, fe-testing-4.1.jar, fe-utils-4.1.jar, gson-2.8.9.jar, guava-33.7.2-jre.jar, j2objc-annotations-3.1.jar, jspecify-1.0.1.jar, listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar, lz4-java-1.11.4.jar, netty-buffer-4.1.137.Final.jar, netty-codec-4.1.137.Final.jar, netty-common-4.1.137.Final.jar, netty-handler-4.1.137.Final.jar, netty-resolver-4.1.137.Final.jar, netty-transport-4.1.137.Final.jar, netty-transport-native-unix-common-4.1.137.Final.jar, shims-0.8.13.jar, spark-dpp-4.1.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/MANIFEST.MF
+[WARNING] error_prone_annotations-2.50.0.jar, failureaccess-1.0.3.jar, j2objc-annotations-3.1.jar define 1 overlapping classes: 
+[WARNING]   - META-INF.versions.9.module-info
+[WARNING] maven-shade-plugin has detected that some files are
+[WARNING] present in two or more JARs. When this happens, only one
+[WARNING] single version of the file is copied to the uber jar.
+[WARNING] Usually this is not harmful and you can skip these warnings,
+[WARNING] otherwise try to manually exclude artifacts based on
+[WARNING] mvn dependency:tree -Ddetail=true and the above output.
+[WARNING] See https://maven.apache.org/plugins/maven-shade-plugin/
+[INFO] Replacing original artifact with shaded artifact.
+[INFO] Replacing /workspace/fe/plugin/spark-dpp/target/spark-dpp-4.1.jar with /workspace/fe/plugin/spark-dpp/target/spark-dpp-4.1-shaded.jar
+[INFO] 
+[INFO] -----------------------< com.starrocks:fe-core >------------------------
+[INFO] Building fe-core 4.1                                             [11/12]
+[INFO] --------------------------------[ jar ]---------------------------------
+[WARNING] *****************************************************************
+[WARNING] * Your build is requesting parallel execution, but project      *
+[WARNING] * contains the following plugin(s) that have goals not marked   *
+[WARNING] * as @threadSafe to support parallel building.                  *
+[WARNING] * While this /may/ work fine, please look for plugin updates    *
+[WARNING] * and/or request plugins be made thread-safe.                   *
+[WARNING] * If reporting an issue, report it against the plugin in        *
+[WARNING] * question, not against maven-core                              *
+[WARNING] *****************************************************************
+[WARNING] The following plugins are not marked @threadSafe in fe-core:
+[WARNING] org.apache.thrift.tools:maven-thrift-plugin:0.1.11
+[WARNING] Enable debug to see more precisely which goals are not marked @threadSafe.
+[WARNING] *****************************************************************
+[INFO] 
+[INFO] --- maven-enforcer-plugin:3.5.0:enforce (ban-vulnerable-dependencies) @ fe-core ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- maven-checkstyle-plugin:3.1.1:check (validate) @ fe-core ---
+[INFO] Starting audit...
+Audit done.
+[INFO] You have 0 Checkstyle violations.
+[INFO] 
+[INFO] --- maven-clean-plugin:3.1.0:clean (auto-clean) @ fe-core ---
+[INFO] Deleting /workspace/fe/fe-core/target
+[INFO] 
+[INFO] --- maven-thrift-plugin:0.1.11:compile (thrift-sources) @ fe-core ---
+[INFO] 
+[INFO] --- maven-antrun-plugin:1.8:run (generate-sources) @ fe-core ---
+[INFO] Executing tasks
+
+main:
+    [mkdir] Created dir: /workspace/fe/fe-core/target/generated-sources/proto
+     [exec] create success. output path=/workspace/fe/fe-core/target/generated-sources/proto
+     [exec] create success. output path=/workspace/fe/fe-core/target/generated-sources/proto
+     [exec] create success. output path=/workspace/fe/fe-core/target/generated-sources/proto
+     [exec] create success. output path=/workspace/fe/fe-core/target/generated-sources/proto
+     [exec] create success. output path=/workspace/fe/fe-core/target/generated-sources/proto
+     [exec] create success. output path=/workspace/fe/fe-core/target/generated-sources/proto
+[INFO] Executed tasks
+[INFO] 
+[INFO] --- build-helper-maven-plugin:1.7:add-source (add-source) @ fe-core ---
+[INFO] Source directory: /workspace/fe/fe-core/target/generated-sources/build added.
+[INFO] Source directory: /workspace/fe/fe-core/target/generated-sources/proto added.
+[INFO] Source directory: /workspace/fe/fe-core/target/generated-sources/thrift added.
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:resources (default-resources) @ fe-core ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] Copying 1 resource
+[INFO] Copying 32 resources
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.1:compile (default-compile) @ fe-core ---
+[INFO] Changes detected - recompiling the module!
+[INFO] Compiling 4624 source files to /workspace/fe/fe-core/target/classes
+[WARNING] /workspace/fe/fe-core/src/main/java/com/starrocks/StarRocksFEServer.java:[70,16] sun.misc.Signal is internal proprietary API and may be removed in a future release
+[WARNING] /workspace/fe/fe-core/src/main/java/com/starrocks/StarRocksFEServer.java:[70,16] sun.misc.Signal is internal proprietary API and may be removed in a future release
+[WARNING] /workspace/fe/fe-core/src/main/java/com/starrocks/StarRocksFEServer.java:[70,16] sun.misc.Signal is internal proprietary API and may be removed in a future release
+[WARNING] /workspace/fe/fe-core/src/main/java/com/starrocks/StarRocksFEServer.java:[217,27] sun.misc.Signal is internal proprietary API and may be removed in a future release
+[WARNING] /workspace/fe/fe-core/src/main/java/com/starrocks/StarRocksFEServer.java:[217,9] sun.misc.Signal is internal proprietary API and may be removed in a future release
+[WARNING] /workspace/fe/fe-core/src/main/java/com/starrocks/StarRocksFEServer.java: sun.misc.Signal is internal proprietary API and may be removed in a future release
+[WARNING] /workspace/fe/fe-core/src/main/java/com/starrocks/statistic/base/PartitionSampler.java: Some input files use or override a deprecated API.
+[WARNING] /workspace/fe/fe-core/src/main/java/com/starrocks/statistic/base/PartitionSampler.java: Recompile with -Xlint:deprecation for details.
+[WARNING] /workspace/fe/fe-core/src/main/java/com/starrocks/plugin/ExtendedPluginsClassLoader.java: Some input files use or override a deprecated API that is marked for removal.
+[WARNING] /workspace/fe/fe-core/src/main/java/com/starrocks/plugin/ExtendedPluginsClassLoader.java: Recompile with -Xlint:removal for details.
+[WARNING] /workspace/fe/fe-core/src/main/java/com/starrocks/sql/optimizer/rule/transformation/materialization/MvUtils.java: Some input files use unchecked or unsafe operations.
+[WARNING] /workspace/fe/fe-core/src/main/java/com/starrocks/sql/optimizer/rule/transformation/materialization/MvUtils.java: Recompile with -Xlint:unchecked for details.
+[INFO] 
+[INFO] --- jprotobuf-precompile-plugin:2.2.12:precompile (default) @ fe-core ---
+[INFO] * filterClassPackages='[com.starrocks.proto, com.starrocks.rpc, com.starrocks.server]'
+[INFO] * generateProtofile='true'
+[INFO] * compileDependencies='true'
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/rpc/PListFailPointRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/rpc/PMVMaintenanceTaskRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/rpc/PCollectQueryStatisticsRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/rpc/PFetchDataRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/rpc/PExecBatchPlanFragmentsRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/rpc/PExecPlanFragmentRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/rpc/PTriggerProfileReportRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/rpc/PExecShortCircuitRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/rpc/PGetFileSchemaRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/OldDeltaColumnGroupPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletReaderScanGetNextResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PExecBatchPlanFragmentsRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTransmitDataResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PStreamLoadRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/OLAPRawDeltaHeaderMessage.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletReaderOpenRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletWriterAddSegmentResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/BundleTabletMetadataPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PrimaryKeyDumpPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTransmitChunkParams.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PExecShortCircuitRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PLoadDiagnoseResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PGetFileSchemaRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/ExternalClusterSnapshotLogPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/OLAPIndexHeaderMessage.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/OLAPDataHeaderMessage.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PExecPlanFragmentRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/SegmentPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletWriterAddSegmentRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletReaderScanOpenRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/UploadSnapshotFilesResponsePB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletReaderScanGetNextRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletReaderCloseRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletWithPartition.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletWriterOpenRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PStreamLoadResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/CombinedTxnLogPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletWriterAddBatchResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/TabletMetaLogPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/DeltaColumnGroupSnapshotPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PageHeaderPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletReaderMultiGetRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletReaderScanOpenResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTransmitRuntimeFilterResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PLoadDiagnoseRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTransmitDataParams.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PPulsarBacklogBatchProxyResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PPulsarMetaProxyResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PFetchArrowSchemaResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PListFailPointResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PUpdateFailPointStatusResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/ExecuteCommandRequestPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PMVMaintenanceTaskResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PPulsarProxyResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTriggerProfileReportResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PCancelPlanFragmentResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PCancelPlanFragmentRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PartialKVsPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PLookUpRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PFetchDataResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTransmitChunkResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PCollectQueryStatistics.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PCollectQueryStatisticsResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PLoadReplicaStatusRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/BinlogFileMetaPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletReaderMultiGetResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PageContentPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PFetchDataCacheRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/BinlogFileHeaderPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PFetchArrowSchemaRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PLoadReplicaStatus.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PLoadReplicaStatusResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PExecShortCircuitResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/ExecuteCommandResultPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletWriterCancelRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PFetchDataCacheResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/IndexValueWithVerPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/IndexValuesWithVerPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PKafkaOffsetBatchProxyResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PKafkaMetaProxyResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PProxyResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PFetchDataRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletWriterOpenResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PCollectQueryStatisticsRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PLookUpResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PPulsarBacklogBatchProxyRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PPulsarProxyRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTriggerProfileReportRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PUpdateTransactionStateResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletReaderCloseResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTransmitRuntimeFilterForwardTarget.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTransmitRuntimeFilterParams.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletWriterAddChunkRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletWriterAddChunksRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PGetFileSchemaResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletReaderOpenResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PTabletWriterAddBatchRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/TransactionStatePB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PUpdateTransactionStateRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/TabletDataSnapshotPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/UploadSnapshotFilesRequestPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PKafkaLoadInfo.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PKafkaOffsetBatchProxyRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PKafkaMetaProxyRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PProxyRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/DelvecCacheKeyPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/TxnFinishStatePB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/TabletStatPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/TabletParallelConfig.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/TabletSubtaskStatus.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/CompactStat.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/DropTabletCacheMeta.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/TxnInfoPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/Snapshot.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/RestoreInfo.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/TabletInfoPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/ComputeNodePB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/TabletMetadataEntry.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/TabletResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/TabletMetadataRepairStatus.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/RepairTabletMetadataResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/RepairTabletMetadataRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/GetTabletMetadatasResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/GetTabletMetadatasRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/VacuumFullResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/VacuumFullRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/AggregatePublishVersionRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/VacuumResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/VacuumRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/AbortCompactionResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/AbortCompactionRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/RestoreSnapshotsResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/RestoreSnapshotsRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/UploadSnapshotsResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/UploadSnapshotsRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/UnlockTabletMetadataResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/UnlockTabletMetadataRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/LockTabletMetadataResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/LockTabletMetadataRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PublishLogVersionBatchRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PublishLogVersionResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PublishLogVersionRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/DropTabletCacheResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/DropTabletCacheRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/DropTableResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/DropTableRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/DeleteTxnLogResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/DeleteTxnLogRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/DeleteDataResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/DeleteDataRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/DeleteTabletResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/DeleteTabletRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/AggregateCompactRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/CompactResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/AbortTxnResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/AbortTxnRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PublishVersionResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/EncryptionMetaPB.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PProcessDictionaryCacheResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PProcessDictionaryCacheRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PExecPlanFragmentResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PExecBatchPlanFragmentsResult.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/PUpdateFailPointStatusRequest.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/TabletStatResponse.proto
+[INFO] Generate proto file to /workspace/fe/fe-core/target/temp/com/starrocks/proto/TabletStatRequest.proto
+[INFO] no modify class 'TabletIndexPB', will skip precompile.
+[INFO] no modify class 'TabletUpdatesPB', will skip precompile.
+[INFO] no modify class 'ChunkExtraColumnsMetaPB', will skip precompile.
+[INFO] no modify class 'Integer', will skip precompile.
+[INFO] no modify class 'TxnLogPB', will skip precompile.
+[INFO] no modify class 'IndexValueWithVerPB', will skip precompile.
+[INFO] no modify class 'DeltaColumnGroupColumnIdsPB', will skip precompile.
+[INFO] no modify class 'RowsetMetaIdPB', will skip precompile.
+[INFO] no modify class 'TableSchemaKeyPB', will skip precompile.
+[INFO] no modify class 'DeltaColumnGroupListPB', will skip precompile.
+[INFO] no modify class 'PTabletWithPartition', will skip precompile.
+[INFO] no modify class 'DelvecMetadataPB', will skip precompile.
+[INFO] no modify class 'PublishVersionRequest', will skip precompile.
+[INFO] no modify class 'POlapTableSchemaParam', will skip precompile.
+[INFO] no modify class 'PPulsarMetaProxyResult', will skip precompile.
+[INFO] no modify class 'SegmentPB', will skip precompile.
+[INFO] no modify class 'TxnInfoPB', will skip precompile.
+[INFO] no modify class 'TabletInfoPB', will skip precompile.
+[INFO] no modify class 'CompactionInfoPB', will skip precompile.
+[INFO] no modify class 'POlapTableColumnParam', will skip precompile.
+[INFO] no modify class 'PPulsarBacklogProxyRequest', will skip precompile.
+[INFO] no modify class 'PTupleDescriptor', will skip precompile.
+[INFO] no modify class 'PPulsarLoadInfo', will skip precompile.
+[INFO] no modify class 'ColumnPB', will skip precompile.
+[INFO] no modify class 'byte[]', will skip precompile.
+[INFO] no modify class 'ComputeNodePB', will skip precompile.
+[INFO] no modify class 'PScalarType', will skip precompile.
+[INFO] no modify class 'TabletSchemaPB', will skip precompile.
+[INFO] no modify class 'VariantPB', will skip precompile.
+[INFO] no modify class 'PStructField', will skip precompile.
+[INFO] no modify class 'MergingTabletInfoPB', will skip precompile.
+[INFO] no modify class 'DeltaColumnGroupPB', will skip precompile.
+[INFO] no modify class 'TabletSubtaskStatus', will skip precompile.
+[INFO] no modify class 'DelvecPagePB', will skip precompile.
+[INFO] no modify class 'TabletMetadataPB', will skip precompile.
+[INFO] no modify class 'IsNullPredicatePB', will skip precompile.
+[INFO] no modify class 'PKafkaOffsetBatchProxyRequest', will skip precompile.
+[INFO] no modify class 'InPredicatePB', will skip precompile.
+[INFO] no modify class 'PersistentIndexSstableRangePB', will skip precompile.
+[INFO] no modify class 'PTabletInfo', will skip precompile.
+[INFO] no modify class 'DropTabletCacheMeta', will skip precompile.
+[INFO] no modify class 'PTransmitRuntimeFilterForwardTarget', will skip precompile.
+[INFO] no modify class 'PLoadReplicaStatus', will skip precompile.
+[INFO] no modify class 'PUniqueId', will skip precompile.
+[INFO] no modify class 'PrimaryKeyColumnPB', will skip precompile.
+[INFO] no modify class 'ChunkPB', will skip precompile.
+[INFO] no modify class 'DeleteVectorStatPB', will skip precompile.
+[INFO] no modify class 'ZoneMapOfRowset', will skip precompile.
+[INFO] no modify class 'PCollectQueryStatistics', will skip precompile.
+[INFO] no modify class 'PKafkaMetaProxyResult', will skip precompile.
+[INFO] no modify class 'PagePointerPB', will skip precompile.
+[INFO] no modify class 'SegmentIndexPB', will skip precompile.
+[INFO] no modify class 'DeletePredicatePB', will skip precompile.
+[INFO] no modify class 'PPulsarMetaProxyRequest', will skip precompile.
+[INFO] no modify class 'PColumn', will skip precompile.
+[INFO] no modify class 'PStringPair', will skip precompile.
+[INFO] no modify class 'TabletMetadataEntry', will skip precompile.
+[INFO] no modify class 'Snapshot', will skip precompile.
+[INFO] no modify class 'TuplePB', will skip precompile.
+[INFO] no modify class 'DelvecDataPB', will skip precompile.
+[INFO] no modify class 'TransactionStatePB', will skip precompile.
+[INFO] no modify class 'IdenticalTabletInfoPB', will skip precompile.
+[INFO] no modify class 'PrimaryIndexDumpPB', will skip precompile.
+[INFO] no modify class 'QueryStatisticsItemPB', will skip precompile.
+[INFO] no modify class 'TabletMetaOpPB', will skip precompile.
+[INFO] no modify class 'PSlotDescriptor', will skip precompile.
+[INFO] no modify class 'PKafkaLoadInfo', will skip precompile.
+[INFO] no modify class 'EditVersionPB', will skip precompile.
+[INFO] no modify class 'TabletResult', will skip precompile.
+[INFO] no modify class 'SplittingTabletInfoPB', will skip precompile.
+[INFO] no modify class 'RowsetStatIdPB', will skip precompile.
+[INFO] no modify class 'PrimaryIndexMultiLevelPB', will skip precompile.
+[INFO] no modify class 'RestoreInfo', will skip precompile.
+[INFO] no modify class 'PKafkaMetaProxyRequest', will skip precompile.
+[INFO] no modify class 'Long', will skip precompile.
+[INFO] no modify class 'CompactRequest', will skip precompile.
+[INFO] no modify class 'PKafkaOffsetProxyResult', will skip precompile.
+[INFO] no modify class 'InsertRangePB', will skip precompile.
+[INFO] no modify class 'FileMetaPB', will skip precompile.
+[INFO] no modify class 'TabletMetadataRepairStatus', will skip precompile.
+[INFO] no modify class 'NodeExecStatsItemPB', will skip precompile.
+[INFO] no modify class 'CompactStat', will skip precompile.
+[INFO] no modify class 'DeltaColumnGroupVerPB', will skip precompile.
+[INFO] no modify class 'RowsetTxnMetaPB', will skip precompile.
+[INFO] no modify class 'PersistentIndexSstableMetaPB', will skip precompile.
+[INFO] no modify class 'SegmentMetadataPB', will skip precompile.
+[INFO] no modify class 'FileIdPB', will skip precompile.
+[INFO] no modify class 'PKafkaOffsetProxyRequest', will skip precompile.
+[INFO] no modify class 'PPulsarBacklogProxyResult', will skip precompile.
+[INFO] no modify class 'TabletStatPB', will skip precompile.
+[INFO] no modify class 'PKafkaOffsetBatchProxyResult', will skip precompile.
+[INFO] no modify class 'MetadataUpdateInfoPB', will skip precompile.
+[INFO] no modify class 'RowsetMetadataPB', will skip precompile.
+[INFO] no modify class 'PTypeNode', will skip precompile.
+[INFO] no modify class 'UpdatePB', will skip precompile.
+[INFO] no modify class 'PTabletWriterAddChunkRequest', will skip precompile.
+[INFO] no modify class 'PFailPointTriggerMode', will skip precompile.
+[INFO] no modify class 'DelfileWithRowsetId', will skip precompile.
+[INFO] no modify class 'DeletePB', will skip precompile.
+[INFO] no modify class 'FooterPointerPB', will skip precompile.
+[INFO] no modify class 'PTypeDesc', will skip precompile.
+[INFO] no modify class 'StatusPB', will skip precompile.
+[INFO] no modify class 'PPulsarBacklogBatchProxyResult', will skip precompile.
+[INFO] no modify class 'EncryptionKeyPB', will skip precompile.
+[INFO] no modify class 'BinlogLsnPB', will skip precompile.
+[INFO] no modify class 'Boolean', will skip precompile.
+[INFO] no modify class 'LogEntryPB', will skip precompile.
+[INFO] no modify class 'AlterTabletPB', will skip precompile.
+[INFO] no modify class 'EditVersionMetaPB', will skip precompile.
+[INFO] no modify class 'ReplicationTxnMetaPB', will skip precompile.
+[INFO] no modify class 'PQueryStatistics', will skip precompile.
+[INFO] no modify class 'BinaryPredicatePB', will skip precompile.
+[INFO] no modify class 'FlatJsonConfigPB', will skip precompile.
+[INFO] no modify class 'TabletUpdatesExtraFileSize', will skip precompile.
+[INFO] no modify class 'ReshardingTabletInfoPB', will skip precompile.
+[INFO] no modify class 'TabletMetaPB', will skip precompile.
+[INFO] no modify class 'POlapTableIndexSchema', will skip precompile.
+[INFO] no modify class 'PRowBatch', will skip precompile.
+[INFO] no modify class 'DeltaColumnGroupMetadataPB', will skip precompile.
+[INFO] no modify class 'DeltaColumnGroupListIdPB', will skip precompile.
+[INFO] no modify class 'PNetworkAddress', will skip precompile.
+[INFO] no modify class 'PFailPointInfo', will skip precompile.
+[INFO] no modify class 'RowsetMetaPB', will skip precompile.
+[INFO] no modify class 'BinlogConfigPB', will skip precompile.
+[INFO] no modify class 'PersistentIndexSstablePB', will skip precompile.
+[INFO] no modify class 'TabletParallelConfig', will skip precompile.
+[INFO] no modify class 'Double', will skip precompile.
+[INFO] no modify class 'TabletRangePB', will skip precompile.
+[INFO] no modify class 'TabletDataSnapshotPB', will skip precompile.
+[INFO] no modify class 'PPulsarBacklogBatchProxyRequest', will skip precompile.
+[INFO] no modify class 'AggStateDescPB', will skip precompile.
+[INFO] no modify class 'PLoadChannelProfileConfig', will skip precompile.
+[INFO] JProtobuf pre compile finished. 305 classes compiled.
+[INFO] JProtobuf pre compile done time took: 35335ms
+[INFO] 
+[INFO] --- jacoco-maven-plugin:0.8.12:instrument (instrument) @ fe-core ---
+[INFO] 
+[INFO] --- maven-resources-plugin:2.6:testResources (default-testResources) @ fe-core ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] Copying 774 resources
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.1:testCompile (default-testCompile) @ fe-core ---
+[INFO] Changes detected - recompiling the module!
+[INFO] Compiling 2098 source files to /workspace/fe/fe-core/target/test-classes
+[WARNING] /workspace/fe/fe-core/src/test/java/com/starrocks/connector/parser/trino/TrinoTestBase.java: Some input files use or override a deprecated API.
+[WARNING] /workspace/fe/fe-core/src/test/java/com/starrocks/connector/parser/trino/TrinoTestBase.java: Recompile with -Xlint:deprecation for details.
+[WARNING] /workspace/fe/fe-core/src/test/java/com/starrocks/utframe/StarRocksAssert.java: Some input files use unchecked or unsafe operations.
+[WARNING] /workspace/fe/fe-core/src/test/java/com/starrocks/utframe/StarRocksAssert.java: Recompile with -Xlint:unchecked for details.
+[INFO] 
+[INFO] --- maven-surefire-plugin:3.2.5:test (default-test) @ fe-core ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running com.starrocks.qe.VariablePriorityTest
+2026-11-21 21:38:50 [main] WARN  StmtExecutor:1293 - execute Exception, sql: select 1
+java.lang.NullPointerException: Cannot invoke "com.starrocks.ha.HAProtocol.getLeaderNodeName()" because the return value of "com.starrocks.server.GlobalStateMgr.getHaProtocol()" is null
+	at com.starrocks.server.NodeMgr.getLeaderIpAndRpcPort(NodeMgr.java:1100) ~[classes/:?]
+	at com.starrocks.qe.LeaderOpExecutor.<init>(LeaderOpExecutor.java:104) ~[classes/:?]
+	at com.starrocks.qe.StmtExecutor.forwardToLeader(StmtExecutor.java:1550) ~[classes/:?]
+	at com.starrocks.qe.StmtExecutor.execute(StmtExecutor.java:1049) ~[classes/:?]
+	at com.starrocks.qe.ConnectProcessor.doProxyExecute(ConnectProcessor.java:1292) ~[classes/:?]
+	at com.starrocks.qe.ConnectProcessor.proxyExecute(ConnectProcessor.java:1205) ~[classes/:?]
+	at com.starrocks.qe.VariablePriorityTest.testForward(VariablePriorityTest.java:336) ~[test-classes/:?]
+	at jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method) ~[?:?]
+	at jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77) ~[?:?]
+	at jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43) ~[?:?]
+	at java.lang.reflect.Method.invoke(Method.java:569) ~[?:?]
+	at org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725) ~[junit-platform-commons-1.8.2.jar:1.8.2]
+	at org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.extension.TimeoutInvocation.proceed(TimeoutInvocation.java:46) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.extension.TimeoutExtension.intercept(TimeoutExtension.java:149) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestableMethod(TimeoutExtension.java:140) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestMethod(TimeoutExtension.java:84) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.ExecutableInvoker$ReflectiveInterceptorCall.lambda$ofVoidMethod$0(ExecutableInvoker.java:115) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.ExecutableInvoker.lambda$invoke$0(ExecutableInvoker.java:105) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$InterceptedInvocation.proceed(InvocationInterceptorChain.java:106) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.proceed(InvocationInterceptorChain.java:64) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.chainAndInvoke(InvocationInterceptorChain.java:45) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.invoke(InvocationInterceptorChain.java:37) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.ExecutableInvoker.invoke(ExecutableInvoker.java:104) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.ExecutableInvoker.invoke(ExecutableInvoker.java:98) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.lambda$invokeTestMethod$7(TestMethodTestDescriptor.java:214) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.invokeTestMethod(TestMethodTestDescriptor.java:210) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:135) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:66) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:151) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:141) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:139) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:138) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:95) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at java.util.ArrayList.forEach(ArrayList.java:1511) ~[?:?]
+	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:155) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:141) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:139) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:138) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:95) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at java.util.ArrayList.forEach(ArrayList.java:1511) ~[?:?]
+	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:155) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:141) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:139) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:138) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:95) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.submit(SameThreadHierarchicalTestExecutorService.java:35) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.HierarchicalTestExecutor.execute(HierarchicalTestExecutor.java:57) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.HierarchicalTestEngine.execute(HierarchicalTestEngine.java:54) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:107) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:88) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.lambda$execute$0(EngineExecutionOrchestrator.java:54) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.withInterceptedStreams(EngineExecutionOrchestrator.java:67) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:52) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:114) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:86) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.DefaultLauncherSession$DelegatingLauncher.execute(DefaultLauncherSession.java:86) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.apache.maven.surefire.junitplatform.LazyLauncher.execute(LazyLauncher.java:56) ~[surefire-junit-platform-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.junitplatform.JUnitPlatformProvider.execute(JUnitPlatformProvider.java:184) ~[surefire-junit-platform-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.junitplatform.JUnitPlatformProvider.invokeAllTests(JUnitPlatformProvider.java:148) ~[surefire-junit-platform-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.junitplatform.JUnitPlatformProvider.invoke(JUnitPlatformProvider.java:120) ~[surefire-junit-platform-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.booter.ForkedBooter.runSuitesInProcess(ForkedBooter.java:385) ~[surefire-booter-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.booter.ForkedBooter.execute(ForkedBooter.java:162) ~[surefire-booter-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.booter.ForkedBooter.run(ForkedBooter.java:507) ~[surefire-booter-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.booter.ForkedBooter.main(ForkedBooter.java:495) ~[surefire-booter-3.2.5.jar:3.2.5]
+2026-11-21 21:38:50 [main] WARN  ConnectProcessor:1213 - Process one query failed because unknown reason: 
+java.lang.NullPointerException: Cannot invoke "com.starrocks.proto.PQueryStatistics.getCpuCostNs()" because "execStats" is null
+	at com.starrocks.qe.StmtExecutor.recordExecStatsIntoContext(StmtExecutor.java:1350) ~[classes/:?]
+	at com.starrocks.qe.StmtExecutor.execute(StmtExecutor.java:1323) ~[classes/:?]
+	at com.starrocks.qe.ConnectProcessor.doProxyExecute(ConnectProcessor.java:1292) ~[classes/:?]
+	at com.starrocks.qe.ConnectProcessor.proxyExecute(ConnectProcessor.java:1205) ~[classes/:?]
+	at com.starrocks.qe.VariablePriorityTest.testForward(VariablePriorityTest.java:336) ~[test-classes/:?]
+	at jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method) ~[?:?]
+	at jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77) ~[?:?]
+	at jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43) ~[?:?]
+	at java.lang.reflect.Method.invoke(Method.java:569) ~[?:?]
+	at org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725) ~[junit-platform-commons-1.8.2.jar:1.8.2]
+	at org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.extension.TimeoutInvocation.proceed(TimeoutInvocation.java:46) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.extension.TimeoutExtension.intercept(TimeoutExtension.java:149) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestableMethod(TimeoutExtension.java:140) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestMethod(TimeoutExtension.java:84) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.ExecutableInvoker$ReflectiveInterceptorCall.lambda$ofVoidMethod$0(ExecutableInvoker.java:115) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.ExecutableInvoker.lambda$invoke$0(ExecutableInvoker.java:105) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$InterceptedInvocation.proceed(InvocationInterceptorChain.java:106) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.proceed(InvocationInterceptorChain.java:64) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.chainAndInvoke(InvocationInterceptorChain.java:45) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.invoke(InvocationInterceptorChain.java:37) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.ExecutableInvoker.invoke(ExecutableInvoker.java:104) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.ExecutableInvoker.invoke(ExecutableInvoker.java:98) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.lambda$invokeTestMethod$7(TestMethodTestDescriptor.java:214) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.invokeTestMethod(TestMethodTestDescriptor.java:210) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:135) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:66) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:151) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:141) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:139) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:138) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:95) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at java.util.ArrayList.forEach(ArrayList.java:1511) ~[?:?]
+	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:155) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:141) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:139) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:138) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:95) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at java.util.ArrayList.forEach(ArrayList.java:1511) ~[?:?]
+	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:155) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:141) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:139) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:138) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:95) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.submit(SameThreadHierarchicalTestExecutorService.java:35) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.HierarchicalTestExecutor.execute(HierarchicalTestExecutor.java:57) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.HierarchicalTestEngine.execute(HierarchicalTestEngine.java:54) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:107) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:88) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.lambda$execute$0(EngineExecutionOrchestrator.java:54) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.withInterceptedStreams(EngineExecutionOrchestrator.java:67) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:52) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:114) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:86) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.DefaultLauncherSession$DelegatingLauncher.execute(DefaultLauncherSession.java:86) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.apache.maven.surefire.junitplatform.LazyLauncher.execute(LazyLauncher.java:56) ~[surefire-junit-platform-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.junitplatform.JUnitPlatformProvider.execute(JUnitPlatformProvider.java:184) ~[surefire-junit-platform-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.junitplatform.JUnitPlatformProvider.invokeAllTests(JUnitPlatformProvider.java:148) ~[surefire-junit-platform-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.junitplatform.JUnitPlatformProvider.invoke(JUnitPlatformProvider.java:120) ~[surefire-junit-platform-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.booter.ForkedBooter.runSuitesInProcess(ForkedBooter.java:385) ~[surefire-booter-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.booter.ForkedBooter.execute(ForkedBooter.java:162) ~[surefire-booter-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.booter.ForkedBooter.run(ForkedBooter.java:507) ~[surefire-booter-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.booter.ForkedBooter.main(ForkedBooter.java:495) ~[surefire-booter-3.2.5.jar:3.2.5]
+2026-11-21 21:38:50 [main] WARN  ConnectProcessor:1213 - Process one query failed because unknown reason: 
+java.lang.NullPointerException: Cannot invoke "com.starrocks.proto.PQueryStatistics.getCpuCostNs()" because "execStats" is null
+	at com.starrocks.qe.StmtExecutor.recordExecStatsIntoContext(StmtExecutor.java:1350) ~[classes/:?]
+	at com.starrocks.qe.StmtExecutor.execute(StmtExecutor.java:1323) ~[classes/:?]
+	at com.starrocks.qe.ConnectProcessor.proxyExecute(ConnectProcessor.java:1182) ~[classes/:?]
+	at com.starrocks.qe.VariablePriorityTest.testForward(VariablePriorityTest.java:355) ~[test-classes/:?]
+	at jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method) ~[?:?]
+	at jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77) ~[?:?]
+	at jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43) ~[?:?]
+	at java.lang.reflect.Method.invoke(Method.java:569) ~[?:?]
+	at org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725) ~[junit-platform-commons-1.8.2.jar:1.8.2]
+	at org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.extension.TimeoutInvocation.proceed(TimeoutInvocation.java:46) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.extension.TimeoutExtension.intercept(TimeoutExtension.java:149) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestableMethod(TimeoutExtension.java:140) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestMethod(TimeoutExtension.java:84) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.ExecutableInvoker$ReflectiveInterceptorCall.lambda$ofVoidMethod$0(ExecutableInvoker.java:115) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.ExecutableInvoker.lambda$invoke$0(ExecutableInvoker.java:105) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$InterceptedInvocation.proceed(InvocationInterceptorChain.java:106) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.proceed(InvocationInterceptorChain.java:64) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.chainAndInvoke(InvocationInterceptorChain.java:45) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.invoke(InvocationInterceptorChain.java:37) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.ExecutableInvoker.invoke(ExecutableInvoker.java:104) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.execution.ExecutableInvoker.invoke(ExecutableInvoker.java:98) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.lambda$invokeTestMethod$7(TestMethodTestDescriptor.java:214) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.invokeTestMethod(TestMethodTestDescriptor.java:210) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:135) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:66) ~[junit-jupiter-engine-5.8.2.jar:5.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:151) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:141) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:139) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:138) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:95) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at java.util.ArrayList.forEach(ArrayList.java:1511) ~[?:?]
+	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:155) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:141) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:139) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:138) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:95) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at java.util.ArrayList.forEach(ArrayList.java:1511) ~[?:?]
+	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:155) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:141) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:139) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:138) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:95) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.submit(SameThreadHierarchicalTestExecutorService.java:35) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.HierarchicalTestExecutor.execute(HierarchicalTestExecutor.java:57) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.engine.support.hierarchical.HierarchicalTestEngine.execute(HierarchicalTestEngine.java:54) ~[junit-platform-engine-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:107) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:88) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.lambda$execute$0(EngineExecutionOrchestrator.java:54) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.withInterceptedStreams(EngineExecutionOrchestrator.java:67) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:52) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:114) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:86) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.junit.platform.launcher.core.DefaultLauncherSession$DelegatingLauncher.execute(DefaultLauncherSession.java:86) ~[junit-platform-launcher-1.8.2.jar:1.8.2]
+	at org.apache.maven.surefire.junitplatform.LazyLauncher.execute(LazyLauncher.java:56) ~[surefire-junit-platform-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.junitplatform.JUnitPlatformProvider.execute(JUnitPlatformProvider.java:184) ~[surefire-junit-platform-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.junitplatform.JUnitPlatformProvider.invokeAllTests(JUnitPlatformProvider.java:148) ~[surefire-junit-platform-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.junitplatform.JUnitPlatformProvider.invoke(JUnitPlatformProvider.java:120) ~[surefire-junit-platform-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.booter.ForkedBooter.runSuitesInProcess(ForkedBooter.java:385) ~[surefire-booter-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.booter.ForkedBooter.execute(ForkedBooter.java:162) ~[surefire-booter-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.booter.ForkedBooter.run(ForkedBooter.java:507) ~[surefire-booter-3.2.5.jar:3.2.5]
+	at org.apache.maven.surefire.booter.ForkedBooter.main(ForkedBooter.java:495) ~[surefire-booter-3.2.5.jar:3.2.5]
+2026-11-21 21:38:51 [main] WARN  ConnectContext:566 - Set current role fail : cannot find user 'u1'@'%'
+2026-11-21 21:38:51 [main] WARN  ConnectContext:566 - Set current role fail : cannot find user 'u2'@'%'
+2026-11-21 21:38:51 [main] WARN  ConnectContext:566 - Set current role fail : cannot find user 'u1'@'%'
+2026-11-21 21:38:51 [main] WARN  ConnectContext:566 - Set current role fail : cannot find user 'u2'@'%'
+[ERROR] Tests run: 7, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 5.335 s <<< FAILURE! -- in com.starrocks.qe.VariablePriorityTest
+[ERROR] com.starrocks.qe.VariablePriorityTest.testExecuteAsWithEphemeralUser -- Time elapsed: 2.120 s <<< ERROR!
+com.starrocks.common.DdlException: EXECUTE AS EXTERNAL USER refused: user 'external_user' was not found in any LDAP security integration of authentication_chain
+	at com.starrocks.qe.ExecuteAsExecutor.requireKnownToDirectory(ExecuteAsExecutor.java:155)
+	at com.starrocks.qe.ExecuteAsExecutor.execute(ExecuteAsExecutor.java:64)
+	at com.starrocks.qe.VariablePriorityTest.testExecuteAsWithEphemeralUser(VariablePriorityTest.java:272)
+
+[INFO] 
+[INFO] Results:
+[INFO] 
+[ERROR] Errors: 
+[ERROR]   VariablePriorityTest.testExecuteAsWithEphemeralUser:272 » Ddl EXECUTE AS EXTERNAL USER refused: user 'external_user' was not found in any LDAP security integration of authentication_chain
+[INFO] 
+[ERROR] Tests run: 7, Failures: 0, Errors: 1, Skipped: 0
+[INFO] 
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Summary for starrocks-fe 4.1:
+[INFO] 
+[INFO] starrocks-fe ....................................... SUCCESS [  0.419 s]
+[INFO] fe-grammar ......................................... SUCCESS [ 12.282 s]
+[INFO] fe-grammar-spark ................................... SUCCESS [  8.896 s]
+[INFO] fe-type ............................................ SUCCESS [  4.093 s]
+[INFO] fe-parser .......................................... SUCCESS [  4.742 s]
+[INFO] fe-spi ............................................. SUCCESS [  3.413 s]
+[INFO] fe-utils ........................................... SUCCESS [  3.771 s]
+[INFO] fe-testing ......................................... SUCCESS [  3.771 s]
+[INFO] spark-dpp .......................................... SUCCESS [ 16.491 s]
+[INFO] hive-udf ........................................... SUCCESS [  4.279 s]
+[INFO] fe-core ............................................ FAILURE [08:32 min]
+[INFO] fe-server .......................................... SKIPPED
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  08:53 min (Wall Clock)
+[INFO] Finished at: 2026-11-21T13:38:51Z
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.2.5:test (default-test) on project fe-core: 
+[ERROR] 
+[ERROR] Please refer to /workspace/fe/fe-core/target/surefire-reports for the individual test results.
+[ERROR] Please refer to dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+[ERROR] 
+[ERROR] After correcting the problems, you can resume the build with the command
+[ERROR]   mvn <args> -rf :fe-core
+rc=1

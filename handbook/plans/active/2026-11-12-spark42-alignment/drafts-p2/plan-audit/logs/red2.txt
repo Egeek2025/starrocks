@@ -1,0 +1,18 @@
+[ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 8.937 s <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkLowCardinalityTest
+[ERROR] com.starrocks.connector.parser.spark.SparkLowCardinalityTest.testUpperLowerUseTheDictionary -- Time elapsed: 1.655 s <<< FAILURE!
+ ==> expected: <true> but was: <false>
+[ERROR] Tests run: 3, Failures: 2, Errors: 0, Skipped: 0, Time elapsed: 7.150 s <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkWideningCastPruningTest
+[ERROR] com.starrocks.connector.parser.spark.SparkWideningCastPruningTest.testWideningCastKeepsPruningLegacy -- Time elapsed: 0.064 s <<< FAILURE!
+ ==> expected: <false> but was: <true>
+[ERROR] com.starrocks.connector.parser.spark.SparkWideningCastPruningTest.testWideningCastKeepsPruningAnsi -- Time elapsed: 0.043 s <<< FAILURE!
+ ==> expected: <false> but was: <true>
+[ERROR]   SparkLowCardinalityTest.testUpperLowerUseTheDictionary:71 PLAN FRAGMENT 0
+ ==> expected: <true> but was: <false>
+[ERROR]   SparkWideningCastPruningTest.testWideningCastKeepsPruningAnsi:72->assertWideningPrunes:55 select * from tpart_int where cast(p as bigint) = 5
+ ==> expected: <false> but was: <true>
+[ERROR]   SparkWideningCastPruningTest.testWideningCastKeepsPruningLegacy:67->assertWideningPrunes:55 select * from tpart_int where cast(p as bigint) = 5
+ ==> expected: <false> but was: <true>
+[ERROR] Tests run: 4, Failures: 3, Errors: 0, Skipped: 0
+[INFO] fe-core ............................................ FAILURE [05:33 min]
+[INFO] BUILD FAILURE
+[ERROR]   mvn <args> -rf :fe-core

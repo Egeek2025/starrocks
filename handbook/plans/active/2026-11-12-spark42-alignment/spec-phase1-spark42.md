@@ -1,6 +1,6 @@
 # 规格:Spark 方言对齐 Spark 4.2(一期:关 ANSI + LEGACY)
 
-- 日期:2026-11-12;状态:拷问已答完(Q1712–Q1721 按推荐,见 `grill-state.md`),待人确认后进入实现。
+- 日期:2026-11-12;状态:**已验收**(2026-11-12 人确认"验收通过")。实现在分支 `feature/spark-sql-dialect-4.1` HEAD `3e81995c7c7`(6 个提交,未 push);审查记录 `drafts-p1/review-impl-r{1..4}.md`。拷问 Q1712–Q1721 见 `grill-state.md`。
 - 前置:交接单 `../2026-11-11-spark-alignment-code-review-r2.md` 全部整改完成、3.5 的提交拆分完成;本期在同一分支另起阶段。
 - 依据:`research/spark42-version-design.md`(事实 F1–F10、差异全景、逐条实现表 V1–V9d)与 `research/evidence-v42/`、`research/ansi-probe/`(实测原文)。
 - 格式:前六节按 to-spec 模板;第 7 节"实现细节"是人要求的施工步骤,含文件与类名,以本分支 37dc17ce0cf 为准,动手前先核对。
@@ -80,11 +80,67 @@
 - 平台(onedata)侧如何设置 `sql_dialect`、`spark_version`:不在本规格。
 - `storeAssignmentPolicy`、`createHiveTableByDefault`(生产 3.5.2 与 4.2 一致)。
 
-## 7. 实现细节(施工步骤)
+## 7. 实现细节:参考代码与照抄说明(2026-11-12 更新)
+
+**参考代码已写好**:`drafts-p1/p1-all.patch`,65 个文件,+5520/-483,基线 `dfb652d5ecc`(r2 整改已提交);已在干净的基线上 `git apply --check` 通过。各部分的逐项说明在 `drafts-p1/{fe-a,fe-b,be,tool}/notes.md`,合并与集成在 `drafts-p1/integration-notes.md`,共享契约在 `drafts-p1/contract.md`,期望值在 `research/evidence-p1/expected.md`。原施工步骤 S1–S5 的设计保留在本节末尾的"原设计"中,与草稿冲突时**以草稿和 expected.md 为准**。
+
+### 7.1 已验证到什么程度
+
+| 部分 | 已做 | 未做(实施人员第一步) |
+|---|---|---|
+| FE(会话变量、快照、映射、解析器) | ANTLR 4.9.3 重新生成语法并编译;改动源码 `javac` 零错误;Spark 方言全部测试类 387/387 通过;关键项有撤改即失败证明 | 正式构建 `./build.sh --fe`、`run-fe-ut.sh`、checkstyle |
+| BE(时间戳转整数、spark_split、移位、collect_set、N-I9) | 核心算法抽成 `spark_dialect_kernels.h`,宿主机 g++ 与 Spark 3.5.2/4.2.0 对拍约 2.2 万组全部一致,故障注入能失败;`regexp_split` 修复先红后绿 | BE 编译与 gtest(`be/notes.md` 第 4、5 节有命令) |
+| 工具(harness 版本维度) | 25 个单测通过;3.5 输出与改动前逐条相同;62 个 v42 探针在 Spark 两版上与 expected.md 一致 | 连 SR 跑 `--spark-version 4.2` 全量基线(需要 SR 新构建与共享环境时段) |
+
+### 7.2 照抄顺序
+
+每步:应用对应文件 → 构建 → 先跑该步测试(在基线上应为红,原因是行为不符)→ 实现后为绿 → 回报里贴输出。
+
+1. **工具**(可最先,独立):`tools/spark-compat/diff/**`。运行 `python3 -m unittest test_allowlist`;`python3 run.py --spark-only --spark-version 4.2 --only 'v42_*'`。
+2. **BE**:`be/src/exprs/{spark_dialect_kernels.h, spark_date_functions.*, math_functions.*, string_functions.*, regexp_split.*, agg/array_agg.h, agg/factory/aggregate_resolver_others.cpp}`、`be/test/**`、`gensrc/script/functions.py`(400077–400087)。先跑 `regexp_split_test`(N-I9,基线红)与 `spark_{date,math,string}_functions_test`、`aggregate_test`;注意两阶段聚合 merge/final 阶段能读到 `spark_collect_set` 的常量第 2 参,在真实集群上验证。
+3. **FE 快照与会话变量**:`SessionVariable`、`SparkConfMapper`、`SetStmtAnalyzer`、`SparkSemantics`(新)、`SparkDialect`、`SparkAstBuilder`、`FunctionCallExpr`、`SparkExprs`、`Spark2SRFunctionCallTransformer`、`SparkFunctionCallTranslator`、`SparkCaseInsensitiveNames`、`ExpressionAnalyzer`(sparkRewriteContext)。测试:`SparkSemanticsTest`、`SparkSemanticsUsageTest`、`SparkCommandSetTest`;S2 合入后 3.5 全量 harness 必须与合入前一致(纯重构)。
+4. **FE 映射**:`SparkFunctionRewriter`、`SparkMathAggFunctions`、`SparkStringFunctions`、`FunctionSet`、`Spark42NewFunctions`(新)、`FunctionAnalyzer`、`SlotRef`、`SelectAnalyzer`、`ExpressionAnalyzer`(collect_set 两参、列优先的 current_user)。测试:`SparkVersionAlignmentTest`、`SparkFunctionTest`、`SparkCommandMiscTest`。
+5. **FE 解析器**:两个 `.g4`、`SparkExprBuilder`、`SparkRelationBuilder`、`SparkGroupingClauses`(新)、`Spark42UnsupportedSyntax`(新)、`SparkOutputNaming`。测试:`SparkVersion42ParserTest`、`SparkVersion42PlanTest`。
+6. **端到端**:部署新构建,`run.py --spark-version 3.5` 与 `--spark-version 4.2` 全量;4.2 的剩余差异先对照 `research/spark42-version-design.md` §3 与本规格第 6 节,再决定登记 allowlist,不要直接 `--update-allowlist`。
+7. **文档**:`docs/en/sql-reference/Spark_sql_dialect.md` 按原设计 S5 第 2 条写(草稿未含文档);`docs/zh`、`docs/ja` 不改。
+
+### 7.3 草稿相对原设计的变化(已按实测定)
+
+- **快照传递**:解析期用 `SparkSemantics.enter/current` 作用域(注册回调拿不到会话);分析期只读节点上的快照,守护测试禁止分析期读会话。`SparkCaseInsensitiveNames.bind` 拿不到节点,经 `SparkSemantics.of(session)` 读,列入白名单。
+- **EXCEPTION 警告**:4.1 没有 SHOW WARNINGS 通道,只在 `SET` 时按 `SparkSetStmt` 现有 notice 写日志。
+- **Spark 语义错误一律抛 `SemanticException`**,不触发方言回退;4.2 不支持语法在回退前识别。
+- **时间戳转整数**:常量参数 `null_on_overflow` 代替两套函数名;DATE 源返回类型化 NULL;字面量 `TIMESTAMP` 源也改写。同时修掉 3.5 的错误(SR 原先按 `yyyyMMddHHmmss` 数字转)。
+- **`current_user`/`user`/`session_user` 列优先**:Spark 两版无括号写法都是"有同名列取列,否则当函数"(`su.sql`);草稿用 `SlotRef` 回退标记实现,`session_user` 只在 4.2 带标记。同时修掉 3.5 的错误(SR 原先总当函数)。
+- **`current_date`/`current_timestamp`/`current_time` 列优先**(已做):与上一条同一机制,回退标记泛化为"回退表达式"(`SlotRef` 持有待克隆的未分析表达式和结果列名)。`current_date`/`current_timestamp` 两版都带标记(含反引号写法),无同名列时换入的就是带括号写法翻译出的函数,所以计划(分区裁剪、常量折叠)、视图定义文本、列名(`current_date()`)与带括号写法一致;有同名列时列名取查询里的写法。`current_time` 只在 4.2 带标记,无同名列时分析期报 `Spark 4.2 syntax is not supported yet: CURRENT_TIME`(TIME 类型一期不支持),3.5 下是普通列。`current_path` 仍在解析期报不支持。
+- **日期与整数的加减**(已做,2026-11-12 人定并入一期):Spark 方言里 `date ± n`、`n + date`(n 为 TINYINT/SMALLINT/INT)改写成现有的 `date_add`/`date_sub` 映射,结果是 DATE;Spark 报错的形式(`date` 与 BIGINT/DECIMAL/DOUBLE/FLOAT/字符串/BOOLEAN/日期相加减,`n - date`,`timestamp ± n`,`date`/`timestamp` 的 `* / % div`)按 Spark 的错误类报错(3.5 与 4.2 只有措辞和未定型 `NULL` 操作数的差异,按 `SparkSemantics` 分支);结果是 interval 的形式(`date - date`、`timestamp - timestamp`、`date - timestamp` 等)报 `Spark interval result is not supported yet: <表达式>`。解析期给 Spark 方言的 `+ - * / % div` 打标记,分析期按操作数类型改写(无日期/时间戳操作数时计划与改前逐字相同),`current_date - 7` 因此能裁剪分区,无别名时列名取 `date_sub(dt, 7)`。同时修掉 3.5 的静默错值。
+- **移位**:两版的 `shiftleft/shiftright/shiftrightunsigned` 都改用 Java 语义的 `spark_shift_*`,操作数非 INT/BIGINT 先按 Spark 方言 CAST 转 INT,BIGINT 移位数 `& 63` 后转 INT。同时修掉 3.5 的 `shiftrightunsigned(-8,1)=124`。
+- **`collect_set`**:两版都把 ±0.0 视为同一元素;3.5 保留首次出现的原值、多个 NaN 不去重;4.2 输出归一化值、NaN 去重(`cs.sql` 实测)。
+- **`spark_split`**:空正则按 UTF-8 字符切;只在 limit 为正常量时使用;顺带修 N-I9(`regexp_split` 空正则不终止)。
+- **V2**:4.2 下恰好一个空分组集改为全局聚合,`grouping_id()` 替换成 `CAST(0 AS BIGINT)`;无参 `grouping_id()` 两版都在解析期展开(r2 N-S8)。
+- **V5/V7**:3.5 规则照 Spark `assertNoNameConflictsInCTE`(CTE 定义体与表达式子查询开头的 WITH);4.2 大小写重名报 `DUPLICATED_CTE_NAMES`;3.5 完全相同的 CTE 重名也报错(Spark 3.5.2 本就报,SR 原先放行)。
+
+### 7.4 草稿中已按推荐处理、实施时可推翻的取舍
+
+1. 3.5 下 `<<`、`>>`、`::` 抛 `SemanticException`(不回退;SR 解析器本也读不了)。
+2. 4.2 会话开着 `enable_dialect_downgrade` 时,`QUALIFY`、`SELECT * EXCEPT` 报"不支持",不再回退到 SR 解析器按 SR 语义执行(Q1718)。
+3. 3.5 下 `|>` 报错的 token 文本是 `'|>'`,Spark 原文是 `'>'`;错误类相同,不再细调。
+4. 4.2 下 `spark_ansi_enabled=default` 的有效值是 ANSI 开,一期不实现 ANSI,使用 4.2 时须显式 `SET spark.sql.ansi.enabled=false`;文档写明。
+
+### 7.5 已知局限(不在一期)
+
+- `group by grouping sets (())` 且没有任何聚合函数时,4.2 返回恰好一行,SR 改写后返回每个输入行。
+- `group by a grouping sets (())` 被 SR 报错(3.5 缺口);NATURAL JOIN 整体不支持(3.5 缺口)。
+- `select array(1)[0] >> 1` 在 Spark 4.2 本身就是语法错误,SR 照抄同一行为。
+- 非空正则走 RE2,与 `java.util.regex` 在零宽匹配等处不同(既有限制)。
+- DOUBLE/FLOAT 转 INT 的饱和与 NaN(移位会跟随),属既有 CAST 差异(allowlist `cast_f_to_int`)。
+- lambda 体内的无括号 `current_user`、`current_date` 等不走列优先替换。
+
+### 7.6 原设计(保留供对照)
+
 
 每步先红后绿;步骤间可并行的标"可并行"。行号以 37dc17ce0cf 为准,r2 整改后会漂移,按符号定位。
 
-### S1 会话变量与 SET 映射(FE,1 天)
+#### S1 会话变量与 SET 映射(FE,1 天)
 
 1. `qe/SessionVariable.java`
    - `SPARK_VERSION`(约 925、2939 行):保留字符串;在 setter 与 `VariableMgr` 写入路径校验只接受 `3.5`、`4.2`(参照同文件现有枚举型变量的校验写法;若无现成机制,在 `SetStmtAnalyzer` 对该变量名加校验),错误文本 `spark_version must be one of 3.5, 4.2`。
@@ -97,7 +153,7 @@
    - `spark.sql.legacy.sizeofnull` 不变。
 3. 测试(先红):`SparkCommandSetTest` 增加:三个变量的合法/非法取值;`SET spark.sql.legacy.timeParserPolicy=LEGACY` 后 `SHOW VARIABLES LIKE 'spark_time_parser_policy'` 为 `LEGACY`;`RESET` 恢复;`SET spark_ansi_enabled=true` 旧写法仍有效。
 
-### S2 语义快照 `SparkSemantics`(FE,1 天,依赖 S1)
+#### S2 语义快照 `SparkSemantics`(FE,1 天,依赖 S1)
 
 1. 新建 `connector/parser/spark/SparkSemantics.java`(final、不可变、`equals/hashCode`):
    ```
@@ -124,7 +180,7 @@
 4. 快照矩阵测试 `SparkSemanticsTest`:version × ansi(default/true/false) × policy(4 种) × sizeOfNull,断言有效值;`of(null)` 等于 `defaults()`。
 5. 行为不变证明:S2 合入前后跑一遍 3.5 全量 harness,结果与 allowlist 完全一致(纯重构)。
 
-### S3 harness 版本维度(工具,2 天,可与 S4 并行)
+#### S3 harness 版本维度(工具,2 天,可与 S4 并行)
 
 1. `tools/spark-compat/diff/run.py`:
    - 加 `--spark-version 3.5|4.2`(默认 3.5)、`--spark-home`、`--java-home`;4.2 默认 `/opt/cluster/spark/oss-4.2.0` + `/usr/java/jdk-21.0.9`,3.5 保持现状。约 393、413 行写死的 `spark-sql_2.12-3.5.2.jar` 检查改为按版本取 jar 名(4.2 是 `spark-sql_2.13-4.2.0.jar`,以实际目录为准)。
@@ -135,7 +191,7 @@
 3. 先跑一次 4.2 基线(此时 SR 尚未实现 4.2 行为):预期差异就是 V1–V9 加上新函数/语法,把清单与 `research/spark42-version-design.md` §3 对一遍,多出来的项回报需求负责人,不要直接登记 allowlist。
 4. 新增探针(`probes/` 下新建 `v42_*.sql` 组):用户故事 7–19 每条至少一条,原文取自 `research/evidence-v42/cases.sql`、`c2.sql` 与 `research/ansi-probe/gs.sql`。
 
-### S4 版本差异逐项(FE/BE,4–6 天,依赖 S2;各项之间可并行,同一文件的串行)
+#### S4 版本差异逐项(FE/BE,4–6 天,依赖 S2;各项之间可并行,同一文件的串行)
 
 每项:先加 harness 探针 + FE/BE 测试,看到 4.2 下失败,再实现。
 
@@ -167,13 +223,13 @@
 - **V9c `session_user`**(FE):`SparkMathAggFunctions.java` 约 340 行 `register("user"...)` 旁增加 `register("session_user", c -> c.size()==0 && c.semantics().version()==V4_2 ? new InformationFunction(SPARK_CURRENT_USER...) : null)`;3.5 下返回 null 交由"函数不存在"报错。若注册回调拿不到快照,给回调上下文 `c` 增加 `semantics()`。
 - **V9d 新增函数**:`SparkFunctionCatalog` 不支持表旁新增 `SPARK_42_NEW_FUNCTIONS`(135 个名字,来源 `research/evidence-v42/R2-functions-grammar.md`),4.2 下报 `Spark 4.2 function is not supported yet: <name>`;3.5 下报现有"函数不存在"。加一条测试保证名单与 R2 原文条数一致。
 
-### S5 视图固化与文档(1 天,依赖 S4)
+#### S5 视图固化与文档(1 天,依赖 S4)
 
 1. FE 测试(参照 `SparkStatementDdlTest`):3.5 会话建视图 `v35 as select cast(timestamp'2300-01-01' as int), split('abcd','',2)`,4.2 会话查询仍得 3.5 值;反向同理;`SHOW CREATE VIEW` 中可见固化后的函数名/常量。物化视图各一条。
 2. `docs/en/sql-reference/Spark_sql_dialect.md`:新增"Spark version"一节(三个变量、默认值、有效值规则、EXCEPTION 警告、视图语义);"Not supported in 4.2"清单;已知差异表加版本列。`docs/zh`、`docs/ja` 不改(既定约束)。
 3. `tools/spark-compat/golden/function_status.csv` 的 notes 对 V9a–V9c 注明版本差异。
 
-### 验收
+#### 原验收
 
 - `--spark-version 3.5` 全量 harness 与 S2 前完全一致;`--spark-version 4.2` 全量 harness 只剩 allowlist 中带 `4.2` 的既有 3.5 已知差异与本规格第 6 节的范围外项。
 - FE:`SparkSemanticsTest`、`SparkSemanticsUsageTest`、新增 V1–V9 测试与相关现有套件通过;BE:新增/修改函数 UT 通过。

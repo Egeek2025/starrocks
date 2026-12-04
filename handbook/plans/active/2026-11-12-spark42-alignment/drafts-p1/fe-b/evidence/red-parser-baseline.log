@@ -1,0 +1,257 @@
+
+Test run finished after 4699 ms
+[         2 containers found      ]
+[         0 containers skipped    ]
+[         2 containers started    ]
+[         0 containers aborted    ]
+[         2 containers successful ]
+[         0 containers failed     ]
+[        23 tests found           ]
+[         0 tests skipped         ]
+[        23 tests started         ]
+[         0 tests aborted         ]
+[         8 tests successful      ]
+[        15 tests failed          ]
+
+
+Failures (15):
+  JUnit Jupiter:SparkVersion42ParserTest:testSingleEmptyGroupingSetIsAGlobalAggregateInV42()
+    MethodSource [className = 'com.starrocks.connector.parser.spark.SparkVersion42ParserTest', methodName = 'testSingleEmptyGroupingSetIsAGlobalAggregateInV42', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: select count(*) from t0 where 1 = 0 group by grouping sets (()) ==> expected: <null> but was: <com.starrocks.sql.ast.GroupByClause@36f1046f>
+       org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:55)
+       org.junit.jupiter.api.AssertNull.failNotNull(AssertNull.java:54)
+       org.junit.jupiter.api.AssertNull.assertNull(AssertNull.java:38)
+       org.junit.jupiter.api.Assertions.assertNull(Assertions.java:283)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.assertGlobalAggregate(SparkVersion42ParserTest.java:341)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.testSingleEmptyGroupingSetIsAGlobalAggregateInV42(SparkVersion42ParserTest.java:352)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+       java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+       java.base/java.lang.reflect.Method.invoke(Method.java:568)
+       org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725)
+       org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+       [...]
+  JUnit Jupiter:SparkVersion42ParserTest:testOutputNamesOfNewOperators()
+    MethodSource [className = 'com.starrocks.connector.parser.spark.SparkVersion42ParserTest', methodName = 'testOutputNamesOfNewOperators', methodParameterTypes = '']
+    => com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 10. Detail message: Syntax error at or near '<' (no viable alternative at input '<').
+       com.starrocks.connector.parser.spark.SparkParser$ThrowingErrorListener.syntaxError(SparkParser.java:178)
+       org.antlr.v4.runtime.ProxyErrorListener.syntaxError(ProxyErrorListener.java:41)
+       org.antlr.v4.runtime.Parser.notifyErrorListeners(Parser.java:544)
+       org.antlr.v4.runtime.DefaultErrorStrategy.reportNoViableAlternative(DefaultErrorStrategy.java:310)
+       org.antlr.v4.runtime.DefaultErrorStrategy.reportError(DefaultErrorStrategy.java:136)
+       com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser.valueExpression(SparkSqlBaseParser.java:18386)
+       com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser.valueExpression(SparkSqlBaseParser.java:18372)
+       com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser.booleanExpression(SparkSqlBaseParser.java:17650)
+       com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser.expression(SparkSqlBaseParser.java:17300)
+       com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser.namedExpression(SparkSqlBaseParser.java:16802)
+       com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser.namedExpressionSeq(SparkSqlBaseParser.java:16888)
+       com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser.selectClause(SparkSqlBaseParser.java:11188)
+       [...]
+  JUnit Jupiter:SparkVersion42ParserTest:testBangInfixIsDiscontinuedInV42()
+    MethodSource [className = 'com.starrocks.connector.parser.spark.SparkVersion42ParserTest', methodName = 'testBangInfixIsDiscontinuedInV42', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: select 1 where 2 ! in (1) downgrade=true ==> Expected java.lang.RuntimeException to be thrown, but nothing was thrown.
+       org.junit.jupiter.api.AssertThrows.assertThrows(AssertThrows.java:71)
+       org.junit.jupiter.api.AssertThrows.assertThrows(AssertThrows.java:41)
+       org.junit.jupiter.api.Assertions.assertThrows(Assertions.java:3098)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.assertRejected(SparkVersion42ParserTest.java:96)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.testBangInfixIsDiscontinuedInV42(SparkVersion42ParserTest.java:134)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+       java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+       java.base/java.lang.reflect.Method.invoke(Method.java:568)
+       org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725)
+       org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+       org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131)
+       [...]
+  JUnit Jupiter:SparkVersion42ParserTest:testDoubleColonIsCast()
+    MethodSource [className = 'com.starrocks.connector.parser.spark.SparkVersion42ParserTest', methodName = 'testDoubleColonIsCast', methodParameterTypes = '']
+    => com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 8. Detail message: Syntax error at or near ':' (mismatched input ':' expecting {<EOF>, ';'}).
+       com.starrocks.connector.parser.spark.SparkParser$ThrowingErrorListener.syntaxError(SparkParser.java:178)
+       org.antlr.v4.runtime.ProxyErrorListener.syntaxError(ProxyErrorListener.java:41)
+       org.antlr.v4.runtime.Parser.notifyErrorListeners(Parser.java:544)
+       org.antlr.v4.runtime.DefaultErrorStrategy.reportInputMismatch(DefaultErrorStrategy.java:327)
+       org.antlr.v4.runtime.DefaultErrorStrategy.reportError(DefaultErrorStrategy.java:139)
+       com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser.singleStatement(SparkSqlBaseParser.java:449)
+       com.starrocks.connector.parser.spark.SparkParser.parseSegment(SparkParser.java:162)
+       com.starrocks.connector.parser.spark.SparkParser.parseStatements(SparkParser.java:70)
+       com.starrocks.connector.parser.spark.SparkDialect.parse(SparkDialect.java:62)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.parse(SparkVersion42ParserTest.java:69)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.select(SparkVersion42ParserTest.java:73)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.item(SparkVersion42ParserTest.java:79)
+       [...]
+  JUnit Jupiter:SparkVersion42ParserTest:testCteNamesThatDifferInCaseAreDuplicatesInV42()
+    MethodSource [className = 'com.starrocks.connector.parser.spark.SparkVersion42ParserTest', methodName = 'testCteNamesThatDifferInCaseAreDuplicatesInV42', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: with t as (select 1 a), T as (select 2 a) select * from t downgrade=true ==> Expected java.lang.RuntimeException to be thrown, but nothing was thrown.
+       org.junit.jupiter.api.AssertThrows.assertThrows(AssertThrows.java:71)
+       org.junit.jupiter.api.AssertThrows.assertThrows(AssertThrows.java:41)
+       org.junit.jupiter.api.Assertions.assertThrows(Assertions.java:3098)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.assertRejected(SparkVersion42ParserTest.java:96)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.testCteNamesThatDifferInCaseAreDuplicatesInV42(SparkVersion42ParserTest.java:530)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+       java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+       java.base/java.lang.reflect.Method.invoke(Method.java:568)
+       org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725)
+       org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+       org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131)
+       [...]
+  JUnit Jupiter:SparkVersion42ParserTest:testNestedCteWithTheNameOfAnOuterCteIsAmbiguousInV35()
+    MethodSource [className = 'com.starrocks.connector.parser.spark.SparkVersion42ParserTest', methodName = 'testNestedCteWithTheNameOfAnOuterCteIsAmbiguousInV35', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: with t as (select 1 a), u as (with t as (select 2 a) select * from t) select * from u downgrade=true ==> Expected java.lang.RuntimeException to be thrown, but nothing was thrown.
+       org.junit.jupiter.api.AssertThrows.assertThrows(AssertThrows.java:71)
+       org.junit.jupiter.api.AssertThrows.assertThrows(AssertThrows.java:41)
+       org.junit.jupiter.api.Assertions.assertThrows(Assertions.java:3098)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.assertRejected(SparkVersion42ParserTest.java:96)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.testNestedCteWithTheNameOfAnOuterCteIsAmbiguousInV35(SparkVersion42ParserTest.java:506)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+       java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+       java.base/java.lang.reflect.Method.invoke(Method.java:568)
+       org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725)
+       org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+       org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131)
+       [...]
+  JUnit Jupiter:SparkVersion42ParserTest:testGroupingIdOfNoColumnIsZeroInOtherGroupingSets()
+    MethodSource [className = 'com.starrocks.connector.parser.spark.SparkVersion42ParserTest', methodName = 'testGroupingIdOfNoColumnIsZeroInOtherGroupingSets', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: 3.5 ==> expected: <true> but was: <false>
+       org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:55)
+       org.junit.jupiter.api.AssertTrue.assertTrue(AssertTrue.java:40)
+       org.junit.jupiter.api.Assertions.assertTrue(Assertions.java:210)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.testGroupingIdOfNoColumnIsZeroInOtherGroupingSets(SparkVersion42ParserTest.java:381)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+       java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+       java.base/java.lang.reflect.Method.invoke(Method.java:568)
+       org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725)
+       org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+       org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131)
+       org.junit.jupiter.engine.extension.TimeoutExtension.intercept(TimeoutExtension.java:149)
+       [...]
+  JUnit Jupiter:SparkVersion42ParserTest:testGroupingIdIsZeroInTheGlobalAggregate()
+    MethodSource [className = 'com.starrocks.connector.parser.spark.SparkVersion42ParserTest', methodName = 'testGroupingIdIsZeroInTheGlobalAggregate', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: class com.starrocks.sql.ast.expression.GroupingFunctionCallExpr ==> expected: <true> but was: <false>
+       org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:55)
+       org.junit.jupiter.api.AssertTrue.assertTrue(AssertTrue.java:40)
+       org.junit.jupiter.api.Assertions.assertTrue(Assertions.java:210)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.testGroupingIdIsZeroInTheGlobalAggregate(SparkVersion42ParserTest.java:360)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+       java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+       java.base/java.lang.reflect.Method.invoke(Method.java:568)
+       org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725)
+       org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+       org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131)
+       org.junit.jupiter.engine.extension.TimeoutExtension.intercept(TimeoutExtension.java:149)
+       [...]
+  JUnit Jupiter:SparkVersion42ParserTest:testUnsupportedSyntaxOfV42IsNamedAndNotDowngraded()
+    MethodSource [className = 'com.starrocks.connector.parser.spark.SparkVersion42ParserTest', methodName = 'testUnsupportedSyntaxOfV42IsNamedAndNotDowngraded', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: select 1 |> select 2 downgrade=true threw class com.starrocks.sql.common.StarRocksPlannerException: Spark parser parse sql error: [com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 10. Detail message: Syntax error at or near '>' (no viable alternative at input '>').], and StarRocks parser also can not parse: [com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 10. Detail message: Unexpected input '>', the most similar input is {a legal identifier}.] ==> expected: <true> but was: <false>
+       org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:55)
+       org.junit.jupiter.api.AssertTrue.assertTrue(AssertTrue.java:40)
+       org.junit.jupiter.api.Assertions.assertTrue(Assertions.java:210)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.assertRejected(SparkVersion42ParserTest.java:98)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.testUnsupportedSyntaxOfV42IsNamedAndNotDowngraded(SparkVersion42ParserTest.java:300)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+       java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+       java.base/java.lang.reflect.Method.invoke(Method.java:568)
+       org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725)
+       org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+       org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131)
+       [...]
+  JUnit Jupiter:SparkVersion42ParserTest:testShiftRightDoesNotClashWithNestedTypes()
+    MethodSource [className = 'com.starrocks.connector.parser.spark.SparkVersion42ParserTest', methodName = 'testShiftRightDoesNotClashWithNestedTypes', methodParameterTypes = '']
+    => com.starrocks.sql.common.StarRocksPlannerException: Spark parser parse sql error: [com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 49. Detail message: Syntax error at or near '>' (no viable alternative at input '>').], and StarRocks parser also can not parse: [com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 48. Detail message: Unexpected input '>', the most similar input is {<EOF>, ';'}.]
+       com.starrocks.sql.parser.dialect.DialectDowngradePolicy.tryParseWithStarRocksDialect(DialectDowngradePolicy.java:62)
+       com.starrocks.sql.parser.dialect.DialectDowngradePolicy.rollback(DialectDowngradePolicy.java:44)
+       com.starrocks.connector.parser.spark.SparkDialect.parse(SparkDialect.java:82)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.parse(SparkVersion42ParserTest.java:69)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.assertAccepted(SparkVersion42ParserTest.java:108)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.testShiftRightDoesNotClashWithNestedTypes(SparkVersion42ParserTest.java:206)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+       java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+       java.base/java.lang.reflect.Method.invoke(Method.java:568)
+       org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725)
+       org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+       [...]
+  JUnit Jupiter:SparkVersion42ParserTest:testExactlyEqualCteNamesAreDuplicatesInV35()
+    MethodSource [className = 'com.starrocks.connector.parser.spark.SparkVersion42ParserTest', methodName = 'testExactlyEqualCteNamesAreDuplicatesInV35', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: with t as (select 1 a), t as (select 2 a) select * from t downgrade=true ==> Expected java.lang.RuntimeException to be thrown, but nothing was thrown.
+       org.junit.jupiter.api.AssertThrows.assertThrows(AssertThrows.java:71)
+       org.junit.jupiter.api.AssertThrows.assertThrows(AssertThrows.java:41)
+       org.junit.jupiter.api.Assertions.assertThrows(Assertions.java:3098)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.assertRejected(SparkVersion42ParserTest.java:96)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.testExactlyEqualCteNamesAreDuplicatesInV35(SparkVersion42ParserTest.java:555)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+       java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+       java.base/java.lang.reflect.Method.invoke(Method.java:568)
+       org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725)
+       org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+       org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131)
+       [...]
+  JUnit Jupiter:SparkVersion42ParserTest:testNewOperatorsAreSyntaxErrorsInV35()
+    MethodSource [className = 'com.starrocks.connector.parser.spark.SparkVersion42ParserTest', methodName = 'testNewOperatorsAreSyntaxErrorsInV35', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: select 5 << 1 downgrade=true threw class com.starrocks.sql.common.StarRocksPlannerException: Spark parser parse sql error: [com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 10. Detail message: Syntax error at or near '<' (no viable alternative at input '<').], and StarRocks parser also can not parse: [com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 9. Detail message: Unexpected input '<', the most similar input is {<EOF>, ';'}.] ==> expected: <true> but was: <false>
+       org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:55)
+       org.junit.jupiter.api.AssertTrue.assertTrue(AssertTrue.java:40)
+       org.junit.jupiter.api.Assertions.assertTrue(Assertions.java:210)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.assertRejected(SparkVersion42ParserTest.java:98)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.testNewOperatorsAreSyntaxErrorsInV35(SparkVersion42ParserTest.java:173)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+       java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+       java.base/java.lang.reflect.Method.invoke(Method.java:568)
+       org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725)
+       org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+       org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131)
+       [...]
+  JUnit Jupiter:SparkVersion42ParserTest:testGroupingWithColumnsIsAnErrorInTheGlobalAggregate()
+    MethodSource [className = 'com.starrocks.connector.parser.spark.SparkVersion42ParserTest', methodName = 'testGroupingWithColumnsIsAnErrorInTheGlobalAggregate', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: select grouping(v1) from t0 group by grouping sets (()) downgrade=true ==> Expected java.lang.RuntimeException to be thrown, but nothing was thrown.
+       org.junit.jupiter.api.AssertThrows.assertThrows(AssertThrows.java:71)
+       org.junit.jupiter.api.AssertThrows.assertThrows(AssertThrows.java:41)
+       org.junit.jupiter.api.Assertions.assertThrows(Assertions.java:3098)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.assertRejected(SparkVersion42ParserTest.java:96)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.testGroupingWithColumnsIsAnErrorInTheGlobalAggregate(SparkVersion42ParserTest.java:390)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+       java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+       java.base/java.lang.reflect.Method.invoke(Method.java:568)
+       org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725)
+       org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+       org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131)
+       [...]
+  JUnit Jupiter:SparkVersion42ParserTest:testGroupingIdWithoutArgumentsTakesAllGroupByColumns()
+    MethodSource [className = 'com.starrocks.connector.parser.spark.SparkVersion42ParserTest', methodName = 'testGroupingIdWithoutArgumentsTakesAllGroupByColumns', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: expected: <[v2, v1]> but was: <[]>
+       org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:55)
+       org.junit.jupiter.api.AssertionUtils.failNotEqual(AssertionUtils.java:62)
+       org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:182)
+       org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:177)
+       org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:1141)
+       com.starrocks.connector.parser.spark.SparkVersion42ParserTest.testGroupingIdWithoutArgumentsTakesAllGroupByColumns(SparkVersion42ParserTest.java:426)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+       java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+       java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+       java.base/java.lang.reflect.Method.invoke(Method.java:568)
+       org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725)
+       org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+       [...]
+  JUnit Jupiter:SparkVersion42ParserTest:testShiftOperatorsBuildTheFunctionForm()
+    MethodSource [className = 'com.starrocks.connector.parser.spark.SparkVersion42ParserTest', methodName = 'testShiftOperatorsBuildTheFunctionForm', methodParameterTypes = '']
+    => com.starrocks.sql.parser.ParsingException: Getting syntax error at line 1, column 10. Detail message: Syntax error at or near '<' (no viable alternative at input '<').
+       com.starrocks.connector.parser.spark.SparkParser$ThrowingErrorListener.syntaxError(SparkParser.java:178)
+       org.antlr.v4.runtime.ProxyErrorListener.syntaxError(ProxyErrorListener.java:41)
+       org.antlr.v4.runtime.Parser.notifyErrorListeners(Parser.java:544)
+       org.antlr.v4.runtime.DefaultErrorStrategy.reportNoViableAlternative(DefaultErrorStrategy.java:310)
+       org.antlr.v4.runtime.DefaultErrorStrategy.reportError(DefaultErrorStrategy.java:136)
+       com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser.valueExpression(SparkSqlBaseParser.java:18386)
+       com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser.valueExpression(SparkSqlBaseParser.java:18372)
+       com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser.booleanExpression(SparkSqlBaseParser.java:17650)
+       com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser.expression(SparkSqlBaseParser.java:17300)
+       com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser.namedExpression(SparkSqlBaseParser.java:16802)
+       com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser.namedExpressionSeq(SparkSqlBaseParser.java:16888)
+       com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser.selectClause(SparkSqlBaseParser.java:11188)
+       [...]

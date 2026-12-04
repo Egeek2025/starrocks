@@ -1,0 +1,10 @@
+use upg_n;
+select 'dup', k, d, v, s from t_dup order by k, d;
+select 'agg', k, v from t_agg order by k;
+select 'uniq', k, s from t_uniq order by k;
+select 'pk', k, v from t_pk order by k;
+select 'vn1', k, sv, c, av from vn1 order by k;
+select 'vn2', k, q, r, iv, cs, us, pv from vn2 order by k, q;
+select 'mvn1', k, sv, c from mvn1 order by k;
+select 'mvn1-active', is_active, refresh_type from information_schema.materialized_views where table_schema = 'upg_n' and table_name = 'mvn1';
+select 'partitions', count(*) from information_schema.partitions_meta where db_name = 'upg_n' and table_name = 't_dup';

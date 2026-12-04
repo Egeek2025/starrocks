@@ -1,0 +1,1 @@
+ERROR 1064 (HY000) at line 2: Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve "coalesce(`tpcds_t`.`customer`.`c_last_name`, '') + ', '" due to data type mismatch: the binary operator requires the input type ("NUMERIC" or "INTERVAL DAY TO SECOND" or "INTERVAL YEAR TO MONTH"), not "STRING"..

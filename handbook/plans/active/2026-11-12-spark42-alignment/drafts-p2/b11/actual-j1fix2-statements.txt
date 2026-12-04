@@ -1,0 +1,134 @@
+OK   drop database if exists b11chk force; => 
+OK   create database b11chk; => 
+OK   use b11chk; => 
+OK   ADMIN SET FRONTEND CONFIG ("default_replication_num" = "1"); => 
+OK   set sql_dialect = 'spark'; => 
+OK   set spark_ansi_enabled = false; => 
+OK   CREATE TABLE b11_same (p_only INT) ENGINE=OLAP DUPLICATE KEY(p_only) DISTRIBUTED BY HASH(p_only) BUCKETS 1 PRO => 
+OK   INSERT INTO b11_same VALUES (100); => 
+OK   CREATE TABLE b11_src (id INT, s STRING NULL) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 P => 
+OK   INSERT INTO b11_src VALUES (1, '1'), (2, 'abc'); => 
+OK   create view b11_v_same as select p_only from b11_same; => 
+OK   create view b11_v_qsame as select p_only from b11chk.b11_same; => 
+OK   set spark_version = '3.5'; => 
+OK   set spark_ansi_enabled = false; => 
+OK   create temp table b11_t (a int, b string comment 'x'); => 
+OK   insert into b11_t values (1, 'x'), (2, 'y'); => 
+OK   select a, b from b11_t order by a; => ((1, 'x'), (2, 'y'))
+OK   create temporary table if not exists b11_t (z int); => 
+ERR  create temp table b11_t (z int); => (1050, "Getting analyzing error. Detail message: Table 'b11_t' already exists.")
+OK   create temp table b11_q as select id, s from b11_src where id = 1; => 
+OK   select id, s from b11_q; => ((1, '1'),)
+OK   create temp table b11_v as values (1, 'a'), (2, 'b') as v(k, s); => 
+OK   select k, s from b11_v order by k; => ((1, 'a'), (2, 'b'))
+OK   create temp table b11_same (t_only int); => 
+OK   insert into b11_same values (7); => 
+OK   insert into b11chk.b11_same values (101); => 
+OK   select * from b11_same; => ((7,),)
+OK   select * from b11chk.b11_same order by p_only; => ((100,), (101,))
+OK   select * from spark_catalog.b11chk.b11_same order by p_only; => ((100,), (101,))
+OK   select * from b11_v_same order by p_only; => ((100,), (101,))
+OK   select * from b11_v_qsame order by p_only; => ((100,), (101,))
+OK   drop temp table b11_same; => 
+OK   select * from b11_same order by p_only; => ((100,), (101,))
+OK   set spark_ansi_enabled = true; => 
+ERR  create temp table b11_bad as select cast(s as int) i from b11_src; => (5609, '[CAST_INVALID_INPUT] The value \'abc\' of the type "STRING" cannot be cast to "INT" because it is malformed: BE:11001')
+OK   create temp table b11_ok as select cast(s as int) i from b11_src where id = 1; => 
+OK   select i from b11_ok; => ((1,),)
+OK   set spark_ansi_enabled = false; => 
+OK   create or replace temp table b11_ok as select cast(s as int) i from b11_src order by id; => 
+OK   select i from b11_ok order by i; => ((None,), (1,))
+OK   create or replace temp table b11_t (c string); => 
+OK   select count(*) from b11_t; => ((0,),)
+OK   insert into b11_t values ('r'); => 
+OK   replace temp table b11_t as select 'n' d; => 
+OK   select d from b11_t; => (('n',),)
+ERR  replace temp table b11_missing (a int); => (1064, "Temporary table 'b11_missing' doesn't exist")
+OK   create temp table b11_self as select 1 a; => 
+ERR  create or replace temp table b11_self as select a + 1 a from b11_self; => (1064, 'Getting analyzing error. Detail message: CREATE OR REPLACE TEMPORARY TABLE cannot read the temporary table it replaces: b11_self. The query of a REPLACE must not reference the replaced tempora
+ERR  replace temp table b11_self as select id a from b11_src where id in (select a from b11_self); => (1064, 'Getting analyzing error. Detail message: REPLACE TEMPORARY TABLE cannot read the temporary table it replaces: b11_self. The query of a REPLACE must not reference the replaced temporary table i
+OK   select count(*), max(a) from b11_self; => ((1, 1),)
+OK   drop temporary table if exists b11_self; => 
+ERR  create or replace temp table if not exists b11_t (a int); => (1064, 'Getting analyzing error. Detail message: CREATE OR REPLACE TEMPORARY TABLE cannot be used with IF NOT EXISTS: REPLACE always creates the table.')
+ERR  delete from b11_t where d = 'n'; => (1064, 'Getting analyzing error. Detail message: DELETE is not supported for the temporary table b11_t in the Spark dialect: re-create the table with the rows to keep instead, for example CREATE OR RE
+ERR  update b11_t set d = 'm'; => (1064, 'Getting analyzing error. Detail message: UPDATE is not supported for the temporary table b11_t in the Spark dialect: re-create the table with CREATE OR REPLACE TEMP TABLE ... AS SELECT instead
+ERR  create temp table b11_x (a int) using parquet; => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not support USING: a temporary table is a session table of StarRocks, remove the USING clause.')
+ERR  create temp table b11_x (a int) location '/tmp/b11'; => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not support LOCATION: a temporary table is a session table of StarRocks, remove the LOCATION clause.')
+ERR  create temp table b11_x (a int) partitioned by (a); => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not support PARTITIONED BY: a temporary table is a session table of StarRocks, remove the PARTITIONED BY clause.')
+ERR  create temp table b11_x (a int) cluster by (a); => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not support CLUSTER BY: a temporary table is a session table of StarRocks, remove the CLUSTER BY clause.')
+ERR  create temp table b11_x (a int) options (k = 'v'); => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not support OPTIONS: a temporary table is a session table of StarRocks, remove the OPTIONS clause.')
+ERR  create temp table b11_x (a int) tblproperties ('k' = 'v'); => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not support TBLPROPERTIES: a temporary table is a session table of StarRocks, remove the TBLPROPERTIES clause.')
+ERR  create temp table b11chk.b11_x (a int); => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not take a database name: b11chk.b11_x. A temporary table belongs to the session; write the table name only.')
+ERR  create temp table b11_x using parquet as select 1 a; => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not support USING: a temporary table is a session table of StarRocks, remove the USING clause.')
+OK   drop temp table b11_t; => 
+OK   drop temporary table if exists b11_t; => 
+ERR  drop temp table b11_t; => (5502, "Getting analyzing error. Detail message: Unknown table 'b11_t'.")
+OK   drop temporary table b11_q; => 
+OK   drop temporary table b11_v; => 
+OK   drop temporary table b11_ok; => 
+ERR  select * from b11_q; => (5502, "Getting analyzing error. Detail message: Unknown table 'b11chk.b11_q'.")
+OK   set spark_version = '4.2'; => 
+OK   set spark_ansi_enabled = false; => 
+OK   create temp table b11_t (a int, b string comment 'x'); => 
+OK   insert into b11_t values (1, 'x'), (2, 'y'); => 
+OK   select a, b from b11_t order by a; => ((1, 'x'), (2, 'y'))
+OK   create temporary table if not exists b11_t (z int); => 
+ERR  create temp table b11_t (z int); => (1050, "Getting analyzing error. Detail message: Table 'b11_t' already exists.")
+OK   create temp table b11_q as select id, s from b11_src where id = 1; => 
+OK   select id, s from b11_q; => ((1, '1'),)
+OK   create temp table b11_v as values (1, 'a'), (2, 'b') as v(k, s); => 
+OK   select k, s from b11_v order by k; => ((1, 'a'), (2, 'b'))
+OK   create temp table b11_same (t_only int); => 
+OK   insert into b11_same values (7); => 
+OK   insert into b11chk.b11_same values (102); => 
+OK   select * from b11_same; => ((7,),)
+OK   select * from b11chk.b11_same order by p_only; => ((100,), (101,), (102,))
+OK   select * from spark_catalog.b11chk.b11_same order by p_only; => ((100,), (101,), (102,))
+OK   select * from b11_v_same order by p_only; => ((100,), (101,), (102,))
+OK   select * from b11_v_qsame order by p_only; => ((100,), (101,), (102,))
+OK   drop temp table b11_same; => 
+OK   select * from b11_same order by p_only; => ((100,), (101,), (102,))
+OK   set spark_ansi_enabled = true; => 
+ERR  create temp table b11_bad as select cast(s as int) i from b11_src; => (5609, '[CAST_INVALID_INPUT] The value \'abc\' of the type "STRING" cannot be cast to "INT" because it is malformed: BE:11001')
+OK   create temp table b11_ok as select cast(s as int) i from b11_src where id = 1; => 
+OK   select i from b11_ok; => ((1,),)
+OK   set spark_ansi_enabled = false; => 
+OK   create or replace temp table b11_ok as select cast(s as int) i from b11_src order by id; => 
+OK   select i from b11_ok order by i; => ((None,), (1,))
+OK   create or replace temp table b11_t (c string); => 
+OK   select count(*) from b11_t; => ((0,),)
+OK   insert into b11_t values ('r'); => 
+OK   replace temp table b11_t as select 'n' d; => 
+OK   select d from b11_t; => (('n',),)
+ERR  replace temp table b11_missing (a int); => (1064, "Temporary table 'b11_missing' doesn't exist")
+OK   create temp table b11_self as select 1 a; => 
+ERR  create or replace temp table b11_self as select a + 1 a from b11_self; => (1064, 'Getting analyzing error. Detail message: CREATE OR REPLACE TEMPORARY TABLE cannot read the temporary table it replaces: b11_self. The query of a REPLACE must not reference the replaced tempora
+ERR  replace temp table b11_self as select id a from b11_src where id in (select a from b11_self); => (1064, 'Getting analyzing error. Detail message: REPLACE TEMPORARY TABLE cannot read the temporary table it replaces: b11_self. The query of a REPLACE must not reference the replaced temporary table i
+OK   select count(*), max(a) from b11_self; => ((1, 1),)
+OK   drop temporary table if exists b11_self; => 
+ERR  create or replace temp table if not exists b11_t (a int); => (1064, 'Getting analyzing error. Detail message: CREATE OR REPLACE TEMPORARY TABLE cannot be used with IF NOT EXISTS: REPLACE always creates the table.')
+ERR  delete from b11_t where d = 'n'; => (1064, 'Getting analyzing error. Detail message: DELETE is not supported for the temporary table b11_t in the Spark dialect: re-create the table with the rows to keep instead, for example CREATE OR RE
+ERR  update b11_t set d = 'm'; => (1064, 'Getting analyzing error. Detail message: UPDATE is not supported for the temporary table b11_t in the Spark dialect: re-create the table with CREATE OR REPLACE TEMP TABLE ... AS SELECT instead
+ERR  create temp table b11_x (a int) using parquet; => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not support USING: a temporary table is a session table of StarRocks, remove the USING clause.')
+ERR  create temp table b11_x (a int) location '/tmp/b11'; => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not support LOCATION: a temporary table is a session table of StarRocks, remove the LOCATION clause.')
+ERR  create temp table b11_x (a int) partitioned by (a); => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not support PARTITIONED BY: a temporary table is a session table of StarRocks, remove the PARTITIONED BY clause.')
+ERR  create temp table b11_x (a int) cluster by (a); => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not support CLUSTER BY: a temporary table is a session table of StarRocks, remove the CLUSTER BY clause.')
+ERR  create temp table b11_x (a int) options (k = 'v'); => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not support OPTIONS: a temporary table is a session table of StarRocks, remove the OPTIONS clause.')
+ERR  create temp table b11_x (a int) tblproperties ('k' = 'v'); => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not support TBLPROPERTIES: a temporary table is a session table of StarRocks, remove the TBLPROPERTIES clause.')
+ERR  create temp table b11chk.b11_x (a int); => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not take a database name: b11chk.b11_x. A temporary table belongs to the session; write the table name only.')
+ERR  create temp table b11_x using parquet as select 1 a; => (1064, 'Getting analyzing error. Detail message: CREATE TEMPORARY TABLE does not support USING: a temporary table is a session table of StarRocks, remove the USING clause.')
+OK   drop temp table b11_t; => 
+OK   drop temporary table if exists b11_t; => 
+ERR  drop temp table b11_t; => (5502, "Getting analyzing error. Detail message: Unknown table 'b11_t'.")
+OK   drop temporary table b11_q; => 
+OK   drop temporary table b11_v; => 
+OK   drop temporary table b11_ok; => 
+ERR  select * from b11_q; => (5502, "Getting analyzing error. Detail message: Unknown table 'b11chk.b11_q'.")
+OK   set sql_dialect = 'starrocks'; => 
+OK   ADMIN SET FRONTEND CONFIG ("default_replication_num" = "3"); => 
+OK   create temporary table b11_same (t_only int) properties('replication_num' = '1'); => 
+OK   insert into b11_same values (8); => 
+OK   select * from b11chk.b11_same; => ((8,),)
+ERR  select * from b11_v_same; => (1064, "Getting analyzing error. Detail message: View b11chk.b11_v_same references invalid table(s) or column(s) or function(s) or definer/invoker of view lack rights to use them: Getting analyzing er
+OK   drop temporary table b11_same; => 
+OK   set sql_dialect = 'spark'; => 
