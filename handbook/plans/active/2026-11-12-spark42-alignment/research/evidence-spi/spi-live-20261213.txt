@@ -1,0 +1,42 @@
+# 2026-12-13 hpdev 测试集群 spifix(FE_CORE 5a10471d0b673975,BE 0a403b2db5d0e247,进程 12:37 启动);cycle.sh query legacy sql/spi-live.sql
+step
+into-static
+id	name	dt
+1	a	2026-12-01
+2	b	2026-12-02
+3	c	2026-12-02
+4	d	2026-12-03
+step
+overwrite-static
+id	name	dt
+1	a	2026-12-01
+4	d	2026-12-03
+5	e	2026-12-02
+step
+overwrite-new-partition
+id	name	dt
+1	a	2026-12-01
+4	d	2026-12-03
+5	e	2026-12-02
+6	f	2026-12-04
+step
+overwrite-empty-query
+id	name	dt
+1	a	2026-12-01
+4	d	2026-12-03
+5	e	2026-12-02
+step
+partition-column-first
+dt	id	name
+2026-12-02	4	d
+step
+by-name
+id	name	dt
+8	h	2026-12-05
+PartitionId	PartitionName	VisibleVersion	VisibleVersionTime	VisibleVersionHash	State	PartitionKey	List	DistributionKey	Buckets	ReplicationNum	StorageMedium	CooldownTime	LastConsistencyCheckTime	DataSi
+451144	p20261202	2	2026-12-13 04:38:56	0	NORMAL	dt	[["2026-12-02"]]	ALL KEY	1	1	HDD	9999-12-31 15:59:59	NULL	0B	0B	false	0	2	459905299577307136	TXN_NORMAL	true
+451124	p20261201	2	2026-12-13 04:38:55	0	NORMAL	dt	[["2026-12-01"]]	ALL KEY	1	1	HDD	9999-12-31 15:59:59	NULL	0B	0B	false	0	2	459905297826185216	TXN_NORMAL	true
+451136	p20261203	2	2026-12-13 04:38:55	0	NORMAL	dt	[["2026-12-03"]]	ALL KEY	1	1	HDD	9999-12-31 15:59:59	NULL	0B	0B	false	0	2	459905298883149824	TXN_NORMAL	true
+451165	p20261204	1	2026-12-13 04:38:56	0	NORMAL	dt	[["2026-12-04"]]	ALL KEY	1	1	HDD	9999-12-31 15:59:59	NULL	0B	0B	false	0	1	459905300676214784	TXN_NORMAL	true
+451194	p20261205	2	2026-12-13 04:38:57	0	NORMAL	dt	[["2026-12-05"]]	ALL KEY	1	1	HDD	9999-12-31 15:59:59	NULL	0B	0B	false	0	2	459905302158901248	TXN_NORMAL	true
+rc=0 elapsed 2.691385993 s
