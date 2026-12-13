@@ -1,0 +1,69 @@
+Probes: 58 in 1 groups (Spark 4.2, ansi=false, policies: LEGACY)
+Dataset: /home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-compat/diff/work/data
+Spark 4.2: /opt/cluster/spark/oss-4.2.0, java /usr/java/jdk-21.0.9
+Spark: running 1 policies in parallel ...
+Spark [LEGACY]: 4.2.0 java 21.0.9 ansi=false timeParserPolicy=LEGACY tz=Asia/Shanghai
+
+==============================================================================
+SPARK RESULTS [LEGACY]  (58 probes)
+==============================================================================
+p0_to_json_struct                    OK   struct<to_json(named_struct(a, 1, b, x)):string>  [["{\"a\":1,\"b\":\"x\"}"]]
+p0_to_json_struct_null_field         OK   struct<to_json(named_struct(a, 1, b, CAST(NULL AS STRING))):string>  [["{\"a\":1}"]]
+p0_to_json_map                       OK   struct<to_json(map(k1, 1, k2, 2)):string>  [["{\"k1\":1,\"k2\":2}"]]
+p0_to_json_map_null_value            OK   struct<to_json(map(1, a, 2, CAST(NULL AS STRING))):string>  [["{\"1\":\"a\",\"2\":null}"]]
+p0_to_json_array                     OK   struct<to_json(array(1, 2, CAST(NULL AS INT))):string>  [["[1,2,null]"]]
+p0_to_json_array_struct              OK   struct<to_json(array(named_struct(x, 1.5), named_struct(x, CAST(NULL AS DOUBLE)))):string>  [["[{\"x\":1.5},{}]"]]
+p0_to_json_escape                    OK   struct<to_json(named_struct(s, concat(a"b\c/d, char(10), char(9), char(1), 中))):string>  [["{\"s\":\"a\\\"b\\\\c/d\\n\\t\\u0001中\"}"]]
+p0_to_json_numbers                   OK   struct<to_json(named_struct(d, 1.0E20, f, CAST(1.5 AS FLOAT), dec, CAST(1.10 AS DECIMAL(10,2)), big, 9223372036854775807, t, CAST(-3 AS TINYINT))):string>  [["{\"d\":1.0E20,\"f\":1.5,\"dec\":1.10,\"big\":9223372036854775807,\"t\":-3}"]]
+p0_to_json_doubles                   OK   struct<to_json(array(1.0, 0.1, 100.0, 1.0E7, 1.0E-4, 1.23456789123E8, 0.001, 9999999.0, -0.0)):string>  [["[1.0,0.1,100.0,1.0E7,1.0E-4,1.23456789123E8,0.001,9999999.0,-0.0]"]]
+p0_to_json_floats                    OK   struct<to_json(array(CAST(0.1 AS FLOAT), CAST(1.0E7 AS FLOAT), CAST(3.4E38 AS FLOAT))):string>  [["[0.1,1.0E7,3.4E38]"]]
+p0_to_json_nan                       OK   struct<to_json(array(CAST(NaN AS DOUBLE), CAST(Infinity AS DOUBLE), CAST(-Infinity AS DOUBLE))):string>  [["[\"NaN\",\"Infinity\",\"-Infinity\"]"]]
+p0_to_json_decimal                   OK   struct<to_json(array(CAST(0.000001 AS DECIMAL(20,8)), CAST(-12345678901234567890.5 AS DECIMAL(38,2)), CAST(0 AS DECIMAL(10,3)))):string>  [["[0.00,-12345678901234567890.50,0.00]"]]
+p0_to_json_date_ts                   OK   struct<to_json(named_struct(dt, DATE '2026-01-02', ts, TIMESTAMP '2026-01-02 03:04:05.123456', ts0, TIMESTAMP '2026-07-02 03:04:05')):string>  [["{\"dt\":\"2026-01-02\",\"ts\":\"2026-01-02T03:04:05.123+08:00\",\"ts0\":\"2026-07-02T03:04:05.000+08:00\"}"]]
+p0_to_json_bool_binary               OK   struct<to_json(named_struct(b, true, bin, CAST(ab AS BINARY))):string>  [["{\"b\":true,\"bin\":\"YWI=\"}"]]
+p0_to_json_nested                    OK   struct<to_json(named_struct(n, named_struct(m, map(a, array(1, 2))), e, array())):string>  [["{\"n\":{\"m\":{\"a\":[1,2]}},\"e\":[]}"]]
+p0_to_json_empty                     OK   struct<to_json(array()):string,to_json(map()):string,to_json(array(array(1, 2), array())):string>  [["[]", "{}", "[[1,2],[]]"]]
+p0_to_json_null_input                OK   struct<to_json(NULL):string,to_json(NULL):string,to_json(NULL):string>  [[null, null, null]]
+p0_to_json_all_null_struct           OK   struct<to_json(named_struct(a, CAST(NULL AS INT))):string>  [["{}"]]
+p0_to_json_map_keys                  OK   struct<to_json(map(DATE '2026-01-01', 1)):string,to_json(map(1.5, x)):string,to_json(map(true, 1)):string>  [["{\"20454\":1}", "{\"1.5\":\"x\"}", "{\"true\":1}"]]
+p0_to_json_struct_in_map             OK   struct<to_json(map(k, named_struct(a, CAST(NULL AS INT), b, 2))):string>  [["{\"k\":{\"b\":2}}"]]
+p0_to_json_column                    OK   struct<id:int,to_json(named_struct(id, id, s, s)):string>  [["1", "{\"id\":1,\"s\":\"\"}"], ["2", "{\"id\":2}"], ["3", "{\"id\":3,\"s\":\"a-b-c\"}"], ["4", "{\"id\":4,\"s\":\"-a-\"}"], ["5", "{\"id\":5,\"s\":\"a--b\"}"]]
+p0_to_json_options                   OK   struct<to_json(named_struct(ts, TIMESTAMP '2026-01-02 03:04:05')):string>  [["{\"ts\":\"2026/01/02\"}"]]
+p0_to_json_scalar                    ERR  [DATATYPE_MISMATCH.INVALID_JSON_SCHEMA] Cannot resolve "to_json(1)" due to data type mismatch: Input schema "INT" must be a struct, an array, a map or a variant. SQLSTATE: 42K09; line 1 pos 7; 'Project [unresolvedalias(to_json(1, Some(Asia/Shanghai)))] +- OneRowRelation 
+p0_to_json_field_names               OK   struct<to_json(struct(1 AS `a b`, 2 AS `"q"`)):string>  [["{\"a b\":1,\"\\\"q\\\"\":2}"]]
+p0_fmt_basic                         OK   struct<format_number(12332.123456, 4):string,format_number(12332.123456, 0):string,format_number(123, 2):string,format_number(-1234567.5, 1):string>  [["12,332.1235", "12,332", "123.00", "-1,234,567.5"]]
+p0_fmt_half_even_decimal             OK   struct<format_number(2.5, 0):string,format_number(3.5, 0):string,format_number(-0.5, 0):string,format_number(0.125, 2):string,format_number(1.005, 2):string>  [["2", "4", "-0", "0.12", "1.00"]]
+p0_fmt_half_even_double              OK   struct<format_number(2.5, 0):string,format_number(0.125, 2):string,format_number(1.005, 2):string,format_number(0.1, 20):string,format_number(-0.4, 0):string>  [["2", "0.12", "1.00", "0.10000000000000000000", "-0"]]
+p0_fmt_large                         OK   struct<format_number(1.0E20, 2):string,format_number(CAST(12345678901234567890123456789.12345678 AS DECIMAL(38,8)), 3):string,format_number(9223372036854775807, 0):string>  [["100,000,000,000,000,000,000.00", "12,345,678,901,234,567,890,123,456,789.123", "9,223,372,036,854,775,807"]]
+p0_fmt_special                       OK   struct<format_number(CAST(NaN AS DOUBLE), 2):string,format_number(CAST(Infinity AS DOUBLE), 2):string,format_number(CAST(-Infinity AS DOUBLE), 0):string>  [["NaN", "∞", "-∞"]]
+p0_fmt_negative_d                    OK   struct<format_number(12.5, -1):string,format_number(CAST(NULL AS DOUBLE), 2):string,format_number(12.5, CAST(NULL AS INT)):string>  [[null, null, null]]
+p0_fmt_pattern                       OK   struct<format_number(12345.6789, ##.##):string,format_number(1234567.891, #,###,###.##):string,format_number(12.5, ):string,format_number(0.5, 0.000):string,format_number(-3, #,##0.00):string>  [["12345.68", "1,234,567.89", "12", "0.500", "-3.00"]]
+p0_fmt_pattern_null                  OK   struct<format_number(12.5, CAST(NULL AS STRING)):string>  [[null]]
+p0_fmt_float                         OK   struct<format_number(CAST(1.1 AS FLOAT), 3):string,format_number(CAST(0.1 AS FLOAT), 10):string>  [["1.100", "0.1000000015"]]
+p0_fmt_small_ints                    OK   struct<format_number(CAST(-7 AS TINYINT), 1):string,format_number(CAST(30000 AS SMALLINT), 0):string,format_number(1000000, 0):string>  [["-7.0", "30,000", "1,000,000"]]
+p0_fmt_column                        OK   struct<id:int,format_number(d, 2):string>  [["1", "0.00"], ["2", "-0.00"], ["3", "1.50"], ["4", "-1.50"], ["5", "100,000,000,000,000.00"]]
+p0_fmt_string_arg                    ERR  [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "format_number(1234.5, 1)" due to data type mismatch: The first parameter requires the "NUMERIC" type, however "1234.5" has the type "STRING". SQLSTATE: 42K09; line 1 pos 7; 'Project [unresolvedalias(format_number(1234.5, 1))] +- OneRowRelatio
+p0_encode_utf8                       ERR  [INVALID_PARAMETER_VALUE.CHARSET] The value of parameter(s) `charset` in `encode` is invalid: expects one of the iso-8859-1, us-ascii, utf-16, utf-16be, utf-16le, utf-32, utf-8, but got utf8. SQLSTATE: 22023
+p0_encode_latin1                     ERR  [MALFORMED_CHARACTER_CODING] Invalid value found when performing `encode` with US-ASCII SQLSTATE: 22000
+p0_encode_utf16                      OK   struct<hex(encode(a中, UTF-16)):string,hex(encode(a中, UTF-16BE)):string,hex(encode(a中, UTF-16LE)):string,hex(encode(a中, UTF-32)):string>  [["FEFF00614E2D", "00614E2D", "61002D4E", "0000006100004E2D"]]
+p0_encode_unmappable                 ERR  [MALFORMED_CHARACTER_CODING] Invalid value found when performing `encode` with US-ASCII SQLSTATE: 22000
+p0_encode_other                      ERR  [INVALID_PARAMETER_VALUE.CHARSET] The value of parameter(s) `charset` in `encode` is invalid: expects one of the iso-8859-1, us-ascii, utf-16, utf-16be, utf-16le, utf-32, utf-8, but got GBK. SQLSTATE: 22023
+p0_encode_bad_charset                ERR  [INVALID_PARAMETER_VALUE.CHARSET] The value of parameter(s) `charset` in `encode` is invalid: expects one of the iso-8859-1, us-ascii, utf-16, utf-16be, utf-16le, utf-32, utf-8, but got no-such-charset. SQLSTATE: 22023
+p0_encode_null                       OK   struct<(encode(CAST(NULL AS STRING), utf-8) IS NULL):boolean,(encode(a, CAST(NULL AS STRING)) IS NULL):boolean>  [["true", "true"]]
+p0_encode_empty                      OK   struct<hex(encode(, utf-8)):string,length(encode(, utf-8)):int>  [["", "0"]]
+p0_encode_column                     OK   struct<id:int,hex(encode(s, utf-8)):string>  [["1", ""], ["2", null], ["3", "612D622D63"], ["4", "2D612D"], ["5", "612D2D62"]]
+p0_encode_number                     OK   struct<hex(encode(12, utf-8)):string>  [["3132"]]
+p0_mfe_basic                         OK   struct<map_keys(m):array<int>,map_values(m):array<string>>  [[["1", "2"], ["a", "b"]]]
+p0_mfe_named                         OK   struct<to_json(map_from_entries(array(named_struct(k, x, v, 1), named_struct(k, y, v, 2)))):string>  [["{\"x\":1,\"y\":2}"]]
+p0_mfe_null_value                    OK   struct<to_json(map_from_entries(array(struct(a, CAST(NULL AS INT))))):string>  [["{\"a\":null}"]]
+p0_mfe_duplicate                     ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+p0_mfe_null_key                      ERR  [NULL_MAP_KEY] Cannot use null as map key. SQLSTATE: 2200E
+p0_mfe_null_entry                    OK   struct<(map_from_entries(array(struct(1, a), NULL)) IS NULL):boolean>  [["true"]]
+p0_mfe_null_array                    OK   struct<(map_from_entries(NULL) IS NULL):boolean>  [["true"]]
+p0_mfe_empty                         OK   struct<size(map_from_entries(array())):int>  [["0"]]
+p0_mfe_size                          OK   struct<size(map_from_entries(array(struct(1, 10), struct(2, 20), struct(3, 30)))):int>  [["3"]]
+p0_mfe_not_struct                    ERR  [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "map_from_entries(array(1, 2))" due to data type mismatch: The first parameter requires the "ARRAY" of pair "STRUCT" type, however "array(1, 2)" has the type "ARRAY<INT>". SQLSTATE: 42K09; line 1 pos 7; 'Project [unresolvedalias(map_from_entri
+p0_mfe_three_fields                  ERR  [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "map_from_entries(array(struct(1, 2, 3)))" due to data type mismatch: The first parameter requires the "ARRAY" of pair "STRUCT" type, however "array(struct(1, 2, 3))" has the type "ARRAY<STRUCT<col1: INT NOT NULL, col2: INT NOT NULL, col3: INT
+p0_mfe_complex_value                 OK   struct<to_json(map_from_entries(array(struct(a, array(1, 2)), struct(b, array(3))))):string>  [["{\"a\":[1,2],\"b\":[3]}"]]
+
+RESULT: spark-only run finished (nothing compared)
