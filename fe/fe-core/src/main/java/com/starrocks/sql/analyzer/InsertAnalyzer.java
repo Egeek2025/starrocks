@@ -25,9 +25,11 @@ import com.starrocks.catalog.Database;
 import com.starrocks.catalog.ExternalOlapTable;
 import com.starrocks.catalog.HiveTable;
 import com.starrocks.catalog.IcebergTable;
+import com.starrocks.catalog.ListPartitionInfo;
 import com.starrocks.catalog.MaterializedView;
 import com.starrocks.catalog.OlapTable;
 import com.starrocks.catalog.Partition;
+import com.starrocks.catalog.PartitionInfo;
 import com.starrocks.catalog.Table;
 import com.starrocks.catalog.TableFunctionTable;
 import com.starrocks.catalog.TableName;
@@ -166,6 +168,7 @@ public class InsertAnalyzer {
         checkSparkDynamicPartitionColumns(insertStmt, table);
         if (table instanceof OlapTable) {
             OlapTable olapTable = (OlapTable) table;
+            applySparkStaticPartition(insertStmt, olapTable);
             List<Long> targetPartitionIds = Lists.newArrayList();
             PartitionRef targetPartitionNames = insertStmt.getTargetPartitionNames();
 
@@ -275,8 +278,15 @@ public class InsertAnalyzer {
             }
 
             // column name is case insensitive
-            insertStmt.setTargetColumnNames(
-                    query.getColumnOutputNames().stream().map(String::toLowerCase).collect(Collectors.toList()));
+            List<String> byName =
+                    query.getColumnOutputNames().stream().map(String::toLowerCase).collect(Collectors.toList());
+            // Spark static partition columns are not in the query and get the value of the clause
+            for (String name : insertStmt.getSparkStaticPartitionColNames()) {
+                if (!selectColumnNames.contains(name)) {
+                    byName.add(name.toLowerCase());
+                }
+            }
+            insertStmt.setTargetColumnNames(byName);
         }
 
         // Build target columns
@@ -377,6 +387,13 @@ public class InsertAnalyzer {
             // full column size = mentioned column size + partition column size for static partition insert
             mentionedColumnSize -= table.getPartitionColumnNames().size();
             mentionedColumns.removeAll(table.getPartitionColumnNames());
+        } else if (!insertStmt.getSparkStaticPartitionColNames().isEmpty()) {
+            // the query of a Spark static partition insert gives the other columns only
+            int before = mentionedColumns.size();
+            mentionedColumns.removeAll(insertStmt.getSparkStaticPartitionColNames());
+            mentionedColumnSize -= before - mentionedColumns.size();
+            // the rows of VALUES are matched to the other columns
+            targetColumns.removeIf(column -> insertStmt.getSparkStaticPartitionColNames().contains(column.getName()));
         }
 
         // check target and source columns match
@@ -964,6 +981,44 @@ public class InsertAnalyzer {
                 throw new SemanticException("[PARTITIONS_NOT_FOUND] The partition(s) `%s` cannot be found in table "
                         + "`%s`. Verify the partition specification and table name.", name, table.getName());
             }
+        }
+    }
+
+    /**
+     * Spark dialect: INSERT INTO / OVERWRITE t PARTITION (c = v) query into a StarRocks table. The query leaves the
+     * static partition columns out and the value of the clause is written into them, as Spark does for a static
+     * partition spec; StarRocks fills such values only for Hive and Iceberg tables. The values are kept on the
+     * statement for the planner, with the column names of the table.
+     * <ul>
+     * <li>INSERT INTO adds rows, wherever their value goes: the clause is dropped, so the rows are written as without
+     * it and an automatic partition table creates the partition of the value.</li>
+     * <li>INSERT OVERWRITE replaces only the partition of the value: the clause is kept, and the overwrite job finds or
+     * creates that partition (InsertOverwriteJobRunner). The partition must hold no other value, else rows Spark keeps
+     * would be dropped: only automatic list partitioning by columns qualifies.</li>
+     * </ul>
+     */
+    private static void applySparkStaticPartition(InsertStmt insertStmt, OlapTable table) {
+        if (insertStmt.getParsedDialect() != ParsedDialect.SPARK || !insertStmt.isStaticKeyPartitionInsert()) {
+            return;
+        }
+        PartitionRef partition = insertStmt.getTargetPartitionNames();
+        // the checks of the default dialect: every partition column once, with a literal; values get the column type
+        checkStaticKeyPartitionInsert(insertStmt, table, partition);
+        List<String> names = new ArrayList<>();
+        for (String name : partition.getPartitionColNames()) {
+            names.add(table.getColumn(name).getName());
+        }
+        insertStmt.setSparkStaticPartition(names, partition.getPartitionColValues());
+        if (!insertStmt.isOverwrite()) {
+            insertStmt.setTargetPartitionNames(null);
+            return;
+        }
+        PartitionInfo info = table.getPartitionInfo();
+        if (!(info instanceof ListPartitionInfo) || !info.isAutomaticPartition()) {
+            throw new SemanticException("INSERT OVERWRITE with a static PARTITION value replaces only the rows of that "
+                    + "value, which table '%s' does not support: its partitions hold a range of values. It needs "
+                    + "automatic list partitioning by the partition columns, such as PARTITION BY (%s)", table.getName(),
+                    String.join(", ", names));
         }
     }
 

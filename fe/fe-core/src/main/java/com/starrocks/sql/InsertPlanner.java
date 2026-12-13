@@ -1414,9 +1414,11 @@ public class InsertPlanner {
         Table targetTable = insertStatement.getTargetTable();
         LogicalProjectOperator projectOperator = (LogicalProjectOperator) root.getRoot().getOp();
         Map<ColumnRefOperator, ScalarOperator> columnRefMap = projectOperator.getColumnRefMap();
-        List<String> partitionColNames = insertStatement.getTargetPartitionNames().getPartitionColNames();
-        List<Expr> partitionColValues = insertStatement.getTargetPartitionNames().getPartitionColValues();
-        List<String> tablePartitionColumnNames = targetTable.getPartitionColumnNames();
+        List<String> partitionColNames = insertStatement.getKeyPartitionColNames();
+        List<Expr> partitionColValues = insertStatement.getKeyPartitionColValues();
+        // the Spark dialect fills only the columns of its PARTITION (c = v), which are all partition columns
+        List<String> tablePartitionColumnNames = insertStatement.getSparkStaticPartitionColNames().isEmpty()
+                ? targetTable.getPartitionColumnNames() : insertStatement.getSparkStaticPartitionColNames();
 
         for (int columnIdx = 0; columnIdx < outputFullSchema.size(); ++columnIdx) {
             Column column = outputFullSchema.get(columnIdx);
@@ -1440,6 +1442,11 @@ public class InsertPlanner {
         Table targetTable = stmt.getTargetTable();
         boolean skip = false;
         if (stmt.isSpecifyKeyPartition()) {
+            if (!stmt.getSparkStaticPartitionColNames().isEmpty()) {
+                // a StarRocks table: the static partition columns are at any position (InsertAnalyzer stores the
+                // names of the table)
+                return stmt.getSparkStaticPartitionColNames().contains(outputBaseSchema.get(columnIdx).getName());
+            }
             if (targetTable.isIcebergTable()) {
                 return ((IcebergTable) targetTable).partitionColumnIndexes().contains(columnIdx);
             } else if (targetTable.isHiveTable()) {
