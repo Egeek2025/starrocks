@@ -8,8 +8,8 @@ visit folds the argument away again and select typeof(count(*)) from t is no agg
 SparkTypeofAggregateTest#testTypeofOfAnAggregateWithoutGroupByIsAGlobalAggregation and
 #testTheArgumentOfTypeofIsNotEvaluated turn red.
 F2 (R2): the query of a CREATE MATERIALIZED VIEW that a Spark session hands to the StarRocks parser is parsed again
-by the Spark parser (SparkMaterializedViews, called from SparkDialect.parse). Off returns the StarRocks statements
-as they are: SparkMaterializedViewDialectTest#testSparkSessionAnalyzesTheQueryInTheSparkDialect,
+by the Spark parser (SparkMaterializedViews.adoptSparkQueries; called from SparkDialect.parse until 20ffdcb772c, now
+only by the tests that build the statements of that build). Off returns the StarRocks statements as they are: SparkMaterializedViewDialectTest#testSparkSessionAnalyzesTheQueryInTheSparkDialect,
 #testAnsiMaterializedViewStaysAnsiInALegacyRefresh and #testTheOptionsKeepTheStarRocksSyntax turn red.
 F3 (R2): such a materialized view keeps the StarRocks SQL of its analyzed query as the original definition as well
 (SparkDialectHooks.freezeMaterializedViewDefinition, called from MaterializedViewAnalyzer). Off keeps the Spark text:
@@ -47,9 +47,12 @@ EDITS = {
          "            Expr typeOf = null; // REVERTED SparkTypeOf.keepAggregation(call, bridge);"),
     ],
     "F2": [
-        (SP + "/SparkDialect.java",
-         "            return SparkMaterializedViews.adoptSparkQueries(sql, statements, semantics, sessionVariable);",
-         "            return statements; // REVERTED SparkMaterializedViews.adoptSparkQueries(sql, statements, ...)"),
+        # batch 15: since 20ffdcb772c (2026-11-30) SparkDialect.parse no longer downgrades a definition, so it does not
+        # call adoptSparkQueries; the tests build the statements of the earlier build through it, and off skips the
+        # Spark parse of the query inside it
+        (SP + "/SparkMaterializedViews.java",
+         "                adoptSparkQuery(sql, createMv, semantics, sessionVariable);",
+         "                createMv.getQueryStatement(); // REVERTED F2 adoptSparkQuery(createMv)"),
     ],
     "F3": [
         (SP + "/SparkDialectHooks.java",
@@ -87,6 +90,7 @@ items = sys.argv[2:] or list(EDITS)
 for item in items:
     assert item in EDITS, (item, sorted(EDITS))
     for path, on, off in EDITS[item]:
+        assert on not in off, (item, "on is a substring of off")
         s = open(path).read()
         src, dst = (off, on) if mode == "on" else (on, off)
         if dst in s:

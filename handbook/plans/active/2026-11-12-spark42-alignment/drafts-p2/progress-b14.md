@@ -207,3 +207,23 @@ p1_pc_disc / p1_pd_points / p1_pd_desc / p1_pd_types / p1_pd_even: ERROR 1064 (H
 - 下一步:按 N7 拆三个提交(FE / 英文文档 / 审计材料),不 push
 - 需要决定:无
 - 已读 notes 到:N7
+
+## 2026-12-14 16:16 完成
+- 进度:100%,当前步骤:10.11 拆分提交完成(未 push)
+- 做了:
+  - harness p1_functions 补 allowlist 后:3.5 `PASS p24 a8 e11`、4.2 `PASS p25 a8 e10`(rc=0);回归组 aggregates/datetime/complex PASS
+  - 三个提交(Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com,未 push):
+    1. `2b427d6bb80` [Feature] Align get, now and percentile_cont WITHIN GROUP with Spark in the Spark dialect (FE) — **11 个文件**:fe main 6(5 改 + SparkP1Functions.java)、fe test 1(SparkP1FunctionsTest.java)、`tools/spark-compat/golden/function_status.csv`(CRLF 保持)、`tools/spark-compat/diff/allowlist.csv`、`test/sql/test_spark_b14_p1_functions/{T,R}` 2
+    2. `7d5f60201cf` [Doc] Document percentile_cont WITHIN GROUP and localtimestamp of the Spark dialect — **1 个文件**(docs/en)
+    3. `6ae0d2fbbe0` [Doc] Record the batch 14 audit material — **8 个文件**:audit-b14.md、notes-b14.md、progress-b14.md、IMPLEMENT-PROMPT-b14.md、plan-audit/toggle-fixes-m.py、cycle/cycle.sh、notes-b13.md、progress-b13.md
+  - 与本批无关的未跟踪文件(b12/ 包、drafts-p1 harness、research-ext 等)没有带上;没有用 `git add -A`
+- 下一步:等需求负责人审查;如收到整改按 notes 处理
+- 需要决定:无
+- 已读 notes 到:N7
+
+## 2026-12-14 16:40 完成
+- 进度:100%,当前步骤:第 14 批收尾
+- 做了:已读 N8:第 14 批审查通过,三个提交(2b427d6bb80、7d5f60201cf、6ae0d2fbbe0)文件清单与 N7 一致,未 push;重点核对(get 识别、视图回读、FILTER/DESC)均无问题;遗留 R1(无别名时的列名)与 R2(常量非字面量 p 越界的报错时机)不在本批修;实施者无后续动作
+- 下一步:等下一批派发或整改通知
+- 需要决定:无
+- 已读 notes 到:N8

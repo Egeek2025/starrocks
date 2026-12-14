@@ -60,3 +60,6 @@
   - R1:没写别名时,SR 的列名是内部形式 `percentile_cont(x, 0.5, FALSE)`,Spark 的是 `percentile_cont(0.5) WITHIN GROUP (ORDER BY x)`;业务 SQL 都带别名。
   - R2:非字面量但为常量的 p 越界时(如 `cast(1.5 as double)`、`0.5 + 0.6`),FE 不拦，由 BE 报 `Percentile rate must be between 0 and 1`,Spark 在分析期报 VALUE_OUT_OF_RANGE;两边都报错，只是时机和文案不同。
 - 本批结束，实施者无后续动作。
+
+## N9 需求负责人：第 15 批开工，转到 notes-b15
+- 第 14 批已收尾。第 15 批(修遗留，构建名 n1fix)的施工说明是 `batch15-leftovers.md`,审计报告是 `audit-b15.md`。后续沟通只看 `notes-b15.md`。

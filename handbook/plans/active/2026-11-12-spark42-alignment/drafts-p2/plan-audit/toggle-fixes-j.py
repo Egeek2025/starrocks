@@ -71,9 +71,11 @@ EDITS = {
          "        if (nameParts.size() > 1 + 0) {\n"),
     ],
     "J5": [
+        # batch 15: since 20ffdcb772c the line also skips the temporary tables of a security policy expression
+        # (table = session.isInSecurityPolicyExpressions() || ...); off keeps that part
         (SR + "/sql/analyzer/QueryAnalyzer.java",
-         "table = SparkDialectHooks.skipsTemporaryTableInQuery(tableName, session) ? null",
-         "table = false /* REVERTED J5 SparkDialectHooks.skipsTemporaryTableInQuery(tableName, session) */ ? null"),
+         "|| SparkDialectHooks.skipsTemporaryTableInQuery(tableName, session) ? null",
+         "|| false /* REVERTED J5 SparkDialectHooks.skipsTemporaryTableInQuery(tableName, session) */ ? null"),
         (SR + "/sql/common/MetaUtils.java",
          "Table table = SparkDialectHooks.skipsTemporaryTable(tableName) ? null",
          "Table table = false /* REVERTED J5 SparkDialectHooks.skipsTemporaryTable(tableName) */ ? null"),

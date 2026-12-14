@@ -1,11 +1,11 @@
-Probes: 42 in 1 groups (Spark 4.2, ansi=false, policies: LEGACY)
+Probes: 44 in 1 groups (Spark 4.2, ansi=false, policies: LEGACY)
 Dataset: /home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-compat/diff/work/data
 Spark 4.2: /opt/cluster/spark/oss-4.2.0, java /usr/java/jdk-21.0.9
 Spark: running 1 policies in parallel ...
 Spark [LEGACY]: 4.2.0 java 21.0.9 ansi=false timeParserPolicy=LEGACY tz=Asia/Shanghai
 
 ==============================================================================
-SPARK RESULTS [LEGACY]  (42 probes)
+SPARK RESULTS [LEGACY]  (44 probes)
 ==============================================================================
 b15_pc_name_basic                    OK   struct<percentile_cont(0.5) WITHIN GROUP (ORDER BY g):double>  [["6.0"]]
 b15_pc_name_desc                     OK   struct<percentile_cont(0.25) WITHIN GROUP (ORDER BY g DESC):double>  [["9.0"]]
@@ -49,5 +49,7 @@ b15_pc_range_nan_desc                OK   struct<percentile_cont(CAST(NaN AS DOU
 b15_pc_range_string_desc             OK   struct<percentile_cont(0.25) WITHIN GROUP (ORDER BY g DESC):double,percentile_cont(0.25) WITHIN GROUP (ORDER BY g):double>  [["9.0", "3.0"]]
 b15_pc_range_nan_arith               OK   struct<percentile_cont((CAST(Infinity AS DOUBLE) * 0)) WITHIN GROUP (ORDER BY g):double>  [["0.0"]]
 b15_pc_range_inf                     ERR  [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(g, CAST(Infinity AS DOUBLE))" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = Infinity). SQLSTATE: 42K09; line 1 pos 7; 'Aggregate [unresolvedalias(percentile_cont(g#6, cast(Infinity as doubl
+b15_mfe_float_neg_zero_size          ERR  [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+b15_float_neg_zero_string            OK   struct<CAST(CAST(-0.0 AS FLOAT) AS STRING):string,CAST(map_keys(map_from_entries(array(struct(CAST(-0.0 AS FLOAT), 1))))[0] AS STRING):string>  [["-0.0", "0.0"]]
 
 RESULT: spark-only run finished (nothing compared)

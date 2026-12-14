@@ -54,3 +54,7 @@ b15_pc_range_nan_desc ||| select percentile_cont(cast('NaN' as double)) within g
 b15_pc_range_string_desc ||| select percentile_cont('0.25') within group (order by g desc), percentile_cont('0.25') within group (order by g) from diff_t where id <= 28
 b15_pc_range_nan_arith ||| select percentile_cont(cast('Infinity' as double) * 0) within group (order by g) from diff_t where id <= 28
 b15_pc_range_inf ||| select percentile_cont(cast('Infinity' as double)) within group (order by g) from diff_t
+#
+# 13-R4 continued (requirement owner, after the n1fix test/sql): the FLOAT negative zero measured directly.
+b15_mfe_float_neg_zero_size ||| select size(map_from_entries(array(struct(cast(0.0D as float), 1), struct(cast(-0.0D as float), 2))))
+b15_float_neg_zero_string ||| select cast(cast(-0.0D as float) as string), cast(map_keys(map_from_entries(array(struct(cast(-0.0D as float), 1))))[0] as string)

@@ -57,7 +57,9 @@ EDITS = {
     ],
     "L4": [
         be_edit("L4", "spark_map_functions.cpp", "    const TypeDescriptor* key_type = nullptr;\n"),
-        fe_edit("L4", "        return fn(FunctionSet.SPARK_MAP_FROM_ENTRIES, c.arg(0));\n"),
+        # batch 15 (audit-b15.md): the call has the version mode as its second argument since then
+        fe_edit("L4", "        return fn(FunctionSet.SPARK_MAP_FROM_ENTRIES, c.arg(0), "
+                      "versionMode(SparkSemantics.current()));\n"),
     ],
 }
 BACKEND = ("L1", "L2", "L3", "L4")

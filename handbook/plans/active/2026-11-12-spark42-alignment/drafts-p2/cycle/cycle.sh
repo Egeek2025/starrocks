@@ -7,14 +7,15 @@
 #                                     (超过 50MB 就 STOP),再逐个核对 sha256
 #   cycle.sh fe-ut "<类,类,...>" <tag>  在 r5b-ut-branch 里以 app 身份跑 run-fe-ut.sh --test
 #   cycle.sh checkstyle               fe-core 的 checkstyle(mvn validate)
-#   cycle.sh revert "<类,...>" [项]   toggle-fixes.py、-c、-e、-f、-g、-h、-j、-l 与 -m off -> 这些类必须都有失败 -> on -> REVERTED 为空 -> sync --check
-#                                     给了项(如 E2、"F1 F3"、G4、"H1 H3"、J9、"J1 J5"、L2 或 M3)时只撤 toggle-fixes-e.py / -f.py / -g.py / -h.py / -j.py / -l.py / -m.py 的这些项,其余轮不动
+#   cycle.sh revert "<类,...>" [项]   toggle-fixes.py、-c、-e、-f、-g、-h、-j、-l、-m 与 -n off -> 这些类必须都有失败 -> on -> REVERTED 为空 -> sync --check
+#                                     给了项(如 E2、"F1 F3"、G4、"H1 H3"、J9、"J1 J5"、L2、M3 或 N2)时只撤 toggle-fixes-e.py / -f.py / -g.py / -h.py / -j.py / -l.py / -m.py / -n.py 的这些项,其余轮不动
 #   cycle.sh be-ut "<gtest_filter>" <tag>  在 r5b-ut-branch 里跑 run-be-ut.sh(Release,-j 48)
-#   cycle.sh revert-be "<gtest_filter>" <F/H/I/L项>  toggle-fixes-f.py / -h.py / -i.py / -l.py off 这些项(如 F6、H8、I1、L3 或 "H8 H9")-> be-ut 必须有 FAILED -> on -> REVERTED 为空 -> sync --check
+#   cycle.sh revert-be "<gtest_filter>" <F/H/I/L/N项>  toggle-fixes-f.py / -h.py / -i.py / -l.py / -n.py off 这些项(如 F6、H8、I1、L3、N7 或 "H8 H9")-> be-ut 必须有 FAILED -> on -> REVERTED 为空 -> sync --check
 #   cycle.sh build <name>             一次性容器里 build.sh --fe --be --output 到 <树>/output-<name>,再放进 tpcds stage/<name>(带 MANIFEST)
 #                                     不写 <树>/output(集群正在用它)
 #   cycle.sh deploy <name>            只能在需求负责人回复"同意部署 <name>"之后:tpcds/02-swap.sh <name>(docker restart,不删容器)
 #   cycle.sh sql <用例目录或文件>      dev03 上的 sql-tester 对 hpdev 集群跑 test/sql
+#   cycle.sh sql-record <用例目录>      同上,record 模式(run.py -r,并发 1):按 T 生成 R,只用于还没有 R 的方言批次用例(第 15 批起)
 #   cycle.sh query <native|legacy|ansi> <sql 文件> [库]  在 hpdev 集群上执行一个 SQL 文件(EXPLAIN 或实跑),库默认 tpcds_sf100,打印用时
 #   cycle.sh status                   hpdev 上有无构建/测试在跑、集群当前的 sha、od-runtime-collector 插件是否装在集群上
 #
@@ -45,7 +46,7 @@ W=/usr/local/devstack/tpcds-ab; CY=$W/cycle                  # 日志;stage 目�
 C=r5b-ut-branch
 SETTINGS=/m2/repository/.r5b-settings.xml
 LIMIT_MB=50
-PREFIXES='^(fe/|gensrc/|java-extensions/|be/src/|be/test/|contrib/od-runtime-collector/|'"$PLAN"'/plan-audit/toggle-fixes(-[cefghijklm])?\.py$)'   # test/sql 与文档在 dev03 上用,不传
+PREFIXES='^(fe/|gensrc/|java-extensions/|be/src/|be/test/|contrib/od-runtime-collector/|'"$PLAN"'/plan-audit/toggle-fixes(-[cefghijklmn])?\.py$)'   # test/sql 与文档在 dev03 上用,不传
 PM=contrib/od-runtime-collector; PN=od_runtime_collector     # 插件模块目录、插件名(plugin.properties 的 name)
 # hpdev 树对应的提交(12.P 之前的 HEAD):sync 传它之后改过的文件,所以 HEAD 之上新增的提交(git am 的补丁)也会传过去。
 # 只有在 hpdev 树整体换到另一个提交之后才改它;它不是 HEAD 的祖先就 STOP
@@ -112,7 +113,7 @@ case "$cmd" in
     ;;
   revert)
     classes=${1:?类列表}; items=${2:-}
-    [[ $items =~ ^([EFGHJLM][0-9]+( [EFGHJLM][0-9]+)*)?$ ]] || stop "项只能是 E1 F2 G3 H4 J5 L1 M1 这样的名字,多项用空格分开"
+    [[ $items =~ ^([EFGHJLMN][0-9]+( [EFGHJLMN][0-9]+)*)?$ ]] || stop "项只能是 E1 F2 G3 H4 J5 L1 M1 N1 这样的名字,多项用空格分开"
     eitems=$(tr ' ' '\n' <<< "$items" | grep '^E' | tr '\n' ' ' | sed 's/ $//')
     fitems=$(tr ' ' '\n' <<< "$items" | grep '^F' | tr '\n' ' ' | sed 's/ $//')
     gitems=$(tr ' ' '\n' <<< "$items" | grep '^G' | tr '\n' ' ' | sed 's/ $//')
@@ -120,6 +121,7 @@ case "$cmd" in
     jitems=$(tr ' ' '\n' <<< "$items" | grep '^J' | tr '\n' ' ' | sed 's/ $//')
     litems=$(tr ' ' '\n' <<< "$items" | grep '^L' | tr '\n' ' ' | sed 's/ $//')
     mitems=$(tr ' ' '\n' <<< "$items" | grep '^M' | tr '\n' ' ' | sed 's/ $//')
+    nitems=$(tr ' ' '\n' <<< "$items" | grep '^N' | tr '\n' ' ' | sed 's/ $//')
     if [ -n "$items" ]; then
         if [ -n "$eitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-e.py off $eitems" || stop "toggle off 失败"; fi
         if [ -n "$fitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-f.py off $fitems" || stop "toggle off 失败"; fi
@@ -128,11 +130,13 @@ case "$cmd" in
         if [ -n "$jitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-j.py off $jitems" || stop "toggle off 失败"; fi
         if [ -n "$litems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-l.py off $litems" || stop "toggle off 失败"; fi
         if [ -n "$mitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-m.py off $mitems" || stop "toggle off 失败"; fi
+        if [ -n "$nitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-n.py off $nitems" || stop "toggle off 失败"; fi
     else
-        hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes.py off && python3 $PLAN/plan-audit/toggle-fixes-c.py off && python3 $PLAN/plan-audit/toggle-fixes-e.py off && python3 $PLAN/plan-audit/toggle-fixes-f.py off && python3 $PLAN/plan-audit/toggle-fixes-g.py off && python3 $PLAN/plan-audit/toggle-fixes-h.py off && python3 $PLAN/plan-audit/toggle-fixes-j.py off && python3 $PLAN/plan-audit/toggle-fixes-l.py off && python3 $PLAN/plan-audit/toggle-fixes-m.py off" || stop "toggle off 失败"
+        hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes.py off && python3 $PLAN/plan-audit/toggle-fixes-c.py off && python3 $PLAN/plan-audit/toggle-fixes-e.py off && python3 $PLAN/plan-audit/toggle-fixes-f.py off && python3 $PLAN/plan-audit/toggle-fixes-g.py off && python3 $PLAN/plan-audit/toggle-fixes-h.py off && python3 $PLAN/plan-audit/toggle-fixes-j.py off && python3 $PLAN/plan-audit/toggle-fixes-l.py off && python3 $PLAN/plan-audit/toggle-fixes-m.py off && python3 $PLAN/plan-audit/toggle-fixes-n.py off" || stop "toggle off 失败"
     fi
     FE_UT_EXTRA=-Dcheckstyle.skip "$0" fe-ut "$classes" revert   # 撤改状态下 import 未使用会被 checkstyle 拦住，红跑跳过 checkstyle(与 C 轮口径一致)
     if [ -n "$items" ]; then
+        if [ -n "$nitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-n.py on $nitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
         if [ -n "$mitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-m.py on $mitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
         if [ -n "$litems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-l.py on $litems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
         if [ -n "$jitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-j.py on $jitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
@@ -141,7 +145,7 @@ case "$cmd" in
         if [ -n "$fitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-f.py on $fitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
         if [ -n "$eitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-e.py on $eitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
     else
-        hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-m.py on && python3 $PLAN/plan-audit/toggle-fixes-l.py on && python3 $PLAN/plan-audit/toggle-fixes-j.py on && python3 $PLAN/plan-audit/toggle-fixes-h.py on && python3 $PLAN/plan-audit/toggle-fixes-g.py on && python3 $PLAN/plan-audit/toggle-fixes-f.py on && python3 $PLAN/plan-audit/toggle-fixes-e.py on && python3 $PLAN/plan-audit/toggle-fixes.py on && python3 $PLAN/plan-audit/toggle-fixes-c.py on" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"
+        hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-n.py on && python3 $PLAN/plan-audit/toggle-fixes-m.py on && python3 $PLAN/plan-audit/toggle-fixes-l.py on && python3 $PLAN/plan-audit/toggle-fixes-j.py on && python3 $PLAN/plan-audit/toggle-fixes-h.py on && python3 $PLAN/plan-audit/toggle-fixes-g.py on && python3 $PLAN/plan-audit/toggle-fixes-f.py on && python3 $PLAN/plan-audit/toggle-fixes-e.py on && python3 $PLAN/plan-audit/toggle-fixes.py on && python3 $PLAN/plan-audit/toggle-fixes-c.py on" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"
     fi
     ok=1
     for c in ${classes//,/ }; do
@@ -149,29 +153,32 @@ case "$cmd" in
         f=$(sed -nE 's/.*Failures: ([0-9]+), Errors: ([0-9]+).*/\1 \2/p' <<< "$line")
         if [ -n "$f" ] && [ "$(awk '{print $1+$2}' <<< "$f")" -gt 0 ]; then echo "RED  $c"; else echo "NOT RED  $c  ($line)"; ok=0; fi
     done
-    r=$(hp "cd $HT && grep -rln REVERTED fe/fe-core/src fe/fe-grammar-spark/src be/src 2>/dev/null")
+    r=$(hp "cd $HT && grep -rln REVERTED fe/fe-core/src fe/fe-parser/src fe/fe-grammar-spark/src be/src 2>/dev/null")
     [ -z "$r" ] || { echo "$r"; stop "还有 REVERTED 残留"; }
     "$0" sync --check || stop "toggle on 之后 hpdev 树和本机不一致"
     [ $ok = 1 ] && echo "REVERT OK: 撤改后全部变红,恢复后与本机一致" || stop "有类在撤改后没有变红"
     ;;
   revert-be)
-    filter=${1:?gtest_filter}; beitems=${2:?F、H、I 或 L 项}
-    [[ $beitems =~ ^[FHIL][0-9]+( [FHIL][0-9]+)*$ ]] || stop "只能是 F6、H8、I1、L1 这样的 F、H、I 或 L 项,多项用空格分开"
+    filter=${1:?gtest_filter}; beitems=${2:?F、H、I、L 或 N 项}
+    [[ $beitems =~ ^[FHILN][0-9]+( [FHILN][0-9]+)*$ ]] || stop "只能是 F6、H8、I1、L1、N7 这样的 F、H、I、L 或 N 项,多项用空格分开"
     fitems=$(tr ' ' '\n' <<< "$beitems" | grep '^F' | tr '\n' ' ' | sed 's/ $//')
     hitems=$(tr ' ' '\n' <<< "$beitems" | grep '^H' | tr '\n' ' ' | sed 's/ $//')
     iitems=$(tr ' ' '\n' <<< "$beitems" | grep '^I' | tr '\n' ' ' | sed 's/ $//')
     litems=$(tr ' ' '\n' <<< "$beitems" | grep '^L' | tr '\n' ' ' | sed 's/ $//')
+    nitems=$(tr ' ' '\n' <<< "$beitems" | grep '^N' | tr '\n' ' ' | sed 's/ $//')
     if [ -n "$fitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-f.py off $fitems" || stop "toggle off 失败"; fi
     if [ -n "$hitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-h.py off $hitems" || stop "toggle off 失败"; fi
     if [ -n "$iitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-i.py off $iitems" || stop "toggle off 失败"; fi
     if [ -n "$litems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-l.py off $litems" || stop "toggle off 失败"; fi
+    if [ -n "$nitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-n.py off $nitems" || stop "toggle off 失败"; fi
     "$0" be-ut "$filter" revert-be
+    if [ -n "$nitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-n.py on $nitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
     if [ -n "$litems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-l.py on $litems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
     if [ -n "$iitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-i.py on $iitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
     if [ -n "$hitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-h.py on $hitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
     if [ -n "$fitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-f.py on $fitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
     red=$(hp "grep -cE '^\\[  FAILED  \\] [A-Za-z]' $CY/be-ut-revert-be.log")
-    r=$(hp "cd $HT && grep -rln REVERTED fe/fe-core/src fe/fe-grammar-spark/src be/src 2>/dev/null")
+    r=$(hp "cd $HT && grep -rln REVERTED fe/fe-core/src fe/fe-parser/src fe/fe-grammar-spark/src be/src 2>/dev/null")
     [ -z "$r" ] || { echo "$r"; stop "还有 REVERTED 残留"; }
     "$0" sync --check || stop "toggle on 之后 hpdev 树和本机不一致"
     [ "${red:-0}" -gt 0 ] && echo "REVERT-BE OK: 撤改后有 $red 行 FAILED,恢复后与本机一致" || stop "撤改后 be-ut 没有失败"
@@ -396,6 +403,17 @@ zo.close()\" && sha256sum od-runtime-collector-k0.zip | cut -c1-16" || stop "k0 
   sql)
     t=${1:?用例}; . "$REPO/$PLAN/wp7-fe/lib-sql.sh"
     log=$SQ/cycle-$(basename "$t").log; sqlrun "$t" 1 "$log"; sqlsum "$log"; sqlfails "$log"
+    ;;
+  sql-record)
+    t=${1:?用例目录}; t=${t%/}
+    [[ $t =~ ^sql/test_spark_b[0-9]+_[a-z0-9_]+$ ]] || stop "只录 sql/test_spark_bNN_xxx 这样的方言批次用例目录: $t"
+    [ -f "$REPO/test/$t/T/$(basename "$t")" ] || stop "没有 T 文件: test/$t/T/$(basename "$t")"
+    [ ! -e "$REPO/test/$t/R/$(basename "$t")" ] || stop "R 已存在,不覆盖: test/$t/R/$(basename "$t")"
+    . "$REPO/$PLAN/wp7-fe/lib-sql.sh"
+    log=$SQ/cycle-record-$(basename "$t").log
+    (cd "$REPO/test" && timeout -k 30 3600 "$PY" run.py -d "$t" --config "$CONF" -c 1 -r) > "$log" 2>&1; echo "rc=$?"
+    sqlsum "$log"; sqlfails "$log"
+    ls -l "$REPO/test/$t/R/" 2>/dev/null || stop "没有生成 R"
     ;;
   query)
     mode=${1:?native|legacy|ansi}; f=${2:?sql 文件}; db=${3:-tpcds_sf100}; [ -f "$f" ] || stop "没有 $f"
