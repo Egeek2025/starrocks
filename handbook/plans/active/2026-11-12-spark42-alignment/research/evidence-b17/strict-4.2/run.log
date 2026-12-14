@@ -1,0 +1,101 @@
+Probes: 1159 in 36 groups (Spark 4.2, ansi=false, policies: LEGACY, CORRECTED)
+Dataset: /home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-compat/diff/work/data
+StarRocks: connecting to 200.100.152.126:9030 ...
+StarRocks: ready
+StarRocks: data already loaded
+StarRocks: running 1159 probes ...
+  ... 100/1159
+  ... 200/1159
+  ... 300/1159
+  ... 400/1159
+  ... 500/1159
+  ... 600/1159
+  ... 700/1159
+  ... 800/1159
+  ... 900/1159
+  ... 1000/1159
+  ... 1100/1159
+StarRocks: result types of 954 probes (--strict) ...
+  ... 200/954
+  ... 400/954
+  ... 600/954
+  ... 800/954
+Spark 4.2: /opt/cluster/spark/oss-4.2.0, java /usr/java/jdk-21.0.9
+Spark: running 2 policies in parallel ...
+Spark [LEGACY]: 4.2.0 java 21.0.9 ansi=false timeParserPolicy=LEGACY tz=Asia/Shanghai
+Spark [CORRECTED]: 4.2.0 java 21.0.9 ansi=false timeParserPolicy=CORRECTED tz=Asia/Shanghai
+
+Per-group PASS/FAIL matrix
+------------------------------------------------------------------------------
+group                                       LEGACY             CORRECTED
+accept_documented                    PASS p2 a3 e0         PASS p2 a3 e0
+aggregates                          PASS p52 a0 e0        PASS p52 a0 e0
+ansi_coercion                       PASS p63 a7 e4        PASS p63 a7 e4
+ansi_errors                         PASS p55 a1 e3        PASS p55 a1 e3
+ansi_short_circuit                  PASS p28 a0 e0        PASS p28 a0 e0
+b15_leftovers                      PASS p29 a1 e14       PASS p29 a1 e14
+b16_leftovers                      PASS p39 a6 e18       PASS p39 a6 e18
+cast                                PASS p23 a1 e0        PASS p23 a1 e0
+cast_bool_str                        PASS p2 a0 e0         PASS p2 a0 e0
+cast_num_str                         PASS p4 a0 e0         PASS p4 a0 e0
+collect                              PASS p8 a0 e0         PASS p8 a0 e0
+complex                             PASS p14 a2 e0        PASS p14 a2 e0
+conditional                          PASS p8 a0 e0         PASS p8 a0 e0
+date_format_matrix               PASS p109 a26 e33     PASS p46 a101 e21
+date_parse_matrix                 PASS p135 a0 e33      PASS p42 a97 e29
+datetime                            PASS p58 a7 e0       PASS p51 a14 e0
+distinct                            PASS p14 a2 e0        PASS p14 a2 e0
+environment                          PASS p6 a0 e0         PASS p6 a0 e0
+errors                              PASS p0 a1 e16        PASS p0 a1 e16
+json                                 PASS p2 a3 e0         PASS p2 a3 e0
+math                                PASS p30 a0 e0        PASS p30 a0 e0
+p0_functions                       PASS p47 a1 e13       PASS p47 a1 e13
+p1_functions                       PASS p25 a8 e10       PASS p25 a8 e10
+regexp                              PASS p10 a0 e1        PASS p10 a0 e1
+reject                               PASS p0 a2 e2         PASS p0 a2 e2
+sr_only                           PASS p0 a0 e0 i5      PASS p0 a0 e0 i5
+strings                             PASS p36 a0 e1        PASS p36 a0 e1
+v10_string_escapes                  PASS p36 a0 e1        PASS p36 a0 e1
+v42_bang                             PASS p2 a0 e8         PASS p2 a0 e8
+v42_cte                              FAIL p3 a0 e3         FAIL p3 a0 e3
+v42_date_arithmetic                  PASS p6 a4 e8         PASS p6 a4 e8
+v42_functions                       PASS p21 a0 e1        PASS p21 a0 e1
+v42_grouping_sets                   PASS p12 a1 e1        PASS p12 a1 e1
+v42_syntax                          PASS p11 a2 e1        PASS p11 a2 e1
+v42_timestamp_int                    PASS p8 a0 e0         PASS p8 a0 e0
+window                               PASS p5 a0 e0         PASS p5 a0 e0
+------------------------------------------------------------------------------
+schema checks: 21 pass, 0 allowlisted, 0 fail
+
+==============================================================================
+NON-ALLOWLISTED DIFFERENCES [LEGACY]  (2)
+==============================================================================
+[FAIL] v42_natural_join_case  group=v42_cte side=allowlist
+       {"problem": "allowlist entry no longer matches the recorded values (review the values and the code path that changed)", "entry": "NATURAL JOIN is not supported by the Spark dialect (3.5 gap, spec section 7.5); Spark returns joined rows (the Spark 4.2 result text differs from 3.5)", "drift": {"starrocks": {"expected": {"error": "ERROR 1064 (HY000) at line N: Spark parser parse sql error: [com.starrocks.connector.parser.spark.SparkUnsupportedException: Spark SQL syntax is not supported yet: NATURAL JOIN], and StarRocks parser also can not parse: [com.starrocks.sql.parser.ParsingException: Getting syntax error at line N, column 34. Detail message: Unexpected input 'natural', the most similar input is {<EOF>, ';'}.]"}, "actual": {"error": "ERROR 1064 (HY000) at line N: Spark SQL syntax is not supported yet: NATURAL JOIN"}}}, "observed": {"spark_rows": [["1", "2", "3"]], "sr_error": "ERROR 10
+[FAIL] v42_natural_join_same_case  group=v42_cte side=allowlist
+       {"problem": "allowlist entry no longer matches the recorded values (review the values and the code path that changed)", "entry": "NATURAL JOIN is not supported by the Spark dialect (3.5 gap, spec section 7.5); Spark returns joined rows", "drift": {"starrocks": {"expected": {"error": "ERROR 1064 (HY000) at line N: Spark parser parse sql error: [com.starrocks.connector.parser.spark.SparkUnsupportedException: Spark SQL syntax is not supported yet: NATURAL JOIN], and StarRocks parser also can not parse: [com.starrocks.sql.parser.ParsingException: Getting syntax error at line N, column 34. Detail message: Unexpected input 'natural', the most similar input is {<EOF>, ';'}.]"}, "actual": {"error": "ERROR 1064 (HY000) at line N: Spark SQL syntax is not supported yet: NATURAL JOIN"}}}, "observed": {"spark_rows": [["1", "2", "3"]], "sr_error": "ERROR 1064 (HY000) at line 7: Spark SQL syntax is not
+
+==============================================================================
+NON-ALLOWLISTED DIFFERENCES [CORRECTED]  (2)
+==============================================================================
+[FAIL] v42_natural_join_case  group=v42_cte side=allowlist
+       {"problem": "allowlist entry no longer matches the recorded values (review the values and the code path that changed)", "entry": "NATURAL JOIN is not supported by the Spark dialect (3.5 gap, spec section 7.5); Spark returns joined rows (the Spark 4.2 result text differs from 3.5)", "drift": {"starrocks": {"expected": {"error": "ERROR 1064 (HY000) at line N: Spark parser parse sql error: [com.starrocks.connector.parser.spark.SparkUnsupportedException: Spark SQL syntax is not supported yet: NATURAL JOIN], and StarRocks parser also can not parse: [com.starrocks.sql.parser.ParsingException: Getting syntax error at line N, column 34. Detail message: Unexpected input 'natural', the most similar input is {<EOF>, ';'}.]"}, "actual": {"error": "ERROR 1064 (HY000) at line N: Spark SQL syntax is not supported yet: NATURAL JOIN"}}}, "observed": {"spark_rows": [["1", "2", "3"]], "sr_error": "ERROR 10
+[FAIL] v42_natural_join_same_case  group=v42_cte side=allowlist
+       {"problem": "allowlist entry no longer matches the recorded values (review the values and the code path that changed)", "entry": "NATURAL JOIN is not supported by the Spark dialect (3.5 gap, spec section 7.5); Spark returns joined rows", "drift": {"starrocks": {"expected": {"error": "ERROR 1064 (HY000) at line N: Spark parser parse sql error: [com.starrocks.connector.parser.spark.SparkUnsupportedException: Spark SQL syntax is not supported yet: NATURAL JOIN], and StarRocks parser also can not parse: [com.starrocks.sql.parser.ParsingException: Getting syntax error at line N, column 34. Detail message: Unexpected input 'natural', the most similar input is {<EOF>, ';'}.]"}, "actual": {"error": "ERROR 1064 (HY000) at line N: Spark SQL syntax is not supported yet: NATURAL JOIN"}}}, "observed": {"spark_rows": [["1", "2", "3"]], "sr_error": "ERROR 1064 (HY000) at line 7: Spark SQL syntax is not
+
+STRICT findings (not in the allowlist, do not change the result): neg_zero 1, type 9, type_unavailable 18
+[STRICT type] agg_grouping_sets (LEGACY,CORRECTED, normal pass) [{"column": "grp", "spark": "tinyint", "starrocks": "bigint", "starrocks_raw": "bigint"}]
+[STRICT type] ansi_an_34 (LEGACY,CORRECTED, normal allowlisted) [{"column": "round(1.25, 1)", "spark": "double", "starrocks": "decimal(38,1)", "starrocks_raw": "decimal(38,1)"}]
+[STRICT type] ansi_an_54 (LEGACY,CORRECTED, normal pass) [{"column": "size(NULL)", "spark": "int", "starrocks": "tinyint", "starrocks_raw": "tinyint"}]
+[STRICT type] ansi_err_35 (LEGACY,CORRECTED, normal pass) [{"column": "size(NULL)", "spark": "int", "starrocks": "tinyint", "starrocks_raw": "tinyint"}]
+[STRICT type] explode_empty (LEGACY,CORRECTED, normal pass) [{"column": "v", "spark": "void", "starrocks": "int", "starrocks_raw": "int"}]
+[STRICT type] nullif_null (LEGACY,CORRECTED, normal pass) [{"column": "a", "spark": "void", "starrocks": "boolean", "starrocks_raw": "boolean"}, {"column": "c", "spark": "void", "starrocks": "boolean", "starrocks_raw": "boolean"}]
+[STRICT type] dt_parts (LEGACY,CORRECTED, normal pass) [{"column": "y", "spark": "int", "starrocks": "smallint", "starrocks_raw": "smallint"}, {"column": "m", "spark": "int", "starrocks": "tinyint", "starrocks_raw": "tinyint"}, {"column": "d", "spark": "int", "starrocks": "tinyint", "starrocks_raw": "tinyint"}, {"column": "h", "spark": "int", "starrocks
+[STRICT type] dt_extract (LEGACY,CORRECTED, normal pass) [{"column": "y", "spark": "int", "starrocks": "smallint", "starrocks_raw": "smallint"}, {"column": "m", "spark": "int", "starrocks": "tinyint", "starrocks_raw": "tinyint"}, {"column": "d", "spark": "int", "starrocks": "tinyint", "starrocks_raw": "tinyint"}]
+[STRICT neg_zero] p1_pc_double (LEGACY,CORRECTED, normal pass) [{"row": 0, "column": "percentile_cont(0.3) WITHIN GROUP (ORDER BY f)", "at": "value", "spark": "'-0.0'", "starrocks": "'0'"}]
+[STRICT type] window_ranks (LEGACY,CORRECTED, normal pass) [{"column": "rn", "spark": "int", "starrocks": "bigint", "starrocks_raw": "bigint"}, {"column": "r", "spark": "int", "starrocks": "bigint", "starrocks_raw": "bigint"}, {"column": "dr", "spark": "int", "starrocks": "bigint", "starrocks_raw": "bigint"}]
+Strict: /home/app/workspaces/starrocks/sr-worktrees/port41/handbook/plans/active/2026-11-12-spark42-alignment/research/evidence-b17/strict-4.2/strict_4.2.md
+
+Results: /home/app/workspaces/starrocks/sr-worktrees/port41/handbook/plans/active/2026-11-12-spark42-alignment/research/evidence-b17/strict-4.2/results_4.2.json
+Summary: /home/app/workspaces/starrocks/sr-worktrees/port41/handbook/plans/active/2026-11-12-spark42-alignment/research/evidence-b17/strict-4.2/summary_4.2.md
+RESULT: FAIL (4 drifted/stale/harness failures need a manual decision; --update-allowlist cannot absorb them)

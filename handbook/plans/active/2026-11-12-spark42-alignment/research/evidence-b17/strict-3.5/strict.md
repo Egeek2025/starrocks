@@ -1,0 +1,54 @@
+# Strict comparison (sign of floating zeros, column types)
+
+Generated: 2026-12-14T23:37:24.220404+00:00
+Spark version: 3.5, ansi: false, policies: LEGACY, CORRECTED
+Not covered by the allowlist; `normal` is the outcome of the regular comparison.
+
+| kind | count |
+|---|---|
+| neg_zero | 1 |
+| type | 9 |
+| type_unavailable | 18 |
+
+## neg_zero (1)
+
+| probe | group | policies | normal | detail |
+|---|---|---|---|---|
+| p1_pc_double | p1_functions | LEGACY,CORRECTED | pass | `{"cells": [{"row": 0, "column": "percentile_cont(0.3) WITHIN GROUP (ORDER BY f)", "at": "value", "spark": "'-0.0'", "starrocks": "'0'"}], "count": 1}` |
+
+## type (9)
+
+| probe | group | policies | normal | detail |
+|---|---|---|---|---|
+| agg_grouping_sets | aggregates | LEGACY,CORRECTED | pass | `{"columns": [{"column": "grp", "spark": "tinyint", "starrocks": "bigint", "starrocks_raw": "bigint"}]}` |
+| ansi_an_34 | ansi_coercion | LEGACY,CORRECTED | allowlisted | `{"columns": [{"column": "round(1.25, 1)", "spark": "double", "starrocks": "decimal(38,1)", "starrocks_raw": "decimal(38,1)"}]}` |
+| ansi_an_54 | ansi_coercion | LEGACY,CORRECTED | pass | `{"columns": [{"column": "size(NULL)", "spark": "int", "starrocks": "tinyint", "starrocks_raw": "tinyint"}]}` |
+| ansi_err_35 | ansi_errors | LEGACY,CORRECTED | pass | `{"columns": [{"column": "size(NULL)", "spark": "int", "starrocks": "tinyint", "starrocks_raw": "tinyint"}]}` |
+| explode_empty | complex | LEGACY,CORRECTED | pass | `{"columns": [{"column": "v", "spark": "void", "starrocks": "int", "starrocks_raw": "int"}]}` |
+| nullif_null | conditional | LEGACY,CORRECTED | pass | `{"columns": [{"column": "a", "spark": "void", "starrocks": "boolean", "starrocks_raw": "boolean"}, {"column": "c", "spark": "void", "starrocks": "boolean", "starrocks_raw": "boolean"}]}` |
+| dt_parts | datetime | LEGACY,CORRECTED | pass | `{"columns": [{"column": "y", "spark": "int", "starrocks": "smallint", "starrocks_raw": "smallint"}, {"column": "m", "spark": "int", "starrocks": "tinyint", "starrocks_raw": "tinyint"}, {"column": "d", "spark": "int", "starrocks": "tinyint", "starrocks_raw": "tinyint"}, {"column": "h", "spark": "int", "starrocks": "tinyint", "starrocks_raw": "tinyint"}, {"column": "mi", "spark": "int", "starrocks": "tinyint", "starrocks_raw": "tinyint"}, {"column": "s", "spark": "int", "starrocks": "tinyint", "starrocks_raw": "tinyint"}, {"column": "dm", "spark": "int", "starrocks": "tinyint", "starrocks_raw": ` |
+| dt_extract | datetime | LEGACY,CORRECTED | pass | `{"columns": [{"column": "y", "spark": "int", "starrocks": "smallint", "starrocks_raw": "smallint"}, {"column": "m", "spark": "int", "starrocks": "tinyint", "starrocks_raw": "tinyint"}, {"column": "d", "spark": "int", "starrocks": "tinyint", "starrocks_raw": "tinyint"}]}` |
+| window_ranks | window | LEGACY,CORRECTED | pass | `{"columns": [{"column": "rn", "spark": "int", "starrocks": "bigint", "starrocks_raw": "bigint"}, {"column": "r", "spark": "int", "starrocks": "bigint", "starrocks_raw": "bigint"}, {"column": "dr", "spark": "int", "starrocks": "bigint", "starrocks_raw": "bigint"}]}` |
+
+## type_unavailable (18)
+
+| probe | group | policies | normal | detail |
+|---|---|---|---|---|
+| agg_approx_percentile_distinct | aggregates | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: failed to check inline view def StarRocksException: Failed to parse view: b17st_agg_approx_percentile_distinct_92e0e9. Its definition is: SELECT spark_percentile_approx(DISTINCT `spark_diff`.`diff_t`.`g`, CAST(0.5 AS DOUBLE)) AS `v` FROM `spark_diff`.`diff_t` WHERE `spark_diff`.`diff_t`.`id` <= 28"}` |
+| dist_sum_dec | distinct | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: failed to check inline view def StarRocksException: Failed to parse view: b17st_dist_sum_dec_6342bd. Its definition is: SELECT spark_sum(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `s` FROM `spark_diff`.`diff_t`"}` |
+| dist_avg_dec | distinct | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: failed to check inline view def StarRocksException: Failed to parse view: b17st_dist_avg_dec_06a555. Its definition is: SELECT spark_avg(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `a` FROM `spark_diff`.`diff_t`"}` |
+| dist_mixed_dec | distinct | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: failed to check inline view def StarRocksException: Failed to parse view: b17st_dist_mixed_dec_99d9b0. Its definition is: SELECT count(DISTINCT `spark_diff`.`diff_t`.`d`) AS `c`, spark_sum(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `s`, spark_avg(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `a` FROM `spark_diff`.`diff_t`"}` |
+| dist_grouped_dec | distinct | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: failed to check inline view def StarRocksException: Failed to parse view: b17st_dist_grouped_dec_70d6f0. Its definition is: SELECT coalesce(`spark_diff`.`diff_t`.`g`, CAST(-1 AS INT)) AS `k`, spark_sum(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `s`, spark_avg(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `a` FROM `spark_diff`.`diff_t` GROUP BY `spark_diff`.`diff_t`.`g` ORDER BY coalesce(`spark_diff`.`diff_t`.`g`, -1) ASC NULLS FIRST"}` |
+| dist_grouped_mixed | distinct | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: failed to check inline view def StarRocksException: Failed to parse view: b17st_dist_grouped_mixed_359c28. Its definition is: SELECT coalesce(`spark_diff`.`diff_t`.`g`, CAST(-1 AS INT)) AS `k`, count(DISTINCT `spark_diff`.`diff_t`.`d`) AS `c`, spark_sum(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `s`, spark_avg(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `a` FROM `spark_diff`.`diff_t` GROUP BY `spark_diff`.`diff_t`.`g` ORDER BY coalesce(`spark_diff`.`diff_t`.`g`, -1) ASC NULLS FIRST"}` |
+| dist_cast_dec | distinct | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: failed to check inline view def StarRocksException: Failed to parse view: b17st_dist_cast_dec_8c3505. Its definition is: SELECT count(DISTINCT CAST(CAST(spark_cast_decimal(CAST(`spark_diff`.`diff_t`.`g` AS BIGINT), CAST(10 AS INT), CAST(2 AS INT), 0) AS DECIMAL64(10,2)) AS DECIMAL64(10,2))) AS `c`, spark_sum(DISTINCT CAST(CAST(spark_cast_decimal(CAST(`spark_diff`.`diff_t`.`g` AS BIGINT), CAST(10 AS INT), CAST(2 AS INT), 0) AS DECIMAL64(10,2)) AS DECIMAL64(10,2)), 0) AS `s`, spark_avg(DISTINCT CAST(CAST(spa"}` |
+| dist_d38 | distinct | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: failed to check inline view def StarRocksException: Failed to parse view: b17st_dist_d38_90e0d8. Its definition is: SELECT spark_sum(DISTINCT `spark_diff`.`diff_d38`.`v`, 0) AS `s`, spark_avg(DISTINCT `spark_diff`.`diff_d38`.`v`, 0) AS `a` FROM `spark_diff`.`diff_d38` WHERE `spark_diff`.`diff_d38`.`grp` = 1"}` |
+| dist_null | distinct | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: failed to check inline view def StarRocksException: Failed to parse view: b17st_dist_null_dd81be. Its definition is: SELECT spark_sum(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `s`, spark_avg(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `a`, count(DISTINCT `spark_diff`.`diff_t`.`d`) AS `c` FROM `spark_diff`.`diff_t` WHERE `spark_diff`.`diff_t`.`id` = 11"}` |
+| dist_pct | distinct | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: failed to check inline view def StarRocksException: Failed to parse view: b17st_dist_pct_6ebb9b. Its definition is: SELECT spark_percentile_approx(DISTINCT `spark_diff`.`diff_t`.`g`, CAST(0.5 AS DOUBLE)) AS `a`, spark_percentile_approx(DISTINCT `spark_diff`.`diff_t`.`g`, CAST((ARRAY<DECIMAL32(2,2)>[0.25, CAST(0.5 AS DECIMAL32(2,2)), 0.75]) AS ARRAY<DOUBLE>), CAST(100 AS BIGINT)) AS `b` FROM `spark_diff`.`diff_t`"}` |
+| dist_pct_grouped | distinct | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: failed to check inline view def StarRocksException: Failed to parse view: b17st_dist_pct_grouped_4c3f7b. Its definition is: SELECT spark_remainder(coalesce(`spark_diff`.`diff_t`.`g`, -1), 3, 0) AS `k`, spark_percentile_approx(DISTINCT `spark_diff`.`diff_t`.`d`, CAST(0.5 AS DOUBLE)) AS `p` FROM `spark_diff`.`diff_t` GROUP BY (coalesce(`spark_diff`.`diff_t`.`g`, -1)) % 3 ORDER BY `k` ASC NULLS FIRST"}` |
+| dist_pct_dup | distinct | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: failed to check inline view def StarRocksException: Failed to parse view: b17st_dist_pct_dup_881fda. Its definition is: SELECT spark_percentile_approx(DISTINCT `t`.`x`, CAST(0.5 AS DOUBLE)) AS `p` FROM (SELECT CAST(1 AS INT) AS `x` UNION ALL SELECT CAST(1 AS INT) AS `1` UNION ALL SELECT CAST(2 AS INT) AS `2` UNION ALL SELECT CAST(2 AS INT) AS `2` UNION ALL SELECT CAST(3 AS INT) AS `3` UNION ALL SELECT CAST(3 AS INT) AS `3` UNION ALL SELECT CAST(100 AS INT) AS `100` UNION ALL SELECT CAST(100 AS INT) AS `100"}` |
+| math_pmod_rand_int | math | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: failed to check inline view def StarRocksException: Failed to parse view: b17st_math_pmod_rand_int_037657. Its definition is: SELECT ((min(`t2`.`p`)) >= 0) AND ((max(`t2`.`p`)) < 7) AS `v` FROM (SELECT spark_pmod(spark_subtract(CAST((CAST(CAST(spark_cast_integral((rand()) * 100, 0) AS INT) AS INT)) AS INT), 50, 0), 7, 0) AS `p` FROM (SELECT `__spark_generator_0`.`g` FROM null CROSS JOIN LATERAL unnest(array_generate(1, 200000, CAST((if(1 <= 200000, 1, -1)) AS INT))) __spark_generator_0(`g`) ) `t`) `t2`"}` |
+| math_pmod_rand_dbl | math | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: failed to check inline view def StarRocksException: Failed to parse view: b17st_math_pmod_rand_dbl_02325e. Its definition is: SELECT ((min(`t2`.`p`)) >= 0) AND ((max(`t2`.`p`)) < 7) AS `v` FROM (SELECT spark_pmod(((rand()) * 100) - 50, CAST(7 AS DOUBLE), 0) AS `p` FROM (SELECT `__spark_generator_0`.`g` FROM null CROSS JOIN LATERAL unnest(array_generate(1, 200000, CAST((if(1 <= 200000, 1, -1)) AS INT))) __spark_generator_0(`g`) ) `t`) `t2`"}` |
+| v42_date_minus_int | v42_date_arithmetic | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: Getting analyzing error. Detail message: Duplicate column name 'date_add(DATE '2026-11-12', 7)'."}` |
+| v42_date_column_int | v42_date_arithmetic | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: Getting analyzing error. Detail message: Duplicate column name 'date_add(dt, n)'."}` |
+| v42_user_words_function | v42_functions | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: Getting analyzing error. Detail message: Duplicate column name 'typeof(current_user())'."}` |
+| v42_ts_int_column | v42_timestamp_int | LEGACY,CORRECTED | pass | `{"error": "ERROR 1064 (HY000) at line 8: Getting analyzing error. Detail message: Duplicate column name 'dt'."}` |

@@ -1,0 +1,2715 @@
+{
+  "generated_at": "2026-12-14T23:09:08.393066+00:00",
+  "spark_version": "3.5",
+  "ansi": "false",
+  "policies": [
+    "LEGACY",
+    "CORRECTED"
+  ],
+  "probe_count": 1680,
+  "groups": {
+    "LEGACY": {
+      "stats": {
+        "matrix_edges": {
+          "pass": 1502,
+          "fail": 98,
+          "allowlisted": 0,
+          "both_error": 80,
+          "info": 0,
+          "class_mismatch": 0
+        }
+      },
+      "failures": [
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_nan_eq_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "boolean",
+            "spark": "'true'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_nan_eq_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "boolean",
+            "spark": "'true'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_nan_greatest_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'NaN'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_nan_greatest_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'NaN'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_neg_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_neg_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_add_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_add_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_sub_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_sub_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_mul_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_mul_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_neg_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_neg_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_add_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_add_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_sub_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_sub_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_mul_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_mul_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_dbl_nan_eq_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "boolean",
+            "spark": "'true'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_dbl_nan_eq_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "boolean",
+            "spark": "'true'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_dbl_nan_greatest_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'NaN'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_dbl_nan_greatest_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'NaN'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_zero_abs_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(DATE '1970-01-01')\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"DATE '1970-01-01'\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(1970-01-01) AS v#6959] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "19700101"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_zero_abs_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_date)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_date\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(c_date#55) AS v#6960] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "19700101"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_zero_castdbl_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "None",
+            "starrocks": "'19700101.0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_zero_castdbl_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "None",
+            "starrocks": "'19700101'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_null_abs_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(CAST(NULL AS DATE))\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"CAST(NULL AS DATE)\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(cast(null as date)) AS v#7059] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_null_abs_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_date)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_date\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(c_date#55) AS v#7060] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_max_add_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "date",
+            "spark": "'+10000-01-01'",
+            "starrocks": "None"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_max_add_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "date",
+            "spark": "'+10000-01-01'",
+            "starrocks": "None"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_max_abs_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(DATE '9999-12-31')\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"DATE '9999-12-31'\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(9999-12-31) AS v#7159] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "99991231"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_max_abs_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_date)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_date\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(c_date#55) AS v#7160] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "99991231"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_max_castdbl_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "None",
+            "starrocks": "'99991231.0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_max_castdbl_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "None",
+            "starrocks": "'99991231'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_min_sub_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "date",
+            "spark": "'0001-12-31'",
+            "starrocks": "'0000-12-31'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_min_sub_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "date",
+            "spark": "'0001-12-31'",
+            "starrocks": "'0000-12-31'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_min_abs_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(DATE '0001-01-01')\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"DATE '0001-01-01'\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(0001-01-01) AS v#7259] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "10101"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_min_abs_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_date)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_date\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(c_date#55) AS v#7260] +- Filter (id#20 = 8)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "10101"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_min_castdbl_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "None",
+            "starrocks": "'10101.0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_min_castdbl_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "None",
+            "starrocks": "'10101'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_zero_abs_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(TIMESTAMP '1970-01-01 00:00:00')\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"TIMESTAMP '1970-01-01 00:00:00'\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(1970-01-01 00:00:00) AS v#7343] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "19700101000000"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_zero_abs_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_ts)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_ts\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(c_ts#56) AS v#7344] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "19700101000000"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_zero_castdbl_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'-28800.0'",
+            "starrocks": "'19700101000000.0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_zero_castdbl_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'-28800.0'",
+            "starrocks": "'19700101000000'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_null_abs_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(CAST(NULL AS TIMESTAMP))\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"CAST(NULL AS TIMESTAMP)\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(cast(null as timestamp)) AS v#7427] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_null_abs_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_ts)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_ts\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(c_ts#56) AS v#7428] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_max_abs_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(TIMESTAMP '9999-12-31 23:59:59.999999')\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"TIMESTAMP '9999-12-31 23:59:59.999999'\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(9999-12-31 23:59:59.999999) AS v#7511] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "99991231235959"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_max_abs_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_ts)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_ts\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(c_ts#56) AS v#7512] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "99991231235959"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_max_castdbl_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'2.53402272E11'",
+            "starrocks": "'99991231235959'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_max_castdbl_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'2.53402272E11'",
+            "starrocks": "'99991231235959'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_min_abs_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(TIMESTAMP '0001-01-01 00:00:00')\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"TIMESTAMP '0001-01-01 00:00:00'\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(0001-01-01 00:00:00) AS v#7595] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "10101000000"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_min_abs_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_ts)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_ts\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(c_ts#56) AS v#7596] +- Filter (id#20 = 8)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "10101000000"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_min_castdbl_const",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'-6.2135625943E10'",
+            "starrocks": "'10101000000.0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_min_castdbl_col",
+          "policy": "LEGACY",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'-6.2135625943E10'",
+            "starrocks": "'10101000000'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_neg_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"(- false)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\" or \"INTERVAL\") type, however \"false\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [-false AS v#7667] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_neg_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"(- c_bool)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\" or \"INTERVAL\") type, however \"c_bool\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [-c_bool#57 AS v#7668] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_add_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(false + 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(false + 1) AS v#7669] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_add_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool + 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 + 1) AS v#7670] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_sub_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(false - 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(false - 1) AS v#7671] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "-1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_sub_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool - 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 - 1) AS v#7672] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "-1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_mul_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(false * -1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(false * -1) AS v#7673] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_mul_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool * -1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 * -1) AS v#7674] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_div_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(false / 2)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(false / 2) AS v#7675] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "0.0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_div_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool / 2)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 / 2) AS v#7676] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_mod_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(false % 3)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(false % 3) AS v#7677] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_mod_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool % 3)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 % 3) AS v#7678] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_abs_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(false)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"false\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [abs(false) AS v#7679] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_abs_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_bool)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_bool\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [abs(c_bool#57) AS v#7680] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_neg_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"(- CAST(NULL AS BOOLEAN))\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\" or \"INTERVAL\") type, however \"CAST(NULL AS BOOLEAN)\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [-cast(null as boolean) AS v#7751] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_neg_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"(- c_bool)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\" or \"INTERVAL\") type, however \"c_bool\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [-c_bool#57 AS v#7752] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_add_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(CAST(NULL AS BOOLEAN) + 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(cast(null as boolean) + 1) AS v#7753] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_add_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool + 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 + 1) AS v#7754] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_sub_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(CAST(NULL AS BOOLEAN) - 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(cast(null as boolean) - 1) AS v#7755] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_sub_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool - 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 - 1) AS v#7756] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_mul_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(CAST(NULL AS BOOLEAN) * -1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(cast(null as boolean) * -1) AS v#7757] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_mul_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool * -1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 * -1) AS v#7758] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_div_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(CAST(NULL AS BOOLEAN) / 2)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(cast(null as boolean) / 2) AS v#7759] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_div_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool / 2)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 / 2) AS v#7760] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_mod_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(CAST(NULL AS BOOLEAN) % 3)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(cast(null as boolean) % 3) AS v#7761] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_mod_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool % 3)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 % 3) AS v#7762] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_abs_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(CAST(NULL AS BOOLEAN))\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"CAST(NULL AS BOOLEAN)\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [abs(cast(null as boolean)) AS v#7763] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_abs_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_bool)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_bool\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [abs(c_bool#57) AS v#7764] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_neg_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"(- true)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\" or \"INTERVAL\") type, however \"true\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [-true AS v#7835] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "-1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_neg_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"(- c_bool)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\" or \"INTERVAL\") type, however \"c_bool\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [-c_bool#57 AS v#7836] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "-1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_add_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(true + 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(true + 1) AS v#7837] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "2"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_add_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool + 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 + 1) AS v#7838] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "2"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_sub_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(true - 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(true - 1) AS v#7839] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_sub_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool - 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 - 1) AS v#7840] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_mul_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(true * -1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(true * -1) AS v#7841] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "-1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_mul_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool * -1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 * -1) AS v#7842] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "-1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_div_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(true / 2)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(true / 2) AS v#7843] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "0.5"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_div_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool / 2)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 / 2) AS v#7844] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "0.5"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_mod_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(true % 3)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(true % 3) AS v#7845] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_mod_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool % 3)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 % 3) AS v#7846] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_abs_const",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(true)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"true\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [abs(true) AS v#7847] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_abs_col",
+          "policy": "LEGACY",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_bool)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_bool\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [abs(c_bool#57) AS v#7848] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "1"
+              ]
+            ]
+          }
+        }
+      ],
+      "allowlisted": []
+    },
+    "CORRECTED": {
+      "stats": {
+        "matrix_edges": {
+          "pass": 1502,
+          "fail": 98,
+          "allowlisted": 0,
+          "both_error": 80,
+          "info": 0,
+          "class_mismatch": 0
+        }
+      },
+      "failures": [
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_nan_eq_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "boolean",
+            "spark": "'true'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_nan_eq_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "boolean",
+            "spark": "'true'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_nan_greatest_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'NaN'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_nan_greatest_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'NaN'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_neg_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_neg_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_add_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_add_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_sub_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_sub_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_mul_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_max_mul_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_neg_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_neg_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_add_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_add_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_sub_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_sub_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'-3.4028235E38'",
+            "starrocks": "'-3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_mul_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_fl_min_mul_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "float",
+            "spark": "'3.4028235E38'",
+            "starrocks": "'3.4028234663852886e+38'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_dbl_nan_eq_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "boolean",
+            "spark": "'true'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_dbl_nan_eq_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "boolean",
+            "spark": "'true'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_dbl_nan_greatest_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'NaN'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_dbl_nan_greatest_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'NaN'",
+            "starrocks": "'0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_zero_abs_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(DATE '1970-01-01')\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"DATE '1970-01-01'\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(1970-01-01) AS v#6959] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "19700101"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_zero_abs_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_date)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_date\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(c_date#55) AS v#6960] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "19700101"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_zero_castdbl_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "None",
+            "starrocks": "'19700101.0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_zero_castdbl_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "None",
+            "starrocks": "'19700101'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_null_abs_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(CAST(NULL AS DATE))\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"CAST(NULL AS DATE)\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(cast(null as date)) AS v#7059] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_null_abs_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_date)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_date\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(c_date#55) AS v#7060] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_max_add_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "date",
+            "spark": "'+10000-01-01'",
+            "starrocks": "None"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_max_add_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "date",
+            "spark": "'+10000-01-01'",
+            "starrocks": "None"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_max_abs_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(DATE '9999-12-31')\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"DATE '9999-12-31'\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(9999-12-31) AS v#7159] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "99991231"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_max_abs_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_date)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_date\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(c_date#55) AS v#7160] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "99991231"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_max_castdbl_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "None",
+            "starrocks": "'99991231.0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_max_castdbl_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "None",
+            "starrocks": "'99991231'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_min_sub_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "date",
+            "spark": "'0001-12-31'",
+            "starrocks": "'0000-12-31'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_min_sub_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "date",
+            "spark": "'0001-12-31'",
+            "starrocks": "'0000-12-31'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_min_abs_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(DATE '0001-01-01')\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"DATE '0001-01-01'\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(0001-01-01) AS v#7259] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "10101"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_min_abs_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_date)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_date\" has the type \"DATE\".; line 1 pos 7; 'Project [abs(c_date#55) AS v#7260] +- Filter (id#20 = 8)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "10101"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_min_castdbl_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "None",
+            "starrocks": "'10101.0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_date_min_castdbl_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "None",
+            "starrocks": "'10101'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_zero_abs_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(TIMESTAMP '1970-01-01 00:00:00')\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"TIMESTAMP '1970-01-01 00:00:00'\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(1970-01-01 00:00:00) AS v#7343] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "19700101000000"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_zero_abs_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_ts)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_ts\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(c_ts#56) AS v#7344] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "19700101000000"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_zero_castdbl_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'-28800.0'",
+            "starrocks": "'19700101000000.0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_zero_castdbl_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'-28800.0'",
+            "starrocks": "'19700101000000'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_null_abs_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(CAST(NULL AS TIMESTAMP))\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"CAST(NULL AS TIMESTAMP)\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(cast(null as timestamp)) AS v#7427] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_null_abs_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_ts)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_ts\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(c_ts#56) AS v#7428] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_max_abs_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(TIMESTAMP '9999-12-31 23:59:59.999999')\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"TIMESTAMP '9999-12-31 23:59:59.999999'\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(9999-12-31 23:59:59.999999) AS v#7511] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "99991231235959"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_max_abs_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_ts)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_ts\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(c_ts#56) AS v#7512] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "99991231235959"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_max_castdbl_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'2.53402272E11'",
+            "starrocks": "'99991231235959'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_max_castdbl_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'2.53402272E11'",
+            "starrocks": "'99991231235959'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_min_abs_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(TIMESTAMP '0001-01-01 00:00:00')\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"TIMESTAMP '0001-01-01 00:00:00'\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(0001-01-01 00:00:00) AS v#7595] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "10101000000"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_min_abs_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_ts)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_ts\" has the type \"TIMESTAMP\".; line 1 pos 7; 'Project [abs(c_ts#56) AS v#7596] +- Filter (id#20 = 8)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "10101000000"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_min_castdbl_const",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'-6.2135625943E10'",
+            "starrocks": "'10101000000.0'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_ts_min_castdbl_col",
+          "policy": "CORRECTED",
+          "side": "sr",
+          "sample": {
+            "row": 0,
+            "column": "v",
+            "type": "double",
+            "spark": "'-6.2135625943E10'",
+            "starrocks": "'10101000000'"
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_neg_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"(- false)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\" or \"INTERVAL\") type, however \"false\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [-false AS v#7667] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_neg_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"(- c_bool)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\" or \"INTERVAL\") type, however \"c_bool\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [-c_bool#57 AS v#7668] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_add_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(false + 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(false + 1) AS v#7669] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_add_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool + 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 + 1) AS v#7670] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_sub_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(false - 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(false - 1) AS v#7671] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "-1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_sub_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool - 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 - 1) AS v#7672] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "-1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_mul_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(false * -1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(false * -1) AS v#7673] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_mul_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool * -1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 * -1) AS v#7674] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_div_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(false / 2)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(false / 2) AS v#7675] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "0.0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_div_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool / 2)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 / 2) AS v#7676] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_mod_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(false % 3)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(false % 3) AS v#7677] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_mod_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool % 3)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 % 3) AS v#7678] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_abs_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(false)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"false\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [abs(false) AS v#7679] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_zero_abs_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_bool)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_bool\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [abs(c_bool#57) AS v#7680] +- Filter (id#20 = 1)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_neg_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"(- CAST(NULL AS BOOLEAN))\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\" or \"INTERVAL\") type, however \"CAST(NULL AS BOOLEAN)\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [-cast(null as boolean) AS v#7751] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_neg_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"(- c_bool)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\" or \"INTERVAL\") type, however \"c_bool\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [-c_bool#57 AS v#7752] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_add_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(CAST(NULL AS BOOLEAN) + 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(cast(null as boolean) + 1) AS v#7753] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_add_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool + 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 + 1) AS v#7754] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_sub_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(CAST(NULL AS BOOLEAN) - 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(cast(null as boolean) - 1) AS v#7755] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_sub_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool - 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 - 1) AS v#7756] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_mul_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(CAST(NULL AS BOOLEAN) * -1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(cast(null as boolean) * -1) AS v#7757] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_mul_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool * -1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 * -1) AS v#7758] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_div_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(CAST(NULL AS BOOLEAN) / 2)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(cast(null as boolean) / 2) AS v#7759] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_div_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool / 2)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 / 2) AS v#7760] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_mod_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(CAST(NULL AS BOOLEAN) % 3)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(cast(null as boolean) % 3) AS v#7761] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_mod_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool % 3)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 % 3) AS v#7762] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_abs_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(CAST(NULL AS BOOLEAN))\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"CAST(NULL AS BOOLEAN)\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [abs(cast(null as boolean)) AS v#7763] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_null_abs_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_bool)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_bool\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [abs(c_bool#57) AS v#7764] +- Filter (id#20 = 6)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_neg_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"(- true)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\" or \"INTERVAL\") type, however \"true\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [-true AS v#7835] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "-1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_neg_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"(- c_bool)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\" or \"INTERVAL\") type, however \"c_bool\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [-c_bool#57 AS v#7836] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "-1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_add_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(true + 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(true + 1) AS v#7837] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "2"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_add_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool + 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 + 1) AS v#7838] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "2"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_sub_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(true - 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(true - 1) AS v#7839] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_sub_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool - 1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 - 1) AS v#7840] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "0"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_mul_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(true * -1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(true * -1) AS v#7841] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "-1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_mul_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool * -1)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 * -1) AS v#7842] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "-1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_div_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(true / 2)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(true / 2) AS v#7843] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "0.5"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_div_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool / 2)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 / 2) AS v#7844] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "0.5"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_mod_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(true % 3)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(true % 3) AS v#7845] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_mod_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"(c_bool % 3)\" due to data type mismatch: the left and right operands of the binary operator have incompatible types (\"BOOLEAN\" and \"INT\").; line 1 pos 7; 'Project [(c_bool#57 % 3) AS v#7846] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_abs_const",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(true)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"true\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [abs(true) AS v#7847] +- OneRowRelation ",
+            "sr_rows": [
+              [
+                "1"
+              ]
+            ]
+          }
+        },
+        {
+          "group": "matrix_edges",
+          "probe": "me_bool_max_abs_col",
+          "policy": "CORRECTED",
+          "side": "spark",
+          "sample": {
+            "spark_error": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"abs(c_bool)\" due to data type mismatch: Parameter 1 requires the (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\") type, however \"c_bool\" has the type \"BOOLEAN\".; line 1 pos 7; 'Project [abs(c_bool#57) AS v#7848] +- Filter (id#20 = 7)    +- SubqueryAlias diff_edges       +- View (`diff_edges`, [id#20,c_tinyint#46,c_smallint#47,c_int#48,c_bigint#49L,c_float#50,c_double#51,c_dec10#52,c_dec38#53,c_string#54,c_date#55,c_ts#56,c_bool#57])          +- Project [id#20, cast(c_tinyint#21 as tinyint) AS c_tinyint#46, cast(c_smallint#22 as smallint) AS c_smallint#47, cast(c_int#23 as int) AS c_int#48, cast(c_bigint#24 as bigint) AS c_bigint#49L, cast(c_float#25 as float) AS c_float#50, cast(c_double#26 as double) AS c_double#51, cast(c_dec10#27 as decimal(10,2)) AS c_dec10#52, cast(c_dec38#28 as decimal(38,0)) AS c_dec38#53, cast(c_string#29 as string) AS c_string#54, cast(c_date#30 as date) AS c_date#55, cast(c_ts#31 as timestamp) AS c_ts#56, cast(c_bool#32 as boolean) AS c_bool#57]             +- SubqueryAlias diff_edges_text                +- View (`diff_edges_text`, [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32])                   +- Relation [id#20,c_tinyint#21,c_smallint#22,c_int#23,c_bigint#24,c_float#25,c_double#26,c_dec10#27,c_dec38#28,c_string#29,c_date#30,c_ts#31,c_bool#32] json ",
+            "sr_rows": [
+              [
+                "1"
+              ]
+            ]
+          }
+        }
+      ],
+      "allowlisted": []
+    }
+  },
+  "schema": {},
+  "results_files": {
+    "spark": {
+      "LEGACY": "/home/app/workspaces/starrocks/sr-worktrees/port41/handbook/plans/active/2026-11-12-spark42-alignment/research/evidence-b17/matrix-3.5/spark_LEGACY.jsonl",
+      "CORRECTED": "/home/app/workspaces/starrocks/sr-worktrees/port41/handbook/plans/active/2026-11-12-spark42-alignment/research/evidence-b17/matrix-3.5/spark_CORRECTED.jsonl"
+    },
+    "starrocks": "/home/app/workspaces/starrocks/sr-worktrees/port41/handbook/plans/active/2026-11-12-spark42-alignment/research/evidence-b17/matrix-3.5/starrocks.jsonl",
+    "summary": "/home/app/workspaces/starrocks/sr-worktrees/port41/handbook/plans/active/2026-11-12-spark42-alignment/research/evidence-b17/matrix-3.5/summary.md"
+  }
+}

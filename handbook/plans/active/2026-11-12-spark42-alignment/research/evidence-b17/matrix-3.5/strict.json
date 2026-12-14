@@ -1,0 +1,1925 @@
+{
+  "generated_at": "2026-12-14T23:09:09.906598+00:00",
+  "mode": "strict",
+  "spark_version": "3.5",
+  "ansi": "false",
+  "policies": [
+    "LEGACY",
+    "CORRECTED"
+  ],
+  "probe_count": 1680,
+  "counts": {
+    "type": 78,
+    "neg_zero": 8
+  },
+  "findings": [
+    {
+      "group": "matrix_edges",
+      "probe": "me_bi_zero_neg_const",
+      "sql": "SELECT -(CAST('0' AS BIGINT)) AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "bigint",
+          "starrocks": "int",
+          "starrocks_raw": "int"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_bi_zero_add_const",
+      "sql": "SELECT CAST('0' AS BIGINT) + 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "bigint",
+          "starrocks": "int",
+          "starrocks_raw": "int"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_bi_zero_sub_const",
+      "sql": "SELECT CAST('0' AS BIGINT) - 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "bigint",
+          "starrocks": "int",
+          "starrocks_raw": "int"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_bi_zero_mul_const",
+      "sql": "SELECT CAST('0' AS BIGINT) * -1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "bigint",
+          "starrocks": "int",
+          "starrocks_raw": "int"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_bi_zero_mod_const",
+      "sql": "SELECT CAST('0' AS BIGINT) % 3 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "bigint",
+          "starrocks": "int",
+          "starrocks_raw": "int"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_bi_zero_abs_const",
+      "sql": "SELECT abs(CAST('0' AS BIGINT)) AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "bigint",
+          "starrocks": "int",
+          "starrocks_raw": "int"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_zero_neg_const",
+      "sql": "SELECT -(CAST('0.0' AS FLOAT)) AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_zero_neg_col",
+      "sql": "SELECT -(c_float) AS v FROM diff_edges WHERE id = 1",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_zero_add_const",
+      "sql": "SELECT CAST('0.0' AS FLOAT) + 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_zero_add_col",
+      "sql": "SELECT c_float + 1 AS v FROM diff_edges WHERE id = 1",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_zero_sub_const",
+      "sql": "SELECT CAST('0.0' AS FLOAT) - 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_zero_sub_col",
+      "sql": "SELECT c_float - 1 AS v FROM diff_edges WHERE id = 1",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_zero_mul_const",
+      "sql": "SELECT CAST('0.0' AS FLOAT) * -1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_zero_mul_col",
+      "sql": "SELECT c_float * -1 AS v FROM diff_edges WHERE id = 1",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "neg_zero",
+      "cells": [
+        {
+          "row": 0,
+          "column": "v",
+          "at": "value",
+          "spark": "'-0.0'",
+          "starrocks": "'0'"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_zero_mul_col",
+      "sql": "SELECT c_float * -1 AS v FROM diff_edges WHERE id = 1",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_negzero_neg_const",
+      "sql": "SELECT -(CAST('-0.0' AS FLOAT)) AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_negzero_neg_col",
+      "sql": "SELECT -(c_float) AS v FROM diff_edges WHERE id = 2",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_negzero_add_const",
+      "sql": "SELECT CAST('-0.0' AS FLOAT) + 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_negzero_add_col",
+      "sql": "SELECT c_float + 1 AS v FROM diff_edges WHERE id = 2",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_negzero_sub_const",
+      "sql": "SELECT CAST('-0.0' AS FLOAT) - 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_negzero_sub_col",
+      "sql": "SELECT c_float - 1 AS v FROM diff_edges WHERE id = 2",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_negzero_mul_const",
+      "sql": "SELECT CAST('-0.0' AS FLOAT) * -1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_negzero_mul_col",
+      "sql": "SELECT c_float * -1 AS v FROM diff_edges WHERE id = 2",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_negzero_least_const",
+      "sql": "SELECT least(CAST('-0.0' AS FLOAT), CAST(0 AS FLOAT)) AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "neg_zero",
+      "cells": [
+        {
+          "row": 0,
+          "column": "v",
+          "at": "value",
+          "spark": "'-0.0'",
+          "starrocks": "'0'"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_negzero_least_col",
+      "sql": "SELECT least(c_float, CAST(0 AS FLOAT)) AS v FROM diff_edges WHERE id = 2",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "neg_zero",
+      "cells": [
+        {
+          "row": 0,
+          "column": "v",
+          "at": "value",
+          "spark": "'-0.0'",
+          "starrocks": "'0'"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_nan_neg_const",
+      "sql": "SELECT -(CAST('NaN' AS FLOAT)) AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_nan_neg_col",
+      "sql": "SELECT -(c_float) AS v FROM diff_edges WHERE id = 3",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_nan_add_const",
+      "sql": "SELECT CAST('NaN' AS FLOAT) + 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_nan_add_col",
+      "sql": "SELECT c_float + 1 AS v FROM diff_edges WHERE id = 3",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_nan_sub_const",
+      "sql": "SELECT CAST('NaN' AS FLOAT) - 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_nan_sub_col",
+      "sql": "SELECT c_float - 1 AS v FROM diff_edges WHERE id = 3",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_nan_mul_const",
+      "sql": "SELECT CAST('NaN' AS FLOAT) * -1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_nan_mul_col",
+      "sql": "SELECT c_float * -1 AS v FROM diff_edges WHERE id = 3",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_posinf_neg_const",
+      "sql": "SELECT -(CAST('Infinity' AS FLOAT)) AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_posinf_neg_col",
+      "sql": "SELECT -(c_float) AS v FROM diff_edges WHERE id = 4",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_posinf_add_const",
+      "sql": "SELECT CAST('Infinity' AS FLOAT) + 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_posinf_add_col",
+      "sql": "SELECT c_float + 1 AS v FROM diff_edges WHERE id = 4",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_posinf_sub_const",
+      "sql": "SELECT CAST('Infinity' AS FLOAT) - 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_posinf_sub_col",
+      "sql": "SELECT c_float - 1 AS v FROM diff_edges WHERE id = 4",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_posinf_mul_const",
+      "sql": "SELECT CAST('Infinity' AS FLOAT) * -1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_posinf_mul_col",
+      "sql": "SELECT c_float * -1 AS v FROM diff_edges WHERE id = 4",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_neginf_neg_const",
+      "sql": "SELECT -(CAST('-Infinity' AS FLOAT)) AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_neginf_neg_col",
+      "sql": "SELECT -(c_float) AS v FROM diff_edges WHERE id = 5",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_neginf_add_const",
+      "sql": "SELECT CAST('-Infinity' AS FLOAT) + 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_neginf_add_col",
+      "sql": "SELECT c_float + 1 AS v FROM diff_edges WHERE id = 5",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_neginf_sub_const",
+      "sql": "SELECT CAST('-Infinity' AS FLOAT) - 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_neginf_sub_col",
+      "sql": "SELECT c_float - 1 AS v FROM diff_edges WHERE id = 5",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_neginf_mul_const",
+      "sql": "SELECT CAST('-Infinity' AS FLOAT) * -1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_neginf_mul_col",
+      "sql": "SELECT c_float * -1 AS v FROM diff_edges WHERE id = 5",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_null_neg_const",
+      "sql": "SELECT -(CAST(NULL AS FLOAT)) AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_null_neg_col",
+      "sql": "SELECT -(c_float) AS v FROM diff_edges WHERE id = 6",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_null_add_const",
+      "sql": "SELECT CAST(NULL AS FLOAT) + 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_null_add_col",
+      "sql": "SELECT c_float + 1 AS v FROM diff_edges WHERE id = 6",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_null_sub_const",
+      "sql": "SELECT CAST(NULL AS FLOAT) - 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_null_sub_col",
+      "sql": "SELECT c_float - 1 AS v FROM diff_edges WHERE id = 6",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_null_mul_const",
+      "sql": "SELECT CAST(NULL AS FLOAT) * -1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_null_mul_col",
+      "sql": "SELECT c_float * -1 AS v FROM diff_edges WHERE id = 6",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_max_neg_const",
+      "sql": "SELECT -(CAST('3.4028235E38' AS FLOAT)) AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_max_neg_col",
+      "sql": "SELECT -(c_float) AS v FROM diff_edges WHERE id = 7",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_max_add_const",
+      "sql": "SELECT CAST('3.4028235E38' AS FLOAT) + 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_max_add_col",
+      "sql": "SELECT c_float + 1 AS v FROM diff_edges WHERE id = 7",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_max_sub_const",
+      "sql": "SELECT CAST('3.4028235E38' AS FLOAT) - 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_max_sub_col",
+      "sql": "SELECT c_float - 1 AS v FROM diff_edges WHERE id = 7",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_max_mul_const",
+      "sql": "SELECT CAST('3.4028235E38' AS FLOAT) * -1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_max_mul_col",
+      "sql": "SELECT c_float * -1 AS v FROM diff_edges WHERE id = 7",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_min_neg_const",
+      "sql": "SELECT -(CAST('-3.4028235E38' AS FLOAT)) AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_min_neg_col",
+      "sql": "SELECT -(c_float) AS v FROM diff_edges WHERE id = 8",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_min_add_const",
+      "sql": "SELECT CAST('-3.4028235E38' AS FLOAT) + 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_min_add_col",
+      "sql": "SELECT c_float + 1 AS v FROM diff_edges WHERE id = 8",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_min_sub_const",
+      "sql": "SELECT CAST('-3.4028235E38' AS FLOAT) - 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_min_sub_col",
+      "sql": "SELECT c_float - 1 AS v FROM diff_edges WHERE id = 8",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_min_mul_const",
+      "sql": "SELECT CAST('-3.4028235E38' AS FLOAT) * -1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_min_mul_col",
+      "sql": "SELECT c_float * -1 AS v FROM diff_edges WHERE id = 8",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "fail",
+        "CORRECTED": "fail"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_tiny_neg_const",
+      "sql": "SELECT -(CAST('1.4E-45' AS FLOAT)) AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_tiny_neg_col",
+      "sql": "SELECT -(c_float) AS v FROM diff_edges WHERE id = 10",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_tiny_add_const",
+      "sql": "SELECT CAST('1.4E-45' AS FLOAT) + 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_tiny_add_col",
+      "sql": "SELECT c_float + 1 AS v FROM diff_edges WHERE id = 10",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_tiny_sub_const",
+      "sql": "SELECT CAST('1.4E-45' AS FLOAT) - 1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_tiny_sub_col",
+      "sql": "SELECT c_float - 1 AS v FROM diff_edges WHERE id = 10",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_tiny_mul_const",
+      "sql": "SELECT CAST('1.4E-45' AS FLOAT) * -1 AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_fl_tiny_mul_col",
+      "sql": "SELECT c_float * -1 AS v FROM diff_edges WHERE id = 10",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "type",
+      "columns": [
+        {
+          "column": "v",
+          "spark": "float",
+          "starrocks": "double",
+          "starrocks_raw": "double"
+        }
+      ]
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_dbl_zero_mul_col",
+      "sql": "SELECT c_double * -1 AS v FROM diff_edges WHERE id = 1",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "neg_zero",
+      "cells": [
+        {
+          "row": 0,
+          "column": "v",
+          "at": "value",
+          "spark": "'-0.0'",
+          "starrocks": "'0'"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_dbl_negzero_least_const",
+      "sql": "SELECT least(CAST('-0.0' AS DOUBLE), CAST(0 AS DOUBLE)) AS v",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "neg_zero",
+      "cells": [
+        {
+          "row": 0,
+          "column": "v",
+          "at": "value",
+          "spark": "'-0.0'",
+          "starrocks": "'0'"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_dbl_negzero_least_col",
+      "sql": "SELECT least(c_double, CAST(0 AS DOUBLE)) AS v FROM diff_edges WHERE id = 2",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "neg_zero",
+      "cells": [
+        {
+          "row": 0,
+          "column": "v",
+          "at": "value",
+          "spark": "'-0.0'",
+          "starrocks": "'0'"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_str_zero_neg_col",
+      "sql": "SELECT -(c_string) AS v FROM diff_edges WHERE id = 1",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "neg_zero",
+      "cells": [
+        {
+          "row": 0,
+          "column": "v",
+          "at": "value",
+          "spark": "'-0.0'",
+          "starrocks": "'0'"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "group": "matrix_edges",
+      "probe": "me_str_zero_mul_col",
+      "sql": "SELECT c_string * -1 AS v FROM diff_edges WHERE id = 1",
+      "policies": [
+        "LEGACY",
+        "CORRECTED"
+      ],
+      "normal": {
+        "LEGACY": "pass",
+        "CORRECTED": "pass"
+      },
+      "kind": "neg_zero",
+      "cells": [
+        {
+          "row": 0,
+          "column": "v",
+          "at": "value",
+          "spark": "'-0.0'",
+          "starrocks": "'0'"
+        }
+      ],
+      "count": 1
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+26/12/15 07:07:29 INFO SparkContext: Running Spark version 3.5.2
+26/12/15 07:07:29 INFO SparkContext: OS info Linux, 5.4.0-162-generic, amd64
+26/12/15 07:07:29 INFO SparkContext: Java version 17.0.17
+26/12/15 07:07:30 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+26/12/15 07:07:30 INFO ResourceUtils: ==============================================================
+26/12/15 07:07:30 INFO ResourceUtils: No custom resources configured for spark.driver.
+26/12/15 07:07:30 INFO ResourceUtils: ==============================================================
+26/12/15 07:07:30 INFO SparkContext: Submitted application: spark-compat-diff-CORRECTED
+26/12/15 07:07:30 INFO ResourceProfile: Default ResourceProfile created, executor resources: Map(cores -> name: cores, amount: 1, script: , vendor: , memory -> name: memory, amount: 1024, script: , vendor: , offHeap -> name: offHeap, amount: 0, script: , vendor: ), task resources: Map(cpus -> name: cpus, amount: 1.0)
+26/12/15 07:07:30 INFO ResourceProfile: Limiting resource is cpu
+26/12/15 07:07:30 INFO ResourceProfileManager: Added ResourceProfile id: 0
+26/12/15 07:07:30 INFO SecurityManager: Changing view acls to: app
+26/12/15 07:07:30 INFO SecurityManager: Changing modify acls to: app
+26/12/15 07:07:30 INFO SecurityManager: Changing view acls groups to: 
+26/12/15 07:07:30 INFO SecurityManager: Changing modify acls groups to: 
+26/12/15 07:07:30 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: app; groups with view permissions: EMPTY; users with modify permissions: app; groups with modify permissions: EMPTY
+26/12/15 07:07:30 INFO Utils: Successfully started service 'sparkDriver' on port 39071.
+26/12/15 07:07:30 INFO SparkEnv: Registering MapOutputTracker
+26/12/15 07:07:31 INFO SparkEnv: Registering BlockManagerMaster
+26/12/15 07:07:31 INFO BlockManagerMasterEndpoint: Using org.apache.spark.storage.DefaultTopologyMapper for getting topology information
+26/12/15 07:07:31 INFO BlockManagerMasterEndpoint: BlockManagerMasterEndpoint up
+26/12/15 07:07:31 INFO SparkEnv: Registering BlockManagerMasterHeartbeat
+26/12/15 07:07:31 INFO DiskBlockManager: Created local directory at /tmp/blockmgr-480bd243-86b7-481e-b4a1-6fa0df945bda
+26/12/15 07:07:31 INFO MemoryStore: MemoryStore started with capacity 17.8 GiB
+26/12/15 07:07:31 INFO SparkEnv: Registering OutputCommitCoordinator
+26/12/15 07:07:31 INFO Executor: Starting executor ID driver on host dev03.ws.com
+26/12/15 07:07:31 INFO Executor: OS info Linux, 5.4.0-162-generic, amd64
+26/12/15 07:07:31 INFO Executor: Java version 17.0.17
+26/12/15 07:07:31 INFO Executor: Starting executor with user classpath (userClassPathFirst = false): ''
+26/12/15 07:07:31 INFO Executor: Created or updated repl class loader org.apache.spark.util.MutableURLClassLoader@21f459fc for default.
+26/12/15 07:07:31 INFO Utils: Successfully started service 'org.apache.spark.network.netty.NettyBlockTransferService' on port 40703.
+26/12/15 07:07:31 INFO NettyBlockTransferService: Server created on 127.0.0.1:40703
+26/12/15 07:07:31 INFO BlockManager: Using org.apache.spark.storage.RandomBlockReplicationPolicy for block replication policy
+26/12/15 07:07:31 INFO BlockManagerMaster: Registering BlockManager BlockManagerId(driver, 127.0.0.1, 40703, None)
+26/12/15 07:07:31 INFO BlockManagerMasterEndpoint: Registering block manager 127.0.0.1:40703 with 17.8 GiB RAM, BlockManagerId(driver, 127.0.0.1, 40703, None)
+26/12/15 07:07:31 INFO BlockManagerMaster: Registered BlockManager BlockManagerId(driver, 127.0.0.1, 40703, None)
+26/12/15 07:07:31 INFO BlockManager: Initialized BlockManager: BlockManagerId(driver, 127.0.0.1, 40703, None)
+SPARKDIFF-CONF {"spark_version":"3.5.2","java":"17.0.17","ansi":"false","policy":"CORRECTED","timezone":"Asia/Shanghai"}

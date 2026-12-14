@@ -1,0 +1,109 @@
+Probes: 1159 in 36 groups (Spark 3.5, ansi=false, policies: LEGACY, CORRECTED)
+Dataset: /home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-compat/diff/work/data
+StarRocks: connecting to 200.100.152.126:9030 ...
+StarRocks: ready
+StarRocks: data already loaded
+StarRocks: running 1159 probes ...
+  ... 100/1159
+  ... 200/1159
+  ... 300/1159
+  ... 400/1159
+  ... 500/1159
+  ... 600/1159
+  ... 700/1159
+  ... 800/1159
+  ... 900/1159
+  ... 1000/1159
+  ... 1100/1159
+StarRocks: view read-back of 1159 probes ...
+  ... 100/1159
+  ... 200/1159
+  ... 300/1159
+  ... 400/1159
+  ... 500/1159
+  ... 600/1159
+  ... 700/1159
+  ... 800/1159
+  ... 900/1159
+  ... 1000/1159
+  ... 1100/1159
+
+View read-back summary: both_error 202, create 18, pass 882, read 6, type 20, value 31
+[VIEW VALUE] agg_two_phase_dbl  [{"kind": "value", "text_only": false, "direct_rows": [["-4802352.142857", "-400196.01190475"]], "view_rows": [["-4802352.151264347", "-400196.0126053623"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW CREATE] agg_approx_percentile_distinct  "ERROR 1064 (HY000) at line 10: failed to check inline view def StarRocksException: Failed to parse view: b17vc_agg_approx_percentile_distinct_92e0e9. Its definition is: SELECT spark_percentile_approx(DISTINCT `spark_diff`.`diff_t`.`g`, CAST(0.5 AS DOUBLE)) AS `v` FROM `spark_diff`.`diff_t` WHERE `spark_diff`.`diff_t`.`id` <= 28"
+[VIEW VALUE] ansi_an_02  [{"kind": "value", "text_only": false, "direct_rows": [["a", "string"]], "view_rows": [["a", "varchar"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_03  [{"kind": "value", "text_only": false, "direct_rows": [["string", "1"]], "view_rows": [["varchar", "1"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_04  [{"kind": "value", "text_only": false, "direct_rows": [["string", "x"]], "view_rows": [["varchar", "x"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_05  [{"kind": "value", "text_only": false, "direct_rows": [["string", "x"]], "view_rows": [["varchar", "x"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_06  [{"kind": "value", "text_only": false, "direct_rows": [["string", "x"]], "view_rows": [["varchar", "x"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_07  [{"kind": "value", "text_only": false, "direct_rows": [["int", "1"]], "view_rows": [["varchar", "1"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_08  [{"kind": "value", "text_only": false, "direct_rows": [["array<string>"]], "view_rows": [["varchar"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_09  [{"kind": "value", "text_only": false, "direct_rows": [["map<string,string>"]], "view_rows": [["varchar"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_12  [{"kind": "value", "text_only": false, "direct_rows": [["double", "2.0"]], "view_rows": [["varchar", "2.0"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_13  [{"kind": "value", "text_only": false, "direct_rows": [["double", "2.5"]], "view_rows": [["varchar", "2.5"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_15  [{"kind": "value", "text_only": false, "direct_rows": [["string", "1a"]], "view_rows": [["varchar", "1a"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_16  [{"kind": "value", "text_only": false, "direct_rows": [["boolean", "1"]], "view_rows": [["varchar", "1"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_18  [{"kind": "value", "text_only": false, "direct_rows": [["boolean", "0"]], "view_rows": [["varchar", "0"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_20  [{"kind": "value", "text_only": false, "direct_rows": [["boolean"]], "view_rows": [["varchar"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_24  [{"kind": "value", "text_only": false, "direct_rows": [["string", "23"]], "view_rows": [["varchar", "23"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_25  [{"kind": "value", "text_only": false, "direct_rows": [["int", "3"]], "view_rows": [["varchar", "3"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_26  [{"kind": "value", "text_only": false, "direct_rows": [["string", "1.5"]], "view_rows": [["varchar", "1.5"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_27  [{"kind": "value", "text_only": false, "direct_rows": [["date", "2026-01-02"]], "view_rows": [["varchar", "2026-01-02"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_33  [{"kind": "value", "text_only": false, "direct_rows": [["double", "1"]], "view_rows": [["varchar", "1"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] ansi_an_34  [{"kind": "value", "text_only": false, "direct_rows": [["decimal(38,1)", "1.3"]], "view_rows": [["varchar", "1.3"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW TYPE] ansi_an_40  [{"kind": "type", "columns": [{"column": "CAST(128 AS TINYINT)", "stored": "tinyint", "readback": "smallint"}]}]
+[VIEW TYPE] ansi_an_42  [{"kind": "type", "columns": [{"column": "(2147483647 + 1)", "stored": "int", "readback": "bigint"}]}]
+[VIEW TYPE] ansi_an_44  [{"kind": "type", "columns": [{"column": "(- -2147483648)", "stored": "int", "readback": "bigint"}]}]
+[VIEW TYPE] ansi_an_45  [{"kind": "type", "columns": [{"column": "abs(-2147483648)", "stored": "int", "readback": "bigint"}]}]
+[VIEW TYPE] ansi_an_46  [{"kind": "type", "columns": [{"column": "(5 % 0)", "stored": "int", "readback": "tinyint"}, {"column": "pmod(5, 0)", "stored": "int", "readback": "tinyint"}]}]
+[VIEW TYPE] ansi_an_65  [{"kind": "type", "columns": [{"column": "sequence(1, 5, 0)", "stored": "array<int>", "readback": "array<tinyint>"}]}]
+[VIEW VALUE] ansi_an_69  [{"kind": "value", "text_only": false, "direct_rows": [["double", "bigint"]], "view_rows": [["varchar", "varchar"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW TYPE] ansi_err_01  [{"kind": "type", "columns": [{"column": "(2147483647 + 1)", "stored": "int", "readback": "bigint"}]}]
+[VIEW TYPE] ansi_err_04  [{"kind": "type", "columns": [{"column": "(9223372036854775807 + 1)", "stored": "bigint", "readback": "largeint"}]}]
+[VIEW TYPE] ansi_err_05  [{"kind": "type", "columns": [{"column": "(- -2147483648)", "stored": "int", "readback": "bigint"}]}]
+[VIEW TYPE] ansi_err_06  [{"kind": "type", "columns": [{"column": "abs(-2147483648)", "stored": "int", "readback": "bigint"}]}]
+[VIEW TYPE] ansi_err_07  [{"kind": "type", "columns": [{"column": "(CAST(127 AS TINYINT) + CAST(1 AS TINYINT))", "stored": "tinyint", "readback": "smallint"}]}]
+[VIEW TYPE] ansi_err_12  [{"kind": "type", "columns": [{"column": "(5 % 0)", "stored": "int", "readback": "tinyint"}]}]
+[VIEW TYPE] ansi_err_13  [{"kind": "type", "columns": [{"column": "pmod(5, 0)", "stored": "int", "readback": "tinyint"}]}]
+[VIEW VALUE] ansi_err_52  [{"kind": "value", "text_only": false, "direct_rows": [["int", "tinyint"]], "view_rows": [["varchar", "varchar"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW TYPE] ansi_err_d02  [{"kind": "type", "columns": [{"column": "CAST(-128.9 AS TINYINT)", "stored": "tinyint", "readback": "smallint"}]}]
+[VIEW TYPE] ansi_err_d03  [{"kind": "type", "columns": [{"column": "CAST(128.0 AS TINYINT)", "stored": "tinyint", "readback": "smallint"}]}]
+[VIEW TYPE] ansi_sc_27  [{"kind": "type", "columns": [{"column": "x", "stored": "int", "readback": "tinyint"}]}]
+[VIEW TYPE] ansi_sc_28  [{"kind": "type", "columns": [{"column": "x", "stored": "int", "readback": "tinyint"}]}]
+[VIEW READ] b15_pc_name_group  [{"kind": "read", "stage": "read", "error": "ERROR 1064 (HY000) at line 14: Getting analyzing error. Detail message: View spark_diff.b17vc_b15_pc_name_group_eb175f references invalid table(s) or column(s) or function(s) or definer/invoker of view lack rights to use them: Getting analyzing error from line 1, column 7 to line 1, column 55. Detail message: 'spark_remainder(`spark_diff`.`diff_t`.`id`,
+[VIEW VALUE] b16_mget_type  [{"kind": "value", "text_only": false, "direct_rows": [["double", "1"]], "view_rows": [["varchar", "1"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW TYPE] cast_s_tinyint_boundary  [{"kind": "type", "columns": [{"column": "b", "stored": "tinyint", "readback": "smallint"}, {"column": "d", "stored": "smallint", "readback": "int"}]}]
+[VIEW CREATE] dist_sum_dec  "ERROR 1064 (HY000) at line 10: failed to check inline view def StarRocksException: Failed to parse view: b17vc_dist_sum_dec_6342bd. Its definition is: SELECT spark_sum(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `s` FROM `spark_diff`.`diff_t`"
+[VIEW CREATE] dist_avg_dec  "ERROR 1064 (HY000) at line 10: failed to check inline view def StarRocksException: Failed to parse view: b17vc_dist_avg_dec_06a555. Its definition is: SELECT spark_avg(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `a` FROM `spark_diff`.`diff_t`"
+[VIEW CREATE] dist_mixed_dec  "ERROR 1064 (HY000) at line 10: failed to check inline view def StarRocksException: Failed to parse view: b17vc_dist_mixed_dec_99d9b0. Its definition is: SELECT count(DISTINCT `spark_diff`.`diff_t`.`d`) AS `c`, spark_sum(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `s`, spark_avg(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `a` FROM `spark_diff`.`diff_t`"
+[VIEW CREATE] dist_grouped_dec  "ERROR 1064 (HY000) at line 10: failed to check inline view def StarRocksException: Failed to parse view: b17vc_dist_grouped_dec_70d6f0. Its definition is: SELECT coalesce(`spark_diff`.`diff_t`.`g`, CAST(-1 AS INT)) AS `k`, spark_sum(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `s`, spark_avg(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `a` FROM `spark_diff`.`diff_t` GROUP BY `spark_diff`.`diff_t`.`g` O
+[VIEW CREATE] dist_grouped_mixed  "ERROR 1064 (HY000) at line 10: failed to check inline view def StarRocksException: Failed to parse view: b17vc_dist_grouped_mixed_359c28. Its definition is: SELECT coalesce(`spark_diff`.`diff_t`.`g`, CAST(-1 AS INT)) AS `k`, count(DISTINCT `spark_diff`.`diff_t`.`d`) AS `c`, spark_sum(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `s`, spark_avg(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `a` FROM `spark
+[VIEW CREATE] dist_cast_dec  "ERROR 1064 (HY000) at line 10: failed to check inline view def StarRocksException: Failed to parse view: b17vc_dist_cast_dec_8c3505. Its definition is: SELECT count(DISTINCT CAST(CAST(spark_cast_decimal(CAST(`spark_diff`.`diff_t`.`g` AS BIGINT), CAST(10 AS INT), CAST(2 AS INT), 0) AS DECIMAL64(10,2)) AS DECIMAL64(10,2))) AS `c`, spark_sum(DISTINCT CAST(CAST(spark_cast_decimal(CAST(`spark_diff`.`d
+[VIEW CREATE] dist_d38  "ERROR 1064 (HY000) at line 10: failed to check inline view def StarRocksException: Failed to parse view: b17vc_dist_d38_90e0d8. Its definition is: SELECT spark_sum(DISTINCT `spark_diff`.`diff_d38`.`v`, 0) AS `s`, spark_avg(DISTINCT `spark_diff`.`diff_d38`.`v`, 0) AS `a` FROM `spark_diff`.`diff_d38` WHERE `spark_diff`.`diff_d38`.`grp` = 1"
+[VIEW CREATE] dist_null  "ERROR 1064 (HY000) at line 10: failed to check inline view def StarRocksException: Failed to parse view: b17vc_dist_null_dd81be. Its definition is: SELECT spark_sum(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `s`, spark_avg(DISTINCT `spark_diff`.`diff_t`.`d`, 0) AS `a`, count(DISTINCT `spark_diff`.`diff_t`.`d`) AS `c` FROM `spark_diff`.`diff_t` WHERE `spark_diff`.`diff_t`.`id` = 11"
+[VIEW CREATE] dist_pct  "ERROR 1064 (HY000) at line 10: failed to check inline view def StarRocksException: Failed to parse view: b17vc_dist_pct_6ebb9b. Its definition is: SELECT spark_percentile_approx(DISTINCT `spark_diff`.`diff_t`.`g`, CAST(0.5 AS DOUBLE)) AS `a`, spark_percentile_approx(DISTINCT `spark_diff`.`diff_t`.`g`, CAST((ARRAY<DECIMAL32(2,2)>[0.25, CAST(0.5 AS DECIMAL32(2,2)), 0.75]) AS ARRAY<DOUBLE>), CAST(10
+[VIEW CREATE] dist_pct_grouped  "ERROR 1064 (HY000) at line 10: failed to check inline view def StarRocksException: Failed to parse view: b17vc_dist_pct_grouped_4c3f7b. Its definition is: SELECT spark_remainder(coalesce(`spark_diff`.`diff_t`.`g`, -1), 3, 0) AS `k`, spark_percentile_approx(DISTINCT `spark_diff`.`diff_t`.`d`, CAST(0.5 AS DOUBLE)) AS `p` FROM `spark_diff`.`diff_t` GROUP BY (coalesce(`spark_diff`.`diff_t`.`g`, -1)) 
+[VIEW CREATE] dist_pct_dup  "ERROR 1064 (HY000) at line 10: failed to check inline view def StarRocksException: Failed to parse view: b17vc_dist_pct_dup_881fda. Its definition is: SELECT spark_percentile_approx(DISTINCT `t`.`x`, CAST(0.5 AS DOUBLE)) AS `p` FROM (SELECT CAST(1 AS INT) AS `x` UNION ALL SELECT CAST(1 AS INT) AS `1` UNION ALL SELECT CAST(2 AS INT) AS `2` UNION ALL SELECT CAST(2 AS INT) AS `2` UNION ALL SELECT CA
+[VIEW VALUE] err_distinct_unrewritten  [{"kind": "value", "direct_error": "ERROR 1064 (HY000) at line 7: Unsupported plan: DISTINCT aggregate count(distinct 7: expr) was not rewritten, and the backend would aggregate the duplicate values", "view_rows": [["3", "4"]]}]
+[VIEW TYPE] math_pmod  [{"kind": "type", "columns": [{"column": "a", "stored": "int", "readback": "tinyint"}, {"column": "b", "stored": "int", "readback": "tinyint"}, {"column": "c", "stored": "int", "readback": "tinyint"}]}]
+[VIEW TYPE] math_pmod_nulls  [{"kind": "type", "columns": [{"column": "d", "stored": "int", "readback": "tinyint"}]}]
+[VIEW CREATE] math_pmod_rand_int  "ERROR 1064 (HY000) at line 10: failed to check inline view def StarRocksException: Failed to parse view: b17vc_math_pmod_rand_int_037657. Its definition is: SELECT ((min(`t2`.`p`)) >= 0) AND ((max(`t2`.`p`)) < 7) AS `v` FROM (SELECT spark_pmod(spark_subtract(CAST((CAST(CAST(spark_cast_integral((rand()) * 100, 0) AS INT) AS INT)) AS INT), 50, 0), 7, 0) AS `p` FROM (SELECT `__spark_generator_0`.`g`
+[VIEW CREATE] math_pmod_rand_dbl  "ERROR 1064 (HY000) at line 10: failed to check inline view def StarRocksException: Failed to parse view: b17vc_math_pmod_rand_dbl_02325e. Its definition is: SELECT ((min(`t2`.`p`)) >= 0) AND ((max(`t2`.`p`)) < 7) AS `v` FROM (SELECT spark_pmod(((rand()) * 100) - 50, CAST(7 AS DOUBLE), 0) AS `p` FROM (SELECT `__spark_generator_0`.`g` FROM null CROSS JOIN LATERAL unnest(array_generate(1, 200000, CA
+[VIEW READ] p0_to_json_null_input  [{"kind": "read", "stage": "create_rb", "error": "ERROR 1064 (HY000) at line 16: failed to check inline view def StarRocksException: Failed to parse view: b17vc_p0_to_json_null_input_31e467__rb. Its definition is: SELECT `spark_diff`.`b17vc_p0_to_json_null_input_31e467`.`spark_to_json(CAST(NULL AS struct<`a` int(11)>))`, `spark_diff`.`b17vc_p0_to_json_null_input_31e467`.`spark_to_json(CAST(NULL AS
+[VIEW READ] p0_mfe_null_entry  [{"kind": "read", "stage": "create_rb", "error": "ERROR 1064 (HY000) at line 16: failed to check inline view def StarRocksException: Failed to parse view: b17vc_p0_mfe_null_entry_4764fa__rb. Its definition is: SELECT `spark_diff`.`b17vc_p0_mfe_null_entry_4764fa`.`(spark_map_from_entries([named_struct('col1', 1, 'col2', 'a'), CAST(NULL AS struct<`col1` int(11), `col2` varchar(65533)>)], 0)) IS NULL
+[VIEW READ] p0_mfe_null_array  [{"kind": "read", "stage": "create_rb", "error": "ERROR 1064 (HY000) at line 16: failed to check inline view def StarRocksException: Failed to parse view: b17vc_p0_mfe_null_array_6a173d__rb. Its definition is: SELECT `spark_diff`.`b17vc_p0_mfe_null_array_6a173d`.`(spark_map_from_entries(CAST(NULL AS ARRAY<struct<`a` int(11), `b` int(11)>>), 0)) IS NULL` FROM `spark_diff`.`b17vc_p0_mfe_null_array_6
+[VIEW READ] p0_mfe_empty  [{"kind": "read", "stage": "create_rb", "error": "ERROR 1064 (HY000) at line 16: failed to check inline view def StarRocksException: Failed to parse view: b17vc_p0_mfe_empty_f10d34__rb. Its definition is: SELECT `spark_diff`.`b17vc_p0_mfe_empty_f10d34`.`size(spark_map_from_entries(CAST(([]) AS ARRAY<struct<`a` int(11), `b` int(11)>>), 0))` FROM `spark_diff`.`b17vc_p0_mfe_empty_f10d34`"}]
+[VIEW VALUE] p1_get_typeof  [{"kind": "value", "text_only": false, "direct_rows": [["int", "double", "decimal(10,2)"]], "view_rows": [["varchar", "varchar", "varchar"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] p1_now_typeof  [{"kind": "value", "text_only": false, "direct_rows": [["timestamp", "timestamp", "timestamp"]], "view_rows": [["varchar", "varchar", "varchar"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] p1_now_arith  [{"kind": "value", "text_only": false, "direct_rows": [["1", "timestamp", "timestamp"]], "view_rows": [["1", "varchar", "varchar"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW READ] p1_pc_group  [{"kind": "read", "stage": "read", "error": "ERROR 1064 (HY000) at line 14: Getting analyzing error. Detail message: View spark_diff.b17vc_p1_pc_group_4b4aac references invalid table(s) or column(s) or function(s) or definer/invoker of view lack rights to use them: Getting analyzing error from line 1, column 7 to line 1, column 55. Detail message: 'spark_remainder(`spark_diff`.`diff_t`.`id`, 3, 0)
+[VIEW CREATE] v42_date_minus_int  "ERROR 1064 (HY000) at line 10: Getting analyzing error. Detail message: Duplicate column name 'date_add(DATE '2026-11-12', 7)'."
+[VIEW CREATE] v42_date_column_int  "ERROR 1064 (HY000) at line 10: Getting analyzing error. Detail message: Duplicate column name 'date_add(dt, n)'."
+[VIEW VALUE] v42_date_current_date  [{"kind": "value", "text_only": false, "direct_rows": [["1", "date"]], "view_rows": [["1", "varchar"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW VALUE] v42_date_plus_null  [{"kind": "value", "text_only": false, "direct_rows": [["date", "date"]], "view_rows": [["varchar", "varchar"]], "direct_rowcount": 1, "view_rowcount": 1}]
+[VIEW CREATE] v42_user_words_function  "ERROR 1064 (HY000) at line 10: Getting analyzing error. Detail message: Duplicate column name 'typeof(current_user())'."
+[VIEW VALUE] v42_shift_function_forms_bigint  [{"kind": "value", "text_only": false, "direct_rows": [["10", "-4", "9223372036854775804", "2147483644"]], "view_rows": [["10", "-4", "2147483644", "2147483644"]], "direct_rowcount": 1, "view_rowcount": 1}, {"kind": "type", "columns": [{"column": "shiftleft(5, 1)", "stored": "bigint", "readback": "int"}, {"column": "shiftright(-8, 1)", "stored": "bigint", "readback": "int"}, {"column": "shiftright
+[VIEW CREATE] v42_ts_int_column  "ERROR 1064 (HY000) at line 10: Getting analyzing error. Detail message: Duplicate column name 'dt'."
+Results: /home/app/workspaces/starrocks/sr-worktrees/port41/handbook/plans/active/2026-11-12-spark42-alignment/research/evidence-b17/viewcheck-3.5/viewcheck.json
+Summary: /home/app/workspaces/starrocks/sr-worktrees/port41/handbook/plans/active/2026-11-12-spark42-alignment/research/evidence-b17/viewcheck-3.5/viewcheck.md
+RESULT: view read-back check finished (informational)
