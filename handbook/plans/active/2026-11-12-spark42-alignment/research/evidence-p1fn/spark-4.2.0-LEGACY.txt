@@ -1,0 +1,54 @@
+Probes: 43 in 1 groups (Spark 4.2, ansi=false, policies: LEGACY)
+Dataset: /home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-compat/diff/work/data
+Spark 4.2: /opt/cluster/spark/oss-4.2.0, java /usr/java/jdk-21.0.9
+Spark: running 1 policies in parallel ...
+Spark [LEGACY]: 4.2.0 java 21.0.9 ansi=false timeParserPolicy=LEGACY tz=Asia/Shanghai
+
+==============================================================================
+SPARK RESULTS [LEGACY]  (43 probes)
+==============================================================================
+p1_get_basic                         OK   struct<get(array(1, 2, 3), 0):int,get(array(1, 2, 3), 2):int,get(array(a, b), 1):string>  [["1", "3", "b"]]
+p1_get_out_of_range                  OK   struct<get(array(1, 2, 3), 3):int,get(array(1, 2, 3), -1):int,get(array(), 0):void>  [[null, null, null]]
+p1_get_nulls                         OK   struct<get(array(1, CAST(NULL AS INT)), 1):int,get(NULL, 0):int,get(array(1, 2), CAST(NULL AS INT)):int>  [[null, null, null]]
+p1_get_nested                        OK   struct<get(array(array(1, 2), array(3)), 1):array<int>,get(get(array(array(1, 2), array(3)), 0), 1):int,get(array(named_struct(a, 1)), 0).a:int>  [[["3"], "2", "1"]]
+p1_get_index_types                   OK   struct<get(array(10, 20, 30), CAST(1 AS TINYINT)):int,get(array(10, 20, 30), CAST(1 AS SMALLINT)):int>  [["20", "20"]]
+p1_get_bigint_index                  OK   struct<get(array(10, 20, 30), 1):int>  [["20"]]
+p1_get_string_index                  OK   struct<get(array(10, 20, 30), 1):int>  [["20"]]
+p1_get_map                           ERR  [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "get(map(a, 1), a)" due to data type mismatch: The first parameter requires the "ARRAY" type, however "map(a, 1)" has the type "MAP<STRING, INT>". SQLSTATE: 42K09; line 1 pos 7; 'Project [unresolvedalias(get(map(a, 1), a))] +- OneRowRelation 
+p1_get_column                        OK   struct<id:int,get(array(g, id), (id % 3)):int>  [["1", "1"], ["2", null], ["3", "1"], ["4", "4"], ["5", null], ["6", "2"]]
+p1_get_typeof                        OK   struct<typeof(get(array(1, 2), 0)):string,typeof(get(array(1.5), 0)):string,typeof(get(array(CAST(1 AS DECIMAL(10,2))), 0)):string>  [["int", "double", "decimal(10,2)"]]
+p1_now_typeof                        OK   struct<typeof(now()):string,typeof(current_timestamp()):string,typeof(localtimestamp()):string>  [["timestamp", "timestamp", "timestamp_ntz"]]
+p1_now_equals                        OK   struct<(now() = current_timestamp()):boolean,(now() = current_date()):boolean,(now() = now()):boolean>  [["true", "true", "true"]]
+p1_now_constant                      OK   struct<count(DISTINCT now()):bigint>  [["1"]]
+p1_now_recent                        OK   struct<(abs((unix_timestamp(now(), yyyy-MM-dd HH:mm:ss) - unix_timestamp(current_timestamp(), yyyy-MM-dd HH:mm:ss))) <= 5):boolean>  [["true"]]
+p1_now_args                          ERR  [WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `now` requires 0 parameters but the actual number is 1. Please, refer to 'https://spark.apache.org/docs/latest/sql-ref-functions.html' for a fix. SQLSTATE: 42605; line 1 pos 7
+p1_now_args_others                   ERR  [WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `current_timestamp` requires 0 parameters but the actual number is 1. Please, refer to 'https://spark.apache.org/docs/latest/sql-ref-functions.html' for a fix. SQLSTATE: 42605; line 1 pos 7
+p1_localtimestamp_args               ERR  [WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `localtimestamp` requires 0 parameters but the actual number is 1. Please, refer to 'https://spark.apache.org/docs/latest/sql-ref-functions.html' for a fix. SQLSTATE: 42605; line 1 pos 7
+p1_pd_function_form                  ERR  [WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `percentile_disc` requires 1 parameters but the actual number is 2. Please, refer to 'https://spark.apache.org/docs/latest/sql-ref-functions.html' for a fix. SQLSTATE: 42605; line 1 pos 7
+p1_now_arith                         OK   struct<(now() > now() - INTERVAL '1' DAY):boolean,typeof(now() + INTERVAL '01' HOUR):string,typeof(date_trunc(HOUR, now())):string>  [["true", "timestamp", "timestamp"]]
+p1_pc_basic                          OK   struct<percentile_cont(0.5) WITHIN GROUP (ORDER BY g):double,percentile_cont(0.25) WITHIN GROUP (ORDER BY g):double>  [["6.0", "3.0"]]
+p1_pc_desc                           OK   struct<percentile_cont(0.25) WITHIN GROUP (ORDER BY g DESC):double>  [["9.0"]]
+p1_pc_bounds                         OK   struct<percentile_cont(0) WITHIN GROUP (ORDER BY g):double,percentile_cont(1) WITHIN GROUP (ORDER BY g):double>  [["0.0", "10.0"]]
+p1_pc_decimal                        OK   struct<percentile_cont(0.5) WITHIN GROUP (ORDER BY d):double,typeof(percentile_cont(0.5) WITHIN GROUP (ORDER BY d)):string>  [["0.9999", "double"]]
+p1_pc_double                         OK   struct<percentile_cont(0.3) WITHIN GROUP (ORDER BY f):double>  [["-0.0"]]
+p1_pc_group                          OK   struct<k:int,percentile_cont(0.5) WITHIN GROUP (ORDER BY g):double>  [["0", "7.0"], ["1", "6.0"], ["2", "5.5"]]
+p1_pc_nulls_empty                    OK   struct<scalarsubquery():double,scalarsubquery():double>  [[null, null]]
+p1_pc_filter                         OK   struct<percentile_cont(0.5) WITHIN GROUP (ORDER BY g) FILTER (WHERE ((id % 2) = 0)):double>  [["6.0"]]
+p1_pc_window                         OK   struct<id:int,percentile_cont(0.5) WITHIN GROUP (ORDER BY g) OVER (PARTITION BY (id % 2) ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING):double>  [["1", "1.5"], ["2", "1.5"], ["3", "1.5"], ["4", "1.5"], ["5", "1.5"], ["6", "1.5"], ["7", "1.5"], ["8", "1.5"]]
+p1_pc_bad_percent                    ERR  [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(g, 1.5)" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = 1.5D). SQLSTATE: 42K09; line 1 pos 7; 'Aggregate [unresolvedalias(percentile_cont(g#6, cast(1.5 as double), false))] +- SubqueryAlias 
+p1_pc_bad_type                       OK   struct<percentile_cont(0.5) WITHIN GROUP (ORDER BY s):double>  [["0.0"]]
+p1_pc_two_items                      ERR  [INVALID_WITHIN_GROUP_EXPRESSION.WRONG_NUM_ORDERINGS] Invalid function `percentile_cont` with WITHIN GROUP. The function requires 1 orderings in WITHIN GROUP but got 2. SQLSTATE: 42K0K; line 1 pos 7
+p1_pc_function_form                  ERR  [WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `percentile_cont` requires 1 parameters but the actual number is 2. Please, refer to 'https://spark.apache.org/docs/latest/sql-ref-functions.html' for a fix. SQLSTATE: 42605; line 1 pos 7
+p1_pc_vs_percentile                  OK   struct<(percentile_cont(0.9) WITHIN GROUP (ORDER BY g) = percentile(g, 0.9, 1)):boolean>  [["true"]]
+p1_pc_typeof                         OK   struct<typeof(percentile_cont(0.5) WITHIN GROUP (ORDER BY g)):string>  [["double"]]
+p1_pc_date                           ERR  [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "percentile_cont(dt, 0.5)" due to data type mismatch: The first parameter requires the ("NUMERIC" or "INTERVAL DAY TO SECOND" or "INTERVAL YEAR TO MONTH") type, however "dt" has the type "TIMESTAMP". SQLSTATE: 42K09; line 1 pos 7; 'Aggregate [
+p1_pc_nulls_last                     OK   struct<percentile_cont(0.5) WITHIN GROUP (ORDER BY g DESC):double,percentile_cont(0.5) WITHIN GROUP (ORDER BY g):double>  [["6.0", "6.0"]]
+p1_pc_column_percent                 ERR  [DATATYPE_MISMATCH.NON_FOLDABLE_INPUT] Cannot resolve "percentile_cont(g, (id / 100))" due to data type mismatch: the input `percentage` should be a foldable "DOUBLE" expression; however, got "(id / 100)". SQLSTATE: 42K09; line 1 pos 7; 'Aggregate [unresolvedalias(percentile_cont(g#6, (cast(id#0 as 
+p1_pc_disc                           OK   struct<percentile_disc(0.5) WITHIN GROUP (ORDER BY g):double>  [["6.0"]]
+p1_median_window                     OK   struct<id:int,median(g) OVER (PARTITION BY (id % 2) ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING):double>  [["1", "1.5"], ["2", "1.5"], ["3", "1.5"], ["4", "1.5"], ["5", "1.5"], ["6", "1.5"], ["7", "1.5"], ["8", "1.5"]]
+p1_pd_points                         OK   struct<percentile_disc(0) WITHIN GROUP (ORDER BY g):double,percentile_disc(0.1) WITHIN GROUP (ORDER BY g):double,percentile_disc(0.33) WITHIN GROUP (ORDER BY g):double,percentile_disc(0.75) WITHIN GROUP (ORDER BY g):double,percentile_disc(1) WITHIN GROUP (ORDER BY g):double>  [["0.0", "1.0", "4.0", "9.0", "10.0"]]
+p1_pd_desc                           OK   struct<percentile_disc(0.25) WITHIN GROUP (ORDER BY g DESC):double,percentile_disc(0.5) WITHIN GROUP (ORDER BY g DESC):double>  [["9.0", "6.0"]]
+p1_pd_types                          OK   struct<percentile_disc(0.5) WITHIN GROUP (ORDER BY d):double,percentile_disc(0.3) WITHIN GROUP (ORDER BY f):double,typeof(percentile_disc(0.5) WITHIN GROUP (ORDER BY d)):string>  [["0.9999", "-0.0", "double"]]
+p1_pd_even                           OK   struct<percentile_disc(0.5) WITHIN GROUP (ORDER BY x):double,percentile_cont(0.5) WITHIN GROUP (ORDER BY x):double>  [["2.0", "2.5"]]
+
+RESULT: spark-only run finished (nothing compared)

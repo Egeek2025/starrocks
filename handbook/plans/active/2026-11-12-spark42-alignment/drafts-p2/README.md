@@ -21,7 +21,8 @@
 | 10 ✅ 通过(2026-11-21,`review-b10-r1.md`;提交 `6777338ff1c`、`37ce02b04bb`,未 push;外表 21 条、四组 harness 均通过) | 外表惰性重试读不到懒读列(A3,BE 缺陷);外表 Parquet 字典过滤与表函数回落写入 docs/en(B1/B4、FILES) | 9 | `batch10-ext.md` |
 | 11 ✅ 通过(2026-11-21,`review-b11-r1.md`;提交 `292ec99a2fa`、`0dc9fc8bdf5`,未 push;test/sql 六个、四组 harness 均通过) | Databricks 临时表(方案 B):`CREATE [OR REPLACE] TEMP TABLE`、`DROP TEMP`,禁用子句报错,DELETE/UPDATE 报错,带库名引用和视图展开都不解析到临时表(Q6),自引用 REPLACE 报错 | 10 | `batch11-temp-table.md` |
 | 12 进行中(2026-11-21 起) | od-runtime-collector:运行采集插件与 od 执行入口(平台需求 engine-run-metrics 的 SR 侧，spec-sr.md);12.0 插件骨架与 cycle 子命令 → K0b/K0a → SR1(C1)→ SR2(C2) | 11 | `batch12-od-collector.md` |
-| 13 施工说明已写(2026-12-13) | P0 函数四个新增 BE `spark_*`:to_json、format_number、encode、map_from_entries(人定"四个都走 BE") | 12 | `batch13-p0-functions.md` |
+| 13 ✅ 通过(2026-12-14,需求负责人审查加独立 BE 评审，见 audit-b13.md §7.1;提交 `50d331bd1fa`、`63f49a7dddf`、`9bb4dd6b174`、`34f4543a22b`,未 push;l1fix4 上 test/sql 与 harness 均通过) | P0 函数四个新增 BE `spark_*`:to_json、format_number、encode、map_from_entries(人定"四个都走 BE") | 12 | `batch13-p0-functions.md` |
+| 14 施工说明已写(2026-12-14) | P1 函数:get、now、percentile_cont(`WITHIN GROUP`,只改 FE;窗口与 percentile_disc 报错) | 13 | `batch14-p1-functions.md` |
 
 **T1 从第 1 批挪到第 3 批**。规格把 T1 排在 T3 之前，但删掉 `applyAnsiSqlMode` 之后、BE 报错变体就位之前,`SET spark.sql.ansi.enabled=true` 下的 `1/0` 会从报错退化成 NULL。T1 与 T3 同批交付就没有这段退化。
 

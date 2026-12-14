@@ -1,0 +1,43 @@
+p1_get_basic :: get(array(1, 2, 3), 0)|get(array(1, 2, 3), 2)|get(array(a, b), 1) 1|3|b 
+p1_get_out_of_range :: get(array(1, 2, 3), 3)|get(array(1, 2, 3), -1)|get(array(), 0) NULL|NULL|NULL 
+p1_get_nulls :: get(array(1, CAST(NULL AS INT)), 1)|CAST(NULL AS ARRAY<INT>)[0]|get(array(1, 2), CAST(NULL AS INT)) NULL|NULL|NULL 
+p1_get_nested :: get(array(array(1, 2), array(3)), 1)|get(get(array(array(1, 2), array(3)), 0), 1)|a [3]|2|1 
+p1_get_index_types :: get(array(10, 20, 30), CAST(1 AS TINYINT))|get(array(10, 20, 30), CAST(1 AS SMALLINT)) 20|20 
+p1_get_bigint_index :: get(array(10, 20, 30), 1) 20 
+p1_get_string_index :: ERROR 1064 (HY000) at line 3: Getting analyzing error at line 1, column 30. Detail message: array subscript must have type integer. 
+p1_get_map :: get(map(a, 1), a) 1 
+p1_get_column :: id|get(array(g, id), (id % 3)) 1|1 2|NULL 3|1 4|4 5|NULL 6|2 
+p1_get_typeof :: typeof(get(array(1, 2), 0))|typeof(get(array(1.5), 0))|typeof(get(array(CAST(1 AS DECIMAL(10,2))), 0)) int|double|decimal(10,2) 
+p1_now_typeof :: typeof(now())|typeof(current_timestamp())|typeof(localtimestamp()) timestamp|timestamp|timestamp 
+p1_now_equals :: (now() = current_timestamp())|(date(now()) = current_date())|(now() = now()) 1|1|1 
+p1_now_constant :: count(DISTINCT now()) 1 
+p1_now_recent :: (abs((unix_timestamp(now()) - unix_timestamp())) <= 5) 1 
+p1_now_args :: now(1) 2026-12-14 02:11:52.400000 
+p1_now_arith :: (now(6)) > (now(6) - INTERVAL 1 DAY)|typeof(now(6) + INTERVAL 1 HOUR)|typeof(date_trunc(HOUR, now())) 1|timestamp|timestamp 
+p1_pc_basic :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(0.5) within group (order by g)] 
+p1_pc_desc :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(0.25) within group (order by g desc)] 
+p1_pc_bounds :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(0) within group (order by g)] 
+p1_pc_decimal :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(0.5) within group (order by d)] 
+p1_pc_double :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(0.3) within group (order by f)] 
+p1_pc_group :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(0.5) within group (order by g)] 
+p1_pc_nulls_empty :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(0.5) within group (order by g)] 
+p1_pc_filter :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(0.5) within group (order by g) filter (wh...] 
+p1_pc_window :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(0.5) within group (order by g) over (part...] 
+p1_pc_bad_percent :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(1.5) within group (order by g)] 
+p1_pc_bad_type :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(0.5) within group (order by s)] 
+p1_pc_two_items :: ERROR 1064 (HY000) at line 3: Getting syntax error at line 1, column 52. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near ',' (missing ')' at ','). 
+p1_pc_function_form :: ERROR 1064 (HY000) at line 3: Getting analyzing error from line 1, column 7 to line 1, column 29. Detail message: Spark 4.2 function is not supported yet: percentile_cont. 
+p1_pc_vs_percentile :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(0.9) within group (order by g)] 
+p1_pc_typeof :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(0.5) within group (order by g)] 
+p1_pc_date :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(0.5) within group (order by dt)] 
+p1_pc_nulls_last :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(0.5) within group (order by g desc nulls ...] 
+p1_pc_column_percent :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_cont(id / 100) within group (order by g)] 
+p1_pc_disc :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_disc(0.5) within group (order by g)] 
+p1_median_window :: ERROR 1064 (HY000) at line 3: Getting analyzing error. Detail message: Function 'percentile_cont(`spark_diff`.`diff_t`.`g`, 0.5)' not supported with OVER clause.. 
+p1_now_args_others :: current_timestamp(1) 2026-12-14 03:03:42.100000 
+p1_localtimestamp_args :: ERROR 1064 (HY000) at line 3: Getting analyzing error from line 1, column 7 to line 1, column 23. Detail message: [UNRESOLVED_ROUTINE] No matching function with signature: localtimestamp(int(11)). 
+p1_pd_function_form :: ERROR 1064 (HY000) at line 3: Getting analyzing error from line 1, column 7 to line 1, column 29. Detail message: Spark 4.2 function is not supported yet: percentile_disc. 
+p1_pd_points :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_disc(0) within group (order by g)] 
+p1_pd_desc :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_disc(0.25) within group (order by g desc)] 
+p1_pd_types :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_disc(0.5) within group (order by d)] 
+p1_pd_even :: ERROR 1064 (HY000) at line 3: Spark SQL syntax is not supported yet: Percentile [percentile_disc(0.5) within group (order by x)] 
