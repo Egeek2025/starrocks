@@ -100,12 +100,8 @@ public final class SparkFunctionCatalog {
                 "no StarRocks equivalent yet (skip)");
         put(map, "current_time",
                 "no StarRocks equivalent yet (alias)");
-        put(map, "encode",
-                "no StarRocks equivalent yet (BE (utf-8 only) / rewrite to to_binary(x,'utf8'))");
         put(map, "factorial",
                 "no StarRocks equivalent yet (rewrite via CASE lookup or BE)");
-        put(map, "format_number",
-                "no StarRocks equivalent yet (BE fn (or money_format-ish rewrite))");
         put(map, "format_string",
                 "no StarRocks equivalent yet (BE fn (java.util.Formatter semantics), or Java UDF)");
         put(map, "from_csv",
@@ -159,8 +155,6 @@ public final class SparkFunctionCatalog {
                 "no StarRocks equivalent yet (BE)");
         put(map, "make_ym_interval",
                 "no StarRocks equivalent yet (skip)");
-        put(map, "map_from_entries",
-                "no StarRocks equivalent yet (rewrite via map_from_arrays over unnest/ transform)");
         put(map, "map_zip_with",
                 "no StarRocks equivalent yet (skip)");
         put(map, "mask",
@@ -245,8 +239,6 @@ public final class SparkFunctionCatalog {
                 "no StarRocks equivalent yet (rewrite)");
         put(map, "to_csv",
                 "no StarRocks equivalent yet (skip)");
-        put(map, "to_json",
-                "to_json formats JSON text differently from the StarRocks JSON type");
         put(map, "to_number",
                 "no StarRocks equivalent yet (Java UDF)");
         put(map, "to_time",

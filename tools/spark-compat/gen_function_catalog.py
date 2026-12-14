@@ -40,7 +40,6 @@ EXTRA = {
     "parse_json": "parse_json returns VARIANT in Spark",
     "variant_get": "VARIANT is not supported",
     "from_json": "from_json needs a schema string converted to a struct type",
-    "to_json": "to_json formats JSON text differently from the StarRocks JSON type",
     "schema_of_json": "schema_of_json is not supported",
     "sha": "sha1 is not available in StarRocks",
     "sha1": "sha1 is not available in StarRocks",

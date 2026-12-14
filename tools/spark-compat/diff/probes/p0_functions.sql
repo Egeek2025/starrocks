@@ -67,3 +67,9 @@ p0_mfe_size ||| select size(map_from_entries(array(struct(1, 10), struct(2, 20),
 p0_mfe_not_struct ||| select map_from_entries(array(1, 2))
 p0_mfe_three_fields ||| select map_from_entries(array(struct(1, 2, 3)))
 p0_mfe_complex_value ||| select to_json(map_from_entries(array(struct('a', array(1, 2)), struct('b', array(3)))))
+#
+# Confirmed 2026-12-13 (research/evidence-p0/confirm-*.txt): an untyped NULL is a valid to_json input; the second
+# format_number argument is INT or STRING only.
+p0_to_json_untyped_null ||| select to_json(null)
+p0_fmt_bigint_d ||| select format_number(1234.5678, cast(2 as bigint))
+p0_fmt_decimal_d ||| select format_number(1234.5678, 2.7)

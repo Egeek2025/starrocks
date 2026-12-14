@@ -112,6 +112,7 @@ public final class Spark2SRFunctionCallTransformer {
         SparkDateTimeFunctions.registerAll();
         SparkNumberFormatFunctions.registerAll();
         SparkCollectionFunctions.registerAll();
+        SparkP0Functions.registerAll();
     }
 
     private Spark2SRFunctionCallTransformer() {

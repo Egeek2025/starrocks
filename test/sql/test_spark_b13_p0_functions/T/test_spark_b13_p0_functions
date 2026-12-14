@@ -1,0 +1,121 @@
+-- name: test_spark_b13_p0_functions
+-- Phase 2 batch 13 (batch13-p0-functions.md): to_json, format_number, encode and map_from_entries on the spark_*
+-- backend functions. Every expected value is the measured Spark output of tools/spark-compat/diff/probes/
+-- p0_functions.sql (research/evidence-p0/spark-3.5.2-LEGACY.txt and spark-4.2.0-LEGACY.txt, ansi=false, Asia/Shanghai)
+-- unless a comment says otherwise; t13 holds rows 1-5 of the harness table diff_t (id, s, d). An array or a map result
+-- is selected through to_json, map_keys/map_values or size, a binary through hex. The view part checks that a view
+-- keeps the version mode it was created with (created under 3.5, read under 4.2).
+set sql_dialect = 'starrocks';
+CREATE TABLE t13 (id INT, s STRING NULL, d DECIMAL(18, 4) NULL) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+INSERT INTO t13 VALUES (1, '', 0.0000), (2, NULL, -0.0001), (3, 'a-b-c', 1.5000), (4, '-a-', -1.5000), (5, 'a--b', 99999999999999.9999);
+set time_zone = 'Asia/Shanghai';
+set sql_dialect = 'spark';
+-- Spark 3.5 (version mode 0)
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+-- to_json: p0_to_json_struct, _struct_null_field, _all_null_struct
+select to_json(named_struct('a', 1, 'b', 'x')), to_json(named_struct('a', 1, 'b', cast(null as string))), to_json(named_struct('a', cast(null as int)));
+-- p0_to_json_map, _map_null_value, _array
+select to_json(map('k1', 1, 'k2', 2)), to_json(map(1, 'a', 2, cast(null as string))), to_json(array(1, 2, cast(null as int)));
+-- p0_to_json_numbers
+select to_json(named_struct('d', 1e20D, 'f', cast(1.5 as float), 'dec', cast(1.10 as decimal(10,2)), 'big', 9223372036854775807L, 't', cast(-3 as tinyint)));
+-- p0_to_json_doubles (without -0.0D) and p0_to_json_nan
+select to_json(array(1.0D, 0.1D, 100.0D, 1e7D, 1e-4D, 123456789.123D, 1e-3D, 9999999.0D)), to_json(array(cast('NaN' as double), cast('Infinity' as double), cast('-Infinity' as double)));
+-- p0_to_json_date_ts
+select to_json(named_struct('dt', date'2026-01-02', 'ts', timestamp'2026-01-02 03:04:05.123456', 'ts0', timestamp'2026-07-02 03:04:05'));
+-- p0_to_json_bool_binary and p0_to_json_map_keys
+select to_json(named_struct('b', true, 'bin', cast('ab' as binary))), to_json(map(date'2026-01-01', 1)), to_json(map(1.5D, 'x')), to_json(map(true, 1));
+-- p0_to_json_nested (a non empty e), p0_to_json_struct_in_map, p0_to_json_field_names (the plain names)
+select to_json(named_struct('n', named_struct('m', map('a', array(1, 2))), 'e', array(3))), to_json(map('k', named_struct('a', cast(null as int), 'b', 2))), to_json(struct(1 as `a b`, 2 as c));
+-- p0_to_json_column
+select id, to_json(named_struct('id', id, 's', s)) from t13 order by id;
+-- p0_to_json_null_input
+select to_json(cast(null as struct<a:int>)), to_json(cast(null as array<int>)), to_json(cast(null as map<string,int>));
+-- p0_to_json_scalar
+select to_json(1);
+-- p0_to_json_options: Spark applies the options, the dialect refuses them (documented)
+select to_json(named_struct('ts', timestamp'2026-01-02 03:04:05'), map('timestampFormat', 'yyyy/MM/dd'));
+-- format_number: p0_fmt_basic
+select format_number(12332.123456, 4), format_number(12332.123456, 0), format_number(123, 2), format_number(-1234567.5, 1);
+-- p0_fmt_half_even_decimal
+select format_number(2.5, 0), format_number(3.5, 0), format_number(-0.5, 0), format_number(0.125, 2), format_number(1.005, 2);
+-- p0_fmt_half_even_double
+select format_number(2.5D, 0), format_number(0.125D, 2), format_number(1.005D, 2), format_number(0.1D, 20), format_number(-0.4D, 0);
+-- p0_fmt_large
+select format_number(1e20D, 2), format_number(cast(12345678901234567890123456789.12345678 as decimal(38,8)), 3), format_number(9223372036854775807L, 0);
+-- p0_fmt_special
+select format_number(cast('NaN' as double), 2), format_number(cast('Infinity' as double), 2), format_number(cast('-Infinity' as double), 0);
+-- p0_fmt_pattern
+select format_number(12345.6789, '##.##'), format_number(1234567.891, '#,###,###.##'), format_number(12.5, ''), format_number(0.5, '0.000'), format_number(-3, '#,##0.00');
+-- p0_fmt_negative_d and p0_fmt_pattern_null
+select format_number(12.5, -1), format_number(cast(null as double), 2), format_number(12.5, cast(null as int)), format_number(12.5, cast(null as string));
+-- p0_fmt_float and p0_fmt_small_ints
+select format_number(cast(1.1 as float), 3), format_number(cast(0.1 as float), 10), format_number(cast(-7 as tinyint), 1), format_number(cast(30000 as smallint), 0), format_number(1000000, 0);
+-- p0_fmt_column; the pattern column is not measured, it is DecimalFormat's HALF_EVEN of the same values
+select id, format_number(d, 2), format_number(d, '#,##0.0') from t13 order by id;
+-- p0_fmt_string_arg
+select format_number('1234.5', 1);
+-- not measured: DecimalFormat rejects a grouping separator without digits after it
+select format_number(1.5, '#,');
+-- not measured: the exponent pattern is refused by the dialect (documented)
+select format_number(1.5, '0.0E0');
+-- encode: p0_encode_utf8
+select hex(encode('abc中', 'utf-8')), hex(encode('abc中', 'UTF-8')), hex(encode('abc中', 'utf8'));
+-- p0_encode_latin1 and p0_encode_unmappable
+select hex(encode('aé', 'ISO-8859-1')), hex(encode('aé', 'US-ASCII')), hex(encode('中', 'US-ASCII')), hex(encode('中', 'ISO-8859-1'));
+-- p0_encode_utf16
+select hex(encode('a中', 'UTF-16')), hex(encode('a中', 'UTF-16BE')), hex(encode('a中', 'UTF-16LE')), hex(encode('a中', 'UTF-32'));
+-- p0_encode_number, p0_encode_empty (an empty binary has an empty hex), p0_encode_null
+select hex(encode(12, 'utf-8')), length(hex(encode('', 'utf-8'))), hex(encode(cast(null as string), 'utf-8')), hex(encode('a', cast(null as string)));
+-- p0_encode_column, with an 'x' before the hex so the empty value of row 1 is visible
+select id, concat('x', hex(encode(s, 'utf-8'))) from t13 order by id;
+-- p0_encode_other: Spark 3.5 returns D6D0, the dialect has only the seven charsets (documented)
+select encode('中', 'GBK');
+-- p0_encode_bad_charset
+select encode('a', 'no-such-charset');
+-- map_from_entries: p0_mfe_basic (the arrays as StarRocks prints them)
+select map_keys(m), map_values(m) from (select map_from_entries(array(struct(1, 'a'), struct(2, 'b'))) m) t;
+-- p0_mfe_named, p0_mfe_null_value, p0_mfe_complex_value
+select to_json(map_from_entries(array(named_struct('k', 'x', 'v', 1), named_struct('k', 'y', 'v', 2)))), to_json(map_from_entries(array(struct('a', cast(null as int))))), to_json(map_from_entries(array(struct('a', array(1, 2)), struct('b', array(3)))));
+-- p0_mfe_null_entry, p0_mfe_null_array (as NULL results), p0_mfe_empty, p0_mfe_size
+select to_json(map_from_entries(array(struct(1, 'a'), cast(null as struct<col1:int,col2:string>)))), to_json(map_from_entries(cast(null as array<struct<a:int,b:int>>))), size(map_from_entries(cast(array() as array<struct<a:int,b:int>>))), size(map_from_entries(array(struct(1, 10), struct(2, 20), struct(3, 30))));
+-- not measured: column input, the same rules
+select id, to_json(map_from_entries(array(struct(id, s)))) from t13 order by id;
+-- p0_mfe_duplicate
+select map_from_entries(array(struct(1, 'a'), struct(1, 'b')));
+-- p0_mfe_null_key
+select map_from_entries(array(struct(cast(null as int), 'a')));
+-- p0_mfe_not_struct
+select map_from_entries(array(1, 2));
+-- p0_mfe_three_fields
+select map_from_entries(array(struct(1, 2, 3)));
+-- a view created under 3.5 keeps the version mode 0
+create view v13 as select hex(encode('aé', 'US-ASCII')) e, format_number(0.1D, 2) f, to_json(array(0.1D)) j;
+-- Spark 4.2 (version mode 1)
+set spark_version = '4.2';
+set spark_ansi_enabled = false;
+-- to_json: the same texts in 4.2
+select to_json(named_struct('d', 1e20D, 'f', cast(1.5 as float), 'dec', cast(1.10 as decimal(10,2)), 'big', 9223372036854775807L, 't', cast(-3 as tinyint))), to_json(map(date'2026-01-01', 1));
+-- p0_to_json_scalar (4.2 wording)
+select to_json(1);
+-- format_number: the same texts in 4.2
+select format_number(2.5D, 0), format_number(1.005D, 2), format_number(12345.6789, '##.##'), format_number(-0.5, 0);
+-- p0_fmt_string_arg (4.2 wording)
+select format_number('1234.5', 1);
+-- encode: the canonical names, case-insensitively
+select hex(encode('abc中', 'UTF-8')), hex(encode('a中', 'utf-16le')), hex(encode('aé', 'ISO-8859-1'));
+-- p0_encode_utf8 (4.2)
+select encode('abc', 'utf8');
+-- p0_encode_latin1 and p0_encode_unmappable (4.2)
+select encode('aé', 'US-ASCII');
+-- p0_encode_other (4.2)
+select encode('中', 'GBK');
+-- map_from_entries in 4.2
+select to_json(map_from_entries(array(named_struct('k', 'x', 'v', 1), named_struct('k', 'y', 'v', 2))));
+select map_from_entries(array(struct(1, 'a'), struct(1, 'b')));
+-- the 3.5 view keeps mode 0: encode replaces the unmappable character with ? instead of raising
+select e, f, j from v13;
+drop view v13;
+-- the default dialect keeps its own to_json (the JSON type)
+set sql_dialect = 'starrocks';
+select to_json(map{'a': 1});

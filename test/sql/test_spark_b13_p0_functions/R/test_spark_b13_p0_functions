@@ -1,0 +1,253 @@
+-- name: test_spark_b13_p0_functions
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+CREATE TABLE t13 (id INT, s STRING NULL, d DECIMAL(18, 4) NULL) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO t13 VALUES (1, '', 0.0000), (2, NULL, -0.0001), (3, 'a-b-c', 1.5000), (4, '-a-', -1.5000), (5, 'a--b', 99999999999999.9999);
+-- result:
+-- !result
+set time_zone = 'Asia/Shanghai';
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select to_json(named_struct('a', 1, 'b', 'x')), to_json(named_struct('a', 1, 'b', cast(null as string))), to_json(named_struct('a', cast(null as int)));
+-- result:
+{"a":1,"b":"x"}	{"a":1}	{}
+-- !result
+select to_json(map('k1', 1, 'k2', 2)), to_json(map(1, 'a', 2, cast(null as string))), to_json(array(1, 2, cast(null as int)));
+-- result:
+{"k1":1,"k2":2}	{"1":"a","2":null}	[1,2,null]
+-- !result
+select to_json(named_struct('d', 1e20D, 'f', cast(1.5 as float), 'dec', cast(1.10 as decimal(10,2)), 'big', 9223372036854775807L, 't', cast(-3 as tinyint)));
+-- result:
+{"d":1.0E20,"f":1.5,"dec":1.10,"big":9223372036854775807,"t":-3}
+-- !result
+select to_json(array(1.0D, 0.1D, 100.0D, 1e7D, 1e-4D, 123456789.123D, 1e-3D, 9999999.0D)), to_json(array(cast('NaN' as double), cast('Infinity' as double), cast('-Infinity' as double)));
+-- result:
+[1.0,0.1,100.0,1.0E7,1.0E-4,1.23456789123E8,0.001,9999999.0]	["NaN","Infinity","-Infinity"]
+-- !result
+select to_json(named_struct('dt', date'2026-01-02', 'ts', timestamp'2026-01-02 03:04:05.123456', 'ts0', timestamp'2026-07-02 03:04:05'));
+-- result:
+{"dt":"2026-01-02","ts":"2026-01-02T03:04:05.123+08:00","ts0":"2026-07-02T03:04:05.000+08:00"}
+-- !result
+select to_json(named_struct('b', true, 'bin', cast('ab' as binary))), to_json(map(date'2026-01-01', 1)), to_json(map(1.5D, 'x')), to_json(map(true, 1));
+-- result:
+{"b":true,"bin":"YWI="}	{"20454":1}	{"1.5":"x"}	{"true":1}
+-- !result
+select to_json(named_struct('n', named_struct('m', map('a', array(1, 2))), 'e', array(3))), to_json(map('k', named_struct('a', cast(null as int), 'b', 2))), to_json(struct(1 as `a b`, 2 as c));
+-- result:
+{"n":{"m":{"a":[1,2]}},"e":[3]}	{"k":{"b":2}}	{"a b":1,"c":2}
+-- !result
+select id, to_json(named_struct('id', id, 's', s)) from t13 order by id;
+-- result:
+1	{"id":1,"s":""}
+2	{"id":2}
+3	{"id":3,"s":"a-b-c"}
+4	{"id":4,"s":"-a-"}
+5	{"id":5,"s":"a--b"}
+-- !result
+select to_json(cast(null as struct<a:int>)), to_json(cast(null as array<int>)), to_json(cast(null as map<string,int>));
+-- result:
+None	None	None
+-- !result
+select to_json(1);
+-- result:
+[REGEX].*INVALID_JSON_SCHEMA.*must be a struct, an array or a map.*
+-- !result
+select to_json(named_struct('ts', timestamp'2026-01-02 03:04:05'), map('timestampFormat', 'yyyy/MM/dd'));
+-- result:
+[REGEX].*to_json options are not supported in the Spark dialect.*
+-- !result
+select format_number(12332.123456, 4), format_number(12332.123456, 0), format_number(123, 2), format_number(-1234567.5, 1);
+-- result:
+12,332.1235	12,332	123.00	-1,234,567.5
+-- !result
+select format_number(2.5, 0), format_number(3.5, 0), format_number(-0.5, 0), format_number(0.125, 2), format_number(1.005, 2);
+-- result:
+2	4	-0	0.12	1.00
+-- !result
+select format_number(2.5D, 0), format_number(0.125D, 2), format_number(1.005D, 2), format_number(0.1D, 20), format_number(-0.4D, 0);
+-- result:
+2	0.12	1.00	0.10000000000000000000	-0
+-- !result
+select format_number(1e20D, 2), format_number(cast(12345678901234567890123456789.12345678 as decimal(38,8)), 3), format_number(9223372036854775807L, 0);
+-- result:
+100,000,000,000,000,000,000.00	12,345,678,901,234,567,890,123,456,789.123	9,223,372,036,854,775,807
+-- !result
+select format_number(cast('NaN' as double), 2), format_number(cast('Infinity' as double), 2), format_number(cast('-Infinity' as double), 0);
+-- result:
+NaN	∞	-∞
+-- !result
+select format_number(12345.6789, '##.##'), format_number(1234567.891, '#,###,###.##'), format_number(12.5, ''), format_number(0.5, '0.000'), format_number(-3, '#,##0.00');
+-- result:
+12345.68	1,234,567.89	12	0.500	-3.00
+-- !result
+select format_number(12.5, -1), format_number(cast(null as double), 2), format_number(12.5, cast(null as int)), format_number(12.5, cast(null as string));
+-- result:
+None	None	None	None
+-- !result
+select format_number(cast(1.1 as float), 3), format_number(cast(0.1 as float), 10), format_number(cast(-7 as tinyint), 1), format_number(cast(30000 as smallint), 0), format_number(1000000, 0);
+-- result:
+1.100	0.1000000015	-7.0	30,000	1,000,000
+-- !result
+select id, format_number(d, 2), format_number(d, '#,##0.0') from t13 order by id;
+-- result:
+1	0.00	0.0
+2	-0.00	-0.0
+3	1.50	1.5
+4	-1.50	-1.5
+5	100,000,000,000,000.00	100,000,000,000,000.0
+-- !result
+select format_number('1234.5', 1);
+-- result:
+[REGEX].*UNEXPECTED_INPUT_TYPE.*Parameter 1 requires the "NUMERIC" type.*
+-- !result
+select format_number(1.5, '#,');
+-- result:
+[REGEX].*Malformed pattern.*
+-- !result
+select format_number(1.5, '0.0E0');
+-- result:
+[REGEX].*is not supported in the Spark dialect.*
+-- !result
+select hex(encode('abc中', 'utf-8')), hex(encode('abc中', 'UTF-8')), hex(encode('abc中', 'utf8'));
+-- result:
+616263E4B8AD	616263E4B8AD	616263E4B8AD
+-- !result
+select hex(encode('aé', 'ISO-8859-1')), hex(encode('aé', 'US-ASCII')), hex(encode('中', 'US-ASCII')), hex(encode('中', 'ISO-8859-1'));
+-- result:
+61E9	613F	3F	3F
+-- !result
+select hex(encode('a中', 'UTF-16')), hex(encode('a中', 'UTF-16BE')), hex(encode('a中', 'UTF-16LE')), hex(encode('a中', 'UTF-32'));
+-- result:
+FEFF00614E2D	00614E2D	61002D4E	0000006100004E2D
+-- !result
+select hex(encode(12, 'utf-8')), length(hex(encode('', 'utf-8'))), hex(encode(cast(null as string), 'utf-8')), hex(encode('a', cast(null as string)));
+-- result:
+3132	0	None	None
+-- !result
+select id, concat('x', hex(encode(s, 'utf-8'))) from t13 order by id;
+-- result:
+1	x
+2	None
+3	x612D622D63
+4	x2D612D
+5	x612D2D62
+-- !result
+select encode('中', 'GBK');
+-- result:
+[REGEX].*charset GBK is not supported in the Spark dialect.*
+-- !result
+select encode('a', 'no-such-charset');
+-- result:
+[REGEX].*charset no-such-charset is not supported in the Spark dialect.*
+-- !result
+select map_keys(m), map_values(m) from (select map_from_entries(array(struct(1, 'a'), struct(2, 'b'))) m) t;
+-- result:
+[1,2]	["a","b"]
+-- !result
+select to_json(map_from_entries(array(named_struct('k', 'x', 'v', 1), named_struct('k', 'y', 'v', 2)))), to_json(map_from_entries(array(struct('a', cast(null as int))))), to_json(map_from_entries(array(struct('a', array(1, 2)), struct('b', array(3)))));
+-- result:
+{"x":1,"y":2}	{"a":null}	{"a":[1,2],"b":[3]}
+-- !result
+select to_json(map_from_entries(array(struct(1, 'a'), cast(null as struct<col1:int,col2:string>)))), to_json(map_from_entries(cast(null as array<struct<a:int,b:int>>))), size(map_from_entries(cast(array() as array<struct<a:int,b:int>>))), size(map_from_entries(array(struct(1, 10), struct(2, 20), struct(3, 30))));
+-- result:
+None	None	0	3
+-- !result
+select id, to_json(map_from_entries(array(struct(id, s)))) from t13 order by id;
+-- result:
+1	{"1":""}
+2	{"2":null}
+3	{"3":"a-b-c"}
+4	{"4":"-a-"}
+5	{"5":"a--b"}
+-- !result
+select map_from_entries(array(struct(1, 'a'), struct(1, 'b')));
+-- result:
+[REGEX].*DUPLICATED_MAP_KEY.*Duplicate map key 1 was found.*
+-- !result
+select map_from_entries(array(struct(cast(null as int), 'a')));
+-- result:
+[REGEX].*NULL_MAP_KEY.*Cannot use null as map key.*
+-- !result
+select map_from_entries(array(1, 2));
+-- result:
+[REGEX].*UNEXPECTED_INPUT_TYPE.*of pair "STRUCT" type.*
+-- !result
+select map_from_entries(array(struct(1, 2, 3)));
+-- result:
+[REGEX].*UNEXPECTED_INPUT_TYPE.*of pair "STRUCT" type.*
+-- !result
+create view v13 as select hex(encode('aé', 'US-ASCII')) e, format_number(0.1D, 2) f, to_json(array(0.1D)) j;
+-- result:
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select to_json(named_struct('d', 1e20D, 'f', cast(1.5 as float), 'dec', cast(1.10 as decimal(10,2)), 'big', 9223372036854775807L, 't', cast(-3 as tinyint))), to_json(map(date'2026-01-01', 1));
+-- result:
+{"d":1.0E20,"f":1.5,"dec":1.10,"big":9223372036854775807,"t":-3}	{"20454":1}
+-- !result
+select to_json(1);
+-- result:
+[REGEX].*INVALID_JSON_SCHEMA.*must be a struct, an array, a map or a variant.*
+-- !result
+select format_number(2.5D, 0), format_number(1.005D, 2), format_number(12345.6789, '##.##'), format_number(-0.5, 0);
+-- result:
+2	1.00	12345.68	-0
+-- !result
+select format_number('1234.5', 1);
+-- result:
+[REGEX].*UNEXPECTED_INPUT_TYPE.*The first parameter requires the "NUMERIC" type.*
+-- !result
+select hex(encode('abc中', 'UTF-8')), hex(encode('a中', 'utf-16le')), hex(encode('aé', 'ISO-8859-1'));
+-- result:
+616263E4B8AD	61002D4E	61E9
+-- !result
+select encode('abc', 'utf8');
+-- result:
+[REGEX].*INVALID_PARAMETER_VALUE.CHARSET.*but got utf8.*
+-- !result
+select encode('aé', 'US-ASCII');
+-- result:
+[REGEX].*MALFORMED_CHARACTER_CODING.*with US-ASCII.*
+-- !result
+select encode('中', 'GBK');
+-- result:
+[REGEX].*INVALID_PARAMETER_VALUE.CHARSET.*but got GBK.*
+-- !result
+select to_json(map_from_entries(array(named_struct('k', 'x', 'v', 1), named_struct('k', 'y', 'v', 2))));
+-- result:
+{"x":1,"y":2}
+-- !result
+select map_from_entries(array(struct(1, 'a'), struct(1, 'b')));
+-- result:
+[REGEX].*DUPLICATED_MAP_KEY.*Duplicate map key 1 was found.*
+-- !result
+select e, f, j from v13;
+-- result:
+613F	0.10	[0.1]
+-- !result
+drop view v13;
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select to_json(map{'a': 1});
+-- result:
+{"a": 1}
+-- !result

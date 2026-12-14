@@ -38,6 +38,7 @@ import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.InPredicate;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.IsNullPredicate;
+import com.starrocks.sql.ast.expression.LiteralExpr;
 import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.ast.expression.Subquery;
@@ -244,6 +245,10 @@ public final class SparkFunctionRewriter {
                 return rewriteCollectSet(node, args, ctx);
             case FunctionSet.SPARK_TO_CHAR:
                 return rewriteToChar(node, args, ctx);
+            case FunctionSet.SPARK_TO_JSON:
+                return rewriteToJson(node, args, ctx);
+            case FunctionSet.SPARK_FORMAT_NUMBER:
+                return rewriteFormatNumber(node, args, ctx);
             case "shiftleft":
                 return rewriteShift(node, args, ctx, FunctionSet.SPARK_SHIFT_LEFT);
             case "shiftright":
@@ -600,6 +605,101 @@ public final class SparkFunctionRewriter {
                     "Function to_char of a BINARY input requires 'hex', 'base64' or 'utf-8', not %s", sqlOf(args.get(1)));
         }
         return false;
+    }
+
+    /**
+     * Batch 13: {@code spark_to_json(x)}, the parse time translation of Spark's {@code to_json(x)}
+     * (batch13-p0-functions.md 2.1). Spark accepts a STRUCT, a MAP or an ARRAY and rejects any other input
+     * ({@code to_json(1)}: DATATYPE_MISMATCH.INVALID_JSON_SCHEMA, measured on 3.5.2 and 4.2.0,
+     * research/evidence-p0); an untyped NULL is accepted and gives NULL. The constant version mode of the statement
+     * is appended, so the backend writes the Java number text of the Spark version and a view keeps it. A call that
+     * carries the mode already (the definition of a view) is left alone.
+     */
+    private static boolean rewriteToJson(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() != 1) {
+            return false;
+        }
+        Expr value = args.get(0);
+        Type type = value.getType();
+        if (type == null || !(type.isStructType() || type.isMapType() || type.isArrayType() || type.isNull())) {
+            throw new SemanticException("[DATATYPE_MISMATCH.INVALID_JSON_SCHEMA] Cannot resolve \"to_json(%s)\" due to "
+                    + "data type mismatch: Input schema \"%s\" must be %s.", sqlOf(value),
+                    type == null ? "UNKNOWN" : sparkTypeName(type),
+                    ctx.semantics().isV42() ? "a struct, an array, a map or a variant" : "a struct, an array or a map");
+        }
+        if (type.isNull()) {
+            // one overload of spark_to_json has to match: a NULL of an array type, whose result is NULL
+            value = castTo(new ArrayType(BooleanType.BOOLEAN), value, ctx);
+        }
+        return replace(node, FunctionSet.SPARK_TO_JSON, Lists.newArrayList(value, versionMode(ctx)));
+    }
+
+    /**
+     * Batch 13: {@code spark_format_number(x, d)}, the parse time translation of Spark's {@code format_number}
+     * (batch13-p0-functions.md 2.2). Spark formats a BYTE/SHORT/INT/LONG with DecimalFormat.format(long), a
+     * FLOAT/DOUBLE with format(double) (a FLOAT widened exactly) and a DECIMAL with format(BigDecimal), so the value is
+     * cast to BIGINT, DOUBLE or DECIMAL128 with its own precision and scale (a LARGEINT, which Spark does not have, to
+     * DECIMAL(38, 0), and a NULL to DOUBLE); a FLOAT stays FLOAT and the backend widens it. d is a
+     * TINYINT/SMALLINT/INT (widened to INT) or a STRING pattern (a NULL d is an INT); a BIGINT or DECIMAL d is
+     * rejected like Spark. Any other type is Spark's DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE
+     * ({@code format_number('1234.5', 1)}, measured on 3.5.2 and 4.2.0). The constant version mode is appended for
+     * the signature; DecimalFormat reads the Java 17 digits of a double on both versions (spark_format_number.cpp).
+     */
+    private static boolean rewriteFormatNumber(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() != 2) {
+            return false;
+        }
+        boolean v42 = ctx.semantics().isV42();
+        Expr value = args.get(0);
+        Expr format = args.get(1);
+        Type type = value.getType();
+        Expr number;
+        if (type == null) {
+            throw formatNumberMismatch(value, format, 1, "\"NUMERIC\"", value, v42);
+        } else if (type.isFloat()) {
+            // kept FLOAT: the backend widens it exactly like Spark (0.1F is 0.10000000149011612); a FLOAT constant
+            // cast to DOUBLE here would be folded to 0.1
+            number = storedTypedCastTo(FloatType.FLOAT, value, ctx);
+        } else if (type.isNull() || type.isFloatingPointType()) {
+            number = storedTypedCastTo(FloatType.DOUBLE, value, ctx);
+        } else if (isIntegral(type)) {
+            number = storedTypedCastTo(IntegerType.BIGINT, value, ctx);
+        } else if (type.isLargeIntType()) {
+            number = castTo(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, 38, 0), value, ctx);
+        } else if (type.isDecimalV3() && !type.isDecimal256()) {
+            ScalarType decimal = (ScalarType) type;
+            number = castTo(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, decimal.getScalarPrecision(),
+                    decimal.getScalarScale()), value, ctx);
+        } else {
+            throw formatNumberMismatch(value, format, 1, "\"NUMERIC\"", value, v42);
+        }
+        Type formatType = format.getType();
+        Expr decimals;
+        if (formatType != null && (formatType.isNull() || formatType.isTinyint() || formatType.isSmallint()
+                || formatType.isInt())) {
+            // Spark's second input type is TypeCollection(IntegerType, StringType): a BYTE/SHORT widens to INT, a
+            // BIGINT or a DECIMAL is DATATYPE_MISMATCH (format_number(x, 2L), measured on 3.5.2 and 4.2.0)
+            decimals = storedTypedCastTo(IntegerType.INT, format, ctx);
+        } else if (formatType != null && formatType.isStringType()) {
+            decimals = formatType.isVarchar() ? format : castTo(VarcharType.VARCHAR, format, ctx);
+        } else {
+            throw formatNumberMismatch(value, format, 2, "(\"INT\" or \"STRING\")", format, v42);
+        }
+        return replace(node, FunctionSet.SPARK_FORMAT_NUMBER, Lists.newArrayList(number, decimals, versionMode(ctx)));
+    }
+
+    private static SemanticException formatNumberMismatch(Expr value, Expr format, int position, String required,
+                                                          Expr operand, boolean v42) {
+        Type type = operand.getType();
+        return new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"format_number(%s, %s)\" "
+                + "due to data type mismatch: %s requires the %s type, however \"%s\" has the type \"%s\".",
+                sqlOf(value), sqlOf(format), parameterLabel(position, v42), required, sqlOf(operand),
+                type == null ? "UNKNOWN" : sparkTypeName(type));
+    }
+
+    /** The constant version mode argument (batch 13): the DigitMode code of the statement's Spark version. */
+    private static IntLiteral versionMode(Context ctx) {
+        return new IntLiteral(ctx.semantics().digitMode().code(), IntegerType.TINYINT);
     }
 
     /**
@@ -1166,6 +1266,21 @@ public final class SparkFunctionRewriter {
         // call back outside to keep the statement type.
         ctx.analyze(call);
         return storedCastTo(resultType, call, ctx);
+    }
+
+    /**
+     * {@link #castTo}, and a literal that already has the type is cast as well: a view stores the StarRocks SQL of
+     * the call, where a literal is printed without its type and read back with the native one ({@code 0.1D} is the
+     * DECIMAL 0.1, the Spark INT {@code 2} a TINYINT), so {@code format_number(0.1D, 2)} in a view bound the DECIMAL
+     * overload with a TINYINT d that the backend refused (test_spark_b13_p0_functions on l1fix2, notes-b13 N9).
+     */
+    private static Expr storedTypedCastTo(Type type, Expr expr, Context ctx) {
+        if (expr instanceof LiteralExpr && type.equals(expr.getType())) {
+            CastExpr casted = cast(type, expr);
+            ctx.analyze(casted);
+            return casted;
+        }
+        return castTo(type, expr, ctx);
     }
 
     /** {@link #castTo}, with an explicit cast: the view SQL prints it (AST2StringVisitor leaves implicit ones out). */

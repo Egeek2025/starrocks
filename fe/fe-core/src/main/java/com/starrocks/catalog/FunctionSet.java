@@ -486,6 +486,11 @@ public class FunctionSet {
     public static final String SPARK_PARSE_URL = "spark_parse_url";
     public static final String SPARK_CONV = "spark_conv";
     public static final String SPARK_ROUND = "spark_round";
+    // Spark dialect batch 13: the backend functions of to_json, format_number, encode and map_from_entries
+    public static final String SPARK_TO_JSON = "spark_to_json";
+    public static final String SPARK_FORMAT_NUMBER = "spark_format_number";
+    public static final String SPARK_ENCODE = "spark_encode";
+    public static final String SPARK_MAP_FROM_ENTRIES = "spark_map_from_entries";
     public static final String ARRAY_CONCAT = "array_concat";
     public static final String ARRAY_DIFFERENCE = "array_difference";
     public static final String ARRAY_INTERSECT = "array_intersect";

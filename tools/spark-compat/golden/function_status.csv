@@ -39,7 +39,7 @@ instr,builtin,38878,no,aligned,none,-,measured,pass-through
 sort_array,builtin,28824,no,aligned,none,-,code,rewrite rule exists
 months_between,builtin,28040,no,aligned,fe+be,3,measured,"Spark dialect -> spark_months_between: 31-day month and last-day rule, roundOff (default true) rounds to 8 digits; third argument must be BOOLEAN (integer/string rejected); NULL in any argument returns NULL"
 avg,builtin,26443,no,aligned,fe+be,1,measured,"Batch1 implemented: Spark scale p+4,s+4 (1.333333) and DECIMAL overflow -> NULL (sum buffer p+10); default unchanged"
-to_json,builtin,24681,no,pending_audit,none,-,none,UDF-kind builtin name; differential probe required (Q32 option A)
+to_json,builtin,24681,no,aligned,fe+be,13,measured+test,"batch 13: Spark dialect -> spark_to_json(x, version_mode): Jackson compact text, NULL struct fields left out, Java number text (Double/Float.toString by version, BigDecimal.toString), DATETIME yyyy-MM-dd'T'HH:mm:ss.SSSXXX in the session zone, binary Base64, map keys as Spark internal values; the options argument is rejected; evidence: probes/p0_functions.sql (research/evidence-p0), be/test/exprs/spark_json_functions_test.cpp, SparkP0FunctionsTest, test/sql test_spark_b13_p0_functions; the default dialect keeps the JSON to_json"
 named_struct,builtin,24669,no,aligned,fe,1,measured,"Batch1: struct[field] supported, struct[int] and duplicate fields rejected"
 isnotnull,builtin,21466,no,aligned,none,-,code,rewrite rule exists
 year,builtin,20717,no,aligned,none,-,measured,pass-through
@@ -50,7 +50,7 @@ substring,builtin,16869,no,aligned,none,-,code,rewrite rule exists
 atan,builtin,15664,no,aligned,fe+be,1,measured,§4 D1: a Spark call runs spark_atan (NaN/Infinity kept as values); the default dialect keeps the native function
 pmod,builtin,12902,no,aligned,fe+be,-,code+test,"N-B1 (2nd review 2026-11-11): analysis rewrite casts each argument once to its Spark operand type and runs spark_pmod (r = a % b, (r + b) % b when r < 0; DECIMAL r + b when r < 0 and b > 0; NULL for a NULL argument or b = 0), so a non-deterministic argument is evaluated once (pmod(cast(rand()*100 as int)-50, 7) stays in [0, 7)); type matrix follows Spark (INT/FLOAT/DOUBLE/SMALLINT/TINYINT/BIGINT widening, bare integer literal, DECIMAL Remainder rule, string arguments cast to DOUBLE, BOOLEAN/DATE/DATETIME/BINARY rejected like Spark's DATATYPE_MISMATCH); still native for LARGEINT and DECIMAL256"
 greatest,builtin,12870,no,aligned,none,-,code,rewrite rule exists
-format_number,builtin,11942,no,reject,none,-,code,in rejection catalog (Spark semantics differ)
+format_number,builtin,11942,no,aligned,fe+be,13,measured+test,"batch 13: Spark dialect -> spark_format_number(x, d|pattern, version_mode): java.text.DecimalFormat (Locale.US, HALF_EVEN) on BIGINT/FLOAT/DOUBLE/DECIMAL128(p,s) (a FLOAT widened exactly in the backend; a double is formatted on its Java 17 digits on both versions; literal arguments cast explicitly so a view keeps their types), pattern characters # 0 , . % per-mille quotes and ; ; E and the currency sign are rejected; DECIMAL limited to 10000 fraction digits; evidence: probes/p0_functions.sql (research/evidence-p0), be/test/exprs/spark_format_number_test.cpp, SparkP0FunctionsTest, test/sql test_spark_b13_p0_functions"
 current_database,builtin,9409,no,aligned,none,-,code,rewrite rule exists
 rpad,builtin,9290,no,aligned,none,-,code,rewrite rule exists
 rank,builtin,8765,no,aligned,none,-,measured,pass-through
@@ -70,7 +70,7 @@ gl_how_many_day,udf,5624,no,external_contract,none,-,measured,business UDF; depl
 upper,builtin,5353,no,aligned,fe+be,-,measured,"N-I3 (2nd review 2026-11-11): upper/ucase -> spark_upper, which maps Unicode whatever lower_upper_support_utf8 is (Spark: upper(concat(k, 'ß')) = 'BSS', upper(concat(k, 'é')) = 'BÉ'); a constant is folded in the frontend with String.toUpperCase(Locale.ROOT)"
 lag,builtin,4932,no,aligned,fe,1,measured,Batch1 implemented for literal offsets; windowed offset 0 still falls into the positive-offset error (known limitation)
 lead,builtin,4732,no,aligned,fe,1,measured,Batch1 implemented for literal offsets; windowed offset 0 still falls into the positive-offset error (known limitation)
-encode,builtin,4494,no,reject,none,-,code,in rejection catalog (Spark semantics differ)
+encode,builtin,4494,no,aligned,fe+be,13,measured+test,"batch 13: Spark dialect -> spark_encode(str, charset, version_mode) for UTF-8, US-ASCII, ISO-8859-1, UTF-16, UTF-16BE, UTF-16LE, UTF-32 (3.5: Java aliases, ? for an unmappable character; 4.2: canonical names, INVALID_PARAMETER_VALUE.CHARSET / MALFORMED_CHARACTER_CODING); any other charset (3.5 GBK) is rejected; evidence: probes/p0_functions.sql (research/evidence-p0), be/test/exprs/spark_encode_test.cpp, SparkP0FunctionsTest, test/sql test_spark_b13_p0_functions"
 lower,builtin,4493,no,aligned,fe+be,-,measured,"N-I3 (2nd review 2026-11-11): lower/lcase -> spark_lower, which maps Unicode whatever lower_upper_support_utf8 is (Spark: lower(concat(k, 'Ä')) = 'bä', lower(concat(k, 'İ')) = 'bi̇'); a constant is folded in the frontend with String.toLowerCase(Locale.ROOT)"
 least,builtin,4386,no,aligned,none,-,code,rewrite rule exists
 fuzzy_match,udf,4263,no,external_contract,none,-,measured,business UDF; deployment contract only
@@ -98,7 +98,7 @@ repeat,builtin,861,no,aligned,none,-,measured,pass-through
 variance,builtin,849,no,aligned,none,-,code,alias->var_samp
 reflect,builtin,723,no,reject,none,-,code,in rejection catalog (Spark semantics differ)
 gl_uber_h3_ext,udf,708,no,external_contract,none,-,measured,business UDF; deployment contract only
-map_from_entries,builtin,708,no,reject,none,-,code,in rejection catalog
+map_from_entries,builtin,708,no,aligned,fe+be,13,measured+test,"batch 13: Spark dialect -> spark_map_from_entries(array<struct<k,v>>) with mapKeyDedupPolicy=EXCEPTION (NULL_MAP_KEY, DUPLICATED_MAP_KEY; a NULL entry is a NULL map); LAST_WIN is not supported; evidence: probes/p0_functions.sql (research/evidence-p0), be/test/exprs/spark_map_functions_test.cpp, SparkP0FunctionsTest, test/sql test_spark_b13_p0_functions"
 substring_index,builtin,708,no,aligned,fe,1,measured,"Batch1 implemented: NULL-first wrapper, empty delimiter/0 -> empty string"
 median,builtin,694,no,aligned,none,-,code,rewrite rule exists
 files,table_function,667,no,pending_audit,none,-,none,table function: decide reject-with-reason or pass-through

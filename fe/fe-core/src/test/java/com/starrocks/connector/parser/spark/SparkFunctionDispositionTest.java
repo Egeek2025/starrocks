@@ -107,6 +107,9 @@ public class SparkFunctionDispositionTest extends SparkTestBase {
         // signum is not a StarRocks builtin of this branch: the Spark name is rewritten to spark_sign by the
         // parse time adapter, so it is outside the shared name coverage.
         SPARK_MAPPED.put("log", "spark_log");
+        // batch 13: to_json runs spark_to_json (Spark's compact Jackson text); the default dialect keeps its JSON to_json.
+        // format_number, encode and map_from_entries are Spark-only names on this line (rewritten at parse time).
+        SPARK_MAPPED.put("to_json", "spark_to_json");
         // to_char / to_varchar / to_timestamp / collect_list / collect_set are Spark-only names on this line:
         // the default dialect has no builtin of that name, so they are outside the shared-name coverage.
         // months_between is Spark-only on this branch as well, but the parse time adapter translates it to

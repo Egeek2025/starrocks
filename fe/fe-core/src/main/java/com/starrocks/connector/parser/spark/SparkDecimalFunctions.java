@@ -249,6 +249,20 @@ public final class SparkDecimalFunctions {
             newFn = fn.copy();
             newFn.setArgsType(new Type[] {TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
                     argType.getScalarPrecision(), argType.getScalarScale())});
+        } else if (FunctionSet.SPARK_FORMAT_NUMBER.equals(fnName) && argumentTypes.length == 3
+                && argumentTypes[0].isDecimalV3() && !argumentTypes[0].isDecimal256()) {
+            // Batch 13: format_number of a DECIMAL is DecimalFormat.format(BigDecimal) of the value's own digits, so
+            // the DECIMAL128(p, s) the rewriter cast the value to has to reach the signature (with the wildcard the
+            // implicit cast rule would bind DECIMAL(38, 18)); re-resolved like spark_cast_integral, so the DECIMAL128
+            // overload is the one bound whatever overload the first resolution picked.
+            ScalarType argType = (ScalarType) argumentTypes[0];
+            Type[] args = new Type[] {TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128,
+                    argType.getScalarPrecision(), argType.getScalarScale()), argumentTypes[1], argumentTypes[2]};
+            Function wide = ExprUtils.getBuiltinFunction(fnName, args,
+                    Function.CompareMode.IS_NONSTRICT_SUPERTYPE_OF);
+            newFn = (wide != null ? wide : fn).copy();
+            newFn.setArgsType(args);
+            newFn.setRetType(fn.getReturnType());
         } else if (FunctionSet.SPARK_TO_CHAR.equals(fnName)) {
             // The backend formats with the argument's own precision and scale, so the normalized
             // DECIMAL128(p, s) from normalizeDecimalArgTypes has to reach the function signature: with the
