@@ -1,0 +1,16 @@
+Probes: 5 in 1 groups (Spark 3.5, ansi=false, policies: LEGACY)
+Dataset: /home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-compat/diff/work/data
+Spark 3.5: maven classpath, java from PATH
+Spark: running 1 policies in parallel ...
+Spark [LEGACY]: 3.5.2 java 17.0.17 ansi=false timeParserPolicy=LEGACY tz=Asia/Shanghai
+
+==============================================================================
+SPARK RESULTS [LEGACY]  (5 probes)
+==============================================================================
+p0c_to_json_untyped_null             OK   struct<to_json(NULL):string>  [[null]]
+p0c_fmt_bigint_d                     ERR  [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "format_number(1234.5678, 2)" due to data type mismatch: Parameter 2 requires the ("INT" or "STRING") type, however "2" has the type "BIGINT".; line 1 pos 7; 'Project [unresolvedalias(format_number(1234.5678, 2), None)] +- OneRowRelation 
+p0c_fmt_bigint_d_big                 ERR  [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "format_number(1234.5678, 3000000000)" due to data type mismatch: Parameter 2 requires the ("INT" or "STRING") type, however "3000000000" has the type "BIGINT".; line 1 pos 7; 'Project [unresolvedalias(format_number(1234.5678, 3000000000), Non
+p0c_fmt_decimal_d                    ERR  [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "format_number(1234.5678, 2.7)" due to data type mismatch: Parameter 2 requires the ("INT" or "STRING") type, however "2.7" has the type "DECIMAL(2,1)".; line 1 pos 7; 'Project [unresolvedalias(format_number(1234.5678, 2.7), None)] +- OneRowRe
+p0c_mfe_v42_msg                      ERR  [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "map_from_entries(array(1))" due to data type mismatch: Parameter 1 requires the "ARRAY" of pair "STRUCT" type, however "array(1)" has the type "ARRAY<INT>".; line 1 pos 7; 'Project [unresolvedalias(map_from_entries(array(1)), None)] +- OneRow
+
+RESULT: spark-only run finished (nothing compared)

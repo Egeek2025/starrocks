@@ -52,7 +52,7 @@ fn_id 用 400164–400174(已核对 `gensrc/script/*.py` 无占用),都加在 `g
 
 ### 2.2 format_number → `spark_format_number`
 
-- **签名**:400167–400172 `spark_format_number(BIGINT | DOUBLE | DECIMAL128, INT | VARCHAR, TINYINT) -> VARCHAR`,
+- **签名**:400167–400172、400175–400176 `spark_format_number(BIGINT | FLOAT | DOUBLE | DECIMAL128, INT | VARCHAR, TINYINT) -> VARCHAR`,
   实现 `SparkNumberFormatFunctions::format_number`(声明加在现有头文件，实现放新文件 `spark_format_number.cpp`)。
 - **语义 = Java `DecimalFormat`(Locale.US,HALF_EVEN)**:
   - 整数形式 `d`:等价模式 `#,###,###,###,###,###,##0` + (`d>0` 时 `.` + d 个 `0`);`d<0` 或任一参数 NULL → NULL;
@@ -61,16 +61,16 @@ fn_id 用 400164–400174(已核对 `gensrc/script/*.py` 无占用),都加在 `g
     `# 0 , .`(按 Java 的 digitLeftCount/zeroDigitCount/digitRightCount 计数规则，含 `##.##` 的修正和 Malformed 校验),
     前后缀字面量与单引号引用,`%`(×100)、`‰`(×1000),`;` 负数子模式(只取其前后缀)。`E`、`¤` 报错"不支持"。
   - 舍入：取十进制数字串后按 HALF_EVEN 截到最大小数位。DECIMAL、BIGINT 精确。DOUBLE 的数字串取 Java 位生成
-    (`java_double_digits`,按版本模式)；截断位正好是末位 `5` 时，按 double 的**精确二进制值**与该数字串比较定方向，
+    (`java_double_digits`,两个版本都用 JDK17 数字串：Java 21 的 DecimalFormat 仍用 FloatingDecimal,见 notes-b13 N5)；截断位正好是末位 `5` 时，按 double 的**精确二进制值**与该数字串比较定方向，
     相等再看奇偶(与 JDK `DigitList.shouldRoundUp` 的 `alreadyRounded`/`valueExactAsDecimal` 等价，需写一个小大整数比较)。
   - DOUBLE、BIGINT 的小数位上限 340(`DOUBLE_FRACTION_DIGITS`),DECIMAL 不封顶(实现可设安全上限并报错，写进文档)。
   - 负数(含 `-0.0`、四舍五入后为 0 的负数)保留负号:`-0`、`-0.00`。NaN → `NaN`,±Infinity → `∞`/`-∞`(带前后缀)。
 - **FE**:
   - 解析期 `register("format_number")`:2 个参数 → `sparkFn(FunctionSet.SPARK_FORMAT_NUMBER, args)`。
-  - 分析期 case:第 1 参整数类 → cast BIGINT;FLOAT/DOUBLE → cast DOUBLE(FLOAT 精确扩宽，与 Spark 一致);
+  - 分析期 case:第 1 参整数类 → cast BIGINT;DOUBLE → 保持;FLOAT → **保持 FLOAT**,由 BE 的 FLOAT 签名(400175/400176)在 C++ 里精确扩宽(FE 把 FLOAT 常量 cast DOUBLE 会折叠成十进制值 0.1,2026-12-13 test/sql 实测，见 notes-b13 N6);
     DECIMAL(非 256)保持，并在 `SparkDecimalFunctions.rectifyFunction` 加分支把参数定为 DECIMAL128(p,s)(同 SPARK_TO_CHAR);
     NULL → DOUBLE;LARGEINT → DECIMAL128(38,0);其余(含字符串)抛 `[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] ...
-    Parameter 1 requires the "NUMERIC" type ...`。第 2 参整数类 → INT,字符串 → VARCHAR,NULL → INT,其余报错。
+    Parameter 1 requires the "NUMERIC" type ...`。第 2 参 TINYINT/SMALLINT/INT → INT,字符串 → VARCHAR,NULL → INT,BIGINT、DECIMAL 等其余类型报错(2026-12-13 补测)。
     最后追加版本模式字面量。
 
 ### 2.3 encode → `spark_encode`
