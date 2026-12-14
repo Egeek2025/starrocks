@@ -1,0 +1,5 @@
+第 16 批 Spark 方言 DOUBLE 乘法的性能对比(人定"全修但先测性能")。
+p1fix 里非常量的浮点乘法走 spark_multiply;n1fix2 走原生 MulOp(可 JIT)。查询在 tpcds_sf100 的 store_sales(约 2.88 亿行)上做 13 次非常量 DOUBLE 乘法，求和防止被裁剪。
+
+测法：`cycle.sh query legacy b16/perf-float-mul.sql` 连跑 6 次，去掉第 1 次(冷缓存),取后 5 次的中位数。
+需求负责人 2026-12-14 在 n1fix2 上的基线：后 5 次 1.121、1.040、1.127、1.156、1.153 秒，中位数 1.127 秒(第 1 次 6.549 秒)。

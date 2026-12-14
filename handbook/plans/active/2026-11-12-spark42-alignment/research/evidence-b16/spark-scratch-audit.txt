@@ -1,0 +1,155 @@
+# Batch 16 audit scratch probes (temporary probe group zz_b16_scratch, run with run.py --spark-only, LEGACY, ansi=false; the probe file was deleted after use). The schema column shows each SQL. Four runs: zz (first), zy (size/explain), zx (size/explain), zw (decimal text, lookups).
+
+## run zz, Spark 35
+zz_explain_map_lit                   OK   struct<plan:string>  [["== Parsed Logical Plan ==\n'Project [unresolvedalias(cast('map_keys('map(-0.0, 1))[0] as string), None), unresolvedalias('size('map(0.0, 1, -0.0, 2)), None)]\n+- OneRowRelation\n\n== Analyzed Logical Plan ==\nCAST(map_keys(map(-0.0, 1))[0] AS STRING): string, size(map(0.0, 1, -0.0, 2)): int\nProj
+zz_explain_map_col                   OK   struct<plan:string>  [["== Parsed Logical Plan ==\n'Project [unresolvedalias(cast('map_keys('map('f, 1))[0] as string), None)]\n+- 'Filter ('id = 2)\n   +- 'UnresolvedRelation [diff_t], [], false\n\n== Analyzed Logical Plan ==\nCAST(map_keys(map(f, 1))[0] AS STRING): string\nProject [cast(map_keys(map(f#4, 1))[0] as str
+zz_map_keys_noconst                  OK   struct<CAST(map_keys(map(-0.0, f))[0] AS STRING):string>  [["-0.0"]]
+zz_map_two_lit_keys                  OK   struct<CAST(map_keys(map(0.0, 1, -0.0, 2)) AS STRING):string,CAST(map_keys(map(-0.0, 1, 0.0, 2)) AS STRING):string>  [["[0.0, -0.0]", "[-0.0, 0.0]"]]
+zz_map_lit_and_col                   OK   struct<CAST(map_keys(map(-0.0, f, 1.0, f))[0] AS STRING):string>  [["-0.0"]]
+zz_map_lit_dup_neg                   ERR  [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.
+zz_map_col_dup_neg                   OK   struct<size(map(f, 1, f, 2)):int>  [["2"]]
+zz_map_typeof                        OK   struct<typeof(map(-0.0, 1)):string>  [["map<double,int>"]]
+zz_map_lit_value                     OK   struct<CAST(map_values(map(1, -0.0))[0] AS STRING):string>  [["-0.0"]]
+zz_mfa_lit_single                    OK   struct<CAST(map_keys(map_from_arrays(array(-0.0), array(1)))[0] AS STRING):string>  [["-0.0"]]
+zz_map_null_key                      ERR  [NULL_MAP_KEY] Cannot use null as map key.
+zz_map_null_key_col                  ERR  Job aborted due to stage failure: Task 0 in stage 7.0 failed 1 times, most recent failure: Lost task 0.0 in stage 7.0 (TID 7) (dev03.ws.com executor driver): org.apache.spark.SparkRuntimeException: [NULL_MAP_KEY] Cannot use null as map key. 	at org.apache.spark.sql.errors.QueryExecutionErrors$.nullA
+zz_mfa_null_key                      ERR  [NULL_MAP_KEY] Cannot use null as map key.
+zz_mfa_null_keys_array               OK   struct<map_from_arrays(NULL, array(1)):map<int,int>>  [[null]]
+zz_mfa_null_values_array             OK   struct<map_from_arrays(array(1), NULL):map<int,int>>  [[null]]
+zz_mfa_len_mismatch                  ERR  The key array and value array of MapData must have the same length.
+zz_map_nan_dup                       OK   struct<size(map(CAST(NaN AS DOUBLE), 1, CAST(NaN AS DOUBLE), 2)):int>  [["2"]]
+zz_mfa_nan_dup                       ERR  [DUPLICATED_MAP_KEY] Duplicate map key NaN was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.
+zz_map_dup_str                       ERR  [DUPLICATED_MAP_KEY] Duplicate map key a was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.
+zz_map_dup_three                     ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.
+zz_map_dup_null_first                ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.
+zz_mfa_dup_date                      ERR  [DUPLICATED_MAP_KEY] Duplicate map key 20455 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.
+zz_map_dup_float_text                ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1.5 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.
+zz_map_dup_decimal                   ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1.50 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.
+zz_cs_binary                         OK   struct<CAST(array(CAST(ab AS BINARY)) AS STRING):string,CAST(map(k, CAST(ab AS BINARY)) AS STRING):string,CAST(named_struct(b, CAST(ab AS BINARY)) AS STRING):string>  [["[ab]", "{k -> ab}", "{ab}"]]
+zz_cs_interval                       OK   struct<CAST(array(INTERVAL '1' DAY) AS STRING):string,CAST(array(INTERVAL '1-2' YEAR TO MONTH) AS STRING):string>  [["[INTERVAL '1' DAY]", "[INTERVAL '1-2' YEAR TO MONTH]"]]
+zz_cs_ts_frac                        OK   struct<CAST(array(TIMESTAMP '2026-01-02 03:04:05.123') AS STRING):string,CAST(array(TIMESTAMP '2026-01-02 00:00:00') AS STRING):string>  [["[2026-01-02 03:04:05.123]", "[2026-01-02 00:00:00]"]]
+zz_cs_float                          OK   struct<CAST(array(CAST(0.1 AS FLOAT), CAST(0.0 AS FLOAT), CAST(1.0E20 AS FLOAT), CAST(NaN AS FLOAT), CAST(Infinity AS DOUBLE)) AS STRING):string>  [["[0.10000000149011612, 0.0, 1.0000000200408773E20, NaN, Infinity]"]]
+zz_cs_double_big                     OK   struct<CAST(array(1.0E7, 0.001, 1.0E-4, (0.1 + 0.2), 1.23456789E8) AS STRING):string>  [["[1.0E7, 0.001, 1.0E-4, 0.30000000000000004, 1.23456789E8]"]]
+zz_cs_bigint                         OK   struct<CAST(array(CAST(1 AS TINYINT), CAST(2 AS SMALLINT)) AS STRING):string,CAST(array(100000000000) AS STRING):string,CAST(array(1.0) AS STRING):string>  [["[1, 2]", "[100000000000]", "[1.0]"]]
+zz_cs_decimal_big                    OK   struct<CAST(array(CAST(1.0E20 AS DECIMAL(38,2)), CAST(0.000001 AS DECIMAL(10,8))) AS STRING):string>  [["[100000000000000000000.00000000, 0.00000100]"]]
+zz_cs_nested_null                    OK   struct<CAST(array(NULL, array(1)) AS STRING):string,CAST(map(a, NULL) AS STRING):string,CAST(named_struct(a, NULL) AS STRING):string>  [["[null, [1]]", "{a -> null}", "{null}"]]
+zz_cs_struct_empty_str               OK   struct<CAST(named_struct(a, , b, x y) AS STRING):string,CAST(array() AS STRING):string,CAST(array(CAST(NULL AS STRING)) AS STRING):string>  [["{, x y}", "[]", "[null]"]]
+zz_cs_map_null_value_struct          OK   struct<CAST(map(1, named_struct(a, CAST(NULL AS INT))) AS STRING):string,CAST(map(1, NULL) AS STRING):string>  [["{1 -> {null}}", "{1 -> null}"]]
+zz_cs_char                           OK   struct<CAST(array(CAST(a AS STRING)) AS STRING):string,CAST(array(CAST(a AS STRING)) AS STRING):string>  [["[a]", "[a]"]]
+zz_cs_json_like                      OK   struct<CAST(array(a, b, [x], {y}, null) AS STRING):string>  [["[a, b, [x], {y}, null]"]]
+zz_cs_typeof                         OK   struct<typeof(CAST(array(1) AS STRING)):string,CAST(array(1) AS STRING):string>  [["string", "[1]"]]
+zz_cs_string_fn                      OK   struct<array(1, 2):string,upper(CAST(array(a) AS STRING)):string,(CAST(array(1) AS STRING) = [1]):boolean>  [["[1, 2]", "[A]", "true"]]
+zz_cs_bool_col                       OK   struct<CAST(array((id > 1)) AS STRING):string>  [["[true]"]]
+zz_cs_ansi_fmt                       OK   struct<CAST(array(CAST(1 AS DECIMAL(3,0))) AS STRING):string,CAST(array(-1.5) AS STRING):string,CAST(array(CAST(0.0 AS DECIMAL(2,1))) AS STRING):string>  [["[1]", "[-1.5]", "[0.0]"]]
+zz_cs_date_old                       OK   struct<CAST(array(DATE '0001-01-01', DATE '1582-10-04') AS STRING):string,CAST(array(TIMESTAMP '1900-01-01 00:00:00') AS STRING):string>  [["[0001-01-01, 1582-10-04]", "[1900-01-01 00:00:00]"]]
+
+## run zz, Spark 42
+zz_explain_map_lit                   OK   struct<plan:string>  [["== Parsed Logical Plan ==\n'Project [unresolvedalias(cast('map_keys('map(-0.0, 1))[0] as string)), unresolvedalias('size('map(0.0, 1, -0.0, 2)))]\n+- OneRowRelation\n\n== Analyzed Logical Plan ==\nCAST(map_keys(map(-0.0, 1))[0] AS STRING): string, size(map(0.0, 1, -0.0, 2)): int\nProject [cast(ma
+zz_explain_map_col                   OK   struct<plan:string>  [["== Parsed Logical Plan ==\n'Project [unresolvedalias(cast('map_keys('map('f, 1))[0] as string))]\n+- 'Filter ('id = 2)\n   +- 'UnresolvedRelation [diff_t], [], false\n\n== Analyzed Logical Plan ==\nCAST(map_keys(map(f, 1))[0] AS STRING): string\nProject [cast(map_keys(map(f#4, 1))[0] as string) A
+zz_map_keys_noconst                  OK   struct<CAST(map_keys(map(-0.0, f))[0] AS STRING):string>  [["-0.0"]]
+zz_map_two_lit_keys                  ERR  [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_map_lit_and_col                   OK   struct<CAST(map_keys(map(-0.0, f, 1.0, f))[0] AS STRING):string>  [["-0.0"]]
+zz_map_lit_dup_neg                   ERR  [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_map_col_dup_neg                   OK   struct<size(map(f, 1, f, 2)):int>  [["2"]]
+zz_map_typeof                        OK   struct<typeof(map(-0.0, 1)):string>  [["map<double,int>"]]
+zz_map_lit_value                     OK   struct<CAST(map_values(map(1, -0.0))[0] AS STRING):string>  [["-0.0"]]
+zz_mfa_lit_single                    OK   struct<CAST(map_keys(map_from_arrays(array(-0.0), array(1)))[0] AS STRING):string>  [["-0.0"]]
+zz_map_null_key                      ERR  [NULL_MAP_KEY] Cannot use null as map key. SQLSTATE: 2200E
+zz_map_null_key_col                  ERR  [NULL_MAP_KEY] Cannot use null as map key. SQLSTATE: 2200E
+zz_mfa_null_key                      ERR  [NULL_MAP_KEY] Cannot use null as map key. SQLSTATE: 2200E
+zz_mfa_null_keys_array               OK   struct<map_from_arrays(NULL, array(1)):map<int,int>>  [[null]]
+zz_mfa_null_values_array             OK   struct<map_from_arrays(array(1), NULL):map<int,int>>  [[null]]
+zz_mfa_len_mismatch                  ERR  The key array and value array of MapData must have the same length.
+zz_map_nan_dup                       OK   struct<size(map(CAST(NaN AS DOUBLE), 1, CAST(NaN AS DOUBLE), 2)):int>  [["2"]]
+zz_mfa_nan_dup                       ERR  [DUPLICATED_MAP_KEY] Duplicate map key NaN was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_map_dup_str                       ERR  [DUPLICATED_MAP_KEY] Duplicate map key a was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_map_dup_three                     ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_map_dup_null_first                ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_mfa_dup_date                      ERR  [DUPLICATED_MAP_KEY] Duplicate map key 20455 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_map_dup_float_text                ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1.5 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_map_dup_decimal                   ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1.50 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_cs_binary                         OK   struct<CAST(array(CAST(ab AS BINARY)) AS STRING):string,CAST(map(k, CAST(ab AS BINARY)) AS STRING):string,CAST(named_struct(b, CAST(ab AS BINARY)) AS STRING):string>  [["[ab]", "{k -> ab}", "{ab}"]]
+zz_cs_interval                       OK   struct<CAST(array(INTERVAL '1' DAY) AS STRING):string,CAST(array(INTERVAL '1-2' YEAR TO MONTH) AS STRING):string>  [["[INTERVAL '1' DAY]", "[INTERVAL '1-2' YEAR TO MONTH]"]]
+zz_cs_ts_frac                        OK   struct<CAST(array(TIMESTAMP '2026-01-02 03:04:05.123') AS STRING):string,CAST(array(TIMESTAMP '2026-01-02 00:00:00') AS STRING):string>  [["[2026-01-02 03:04:05.123]", "[2026-01-02 00:00:00]"]]
+zz_cs_float                          OK   struct<CAST(array(CAST(0.1 AS FLOAT), CAST(0.0 AS FLOAT), CAST(1.0E20 AS FLOAT), CAST(NaN AS FLOAT), CAST(Infinity AS DOUBLE)) AS STRING):string>  [["[0.10000000149011612, 0.0, 1.0000000200408773E20, NaN, Infinity]"]]
+zz_cs_double_big                     OK   struct<CAST(array(1.0E7, 0.001, 1.0E-4, (0.1 + 0.2), 1.23456789E8) AS STRING):string>  [["[1.0E7, 0.001, 1.0E-4, 0.30000000000000004, 1.23456789E8]"]]
+zz_cs_bigint                         OK   struct<CAST(array(CAST(1 AS TINYINT), CAST(2 AS SMALLINT)) AS STRING):string,CAST(array(100000000000) AS STRING):string,CAST(array(1.0) AS STRING):string>  [["[1, 2]", "[100000000000]", "[1.0]"]]
+zz_cs_decimal_big                    OK   struct<CAST(array(CAST(1.0E20 AS DECIMAL(38,2)), CAST(0.000001 AS DECIMAL(10,8))) AS STRING):string>  [["[100000000000000000000.00, 0.00]"]]
+zz_cs_nested_null                    OK   struct<CAST(array(NULL, array(1)) AS STRING):string,CAST(map(a, NULL) AS STRING):string,CAST(named_struct(a, NULL) AS STRING):string>  [["[null, [1]]", "{a -> null}", "{null}"]]
+zz_cs_struct_empty_str               OK   struct<CAST(named_struct(a, , b, x y) AS STRING):string,CAST(array() AS STRING):string,CAST(array(CAST(NULL AS STRING)) AS STRING):string>  [["{, x y}", "[]", "[null]"]]
+zz_cs_map_null_value_struct          OK   struct<CAST(map(1, named_struct(a, CAST(NULL AS INT))) AS STRING):string,CAST(map(1, NULL) AS STRING):string>  [["{1 -> {null}}", "{1 -> null}"]]
+zz_cs_char                           OK   struct<CAST(array(CAST(a AS STRING)) AS STRING):string,CAST(array(CAST(a AS STRING)) AS STRING):string>  [["[a]", "[a]"]]
+zz_cs_json_like                      OK   struct<CAST(array(a, b, [x], {y}, null) AS STRING):string>  [["[a, b, [x], {y}, null]"]]
+zz_cs_typeof                         OK   struct<typeof(CAST(array(1) AS STRING)):string,CAST(array(1) AS STRING):string>  [["string", "[1]"]]
+zz_cs_string_fn                      OK   struct<array(1, 2):string,upper(CAST(array(a) AS STRING)):string,(CAST(array(1) AS STRING) = [1]):boolean>  [["[1, 2]", "[A]", "true"]]
+zz_cs_bool_col                       OK   struct<CAST(array((id > 1)) AS STRING):string>  [["[true]"]]
+zz_cs_ansi_fmt                       OK   struct<CAST(array(CAST(1 AS DECIMAL(3,0))) AS STRING):string,CAST(array(-1.5) AS STRING):string,CAST(array(CAST(0.0 AS DECIMAL(2,1))) AS STRING):string>  [["[1]", "[-1.5]", "[0.0]"]]
+zz_cs_date_old                       OK   struct<CAST(array(DATE '0001-01-01', DATE '1582-10-04') AS STRING):string,CAST(array(TIMESTAMP '1900-01-01 00:00:00') AS STRING):string>  [["[0001-01-01, 1582-10-04]", "[1900-01-01 00:00:00]"]]
+
+## run zy, Spark 35
+zz_x_size_col                        OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [2 AS size(map(f, 1, f, 2))#25]\n+- FileScan json [] Batched: false, DataFilters: [], Format: JSON, Location: InMemoryFileIndex(1 paths)[file:/home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-co..., PartitionFilters: [], PushedFilters: [], ReadSchema
+zz_x_size_lit                        OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [2 AS size(map(0.0, 1, -0.0, 2))#33]\n+- *(1) Scan OneRowRelation[]\n\n"]]
+zz_x_key_lit                         OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [[-0.0] AS map_keys(map(-0.0, 1))#41]\n+- *(1) Scan OneRowRelation[]\n\n"]]
+zz_x_map_lit                         OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [map(keys: [-0.0], values: [1]) AS map(-0.0, 1)#49]\n+- *(1) Scan OneRowRelation[]\n\n"]]
+zz_map_col_dup_plain                 ERR  Job aborted due to stage failure: Task 0 in stage 0.0 failed 1 times, most recent failure: Lost task 0.0 in stage 0.0 (TID 0) (dev03.ws.com executor driver): org.apache.spark.SparkRuntimeException: [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to rem
+zz_map_col_dup_keys                  ERR  Job aborted due to stage failure: Task 0 in stage 1.0 failed 1 times, most recent failure: Lost task 0.0 in stage 1.0 (TID 1) (dev03.ws.com executor driver): org.apache.spark.SparkRuntimeException: [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to rem
+zz_map_lit_neg_plain                 OK   struct<CAST(map(-0.0, 1) AS STRING):string,CAST(map(CAST(-0.0 AS FLOAT), 1) AS STRING):string>  [["{-0.0 -> 1}", "{-0.0 -> 1}"]]
+zz_map_col_neg_plain                 OK   struct<CAST(map(f, 1) AS STRING):string,CAST(map(f, 1, 0.0, 2) AS STRING):string>  [["{-0.0 -> 1}", "{-0.0 -> 1, 0.0 -> 2}"]]
+zz_map_two_lit_plain                 OK   struct<CAST(map(0.0, 1, -0.0, 2) AS STRING):string>  [["{0.0 -> 1, -0.0 -> 2}"]]
+zz_map_col_zero_dup                  ERR  Job aborted due to stage failure: Task 0 in stage 5.0 failed 1 times, most recent failure: Lost task 0.0 in stage 5.0 (TID 5) (dev03.ws.com executor driver): org.apache.spark.SparkRuntimeException: [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to rem
+zz_size_col_dup_g                    OK   struct<size(map(g, a, 0, b)):int>  [["2"]]
+zz_mfa_col_dup_keys_noconst          ERR  Job aborted due to stage failure: Task 0 in stage 7.0 failed 1 times, most recent failure: Lost task 0.0 in stage 7.0 (TID 7) (dev03.ws.com executor driver): org.apache.spark.SparkRuntimeException: [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to rem
+zz_map_lit_neg_view                  OK   struct<m:string>  [["{-0.0 -> 1}"]]
+zz_map_mixed_const                   OK   struct<CAST(map(-0.0, 1, f, 2) AS STRING):string>  [["{-0.0 -> 1, 0.1 -> 2}"]]
+
+## run zy, Spark 42
+zz_x_size_col                        OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [2 AS size(map(f, 1, f, 2))#14]\n+- FileScan json [] Batched: false, DataFilters: [], Format: JSON, Location: InMemoryFileIndex(1 paths)[file:/home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-co..., PartitionFilters: [], PushedFilters: [], ReadSchema
+zz_x_size_lit                        OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [2 AS size(map(0.0, 1, -0.0, 2))#22]\n+- *(1) Scan OneRowRelation[]\n\n"]]
+zz_x_key_lit                         OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [[0.0] AS map_keys(map(-0.0, 1))#30]\n+- *(1) Scan OneRowRelation[]\n\n"]]
+zz_x_map_lit                         OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [map(keys: [0.0], values: [1]) AS map(-0.0, 1)#38]\n+- *(1) Scan OneRowRelation[]\n\n"]]
+zz_map_col_dup_plain                 ERR  [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_map_col_dup_keys                  ERR  [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_map_lit_neg_plain                 OK   struct<CAST(map(-0.0, 1) AS STRING):string,CAST(map(CAST(-0.0 AS FLOAT), 1) AS STRING):string>  [["{0.0 -> 1}", "{0.0 -> 1}"]]
+zz_map_col_neg_plain                 ERR  [DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_map_two_lit_plain                 ERR  [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_map_col_zero_dup                  ERR  [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_size_col_dup_g                    OK   struct<size(map(g, a, 0, b)):int>  [["2"]]
+zz_mfa_col_dup_keys_noconst          ERR  [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_map_lit_neg_view                  OK   struct<m:string>  [["{-0.0 -> 1}"]]
+zz_map_mixed_const                   OK   struct<CAST(map(-0.0, 1, f, 2) AS STRING):string>  [["{-0.0 -> 1, 0.1 -> 2}"]]
+
+## run zx, Spark 35
+zz_x_size_arr                        OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [2 AS size(array(f, f))#25]\n+- FileScan json [] Batched: false, DataFilters: [], Format: JSON, Location: InMemoryFileIndex(1 paths)[file:/home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-co..., PartitionFilters: [], PushedFilters: [], ReadSchema: st
+zz_x_card_map                        OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [2 AS cardinality(map(f, 1, f, 2))#33]\n+- FileScan json [] Batched: false, DataFilters: [], Format: JSON, Location: InMemoryFileIndex(1 paths)[file:/home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-co..., PartitionFilters: [], PushedFilters: [], Rea
+zz_x_size_mfa                        OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [size(map_from_arrays(array(f#4, f#4), [1,2]), true) AS size(map_from_arrays(array(f, f), array(1, 2)))#41]\n+- FileScan json [f#4] Batched: false, DataFilters: [], Format: JSON, Location: InMemoryFileIndex(1 paths)[file:/home/app/workspaces/starrocks/sr-worktree
+zz_size_mfa_dup                      ERR  Job aborted due to stage failure: Task 0 in stage 0.0 failed 1 times, most recent failure: Lost task 0.0 in stage 0.0 (TID 0) (dev03.ws.com executor driver): org.apache.spark.SparkRuntimeException: [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to rem
+zz_size_map_null_key                 OK   struct<size(map(CAST(NULL AS INT), 1)):int>  [["1"]]
+zz_size_map_nested                   OK   struct<size(map(1, map(f, 1, f, 2))[1]):int>  [["2"]]
+zz_x_mapkeys_map                     OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [map_keys(map(f#4, 1, f#4, 2)) AS map_keys(map(f, 1, f, 2))#64]\n+- FileScan json [f#4] Batched: false, DataFilters: [], Format: JSON, Location: InMemoryFileIndex(1 paths)[file:/home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-co..., PartitionFilters
+zz_x_getmap                          OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [CASE WHEN (0.0 = f#4) THEN 1 WHEN (0.0 = f#4) THEN 2 END AS map(f, 1, f, 2)[0.0]#72]\n+- FileScan json [f#4] Batched: false, DataFilters: [], Format: JSON, Location: InMemoryFileIndex(1 paths)[file:/home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-c
+
+## run zx, Spark 42
+zz_x_size_arr                        OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [2 AS size(array(f, f))#14]\n+- FileScan json [] Batched: false, DataFilters: [], Format: JSON, Location: InMemoryFileIndex(1 paths)[file:/home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-co..., PartitionFilters: [], PushedFilters: [], ReadSchema: st
+zz_x_card_map                        OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [2 AS cardinality(map(f, 1, f, 2))#22]\n+- FileScan json [] Batched: false, DataFilters: [], Format: JSON, Location: InMemoryFileIndex(1 paths)[file:/home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-co..., PartitionFilters: [], PushedFilters: [], Rea
+zz_x_size_mfa                        OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [size(map_from_arrays(array(f#4, f#4), [1,2]), true) AS size(map_from_arrays(array(f, f), array(1, 2)))#30]\n+- FileScan json [f#4] Batched: false, DataFilters: [], Format: JSON, Location: InMemoryFileIndex(1 paths)[file:/home/app/workspaces/starrocks/sr-worktree
+zz_size_mfa_dup                      ERR  [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_size_map_null_key                 OK   struct<size(map(CAST(NULL AS INT), 1)):int>  [["1"]]
+zz_size_map_nested                   OK   struct<size(map(1, map(f, 1, f, 2))[1]):int>  [["2"]]
+zz_x_mapkeys_map                     OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [map_keys(map(f#4, 1, f#4, 2)) AS map_keys(map(f, 1, f, 2))#53]\n+- FileScan json [f#4] Batched: false, DataFilters: [], Format: JSON, Location: InMemoryFileIndex(1 paths)[file:/home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-co..., PartitionFilters
+zz_x_getmap                          OK   struct<plan:string>  [["== Physical Plan ==\n*(1) Project [CASE WHEN (0.0 = f#4) THEN 1 WHEN (0.0 = f#4) THEN 2 END AS map(f, 1, f, 2)[0.0]#61]\n+- FileScan json [f#4] Batched: false, DataFilters: [], Format: JSON, Location: InMemoryFileIndex(1 paths)[file:/home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-c
+
+## run zw, Spark 35
+zz_cs_dec_zero                       OK   struct<CAST(array(CAST(0 AS DECIMAL(10,8))) AS STRING):string,CAST(CAST(0 AS DECIMAL(10,8)) AS STRING):string,CAST(array(CAST(1E-7 AS DECIMAL(20,10))) AS STRING):string,CAST(CAST(1E-7 AS DECIMAL(20,10)) AS STRING):string>  [["[0E-8]", "0E-8", "[1.000E-7]", "1.000E-7"]]
+zz_cs_dec_struct                     OK   struct<CAST(named_struct(a, CAST(1E-7 AS DECIMAL(20,10))) AS STRING):string,CAST(map(CAST(0 AS DECIMAL(10,8)), 1) AS STRING):string>  [["{1.000E-7}", "{0E-8 -> 1}"]]
+zz_mfa_len                           ERR  The key array and value array of MapData must have the same length.
+zz_map_get_dup                       ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.
+zz_map_get_null_key                  ERR  [NULL_MAP_KEY] Cannot use null as map key.
+zz_view_neg_zero                     OK   struct<CAST(-0.0 AS STRING):string>  [["-0.0"]]
+
+## run zw, Spark 42
+zz_cs_dec_zero                       OK   struct<CAST(array(CAST(0 AS DECIMAL(10,8))) AS STRING):string,CAST(CAST(0 AS DECIMAL(10,8)) AS STRING):string,CAST(array(CAST(1E-7 AS DECIMAL(20,10))) AS STRING):string,CAST(CAST(1E-7 AS DECIMAL(20,10)) AS STRING):string>  [["[0E-8]", "0E-8", "[1.000E-7]", "1.000E-7"]]
+zz_cs_dec_struct                     OK   struct<CAST(named_struct(a, CAST(1E-7 AS DECIMAL(20,10))) AS STRING):string,CAST(map(CAST(0 AS DECIMAL(10,8)), 1) AS STRING):string>  [["{1.000E-7}", "{0E-8 -> 1}"]]
+zz_mfa_len                           ERR  The key array and value array of MapData must have the same length.
+zz_map_get_dup                       ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+zz_map_get_null_key                  ERR  [NULL_MAP_KEY] Cannot use null as map key. SQLSTATE: 2200E
+zz_view_neg_zero                     OK   struct<CAST(-0.0 AS STRING):string>  [["-0.0"]]

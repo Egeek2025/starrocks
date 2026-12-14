@@ -2,7 +2,7 @@
 """Revert (off) or restore (on) the batch 15 changes (audit-b15.md, leftovers of batches 13 and 14) for the
 revert-must-fail check.
 
-Usage: toggle-fixes-n.py on|off [N1 ...]   (no item: all of them). N1-N6, N9 and N10 are frontend (cycle.sh revert),
+Usage: toggle-fixes-n.py on|off [N1 ...]   (no item: all of them). N1-N5, N9 and N10 are frontend (cycle.sh revert),
 N7 and N8 backend (cycle.sh revert-be):
 N1 the output names (1.1): SparkOutputNaming no longer names the WITHIN GROUP form nor adds the frequency of
    percentile(x, p): SparkP1FunctionsTest.testWithinGroupOutputNames turns red.
@@ -18,8 +18,9 @@ N4 NaN (1.2 item 3, B1 in the frontend): a NaN percentage is not mapped to the f
    .testEvaluatedPercentageInAView turn red.
 N5 the version mode of map_from_entries (1.3, frontend): the parser builds the one argument call again:
    SparkP0FunctionsTest.testMapFromEntriesDeducesTheMapType and .testMapFromEntriesInAViewKeepsTheVersionMode turn red.
-N6 the literal field types of a struct in a view (1.4): the Spark named_struct keeps its bare literals:
-   SparkP0FunctionsTest.testStructLiteralsKeepTheirTypesInAView turns red.
+N6 (retired in batch 16) the literal field types of a struct in a view (1.4): batch 16 replaced keepStructLiteralTypes
+   by the general rule of SparkViewDefinitions, which P4 of toggle-fixes-p.py reverts; the test
+   SparkP0FunctionsTest.testStructLiteralsKeepTheirTypesInAView turns red under P4.
 N7 (backend) the NaN rate of percentile_cont / percentile_disc (1.5): the range test is the former
    rate < 0 || rate > 1, which a NaN passes: AggregateTest.test_percentile_nan_rate_is_out_of_range turns red (it stops
    at the missing error, before the finalize that would crash).
@@ -34,7 +35,7 @@ N10 (frontend, notes-b15 N3, the FLOAT -0.0 of the n1fix test/sql) the frontend 
    negative zero (ConstantOperator.castTo): off folds CAST(-0.0 AS FLOAT) through the decimal text again, to +0.0:
    SparkP0FunctionsTest.testFoldedFloatingCastKeepsTheNegativeZero turns red. The backend has nothing to revert for
    it (a FLOAT key keeps its sign there; SparkMapFunctionsTest.negativeZeroFloatKeysByVersion already covers it).
-The off states compile: N1, N4, N6 and N8 put false && before a condition or a call, N2 and N3 replace an expression
+The off states compile: N1, N4 and N8 put false && before a condition or a call, N2 and N3 replace an expression
 of the same type, N5 drops one argument, N7 returns the former test. N2 and N3 leave an unused private method or
 import, which only checkstyle notices; checkstyle runs on the on state. Every on string is checked not to be a substring
 of its off string, so a repeated on or off is skipped.
@@ -78,10 +79,6 @@ EDITS = {
         # no line end in the strings: L4 of toggle-fixes-l.py appends " // L4" to this line when it is off
         (P0, "        return fn(FunctionSet.SPARK_MAP_FROM_ENTRIES, c.arg(0), versionMode(SparkSemantics.current()));",
          "        return fn(FunctionSet.SPARK_MAP_FROM_ENTRIES, c.arg(0)); /* REVERTED N5 */"),
-    ],
-    "N6": [
-        (REWRITER, "                return keepStructLiteralTypes(node, args, ctx);\n",
-         "                return false && keepStructLiteralTypes(node, args, ctx); // REVERTED N6\n"),
     ],
     "N7": [
         (BE + "/agg/percentile_cont.h", "    return rate >= 0 && rate <= 1;\n",

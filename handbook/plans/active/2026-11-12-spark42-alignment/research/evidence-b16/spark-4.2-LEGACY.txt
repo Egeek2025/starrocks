@@ -1,11 +1,11 @@
-Probes: 32 in 1 groups (Spark 4.2, ansi=false, policies: LEGACY)
+Probes: 63 in 1 groups (Spark 4.2, ansi=false, policies: LEGACY)
 Dataset: /home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-compat/diff/work/data
 Spark 4.2: /opt/cluster/spark/oss-4.2.0, java /usr/java/jdk-21.0.9
 Spark: running 1 policies in parallel ...
 Spark [LEGACY]: 4.2.0 java 21.0.9 ansi=false timeParserPolicy=LEGACY tz=Asia/Shanghai
 
 ==============================================================================
-SPARK RESULTS [LEGACY]  (32 probes)
+SPARK RESULTS [LEGACY]  (63 probes)
 ==============================================================================
 b16_nz_stored                        OK   struct<id:int,f:string>  [["1", "0.0"], ["2", "-0.0"]]
 b16_nz_mul                           OK   struct<CAST((f * -1) AS STRING):string,CAST((f * -1.0) AS STRING):string,CAST((-1 * f) AS STRING):string,CAST(((f * 0.0) * -1) AS STRING):string>  [["-0.0", "-0.0", "-0.0", "-0.0"]]
@@ -39,5 +39,36 @@ b16_map_float                        OK   struct<size(map(CAST(0.0 AS FLOAT), 1,
 b16_map_int_dup                      ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
 b16_mfa_int_dup                      ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
 b16_map_column_dup                   ERR  [DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+b16_map_null_key                     ERR  [NULL_MAP_KEY] Cannot use null as map key. SQLSTATE: 2200E
+b16_map_null_key_column              ERR  [NULL_MAP_KEY] Cannot use null as map key. SQLSTATE: 2200E
+b16_mfa_null_key                     ERR  [NULL_MAP_KEY] Cannot use null as map key. SQLSTATE: 2200E
+b16_mfa_null_arrays                  OK   struct<map_from_arrays(NULL, array(1)):map<int,int>,map_from_arrays(array(1), NULL):map<int,int>>  [[null, null]]
+b16_mfa_length                       ERR  The key array and value array of MapData must have the same length.
+b16_mfa_nan_dup                      ERR  [DUPLICATED_MAP_KEY] Duplicate map key NaN was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+b16_mfa_single_key                   OK   struct<CAST(map_keys(map_from_arrays(array(-0.0), array(1)))[0] AS STRING):string,CAST(map_keys(map_from_arrays(array(f), array(1)))[0] AS STRING):string>  [["-0.0", "-0.0"]]
+b16_map_mixed_key                    OK   struct<CAST(map_keys(map(-0.0, id))[0] AS STRING):string>  [["-0.0"]]
+b16_map_two_keys                     ERR  [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+b16_size_constructor                 OK   struct<size(map(f, 1, f, 2)):int,size(map(g, a, 0, b)):int,cardinality(map(CAST(NULL AS INT), 1)):int,size(array(f, f)):int>  [["2", "2", "1", "2"]]
+b16_cs_decimal_text                  OK   struct<CAST(array(CAST(0 AS DECIMAL(10,8))) AS STRING):string,CAST(named_struct(a, CAST(1E-7 AS DECIMAL(20,10))) AS STRING):string>  [["[0E-8]", "{1.000E-7}"]]
+b16_cs_binary                        OK   struct<CAST(array(CAST(ab AS BINARY)) AS STRING):string,CAST(map(k, CAST(ab AS BINARY)) AS STRING):string>  [["[ab]", "{k -> ab}"]]
+b16_cs_more                          OK   struct<CAST(array(TIMESTAMP '2026-01-02 03:04:05.123') AS STRING):string,CAST(array(NULL, array(1)) AS STRING):string,CAST(map(1, named_struct(a, CAST(NULL AS INT))) AS STRING):string>  [["[2026-01-02 03:04:05.123]", "[null, [1]]", "{1 -> {null}}"]]
+b16_cs_interval                      OK   struct<CAST(array(INTERVAL '1' DAY) AS STRING):string>  [["[INTERVAL '1' DAY]"]]
+b16_mget_dup_col                     OK   struct<map(g, a, 0, b)[0]:string,map(g, a, 0, b)[g]:string,map(0, a, g, b)[0]:string>  [["a", "a", "a"]]
+b16_mget_dup_miss                    OK   struct<map(g, a, 0, b)[1]:string,map(g, a, 0, b)[CAST(NULL AS INT)]:string>  [[null, null]]
+b16_mget_null_key_col                OK   struct<map(CASE WHEN (id = 1) THEN NULL ELSE id END, a, 1, b)[1]:string,map(CASE WHEN (id = 1) THEN NULL ELSE id END, a)[CAST(NULL AS INT)]:string>  [["b", null]]
+b16_mget_neg_zero_col                OK   struct<map(f, a, 0.0, b)[0.0]:string,map(f, a)[0.0]:string,map(0.0, a, f, b)[-0.0]:string>  [["a", "a", "a"]]
+b16_mget_nan_col                     OK   struct<map((f / 0.0), a, CAST(NaN AS DOUBLE), b)[CAST(NaN AS DOUBLE)]:string>  [["b"]]
+b16_mget_const_dup                   ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+b16_mget_const_null                  ERR  [NULL_MAP_KEY] Cannot use null as map key. SQLSTATE: 2200E
+b16_mget_element_at                  ERR  [DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+b16_mget_try_element_at              ERR  [DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+b16_mget_element_at_null_key         ERR  [NULL_MAP_KEY] Cannot use null as map key. SQLSTATE: 2200E
+b16_mget_subquery                    OK   struct<m[0]:string>  [["a"]]
+b16_mget_nested                      ERR  [DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+b16_mget_rows                        OK   struct<id:int,map(g, a, 0, b, 1, c)[g]:string>  [["1", "a"], ["2", "a"], ["3", "a"]]
+b16_mget_type                        OK   struct<typeof(map(g, 1, 0, 2.5)[0]):string,map(g, 1, 0, 2.5)[0]:double>  [["double", "1.0"]]
+b16_mget_const_keys_col_value        OK   struct<map(1, g, 1, id)[1]:int,map(0, a, 0, s2)[0]:string>  [["0", "a"]]
+b16_mget_const_map_col_lookup        ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+b16_mget_view_like                   OK   struct<coalesce(map(g, a, 0, b)[0], none):string,(map(g, a, 0, b)[0] IS NULL):boolean>  [["a", "false"]]
 
 RESULT: spark-only run finished (nothing compared)

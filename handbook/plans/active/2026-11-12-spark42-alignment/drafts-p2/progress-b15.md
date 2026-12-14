@@ -228,3 +228,24 @@ E: [DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found ...
 - 下一步:按 §10.11/N6 拆四个提交
 - 需要决定:无
 - 已读 notes 到:N6
+
+## 2026-12-14 21:45 完成
+- 进度:100%,当前步骤:10.11 拆分提交完成(未 push)
+- 做了:
+  - harness b15_leftovers 补 allowlist 后:3.5 `PASS p26 a8 e10`、4.2 `PASS p25 a5 e14`(rc=0);回归组此前已全 PASS(p1/p0/complex/json)
+  - 四个提交(Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com,未 push):
+    1. `afae9c8e354` [BugFix] Reject a NaN percentile rate and normalize -0.0 map keys of Spark 4.2 in the backend (BE) — **7 个文件**:be/src/exprs/agg/percentile_cont.h、be/src/exprs/spark_map_functions.{cpp,h}、be/src/util/tdigest.cpp、be/test/exprs/agg/aggregate_test.cpp、be/test/exprs/spark_map_functions_test.cpp、gensrc/script/spark_functions.py
+    2. `c3bb3700be9` [BugFix] Align the percentage, the output name of percentile_cont WITHIN GROUP, map_from_entries and struct literals in views with Spark (FE) — **16 个文件**:fe main 8(SparkConstantFolding、SparkExprBuilder、SparkOutputNaming、SparkFunctionRewriter、SparkMapFromEntriesDeduce、SparkP0Functions、SparkP1Functions、新 SparkConstantDouble)、ConstantOperator.java、CastExpr.java、fe test 2、test/sql/test_spark_b15_leftovers/{T,R}、function_status.csv(CRLF)、allowlist.csv
+    3. `ba889b3a968` [Doc] Document the batch 15 alignment of percentile_cont and map_from_entries in the Spark dialect — **1 个文件**(docs/en)
+    4. `56902b51aee` [Doc] Record the batch 15 audit material — **13 个文件**:audit-b15.md、notes-b15.md、progress-b15.md、toggle-fixes-{f,j,l,n}.py、cycle/cycle.sh、probes/b15_leftovers.sql、research/evidence-b15 两个、progress-b14.md、**notes-b14.md**(N6 清单没点名;里面的 N9 是第 15 批分派记录,一并带上,特此说明)
+  - 按 N6 第 4 条未带:`BE`、`partitioned_db/`、`drafts-p2/b12/...`、`2026-12-13-sr42-migration/`、`plan-audit/logs/*.gz`(后两个 c-*.log.gz 仍留在未跟踪)
+- 下一步:等需求负责人审查这四个提交
+- 需要决定:无
+- 已读 notes 到:N6
+
+## 2026-12-14 22:13 完成
+- 进度:100%,当前步骤:第 15 批收尾
+- 做了:已读 N7:四个提交文件数(7、16、1、13)核对通过,未 push;notes-b14 一并带上没问题;本批结束,实施者无后续动作
+- 下一步:等下一批派发或整改通知
+- 需要决定:无
+- 已读 notes 到:N7
