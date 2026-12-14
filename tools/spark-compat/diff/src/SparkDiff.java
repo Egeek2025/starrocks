@@ -298,6 +298,31 @@ public final class SparkDiff {
                 .json(dataDir.resolve("diff_d38.json").toString())
                 .createOrReplaceTempView("diff_d38");
 
+        // diff_edges (boundary-value matrix): every value is stored as text and cast here, the same
+        // CAST('<text>' AS <type>) StarRocks uses to fill its table, so NaN, the infinities and -0.0
+        // survive the load.  The view reads the file, so its columns are not constants.
+        Path edges = dataDir.resolve("diff_edges.json");
+        if (Files.isRegularFile(edges)) {
+            String[][] edgeColumns = {
+                {"c_tinyint", "TINYINT"}, {"c_smallint", "SMALLINT"}, {"c_int", "INT"},
+                {"c_bigint", "BIGINT"}, {"c_float", "FLOAT"}, {"c_double", "DOUBLE"},
+                {"c_dec10", "DECIMAL(10,2)"}, {"c_dec38", "DECIMAL(38,0)"},
+                {"c_string", "STRING"}, {"c_date", "DATE"}, {"c_ts", "TIMESTAMP"},
+                {"c_bool", "BOOLEAN"},
+            };
+            StructType edgeSchema = new StructType().add("id", "int");
+            StringBuilder select = new StringBuilder("SELECT id");
+            for (String[] column : edgeColumns) {
+                edgeSchema = edgeSchema.add(column[0], "string");
+                select.append(", CAST(").append(column[0]).append(" AS ").append(column[1])
+                        .append(") AS ").append(column[0]);
+            }
+            spark.read().schema(edgeSchema).json(edges.toString())
+                    .createOrReplaceTempView("diff_edges_text");
+            spark.sql(select.append(" FROM diff_edges_text").toString())
+                    .createOrReplaceTempView("diff_edges");
+        }
+
         List<Path> files;
         if (Files.isDirectory(probesPath)) {
             try (Stream<Path> s = Files.list(probesPath)) {

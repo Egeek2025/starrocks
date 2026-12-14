@@ -25,6 +25,8 @@ Usage:
   python3 run.py --sr-host 127.0.0.1 --sr-port 9030
   python3 run.py --skip-load
   python3 run.py --update-allowlist   # writes TODO entries; review them!
+  python3 run.py --view-check --spark-version 4.2   # SR only: view read-back vs direct result
+  python3 run.py --strict             # plus -0.0 sign and column-type checks (separate list)
 
 The harness never modifies StarRocks sources and never restarts anything.
 """
@@ -194,6 +196,31 @@ class StarRocks:
             return None, err
         return None, last
 
+    def script(self, sql, *, timeout=120):
+        """Run a multi-statement script in a dialect session; keep the output printed before an error.
+
+        mysql stops at the first failing statement, so a caller that prints marker rows between the
+        statements learns which one failed. Returns (rows, error).
+        """
+        text = preconnect_for(self.spark_version, self.ansi) + sql.rstrip().rstrip(";") + ";\n"
+        last = None
+        for attempt in range(self.attempts):
+            p = run(self._cmd(), input_text=text, timeout=timeout)
+            rows = parse_mysql_rows(p.stdout)
+            if p.returncode == 0:
+                return rows, None
+            # An error can span several lines (a statement echoed back by the analyzer); keep it all.
+            err = " ".join(line.strip() for line in (p.stderr or "").splitlines()
+                           if line.strip())[:4000] or "mysql failed"
+            last = err
+            if is_conn_error(p.stderr) and attempt + 1 < self.attempts:
+                wait = self.delays[min(attempt, len(self.delays) - 1)]
+                log(f"  [sr] connection error, retrying in {wait}s: {err[:120]}")
+                time.sleep(wait)
+                continue
+            return rows, err
+        return [], last
+
     def execute(self, sql, *, database=None, dialect=False, timeout=300):
         _, err = self.query(sql, database=database, dialect=dialect, timeout=timeout)
         if err:
@@ -230,8 +257,15 @@ def last_line(text):
 # Probe discovery
 # ---------------------------------------------------------------------------
 
+# Groups that run only when --only names them: matrix_edges (batch 17) has untriaged differences, so a default run
+# stays comparable with the earlier batches until they are fixed or listed in the allowlist.
+OPT_IN_GROUPS = ("matrix_edges",)
+
+
 def discover_probes(only):
     files = sorted(PROBES_DIR.glob("*.sql"))
+    if not only:
+        files = [path for path in files if path.stem not in OPT_IN_GROUPS]
     if only:
         # Items are group names or shell globs (``v42_*``).
         wanted = [item.strip() for item in only.split(",") if item.strip()]
@@ -330,6 +364,76 @@ def ensure_tables(sr):
         'PROPERTIES ("replication_num" = "1")')
 
 
+EDGE_TABLE = "diff_edges"
+
+
+def edge_columns():
+    """(column, dialect CAST type, StarRocks storage type) from gen_data.py (the single definition)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("sparkdiff_gen_data", DIFF_DIR / "gen_data.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.EDGE_COLUMNS
+
+
+def create_edge_table(sr):
+    columns = edge_columns()
+    sr.execute(f"DROP TABLE IF EXISTS {DEFAULT_DB}.{EDGE_TABLE}")
+    body = ",\n".join(f"  {name} {storage} NULL" for name, _, storage in columns)
+    sr.execute(
+        f"CREATE TABLE {DEFAULT_DB}.{EDGE_TABLE} (\n"
+        "  id INT NOT NULL,\n" + body + "\n"
+        ") ENGINE=OLAP\n"
+        "DUPLICATE KEY(id)\n"
+        "DISTRIBUTED BY HASH(id) BUCKETS 1\n"
+        'PROPERTIES ("replication_num" = "1")')
+
+
+def sql_text_literal(text):
+    return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def load_edge_table(sr, work_dir):
+    """Fill diff_edges with CAST('<text>' AS <type>) under the Spark dialect.
+
+    Neither stream load nor a native CAST turns 'NaN' or 'Infinity' into a DOUBLE (both give NULL), so the
+    rows are inserted through the dialect's CAST, the same expression the Spark side uses for its view.
+    The load is checked below by reading the values back as text with the native dialect.
+    """
+    columns = edge_columns()
+    rows = [json.loads(line) for line in
+            (work_dir / "data" / f"{EDGE_TABLE}.json").read_text(encoding="utf-8").splitlines()
+            if line.strip()]
+    values = []
+    for row in rows:
+        cells = [str(int(row["id"]))]
+        for name, cast_type, _ in columns:
+            text = row.get(name)
+            cells.append("NULL" if text is None
+                         else f"CAST({sql_text_literal(text)} AS {cast_type})")
+        values.append("(" + ", ".join(cells) + ")")
+    create_edge_table(sr)
+    names = ", ".join(["id"] + [name for name, _, _ in columns])
+    sr.execute(f"INSERT INTO {DEFAULT_DB}.{EDGE_TABLE} ({names}) VALUES " + ",\n".join(values),
+               dialect=True)
+    check, err = sr.query(
+        f"SELECT id, CAST(c_double AS VARCHAR), CAST(c_float AS VARCHAR) "
+        f"FROM {DEFAULT_DB}.{EDGE_TABLE} WHERE id IN (2, 3, 4) ORDER BY id", dialect=False)
+    if err or [row[1] for row in check or []] != ["-0", "nan", "inf"]:
+        raise HarnessError(f"{DEFAULT_DB}.{EDGE_TABLE} did not keep -0.0/NaN/Infinity: "
+                           f"{err or check}")
+    actual = count_rows(sr, EDGE_TABLE)
+    if actual != len(rows):
+        raise HarnessError(f"{DEFAULT_DB}.{EDGE_TABLE} has {actual} rows after load, "
+                           f"expected {len(rows)}")
+    log(f"StarRocks: {EDGE_TABLE} loaded ({actual} rows)")
+
+
+def edge_row_count(work_dir):
+    path = work_dir / "data" / f"{EDGE_TABLE}.json"
+    return sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+
+
 def fe_http_port(sr, fallback):
     rows, err = sr.query("SHOW FRONTENDS", database=None, dialect=False)
     if err or not rows:
@@ -394,6 +498,11 @@ def ensure_data_loaded(sr, work_dir, http_port, user):
             raise HarnessError(
                 f"{DEFAULT_DB}.{table} has {actual} rows, expected {count} "
                 "(run without --skip-load to load the dataset)")
+    # diff_edges is small and only read by the boundary-value matrix: load it on its own when it is
+    # missing, so adding it does not force a reload of diff_t/diff_d38 that other runs may be reading.
+    if count_rows(sr, EDGE_TABLE) != edge_row_count(work_dir):
+        log(f"StarRocks: {EDGE_TABLE} missing or stale, loading only that table ...")
+        load_edge_table(sr, work_dir)
     log("StarRocks: data already loaded")
 
 
@@ -409,6 +518,7 @@ def load_data(sr, work_dir, http_port, user):
         if actual != count:
             raise HarnessError(
                 f"{DEFAULT_DB}.{table} has {actual} rows after load, expected {count}")
+    load_edge_table(sr, work_dir)
 
 
 # ---------------------------------------------------------------------------
@@ -684,6 +794,295 @@ def execute_schema_checks(sr, groups):
 
 
 # ---------------------------------------------------------------------------
+# View read-back (--view-check) and StarRocks result types (--strict)
+# ---------------------------------------------------------------------------
+
+VIEW_PREFIX = "b17vc_"        # --view-check: <prefix><tag> and <prefix><tag>__rb
+TYPE_VIEW_PREFIX = "b17st_"   # --strict: one view per probe for DESC
+HARNESS_VIEW_PREFIXES = (VIEW_PREFIX, TYPE_VIEW_PREFIX)
+MARK = "B17MARK:"
+_QUERY_HEAD = re.compile(r"^\s*(?:\(|(?:SELECT|WITH|VALUES|FROM|TABLE)\b)", re.I)
+_STRING_LITERAL = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|`[^`]*`")
+# Functions whose value changes between two executions; a read-back difference in a probe that uses
+# them is expected.
+_NONDETERMINISTIC = re.compile(
+    r"\b(?:rand|randn|random|uuid|shuffle|now|current_timestamp|current_date|localtimestamp|"
+    r"unix_timestamp\s*\(\s*\)|curdate|sysdate|monotonically_increasing_id|spark_partition_id|"
+    r"input_file_name|current_user|session_user|user|current_database|current_schema|"
+    r"current_catalog)\b", re.I)
+
+
+def harness_view_name(prefix, tag):
+    import zlib
+    clean = re.sub(r"[^0-9A-Za-z_]", "_", tag)[:80]
+    return f"{prefix}{clean}_{zlib.crc32(tag.encode('utf-8')) & 0xffffff:06x}"
+
+
+def view_skip_reason(sql):
+    """Why a probe cannot be stored as a view, or None.
+
+    A probe is a single query; anything else (SET, DDL, DML, SHOW, EXPLAIN, several statements) is
+    skipped.  Row order is not a reason: the read-back is compared as a multiset.
+    """
+    body = sql.strip().rstrip(";").strip()
+    if not _QUERY_HEAD.match(body):
+        return "not a query"
+    if ";" in _STRING_LITERAL.sub("''", body):
+        return "several statements"
+    return None
+
+
+def drop_harness_views(sr, prefixes=HARNESS_VIEW_PREFIXES):
+    """Drop every view this harness creates (also the leftovers of an interrupted run)."""
+    rows, err = sr.query(f"SHOW FULL TABLES FROM {DEFAULT_DB}", dialect=False)
+    if err:
+        log(f"  [sr] could not list views for cleanup: {err}")
+        return 0
+    names = [row[0] for row in rows or []
+             if len(row) > 1 and row[1] == "VIEW" and row[0].startswith(prefixes)]
+    # A read-back view selects from its base view, so drop it first.
+    names.sort(key=lambda name: (not name.endswith("__rb"), name))
+    for start in range(0, len(names), 50):
+        chunk = names[start:start + 50]
+        sr.query(";\n".join(f"DROP VIEW IF EXISTS {DEFAULT_DB}.`{name}`" for name in chunk),
+                 dialect=False)
+    if names:
+        log(f"StarRocks: dropped {len(names)} harness view(s)")
+    return len(names)
+
+
+def split_marked(rows):
+    """Split a marked script's output into {stage: rows}; also return the last stage reached."""
+    sections, current = {}, None
+    for row in rows or []:
+        if len(row) == 1 and row[0] and row[0].startswith(MARK):
+            current = row[0][len(MARK):]
+            sections[current] = []
+            continue
+        if current is not None:
+            sections[current].append(row)
+    return sections, current
+
+
+def desc_fields(rows):
+    return [{"name": row[0], "type": row[1]} for row in rows or [] if len(row) >= 2]
+
+
+def view_check_script(sql, view):
+    base = f"{DEFAULT_DB}.{view}"
+    readback = f"{DEFAULT_DB}.{view}__rb"
+    statements = [
+        f"DROP VIEW IF EXISTS {readback}", f"DROP VIEW IF EXISTS {base}",
+        f"SELECT '{MARK}create'", f"CREATE VIEW {base} AS {sql.strip().rstrip(';')}",
+        f"SELECT '{MARK}desc'", f"DESC {base}",
+        f"SELECT '{MARK}read'", f"SELECT * FROM {base}",
+        # The read-back view re-parses the stored definition, so its DESC shows the types a reader of
+        # the view gets (the base view's DESC shows the schema stored when it was created).
+        f"SELECT '{MARK}create_rb'", f"CREATE VIEW {readback} AS SELECT * FROM {base}",
+        f"SELECT '{MARK}desc_rb'", f"DESC {readback}",
+        f"SELECT '{MARK}drop'", f"DROP VIEW {readback}", f"DROP VIEW {base}",
+        f"SELECT '{MARK}end'",
+    ]
+    return ";\n".join(statements)
+
+
+def rows_key(rows):
+    """Rows as a comparable value: one row keeps its order, several are a multiset."""
+    rows = rows or []
+    if len(rows) <= 1:
+        return rows
+    return sorted(rows, key=lambda row: json.dumps(row, ensure_ascii=False))
+
+
+def values_equal_loosely(left_rows, right_rows, fields):
+    """Whether two SR text results are equal once parsed by type (a text-only difference)."""
+    if len(left_rows) != len(right_rows):
+        return False
+    types = [sr_type_to_spark(field["type"]) for field in fields]
+    for left, right in zip(rows_key(left_rows), rows_key(right_rows)):
+        if len(left) != len(right):
+            return False
+        for index, (a, b) in enumerate(zip(left, right)):
+            typ = types[index] if index < len(types) else "string"
+            if not same_normalized(normalize_value(a, typ), normalize_value(b, typ), typ, False):
+                return False
+    return True
+
+
+def classify_view_check(probe, direct, sections, stage, err):
+    """Compare one probe's direct StarRocks result with its view read-back.
+
+    Problem kinds: create (CREATE VIEW failed), read (SELECT from the view or the read-back view
+    failed), value (rows differ), type (the read-back types differ from the stored schema).
+    """
+    item = {"group": probe["group"], "probe": probe["tag"], "sql": probe["sql"]}
+    if _NONDETERMINISTIC.search(probe["sql"]):
+        item["nondeterministic"] = True
+    direct_error = (direct or {}).get("error") if direct else "missing direct result"
+    direct_rows = (direct or {}).get("rows")
+    problems = []
+    if err is not None and stage is None:
+        item.update(status="harness", error=err)
+        return item
+    if err is not None and stage == "create":
+        if direct_error:
+            item.update(status="both_error", direct_error=direct_error, view_error=err)
+        else:
+            item.update(status="create", error=err, direct_rows=direct_rows)
+        return item
+    fields = desc_fields(sections.get("desc"))
+    item["desc"] = fields
+    if "read" in sections and not (err is not None and stage == "read"):
+        view_rows = sections["read"]
+        if direct_error:
+            problems.append({"kind": "value", "direct_error": direct_error,
+                             "view_rows": view_rows[:20]})
+        elif rows_key(direct_rows) != rows_key(view_rows):
+            problems.append({"kind": "value",
+                             "text_only": values_equal_loosely(direct_rows or [], view_rows,
+                                                               fields),
+                             "direct_rows": (direct_rows or [])[:20],
+                             "view_rows": view_rows[:20],
+                             "direct_rowcount": len(direct_rows or []),
+                             "view_rowcount": len(view_rows)})
+    elif err is not None and stage in ("desc", "read"):
+        if direct_error and stage == "read":
+            item.update(status="both_error", direct_error=direct_error, view_error=err)
+            return item
+        problems.append({"kind": "read", "stage": stage, "error": err,
+                         "direct_rows": (direct_rows or [])[:20]})
+    if err is not None and stage in ("create_rb", "desc_rb"):
+        problems.append({"kind": "read", "stage": stage, "error": err})
+    if "desc_rb" in sections and not (err is not None and stage == "desc_rb"):
+        readback = desc_fields(sections["desc_rb"])
+        diffs = []
+        for index in range(max(len(fields), len(readback))):
+            stored = fields[index] if index < len(fields) else None
+            read = readback[index] if index < len(readback) else None
+            if (stored or {}).get("type", "").lower() != (read or {}).get("type", "").lower():
+                diffs.append({"column": (stored or read)["name"],
+                              "stored": (stored or {}).get("type"),
+                              "readback": (read or {}).get("type")})
+        if diffs:
+            problems.append({"kind": "type", "columns": diffs})
+    if err is not None and stage in ("drop", "end"):
+        problems.append({"kind": "read", "stage": stage, "error": err})
+    if problems:
+        item["status"] = problems[0]["kind"]
+        item["problems"] = problems
+    else:
+        item["status"] = "pass"
+    return item
+
+
+VIEW_CHECK_KINDS = ("create", "read", "value", "type")
+
+
+def run_view_check(sr, groups, results_dir, version, ansi):
+    probes = list(all_probes(groups))
+    direct = execute_sr_probes(
+        sr, groups, results_dir / versioned("viewcheck_direct", version, ".jsonl", ansi))
+    log(f"StarRocks: view read-back of {len(probes)} probes ...")
+    items = []
+    raw_path = results_dir / versioned("viewcheck_raw", version, ".jsonl", ansi)
+    with open(raw_path, "w", encoding="utf-8") as raw:
+        for index, probe in enumerate(probes, 1):
+            reason = view_skip_reason(probe["sql"])
+            if reason:
+                items.append({"group": probe["group"], "probe": probe["tag"],
+                              "status": "skipped", "reason": reason})
+                continue
+            view = harness_view_name(VIEW_PREFIX, probe["tag"])
+            rows, err = sr.script(view_check_script(probe["sql"], view))
+            sections, stage = split_marked(rows)
+            if err is not None:
+                # The script stopped before its DROP statements.
+                sr.query(f"DROP VIEW IF EXISTS {DEFAULT_DB}.{view}__rb;\n"
+                         f"DROP VIEW IF EXISTS {DEFAULT_DB}.{view}", dialect=False)
+            raw.write(json.dumps({"probe": probe["tag"], "stage": stage, "error": err,
+                                  "sections": sections}, ensure_ascii=False) + "\n")
+            items.append(classify_view_check(probe, direct.get(probe["tag"]), sections, stage,
+                                             err))
+            if index % 100 == 0:
+                log(f"  ... {index}/{len(probes)}")
+    counts = {}
+    for item in items:
+        counts[item["status"]] = counts.get(item["status"], 0) + 1
+    report = {"generated_at": datetime.now(timezone.utc).isoformat(),
+              "mode": "view-check", "spark_version": version, "ansi": ansi,
+              "probe_count": len(probes), "counts": counts, "items": items}
+    json_path = results_dir / versioned("viewcheck", version, ".json", ansi)
+    json_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+                         encoding="utf-8")
+    md_path = results_dir / versioned("viewcheck", version, ".md", ansi)
+    lines = ["# View read-back check", "",
+             f"Generated: {report['generated_at']}",
+             f"StarRocks session: spark_version={version}, ansi={ansi}",
+             f"Probes: {len(probes)}", "",
+             "| status | count |", "|---|---|"]
+    for status in ("pass", "both_error", "skipped", *VIEW_CHECK_KINDS, "harness"):
+        lines.append(f"| {status} | {counts.get(status, 0)} |")
+    for kind in (*VIEW_CHECK_KINDS, "harness", "skipped"):
+        selected = [item for item in items if item["status"] == kind]
+        lines += ["", f"## {kind} ({len(selected)})", ""]
+        if not selected:
+            lines.append("None.")
+            continue
+        lines += ["| probe | group | detail |", "|---|---|---|"]
+        for item in selected:
+            detail = item.get("problems") or item.get("error") or item.get("reason")
+            text = json.dumps(detail, ensure_ascii=False).replace("|", "\\|")
+            flag = " (nondeterministic)" if item.get("nondeterministic") else ""
+            lines.append(f"| {item['probe']}{flag} | {item['group']} | `{text[:600]}` |")
+    md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    log("")
+    log("View read-back summary: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+    for item in items:
+        if item["status"] in (*VIEW_CHECK_KINDS, "harness"):
+            detail = item.get("problems") or item.get("error")
+            log(f"[VIEW {item['status'].upper()}] {item['probe']}  "
+                + json.dumps(detail, ensure_ascii=False)[:400])
+    log(f"Results: {json_path}")
+    log(f"Summary: {md_path}")
+    return report
+
+
+def execute_type_probes(sr, groups, sr_results):
+    """--strict: the StarRocks column types of every probe that returned rows (CREATE VIEW + DESC).
+
+    The DESC of a freshly created view is the schema the analyzer derived for the query, i.e. the
+    types of a direct execution; the mysql protocol metadata cannot tell TINYINT from SMALLINT and
+    carries no DECIMAL precision, so it is not used.
+    """
+    types = {}
+    probes = [probe for probe in all_probes(groups)
+              if not probe["sr_only"] and "rows" in (sr_results.get(probe["tag"]) or {})]
+    log(f"StarRocks: result types of {len(probes)} probes (--strict) ...")
+    for index, probe in enumerate(probes, 1):
+        reason = view_skip_reason(probe["sql"])
+        if reason:
+            types[probe["tag"]] = {"error": f"skipped: {reason}"}
+            continue
+        view = f"{DEFAULT_DB}.{harness_view_name(TYPE_VIEW_PREFIX, probe['tag'])}"
+        script = ";\n".join([
+            f"DROP VIEW IF EXISTS {view}",
+            f"CREATE VIEW {view} AS {probe['sql'].strip().rstrip(';')}",
+            f"SELECT '{MARK}desc'", f"DESC {view}",
+            f"SELECT '{MARK}drop'", f"DROP VIEW {view}"])
+        rows, err = sr.script(script)
+        sections, stage = split_marked(rows)
+        if err is not None:
+            sr.query(f"DROP VIEW IF EXISTS {view}", dialect=False)
+        if "desc" in sections and stage != "desc":
+            types[probe["tag"]] = {"fields": desc_fields(sections["desc"])}
+        else:
+            types[probe["tag"]] = {"error": err or "no DESC output"}
+        if index % 200 == 0:
+            log(f"  ... {index}/{len(probes)}")
+    return types
+
+
+# ---------------------------------------------------------------------------
 # Result loading and normalization
 # ---------------------------------------------------------------------------
 
@@ -781,6 +1180,169 @@ def sr_type_to_spark(type_name):
     if low.startswith("array<") and low.endswith(">"):
         return "array<" + sr_type_to_spark(text[text.find("<") + 1:-1]) + ">"
     return simple.get(low, low)
+
+
+# --strict: StarRocks DESC type -> Spark catalogString.  Unlike sr_type_to_spark (the lenient mapping of
+# the schema_ probes) TINYINT, SMALLINT and LARGEINT keep their own names, so a narrower or wider
+# integer type is a difference.
+STRICT_SR_TYPES = {
+    "tinyint": "tinyint", "smallint": "smallint", "int": "int", "integer": "int",
+    "bigint": "bigint", "largeint": "largeint",
+    "float": "float", "double": "double", "boolean": "boolean",
+    "date": "date", "datetime": "timestamp",
+    "string": "string", "varchar": "string", "char": "string",
+    "binary": "binary", "varbinary": "binary", "json": "json",
+    "null_type": "void", "null": "void",
+}
+
+
+def sr_type_strict(type_name):
+    text = (type_name or "").strip()
+    low = text.lower()
+    compact = low.replace(" ", "")
+    match = re.match(r"^decimal(?:v3|32|64|128|256)?\((\d+),(\d+)\)$", compact)
+    if match:
+        return f"decimal({match.group(1)},{match.group(2)})"
+    match = re.match(r"^(tinyint|smallint|int|integer|bigint|largeint)\(\d+\)$", compact)
+    if match:
+        return STRICT_SR_TYPES[match.group(1)]
+    if re.match(r"^(?:varchar|char|varbinary|binary)\(\d+\)$", compact):
+        return "binary" if "binary" in compact else "string"
+    for prefix in ("array", "map", "struct"):
+        if low.startswith(prefix + "<") and low.endswith(">"):
+            inner = text[len(prefix) + 1:-1]
+            parts = split_top(inner)
+            if prefix == "array":
+                return f"array<{sr_type_strict(inner)}>"
+            if prefix == "map":
+                return f"map<{','.join(sr_type_strict(part) for part in parts)}>"
+            fields = []
+            for part in parts:
+                field = re.match(r"^\s*(`[^`]*`|\S+)\s+(.*)$", part)
+                if not field:
+                    fields.append(part.strip().lower())
+                    continue
+                fields.append(field.group(1).strip("`").lower() + ":"
+                              + sr_type_strict(field.group(2)))
+            return f"struct<{','.join(fields)}>"
+    return STRICT_SR_TYPES.get(compact, compact)
+
+
+def spark_type_strict(type_name):
+    """Spark catalogString in the form sr_type_strict produces (lower case, no spaces, no backticks)."""
+    return (type_name or "").lower().replace(" ", "").replace("`", "")
+
+
+def zero_sign_issues(left, right, path="", limit=5):
+    """Cells where both values are a floating zero of different sign (normalize_value output)."""
+    issues = []
+    if isinstance(left, float) and isinstance(right, float):
+        if left == 0.0 and right == 0.0 and math.copysign(1.0, left) != math.copysign(1.0, right):
+            issues.append(path or "value")
+    elif isinstance(left, tuple) and isinstance(right, tuple) and len(left) == len(right):
+        for index, (a, b) in enumerate(zip(left, right)):
+            issues += zero_sign_issues(a, b, f"{path}[{index}]", limit)
+            if len(issues) >= limit:
+                break
+    return issues[:limit]
+
+
+def strict_findings(probe, spark_record, sr_record, sr_types):
+    """--strict checks of one probe: the sign of floating zeros and the column types."""
+    findings = []
+    if not spark_record or not sr_record or "rows" not in spark_record or "rows" not in sr_record:
+        return findings
+    fields = parse_struct_schema(spark_record.get("schema"))
+    spark_rows = spark_record.get("rows") or []
+    sr_rows = sr_record.get("rows") or []
+    if len(spark_rows) == len(sr_rows):
+        cells = []
+        for row_index, (spark_row, sr_row) in enumerate(zip(spark_rows, sr_rows)):
+            if len(spark_row) != len(sr_row):
+                break
+            for col_index, (a, b) in enumerate(zip(spark_row, sr_row)):
+                typ = fields[col_index][1] if col_index < len(fields) else "string"
+                for where in zero_sign_issues(normalize_value(a, typ), normalize_value(b, typ)):
+                    cells.append({"row": row_index,
+                                  "column": fields[col_index][0] if col_index < len(fields)
+                                  else str(col_index),
+                                  "at": where, "spark": cell_text(a), "starrocks": cell_text(b)})
+        if cells:
+            findings.append({"kind": "neg_zero", "cells": cells[:5], "count": len(cells)})
+    types = (sr_types or {}).get(probe["tag"]) or {}
+    if "fields" in types:
+        sr_fields = types["fields"]
+        diffs = []
+        for index in range(max(len(fields), len(sr_fields))):
+            spark_type = spark_type_strict(fields[index][1]) if index < len(fields) else None
+            raw = sr_fields[index]["type"] if index < len(sr_fields) else None
+            sr_type = sr_type_strict(raw) if raw is not None else None
+            if spark_type != sr_type:
+                diffs.append({"column": fields[index][0] if index < len(fields)
+                              else sr_fields[index]["name"],
+                              "spark": spark_type, "starrocks": sr_type, "starrocks_raw": raw})
+        if diffs:
+            findings.append({"kind": "type", "columns": diffs})
+    elif types:
+        findings.append({"kind": "type_unavailable", "error": types.get("error")})
+    return findings
+
+
+def build_strict_report(probes, policies, spark_results, sr_results, sr_types, report,
+                        version, ansi):
+    """The --strict findings, separate from the allowlisted comparison (they never enter it)."""
+    normal = {}
+    for policy in policies:
+        for failure in report["groups"][policy]["failures"]:
+            normal[(policy, failure["probe"])] = "fail"
+        for allowed in report["groups"][policy]["allowlisted"]:
+            normal[(policy, allowed["probe"])] = "allowlisted"
+    merged = {}
+    for policy in policies:
+        for probe in probes:
+            if probe["sr_only"]:
+                continue
+            for finding in strict_findings(probe, spark_results[policy].get(probe["tag"]),
+                                           sr_results.get(probe["tag"]), sr_types):
+                key = (probe["tag"], json.dumps(finding, sort_keys=True, ensure_ascii=False))
+                entry = merged.setdefault(key, {
+                    "group": probe["group"], "probe": probe["tag"], "sql": probe["sql"],
+                    "policies": [], "normal": {}, **finding})
+                entry["policies"].append(policy)
+                entry["normal"][policy] = normal.get((policy, probe["tag"]), "pass")
+    findings = list(merged.values())
+    counts = {}
+    for finding in findings:
+        counts[finding["kind"]] = counts.get(finding["kind"], 0) + 1
+    return {"generated_at": datetime.now(timezone.utc).isoformat(), "mode": "strict",
+            "spark_version": version, "ansi": ansi, "policies": list(policies),
+            "probe_count": len(probes), "counts": counts, "findings": findings}
+
+
+def write_strict_markdown(strict, path):
+    lines = ["# Strict comparison (sign of floating zeros, column types)", "",
+             f"Generated: {strict['generated_at']}",
+             f"Spark version: {strict['spark_version']}, ansi: {strict['ansi']}, "
+             f"policies: {', '.join(strict['policies'])}",
+             "Not covered by the allowlist; `normal` is the outcome of the regular comparison.", "",
+             "| kind | count |", "|---|---|"]
+    for kind, count in sorted(strict["counts"].items()):
+        lines.append(f"| {kind} | {count} |")
+    for kind in ("neg_zero", "type", "type_unavailable"):
+        selected = [f for f in strict["findings"] if f["kind"] == kind]
+        lines += ["", f"## {kind} ({len(selected)})", ""]
+        if not selected:
+            lines.append("None.")
+            continue
+        lines += ["| probe | group | policies | normal | detail |", "|---|---|---|---|---|"]
+        for finding in selected:
+            detail = {k: v for k, v in finding.items()
+                      if k in ("cells", "count", "columns", "error")}
+            text = json.dumps(detail, ensure_ascii=False).replace("|", "\\|")
+            normal = ",".join(sorted(set(finding["normal"].values())))
+            lines.append(f"| {finding['probe']} | {finding['group']} | "
+                         f"{','.join(finding['policies'])} | {normal} | `{text[:600]}` |")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def parse_float_token(value):
@@ -1598,6 +2160,13 @@ def main(argv=None):
                         help="append newly seen differences with a TODO reason")
     parser.add_argument("--sequential-spark", action="store_true",
                         help="run the two Spark policies one after another")
+    parser.add_argument("--view-check", action="store_true",
+                        help="StarRocks only: store every probe as a view, read it back and compare "
+                             "values and column types with the direct result (Spark is not run, "
+                             "the allowlist is not used)")
+    parser.add_argument("--strict", action="store_true",
+                        help="also report floating zeros of different sign and column type "
+                             "differences (separate list, never written to the allowlist)")
     parser.add_argument("--work-dir", default=str(DIFF_DIR / "work"))
     parser.add_argument("--results-dir", default=str(DIFF_DIR / "results"))
     args = parser.parse_args(argv)
@@ -1638,9 +2207,25 @@ def main(argv=None):
     else:
         load_data(sr, work_dir, http_port, args.sr_user)
 
+    if args.view_check:
+        drop_harness_views(sr)
+        try:
+            run_view_check(sr, groups, results_dir, version, ansi)
+        finally:
+            drop_harness_views(sr)
+        log("RESULT: view read-back check finished (informational)")
+        return 0
+
     sr_results_path = results_dir / sr_result_name(version, ansi)
     sr_results = execute_sr_probes(sr, groups, sr_results_path)
     schema_checks = execute_schema_checks(sr, groups)
+    sr_types = None
+    if args.strict:
+        drop_harness_views(sr, (TYPE_VIEW_PREFIX,))
+        try:
+            sr_types = execute_type_probes(sr, groups, sr_results)
+        finally:
+            drop_harness_views(sr, (TYPE_VIEW_PREFIX,))
 
     spark_paths = run_spark(work_dir, results_dir, groups, policies,
                             args.sequential_spark, version,
@@ -1665,6 +2250,27 @@ def main(argv=None):
 
     print_matrix(report, policies)
     any_failure = print_failures(report, policies)
+
+    if args.strict:
+        strict = build_strict_report(probes, policies, spark_results, sr_results, sr_types,
+                                     report, version, ansi)
+        strict_json = results_dir / versioned("strict", version, ".json", ansi)
+        strict_md = results_dir / versioned("strict", version, ".md", ansi)
+        strict_json.write_text(json.dumps(strict, ensure_ascii=False, indent=2) + "\n",
+                               encoding="utf-8")
+        write_strict_markdown(strict, strict_md)
+        log("")
+        log("STRICT findings (not in the allowlist, do not change the result): "
+            + (", ".join(f"{k} {v}" for k, v in sorted(strict["counts"].items())) or "none"))
+        for finding in strict["findings"]:
+            if finding["kind"] == "type_unavailable":
+                continue
+            detail = finding.get("cells") or finding.get("columns")
+            log(f"[STRICT {finding['kind']}] {finding['probe']} "
+                f"({','.join(finding['policies'])}, normal "
+                f"{','.join(sorted(set(finding['normal'].values())))}) "
+                + json.dumps(detail, ensure_ascii=False)[:300])
+        log(f"Strict: {strict_md}")
 
     if args.update_allowlist:
         additions = []

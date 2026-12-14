@@ -115,6 +115,57 @@ def build_d38():
     ]
 
 
+# diff_edges: one column per type of the boundary-value matrix (probes/gen_edges.py), one row per kind
+# of boundary value.  A cell is NULL where the kind does not apply to the type.  Every value is
+# stored as text: both engines build the typed table with CAST('<text>' AS <type>), because
+# neither a JSON number nor a stream-load field can carry NaN, the infinities or -0.0 portably.
+#   (column, Spark/dialect type used in CAST, StarRocks storage type)
+EDGE_COLUMNS = [
+    ("c_tinyint", "TINYINT", "TINYINT"),
+    ("c_smallint", "SMALLINT", "SMALLINT"),
+    ("c_int", "INT", "INT"),
+    ("c_bigint", "BIGINT", "BIGINT"),
+    ("c_float", "FLOAT", "FLOAT"),
+    ("c_double", "DOUBLE", "DOUBLE"),
+    ("c_dec10", "DECIMAL(10,2)", "DECIMAL(10,2)"),
+    ("c_dec38", "DECIMAL(38,0)", "DECIMAL(38,0)"),
+    ("c_string", "STRING", "VARCHAR(65533)"),
+    ("c_date", "DATE", "DATE"),
+    ("c_ts", "TIMESTAMP", "DATETIME"),
+    ("c_bool", "BOOLEAN", "BOOLEAN"),
+]
+_NINES38 = "9" * 38
+#   (id, kind, {column: text})
+EDGE_ROWS = [
+    (1, "zero", {"c_tinyint": "0", "c_smallint": "0", "c_int": "0", "c_bigint": "0",
+                 "c_float": "0.0", "c_double": "0.0", "c_dec10": "0.00", "c_dec38": "0",
+                 "c_string": "0", "c_date": "1970-01-01", "c_ts": "1970-01-01 00:00:00",
+                 "c_bool": "false"}),
+    (2, "negzero", {"c_float": "-0.0", "c_double": "-0.0", "c_string": "-0.0"}),
+    (3, "nan", {"c_float": "NaN", "c_double": "NaN", "c_string": "NaN"}),
+    (4, "posinf", {"c_float": "Infinity", "c_double": "Infinity", "c_string": "Infinity"}),
+    (5, "neginf", {"c_float": "-Infinity", "c_double": "-Infinity", "c_string": "-Infinity"}),
+    (6, "null", {}),
+    (7, "max", {"c_tinyint": "127", "c_smallint": "32767", "c_int": "2147483647",
+                "c_bigint": "9223372036854775807", "c_float": "3.4028235E38",
+                "c_double": "1.7976931348623157E308", "c_dec10": "99999999.99",
+                "c_dec38": _NINES38, "c_date": "9999-12-31",
+                "c_ts": "9999-12-31 23:59:59.999999", "c_bool": "true"}),
+    (8, "min", {"c_tinyint": "-128", "c_smallint": "-32768", "c_int": "-2147483648",
+                "c_bigint": "-9223372036854775808", "c_float": "-3.4028235E38",
+                "c_double": "-1.7976931348623157E308", "c_dec10": "-99999999.99",
+                "c_dec38": "-" + _NINES38, "c_date": "0001-01-01",
+                "c_ts": "0001-01-01 00:00:00"}),
+    (9, "empty", {"c_string": ""}),
+    (10, "tiny", {"c_float": "1.4E-45", "c_double": "4.9E-324"}),
+]
+
+
+def build_edges():
+    return [dict({"id": ident}, **{name: values.get(name) for name, _, _ in EDGE_COLUMNS})
+            for ident, _, values in EDGE_ROWS]
+
+
 def values_tsv(row):
     out = []
     for v in row:
@@ -167,7 +218,11 @@ def main():
         {"id": ident, "grp": grp, "v": v} for ident, grp, v in d38_rows
     ])
 
-    print(f"diff_t: {len(main_rows)} rows; diff_d38: {len(d38_rows)} rows -> {out}")
+    edge_rows = build_edges()
+    write_json(os.path.join(out, "diff_edges.json"), edge_rows)
+
+    print(f"diff_t: {len(main_rows)} rows; diff_d38: {len(d38_rows)} rows; "
+          f"diff_edges: {len(edge_rows)} rows -> {out}")
 
 
 if __name__ == "__main__":
