@@ -372,6 +372,10 @@ vectorized_functions = [
     [400173, 'spark_encode', True, False, 'VARBINARY', ['VARCHAR', 'VARCHAR', 'TINYINT'],
      'SparkStringFunctions::encode'],
     [400174, 'spark_map_from_entries', True, False, 'ANY_MAP', ['ANY_ARRAY'], 'SparkMapFunctions::map_from_entries'],
+    # Batch 15: the same function with the constant version mode (0 Spark 3.5, 1 Spark 4.2): Spark 4.2 normalizes a
+    # -0.0 key of a FLOAT or DOUBLE map to 0.0. The one argument form stays for the views of batch 13 (Spark 3.5 rule).
+    [400177, 'spark_map_from_entries', True, False, 'ANY_MAP', ['ANY_ARRAY', 'TINYINT'],
+     'SparkMapFunctions::map_from_entries'],
     # A FLOAT value keeps its type to the backend, which widens it exactly like Spark's format(x.asInstanceOf[Float]):
     # a FLOAT constant cast to DOUBLE in the FE is folded to the decimal value (cast(0.1 as float) -> 0.1).
     [400175, 'spark_format_number', True, False, 'VARCHAR', ['FLOAT', 'INT', 'TINYINT'],

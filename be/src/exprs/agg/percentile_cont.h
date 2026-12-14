@@ -38,6 +38,16 @@
 namespace starrocks {
 
 // AvgResultLT for final result
+// The rate of percentile_cont / percentile_disc must be in [0, 1]. Written as the negation of the range test so that a
+// NaN rate fails it as well: rate < 0 || rate > 1 is false for NaN, and a NaN rate stored in the state made
+// finalize index the items with (size_t)NaN and crash the BE (Spark dialect batch 15, B1:
+// percentile_cont(CAST('NaN' AS DOUBLE)) WITHIN GROUP (...), SIGSEGV in PercentileContDiscAggregateFunction::update).
+inline bool is_valid_percentile_rate(double rate) {
+    return rate >= 0 && rate <= 1;
+}
+
+inline constexpr const char* kPercentileRateOutOfRange = "Percentile rate must be between 0 and 1";
+
 template <LogicalType LT, bool isCont, typename = guard::Guard>
 inline constexpr LogicalType PercentileResultLT = LT;
 
@@ -211,8 +221,8 @@ public:
         }
         const auto* rate = down_cast<const ConstColumn*>(columns[1]);
         double rate_value = rate->get(0).get_double();
-        if (UNLIKELY(rate_value < 0 || rate_value > 1)) {
-            ctx->set_error("Percentile rate must be between 0 and 1");
+        if (UNLIKELY(!is_valid_percentile_rate(rate_value))) {
+            ctx->set_error(kPercentileRateOutOfRange);
             return;
         }
         this->data(state).rate = rate_value;
@@ -241,6 +251,11 @@ public:
 
         const Slice slice = column->get(row_num).get_slice();
         double rate = *reinterpret_cast<double*>(slice.data);
+        if (UNLIKELY(!is_valid_percentile_rate(rate))) {
+            // a state serialized without update (convert_to_serialize_format) carries the rate unchecked
+            ctx->set_error(kPercentileRateOutOfRange);
+            return;
+        }
         size_t items_size = *reinterpret_cast<size_t*>(slice.data + sizeof(double));
         auto data_ptr = slice.data + sizeof(double) + sizeof(size_t);
         auto& grid = this->data(state).grid;
@@ -319,8 +334,8 @@ public:
         }
         const auto* rate = down_cast<const ConstColumn*>(columns[1]);
         double rate_value = rate->get(0).get_double();
-        if (UNLIKELY(rate_value < 0 || rate_value > 1)) {
-            ctx->set_error("Percentile rate must be between 0 and 1");
+        if (UNLIKELY(!is_valid_percentile_rate(rate_value))) {
+            ctx->set_error(kPercentileRateOutOfRange);
             return;
         }
         this->data(state).rate = rate_value;
@@ -347,6 +362,10 @@ public:
         //  slice == rate, vector_size, [[element0_size, element0_data],[element1_size, element1_data], ...]
         const Slice slice = column->get(row_num).get_slice();
         double rate = *reinterpret_cast<double*>(slice.data);
+        if (UNLIKELY(!is_valid_percentile_rate(rate))) {
+            ctx->set_error(kPercentileRateOutOfRange);
+            return;
+        }
         size_t second_size = *reinterpret_cast<size_t*>(slice.data + sizeof(double));
         auto src_ptr = slice.data + sizeof(double) + sizeof(size_t);
         size_t elements_total_size =
@@ -744,7 +763,12 @@ public:
             const auto* rate_column = down_cast<const ConstColumn*>(ctx->get_constant_column(1).get());
             rate = rate_column->get(0).get_double();
         }
-        DCHECK(rate >= 0 && rate <= 1);
+        if (UNLIKELY(!is_valid_percentile_rate(rate))) {
+            // only a DCHECK before batch 15: a NaN rate made the target count undefined in a release build
+            ctx->set_error(kPercentileRateOutOfRange);
+            to->append_default();
+            return;
+        }
         auto& result = this->data(state);
         if (result.items.empty()) {
             to->append_default();

@@ -27,6 +27,9 @@ public:
     // spark.sql.mapKeyDedupPolicy=EXCEPTION. A NULL array or an array with a NULL element (struct) is a NULL map;
     // a NULL key raises [NULL_MAP_KEY] and a repeated key [DUPLICATED_MAP_KEY]; the entries keep the order of the
     // array. The FE checks the element type (a struct of exactly two fields) and deduces the map type.
+    // Batch 15: an optional second argument, the constant TINYINT version mode (exprs/spark_digit_mode.h): with
+    // Spark 4.2 (1) a -0.0 key of a FLOAT or DOUBLE map is 0.0 for the duplicate check and in the result, and a
+    // repeated key is reported with the text of the key as written (-0.0).
     static StatusOr<ColumnPtr> map_from_entries(FunctionContext* context, const Columns& columns);
 };
 

@@ -315,7 +315,8 @@ Value TDigest::quantile(Value q) {
 }
 
 Value TDigest::quantileProcessed(Value q) const {
-    if (q < 0 || q > 1) {
+    // !(q >= 0 && q <= 1) also rejects a NaN q (Spark dialect batch 15: the same range test as percentile_cont)
+    if (!(q >= 0 && q <= 1)) {
         VLOG(2) << "q should be in [0,1], got " << q;
         return NAN;
     }

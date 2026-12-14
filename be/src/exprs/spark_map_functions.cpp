@@ -26,6 +26,7 @@
 #include "column/map_column.h"
 #include "column/nullable_column.h"
 #include "column/struct_column.h"
+#include "exprs/spark_digit_mode.h"
 #include "exprs/spark_errors.h"
 #include "gutil/casts.h"
 #include "types/date_value.h"
@@ -40,7 +41,7 @@ constexpr const char* kFunctionName = "spark_map_from_entries";
 // The text Spark prints for a key in [DUPLICATED_MAP_KEY]: the toString of the key's internal value (a string as it
 // is, a number as Java writes it, a DATE as the days since the epoch). The other types print the StarRocks text of the
 // value; the error class, which is what the harness compares, is the same.
-std::string key_text(const TypeDescriptor* key_type, const Column* keys, size_t row) {
+std::string key_text(const TypeDescriptor* key_type, const Column* keys, size_t row, DigitMode mode) {
     const Column* data = ColumnHelper::get_data_column(keys);
     if (key_type != nullptr) {
         const Datum value = data->get(row);
@@ -59,9 +60,9 @@ std::string key_text(const TypeDescriptor* key_type, const Column* keys, size_t 
         case TYPE_BIGINT:
             return std::to_string(value.get_int64());
         case TYPE_FLOAT:
-            return java_float_to_string(value.get_float());
+            return java_float_to_string(value.get_float(), mode);
         case TYPE_DOUBLE:
-            return java_double_to_string(value.get_double());
+            return java_double_to_string(value.get_double(), mode);
         case TYPE_DATE:
             return std::to_string(value.get_date().to_days_since_unix_epoch());
         default:
@@ -69,6 +70,37 @@ std::string key_text(const TypeDescriptor* key_type, const Column* keys, size_t 
         }
     }
     return data->debug_item(row);
+}
+
+// Batch 15 (batch15-leftovers.md 1.3): Spark 4.2 normalizes a -0.0 key of a FLOAT or DOUBLE map to 0.0 before the
+// duplicate check and in the map it builds (b15_mfe_zero_size: (0.0, 1), (-0.0, 2) is DUPLICATED_MAP_KEY -0.0;
+// b15_mfe_neg_zero_string: the key -0.0 reads back as 0.0); Spark 3.5 keeps -0.0 as a key of its own. A copy of the
+// keys with every zero made +0.0; NaN keys are left as they are. Returns the keys themselves for any other key type.
+template <typename ColumnType>
+ColumnPtr positive_zero_keys(const ColumnPtr& keys) {
+    MutableColumnPtr copy = keys->clone();
+    auto& values = down_cast<ColumnType*>(ColumnHelper::get_data_column(copy.get()))->get_data();
+    for (auto& value : values) {
+        if (value == 0) {
+            // -0.0 == 0 as well: both become +0.0
+            value = 0;
+        }
+    }
+    return copy;
+}
+
+ColumnPtr normalized_keys(const TypeDescriptor* key_type, const ColumnPtr& keys) {
+    if (key_type == nullptr) {
+        return keys;
+    }
+    switch (key_type->type) {
+    case TYPE_DOUBLE:
+        return positive_zero_keys<DoubleColumn>(keys);
+    case TYPE_FLOAT:
+        return positive_zero_keys<FloatColumn>(keys);
+    default:
+        return keys;
+    }
 }
 
 Status raise(FunctionContext* context, const std::string& error_class, const std::string& message) {
@@ -82,8 +114,13 @@ Status raise(FunctionContext* context, const std::string& error_class, const std
 } // namespace
 
 StatusOr<ColumnPtr> SparkMapFunctions::map_from_entries(FunctionContext* context, const Columns& columns) {
-    if (columns.size() != 1) {
-        return Status::InvalidArgument(std::string(kFunctionName) + " expects 1 argument");
+    if (columns.size() != 1 && columns.size() != 2) {
+        return Status::InvalidArgument(std::string(kFunctionName) + " expects 1 or 2 arguments");
+    }
+    // batch 15: the constant version mode; the one argument form of a batch 13 view is Spark 3.5
+    DigitMode mode = DigitMode::JDK17;
+    if (columns.size() == 2) {
+        ASSIGN_OR_RETURN(mode, spark_version_mode(columns[1], kFunctionName));
     }
     const ColumnPtr& input = columns[0];
     const size_t num_rows = input->size();
@@ -119,7 +156,9 @@ StatusOr<ColumnPtr> SparkMapFunctions::map_from_entries(FunctionContext* context
     if (entries->fields_size() != 2) {
         return Status::InvalidArgument(std::string(kFunctionName) + " expects an array of a struct of two fields");
     }
-    const ColumnPtr& keys = entries->get_column_by_idx(0);
+    // the keys as written, for the text of a repeated key, and the keys the map is built from
+    const ColumnPtr& input_keys = entries->get_column_by_idx(0);
+    const ColumnPtr keys = mode == DigitMode::SHORTEST ? normalized_keys(key_type, input_keys) : input_keys;
     const ColumnPtr& values = entries->get_column_by_idx(1);
 
     // one hash per key element, for the duplicate check of every row (fnv_hash adds to the seed, which starts at 0)
@@ -163,7 +202,7 @@ StatusOr<ColumnPtr> SparkMapFunctions::map_from_entries(FunctionContext* context
         }
         const auto duplicate = [&](uint32_t i) {
             return raise(context, "DUPLICATED_MAP_KEY",
-                         "Duplicate map key " + key_text(key_type, keys.get(), i) +
+                         "Duplicate map key " + key_text(key_type, input_keys.get(), i, mode) +
                                  " was found, please check the input data. If you want to remove the "
                                  "duplicated keys, you can set \"spark.sql.mapKeyDedupPolicy\" to "
                                  "\"LAST_WIN\" so that the key inserted at last takes precedence.");

@@ -1364,6 +1364,72 @@ TEST_F(AggregateTest, test_percentile_cont_date_merge_empty_partial) {
     }
 }
 
+// Spark dialect batch 15 (B1, batch15-leftovers.md 1.5): a NaN rate is out of range like 1.5, for percentile_cont and
+// percentile_disc, both when the rate is read by update and when a state serialized without update (streaming
+// aggregation, convert_to_serialize_format) is merged. Before the fix update stored the NaN, and finalize indexed
+// the items with (size_t)((n - 1) * NaN): SIGSEGV in PercentileContDiscAggregateFunction::update/finalize. The test
+// stops at the missing error, so a reverted check fails here instead of crashing.
+TEST_F(AggregateTest, test_percentile_nan_rate_is_out_of_range) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (const char* name : {"percentile_cont", "percentile_disc"}) {
+        const AggregateFunction* func = get_aggregate_function(name, TYPE_DOUBLE, TYPE_DOUBLE, false);
+        ASSERT_NE(nullptr, func) << name;
+        auto values = [] {
+            auto column = DoubleColumn::create();
+            column->append(1.0);
+            column->append(5.0);
+            column->append(10.0);
+            return column;
+        };
+        auto context = [] {
+            std::vector<TypeDescriptor> arg_types = {TypeDescriptor::from_logical_type(TYPE_DOUBLE),
+                                                     TypeDescriptor::from_logical_type(TYPE_DOUBLE)};
+            return std::unique_ptr<FunctionContext>(FunctionContext::create_test_context(
+                    std::move(arg_types), TypeDescriptor::from_logical_type(TYPE_DOUBLE)));
+        };
+
+        // update: the error, and the state keeps a rate in range, so finalize reads the items in range
+        {
+            auto local_ctx = context();
+            auto state = ManagedAggrState::create(ctx, func);
+            auto data = values();
+            auto rate = ColumnHelper::create_const_column<TYPE_DOUBLE>(nan, 1);
+            std::vector<const Column*> raw_columns = {data.get(), rate.get()};
+            func->update_batch_single_state(local_ctx.get(), data->size(), raw_columns.data(), state->state());
+            ASSERT_TRUE(local_ctx->has_error()) << name;
+            EXPECT_NE(nullptr, std::strstr(local_ctx->error_msg(), "Percentile rate must be between 0 and 1"))
+                    << local_ctx->error_msg();
+            auto result = DoubleColumn::create();
+            func->finalize_to_column(local_ctx.get(), state->state(), result.get());
+            ASSERT_EQ(1, result->size()) << name;
+        }
+
+        // streaming: the rate travels in the serialized state and merge checks it
+        {
+            auto local_ctx = context();
+            Columns src;
+            src.emplace_back(values());
+            src.emplace_back(ColumnHelper::create_const_column<TYPE_DOUBLE>(nan, 3));
+            MutableColumnPtr serialized = BinaryColumn::create();
+            func->convert_to_serialize_format(local_ctx.get(), src, 3, serialized);
+            auto state = ManagedAggrState::create(ctx, func);
+            func->merge(local_ctx.get(), serialized.get(), state->state(), 0);
+            ASSERT_TRUE(local_ctx->has_error()) << name;
+        }
+
+        // the bounds and an ordinary rate stay valid
+        for (double in_range : {0.0, 0.5, 1.0}) {
+            auto local_ctx = context();
+            auto state = ManagedAggrState::create(ctx, func);
+            auto data = values();
+            auto rate = ColumnHelper::create_const_column<TYPE_DOUBLE>(in_range, 1);
+            std::vector<const Column*> raw_columns = {data.get(), rate.get()};
+            func->update_batch_single_state(local_ctx.get(), data->size(), raw_columns.data(), state->state());
+            EXPECT_FALSE(local_ctx->has_error()) << name << " " << in_range;
+        }
+    }
+}
+
 TEST_F(AggregateTest, test_percentile_disc) {
     std::vector<TypeDescriptor> arg_types = {TypeDescriptor::from_logical_type(TYPE_DOUBLE),
                                              TypeDescriptor::from_logical_type(TYPE_DOUBLE)};

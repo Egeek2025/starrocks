@@ -21,6 +21,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -87,6 +89,33 @@ std::vector<std::optional<std::string>> map_rows(const ColumnPtr& column) {
             text += map->keys_column()->debug_item(i) + "=" + map->values_column()->debug_item(i);
         }
         out.emplace_back(text);
+    }
+    return out;
+}
+
+// spark_map_from_entries(entries, version_mode) of batch 15: 0 is Spark 3.5, 1 Spark 4.2.
+StatusOr<ColumnPtr> map_from_entries(const TypeDescriptor& type, const ColumnPtr& input, int8_t mode) {
+    const auto& entry_type = type.children[0];
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+            std::vector<FunctionContext::TypeDesc>{type, TypeDescriptor(TYPE_TINYINT)},
+            TypeDescriptor::create_map_type(entry_type.children[0], entry_type.children[1])));
+    return SparkMapFunctions::map_from_entries(
+            ctx.get(), Columns{input, ColumnHelper::create_const_column<TYPE_TINYINT>(mode, input->size())});
+}
+
+// The keys of every row of a map result, in map order: a -0.0 key is "-0", a +0.0 key "+0", any other key "x".
+template <typename CppType>
+std::vector<std::string> signed_keys(const ColumnPtr& column) {
+    std::vector<std::string> out;
+    const auto* map = down_cast<const MapColumn*>(ColumnHelper::get_data_column(column.get()));
+    const Column* keys = ColumnHelper::get_data_column(map->keys_column().get());
+    for (size_t i = 0; i < keys->size(); ++i) {
+        const CppType key = keys->get(i).get<CppType>();
+        if (key == 0) {
+            out.emplace_back(std::signbit(key) ? "-0" : "+0");
+        } else {
+            out.emplace_back("x");
+        }
     }
     return out;
 }
@@ -240,6 +269,88 @@ TEST(SparkMapFunctionsTest, complexValuesAndConstants) {
     EXPECT_EQ(rows[0], rows[1]);
     EXPECT_NE(std::string::npos, rows[0].value_or("").find("'a'=")) << rows[0].value_or("NULL");
     EXPECT_NE(std::string::npos, rows[0].value_or("").find("'b'=")) << rows[0].value_or("NULL");
+}
+
+// Batch 15 (batch15-leftovers.md 1.3, tools/spark-compat/diff/probes/b15_leftovers.sql, research/evidence-b15): Spark
+// 4.2 normalizes a -0.0 key of a DOUBLE or FLOAT map to 0.0 before the duplicate check and in the map; Spark 3.5 keeps
+// -0.0 as a key of its own. b15_mfe_zero_size: (0.0, 1), (-0.0, 2) is a map of 2 keys [0.0, -0.0] on 3.5 and
+// [DUPLICATED_MAP_KEY] "Duplicate map key -0.0" on 4.2 (the key as written).
+TEST(SparkMapFunctionsTest, negativeZeroDoubleKeysByVersion) {
+    const auto type = entries_type(TypeDescriptor(TYPE_DOUBLE), TypeDescriptor(TYPE_INT));
+    auto zeros = column_of(type, {Datum(DatumArray{entry(Datum(0.0), Datum(int32_t(1))),
+                                                   entry(Datum(-0.0), Datum(int32_t(2)))})});
+    // Spark 3.5, with the mode and without it (a view of batch 13)
+    auto with_mode = map_from_entries(type, zeros, 0);
+    ASSERT_TRUE(with_mode.ok()) << with_mode.status();
+    EXPECT_EQ((std::vector<std::string>{"+0", "-0"}), signed_keys<double>(with_mode.value()));
+    auto without_mode = map_from_entries(type, zeros);
+    ASSERT_TRUE(without_mode.ok()) << without_mode.status();
+    EXPECT_EQ((std::vector<std::string>{"+0", "-0"}), signed_keys<double>(without_mode.value()));
+    expect_error(map_from_entries(type, zeros, 1),
+                 "[DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data.");
+
+    // b15_mfe_neg_zero_string, b15_mfe_map_keys: the single -0.0 key is 0.0 on 4.2 and -0.0 on 3.5
+    auto negative = column_of(type, {Datum(DatumArray{entry(Datum(-0.0), Datum(int32_t(1))),
+                                                      entry(Datum(1.0), Datum(int32_t(2)))})});
+    auto v35 = map_from_entries(type, negative, 0);
+    ASSERT_TRUE(v35.ok()) << v35.status();
+    EXPECT_EQ("-0", signed_keys<double>(v35.value())[0]);
+    auto v42 = map_from_entries(type, negative, 1);
+    ASSERT_TRUE(v42.ok()) << v42.status();
+    EXPECT_EQ("+0", signed_keys<double>(v42.value())[0]);
+    EXPECT_EQ(2, signed_keys<double>(v42.value()).size());
+
+    // NaN is one key in both versions (b15_mfe_nan_dup), as before batch 15
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    auto nans = column_of(type, {Datum(DatumArray{entry(Datum(nan), Datum(int32_t(1))),
+                                                  entry(Datum(nan), Datum(int32_t(2)))})});
+    expect_error(map_from_entries(type, nans, 0), "Duplicate map key NaN was found");
+    expect_error(map_from_entries(type, nans, 1), "Duplicate map key NaN was found");
+}
+
+// b15_mfe_float_neg_zero: the same for FLOAT keys (cast(-0.0D as float)): 2 keys on 3.5, DUPLICATED_MAP_KEY -0.0
+// on 4.2.
+TEST(SparkMapFunctionsTest, negativeZeroFloatKeysByVersion) {
+    const auto type = entries_type(TypeDescriptor(TYPE_FLOAT), TypeDescriptor(TYPE_INT));
+    auto zeros = column_of(type, {Datum(DatumArray{entry(Datum(0.0F), Datum(int32_t(1))),
+                                                   entry(Datum(-0.0F), Datum(int32_t(2)))})});
+    auto v35 = map_from_entries(type, zeros, 0);
+    ASSERT_TRUE(v35.ok()) << v35.status();
+    EXPECT_EQ((std::vector<std::string>{"+0", "-0"}), signed_keys<float>(v35.value()));
+    expect_error(map_from_entries(type, zeros, 1), "Duplicate map key -0.0 was found");
+}
+
+// b15_mfe_column_zero: a -0.0 computed per row (f * 0.0 * -1), several rows of a column, and a row of more than 16
+// entries, which checks its keys through the hash buckets: the normalized keys share one hash on 4.2.
+TEST(SparkMapFunctionsTest, negativeZeroKeysOfAColumn) {
+    const auto type = entries_type(TypeDescriptor(TYPE_DOUBLE), TypeDescriptor(TYPE_INT));
+    auto rows = column_of(type, {Datum(DatumArray{entry(Datum(-0.0), Datum(int32_t(1)))}), Datum(),
+                                 Datum(DatumArray{entry(Datum(2.5), Datum(int32_t(1))),
+                                                  entry(Datum(-0.0), Datum(int32_t(2)))})});
+    auto v42 = map_from_entries(type, rows, 1);
+    ASSERT_TRUE(v42.ok()) << v42.status();
+    EXPECT_EQ((std::vector<std::string>{"+0", "x", "+0"}), signed_keys<double>(v42.value()));
+    EXPECT_FALSE(map_rows(v42.value())[1].has_value());
+    auto v35 = map_from_entries(type, rows, 0);
+    ASSERT_TRUE(v35.ok()) << v35.status();
+    EXPECT_EQ((std::vector<std::string>{"-0", "x", "-0"}), signed_keys<double>(v35.value()));
+
+    DatumArray large;
+    for (int32_t i = 1; i <= 20; ++i) {
+        large.push_back(entry(Datum(double(i)), Datum(i)));
+    }
+    large.push_back(entry(Datum(0.0), Datum(int32_t(0))));
+    large.push_back(entry(Datum(-0.0), Datum(int32_t(-1))));
+    auto hashed = column_of(type, {Datum(large)});
+    EXPECT_TRUE(map_from_entries(type, hashed, 0).ok());
+    expect_error(map_from_entries(type, hashed, 1), "Duplicate map key -0.0 was found");
+}
+
+// The version mode must be a known constant.
+TEST(SparkMapFunctionsTest, versionModeIsChecked) {
+    const auto type = entries_type(TypeDescriptor(TYPE_DOUBLE), TypeDescriptor(TYPE_INT));
+    auto input = column_of(type, {Datum(DatumArray{entry(Datum(1.0), Datum(int32_t(1)))})});
+    EXPECT_FALSE(map_from_entries(type, input, 7).ok());
 }
 
 } // namespace starrocks
