@@ -1,0 +1,17 @@
+# n1fix2, Spark dialect 3.5 session (cycle.sh query legacy), 2026-12-14. Rows: typeof from the view, typeof direct, values from the view, values direct.
+create or replace view v16 as select 1e20D a, 0.1D b, -0.0D c, 1 d, date'2026-01-02' e, timestamp'2026-01-02 03:04:05' f, 1.5BD g, 100000000000L h, 10Y i, 10S j, 1.5F k, 'x' l, true m, coalesce(1e20D, 0D) n, if(true, 1e20D, 0D) o, case when true then 0.1D end p, abs(-0.0D) q, array(1e20D)[0] r, 1.0 s;
+select typeof(a),typeof(b),typeof(c),typeof(d),typeof(e),typeof(f),typeof(g),typeof(h),typeof(i),typeof(j),typeof(k),typeof(l),typeof(m),typeof(n),typeof(o),typeof(p),typeof(q),typeof(r),typeof(s) from v16;
+select typeof(a),typeof(b),typeof(c),typeof(d),typeof(e),typeof(f),typeof(g),typeof(h),typeof(i),typeof(j),typeof(k),typeof(l),typeof(m),typeof(n),typeof(o),typeof(p),typeof(q),typeof(r),typeof(s) from (select 1e20D a, 0.1D b, -0.0D c, 1 d, date'2026-01-02' e, timestamp'2026-01-02 03:04:05' f, 1.5BD g, 100000000000L h, 10Y i, 10S j, 1.5F k, 'x' l, true m, coalesce(1e20D, 0D) n, if(true, 1e20D, 0D) o, case when true then 0.1D end p, abs(-0.0D) q, array(1e20D)[0] r, 1.0 s) t;
+select cast(a as string),cast(b as string),cast(c as string),cast(n as string),cast(o as string),cast(p as string),cast(q as string),cast(r as string),cast(s as string) from v16;
+select cast(a as string),cast(b as string),cast(c as string),cast(n as string),cast(o as string),cast(p as string),cast(q as string),cast(r as string),cast(s as string) from (select 1e20D a, 0.1D b, -0.0D c, 1 d, date'2026-01-02' e, timestamp'2026-01-02 03:04:05' f, 1.5BD g, 100000000000L h, 10Y i, 10S j, 1.5F k, 'x' l, true m, coalesce(1e20D, 0D) n, if(true, 1e20D, 0D) o, case when true then 0.1D end p, abs(-0.0D) q, array(1e20D)[0] r, 1.0 s) t;
+
+# output
+typeof(a)	typeof(b)	typeof(c)	typeof(d)	typeof(e)	typeof(f)	typeof(g)	typeof(h)	typeof(i)	typeof(j)	typeof(k)	typeof(l)	typeof(m)	typeof(n)	typeof(o)	typeof(p)	typeof(q)	typeof(r)	typeof(s)
+decimal(21,0)	decimal(1,1)	decimal(1,1)	tinyint	string	string	decimal(2,1)	bigint	tinyint	tinyint	decimal(2,1)	string	boolean	decimal(22,1)	decimal(22,1)	decimal(1,1)	decimal(1,1)	double	decimal(2,1)
+typeof(a)	typeof(b)	typeof(c)	typeof(d)	typeof(e)	typeof(f)	typeof(g)	typeof(h)	typeof(i)	typeof(j)	typeof(k)	typeof(l)	typeof(m)	typeof(n)	typeof(o)	typeof(p)	typeof(q)	typeof(r)	typeof(s)
+double	double	double	int	date	timestamp	decimal(2,1)	bigint	tinyint	smallint	float	string	boolean	double	double	double	double	double	decimal(2,1)
+a	b	c	n	o	p	q	r	s
+100000000000000000000	0.1	0.0	100000000000000000000.0	100000000000000000000.0	0.1	0.0	1.0E20	1.0
+a	b	c	n	o	p	q	r	s
+1.0E20	0.1	-0.0	1.0E20	1.0E20	0.1	0.0	1.0E20	1.0
+rc=0 elapsed .344768149 s

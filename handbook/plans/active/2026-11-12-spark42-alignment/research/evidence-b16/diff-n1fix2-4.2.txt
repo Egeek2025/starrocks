@@ -1,0 +1,74 @@
+Probes: 32 in 1 groups (Spark 4.2, ansi=false, policies: LEGACY)
+Dataset: /home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-compat/diff/work/data
+StarRocks: connecting to 200.100.152.126:9030 ...
+StarRocks: ready
+StarRocks: data already loaded
+StarRocks: running 32 probes ...
+Spark 4.2: /opt/cluster/spark/oss-4.2.0, java /usr/java/jdk-21.0.9
+Spark: running 1 policies in parallel ...
+Spark [LEGACY]: 4.2.0 java 21.0.9 ansi=false timeParserPolicy=LEGACY tz=Asia/Shanghai
+
+Per-group PASS/FAIL matrix
+------------------------------------------------------------------------------
+group                                       LEGACY
+b16_leftovers                        FAIL p7 a0 e0
+------------------------------------------------------------------------------
+schema checks: 0 pass, 0 allowlisted, 0 fail
+
+==============================================================================
+NON-ALLOWLISTED DIFFERENCES [LEGACY]  (25)
+==============================================================================
+[FAIL] b16_nz_mul  group=b16_leftovers side=sr
+       {"row": 0, "column": "CAST((f * -1) AS STRING)", "type": "string", "spark": "'-0.0'", "starrocks": "'0.0'"}
+[FAIL] b16_nz_mul_pos  group=b16_leftovers side=sr
+       {"row": 0, "column": "CAST(((f * 0.0) * -1) AS STRING)", "type": "string", "spark": "'-0.0'", "starrocks": "'0.0'"}
+[FAIL] b16_nz_neg  group=b16_leftovers side=sr
+       {"row": 0, "column": "CAST((- f) AS STRING)", "type": "string", "spark": "'-0.0'", "starrocks": "'0.0'"}
+[FAIL] b16_nz_div  group=b16_leftovers side=sr
+       {"row": 0, "column": "CAST(((- f) / 3) AS STRING)", "type": "string", "spark": "'-0.0'", "starrocks": "'0.0'"}
+[FAIL] b16_nz_float  group=b16_leftovers side=sr
+       {"row": 0, "column": "CAST((CAST(f AS FLOAT) * -1) AS STRING)", "type": "string", "spark": "'-0.0'", "starrocks": "'0.0'"}
+[FAIL] b16_cs_array_int  group=b16_leftovers side=sr
+       {"spark_rows": [["[1, 2, 3]", "[1, null]", "[]"]], "sr_error": "ERROR 1064 (HY000) at line 7: Getting analyzing error from line 1, column 7 to line 1, column 36. Detail message: Invalid type cast from array<int(11)> to varchar(65533) in sql `[1, 2, 3]`."}
+[FAIL] b16_cs_array_double  group=b16_leftovers side=sr
+       {"spark_rows": [["[1.0, -0.0, 0.1, 1.0E20, NaN]"]], "sr_error": "ERROR 1064 (HY000) at line 7: Getting analyzing error from line 1, column 7 to line 1, column 76. Detail message: Invalid type cast from array<double> to varchar(65533) in sql `[1.0, -0.0, 0.1, 1.0E20, spark_string_to_double('NaN', 0)]`."}
+[FAIL] b16_cs_array_string  group=b16_leftovers side=sr
+       {"spark_rows": [["[a, b c, , null]"]], "sr_error": "ERROR 1064 (HY000) at line 7: Getting analyzing error from line 1, column 7 to line 1, column 65. Detail message: Invalid type cast from array<varchar> to varchar(65533) in sql `['a', 'b c', '', CAST(NULL AS VARCHAR(65533))]`."}
+[FAIL] b16_cs_array_decimal  group=b16_leftovers side=sr
+       {"spark_rows": [["[1.50, 0.00]", "[1.5]"]], "sr_error": "ERROR 1064 (HY000) at line 7: Getting analyzing error from line 1, column 7 to line 1, column 62. Detail message: Invalid type cast from array<DECIMAL64(10,2)> to varchar(65533) in sql `[CAST(1.50 AS DECIMAL64(10,2)), CAST(CAST(spark_cast_decimal(CAST(0 AS BIGINT), CAST(10 AS INT), CAST(2 AS INT), 0) AS DECIMAL64(10,2)) AS DECIMAL64(10,2))]`."}
+[FAIL] b16_cs_array_bool_date  group=b16_leftovers side=sr
+       {"spark_rows": [["[true, false]", "[2026-01-02]", "[2026-01-02 03:04:05]"]], "sr_error": "ERROR 1064 (HY000) at line 7: Getting analyzing error from line 1, column 7 to line 1, column 40. Detail message: Invalid type cast from array<boolean> to varchar(65533) in sql `[TRUE, FALSE]`."}
+[FAIL] b16_cs_array_nested  group=b16_leftovers side=sr
+       {"spark_rows": [["[[1, 2], [3]]", "[{a -> 1}]", "[{1}]"]], "sr_error": "ERROR 1064 (HY000) at line 7: Getting analyzing error from line 1, column 7 to line 1, column 50. Detail message: Invalid type cast from array<array<int(11)>> to varchar(65533) in sql `[[1, 2], [3]]`."}
+[FAIL] b16_cs_map  group=b16_leftovers side=sr
+       {"spark_rows": [["{a -> 1, b -> 2}", "{1 -> x}", "{k -> null}"]], "sr_error": "ERROR 1064 (HY000) at line 7: Getting analyzing error from line 1, column 7 to line 1, column 41. Detail message: Invalid type cast from map<varchar,int(11)> to varchar(65533) in sql `map{'a':1,'b':2}`."}
+[FAIL] b16_cs_map_empty  group=b16_leftovers side=sr
+       {"spark_rows": [["{}", "{1.5 -> [1]}"]], "sr_error": "ERROR 1064 (HY000) at line 7: Getting analyzing error from line 1, column 7 to line 1, column 27. Detail message: Invalid type cast from map<NULL_TYPE,NULL_TYPE> to varchar(65533) in sql `map{}`."}
+[FAIL] b16_cs_struct  group=b16_leftovers side=sr
+       {"spark_rows": [["{1, x}", "{1, null}", "{{2.5}}"]], "sr_error": "ERROR 1064 (HY000) at line 7: Getting analyzing error from line 1, column 7 to line 1, column 52. Detail message: Invalid type cast from struct<`a` int(11), `b` varchar> to varchar(65533) in sql `named_struct('a', CAST(1 AS INT), 'b', 'x')`."}
+[FAIL] b16_cs_column  group=b16_leftovers side=sr
+       {"spark_rows": [["1", "[1, 0]", "{0 -> 0}", "{0.0}"], ["2", "[2, 0]", "{1 -> 0}", "{-0.0}"], ["3", "[3, 1]", "{12 -> 1}", "{0.1}"]], "sr_error": "ERROR 1064 (HY000) at line 7: Getting analyzing error from line 1, column 11 to line 1, column 38. Detail message: Invalid type cast from array<int(11)> to varchar(65533) in sql `[spark_diff.diff_t.id, spark_diff.diff_t.g]`."}
+[FAIL] b16_cs_null  group=b16_leftovers side=sr
+       {"spark_rows": [[null, null]], "sr_error": "ERROR 1064 (HY000) at line 7: Getting analyzing error from line 1, column 7 to line 1, column 46. Detail message: Invalid type cast from array<int(11)> to varchar(65533) in sql `CAST(NULL AS ARRAY<INT>)`."}
+[FAIL] b16_cs_concat  group=b16_leftovers side=sr
+       {"spark_rows": [["x[1]", "8"]], "sr_error": "ERROR 1064 (HY000) at line 7: Getting analyzing error from line 1, column 19 to line 1, column 42. Detail message: Invalid type cast from array<int(11)> to varchar(65533) in sql `[1]`."}
+[FAIL] b16_map_literal_key  group=b16_leftovers side=sr
+       {"row": 0, "column": "CAST(map_keys(map(-0.0, 1))[0] AS STRING)", "type": "string", "spark": "'0.0'", "starrocks": "'-0.0'"}
+[FAIL] b16_map_column_key  group=b16_leftovers side=sr
+       {"row": 0, "column": "size(map(f, 1, 0.0, 2))", "type": "int", "spark": "'2'", "starrocks": "'1'"}
+[FAIL] b16_mfa_literal_key  group=b16_leftovers side=spark
+       {"spark_error": "[DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set \"spark.sql.mapKeyDedupPolicy\" to \"LAST_WIN\" so that the key inserted at last takes precedence. SQLSTATE: 23505", "sr_rows": [["-0.0", "2"]]}
+[FAIL] b16_mfa_column_key  group=b16_leftovers side=spark
+       {"spark_error": "[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set \"spark.sql.mapKeyDedupPolicy\" to \"LAST_WIN\" so that the key inserted at last takes precedence. SQLSTATE: 23505", "sr_rows": [["-0.0", "2"]]}
+[FAIL] b16_map_float  group=b16_leftovers side=sr
+       {"row": 0, "column": "size(map(CAST(0.0 AS FLOAT), 1, CAST(-0.0 AS FLOAT), 2))", "type": "int", "spark": "'2'", "starrocks": "'1'"}
+[FAIL] b16_map_int_dup  group=b16_leftovers side=spark
+       {"spark_error": "[DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set \"spark.sql.mapKeyDedupPolicy\" to \"LAST_WIN\" so that the key inserted at last takes precedence. SQLSTATE: 23505", "sr_rows": [["{1:\"b\"}"]]}
+[FAIL] b16_mfa_int_dup  group=b16_leftovers side=spark
+       {"spark_error": "[DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set \"spark.sql.mapKeyDedupPolicy\" to \"LAST_WIN\" so that the key inserted at last takes precedence. SQLSTATE: 23505", "sr_rows": [["{1:\"b\"}"]]}
+[FAIL] b16_map_column_dup  group=b16_leftovers side=spark
+       {"spark_error": "[DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set \"spark.sql.mapKeyDedupPolicy\" to \"LAST_WIN\" so that the key inserted at last takes precedence. SQLSTATE: 23505", "sr_rows": [["{0:\"b\"}"]]}
+
+Results: /home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-compat/diff/results/results_4.2.json
+Summary: /home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-compat/diff/results/summary_4.2.md
+RESULT: FAIL (non-allowlisted differences above)

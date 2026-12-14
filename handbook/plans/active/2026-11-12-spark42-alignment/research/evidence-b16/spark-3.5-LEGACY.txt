@@ -1,0 +1,43 @@
+Probes: 32 in 1 groups (Spark 3.5, ansi=false, policies: LEGACY)
+Dataset: /home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-compat/diff/work/data
+Spark 3.5: maven classpath, java from PATH
+Spark: running 1 policies in parallel ...
+Spark [LEGACY]: 3.5.2 java 17.0.17 ansi=false timeParserPolicy=LEGACY tz=Asia/Shanghai
+
+==============================================================================
+SPARK RESULTS [LEGACY]  (32 probes)
+==============================================================================
+b16_nz_stored                        OK   struct<id:int,f:string>  [["1", "0.0"], ["2", "-0.0"]]
+b16_nz_mul                           OK   struct<CAST((f * -1) AS STRING):string,CAST((f * -1.0) AS STRING):string,CAST((-1 * f) AS STRING):string,CAST(((f * 0.0) * -1) AS STRING):string>  [["-0.0", "-0.0", "-0.0", "-0.0"]]
+b16_nz_mul_pos                       OK   struct<CAST(((f * 0.0) * -1) AS STRING):string,CAST(((- f) * 0) AS STRING):string,CAST((f * -0.0) AS STRING):string>  [["-0.0", "-0.0", "-0.0"]]
+b16_nz_neg                           OK   struct<CAST((- f) AS STRING):string,CAST((- (- f)) AS STRING):string,CAST(negative(f) AS STRING):string,CAST((0 - f) AS STRING):string>  [["-0.0", "0.0", "-0.0", "0.0"]]
+b16_nz_neg_of_neg                    OK   struct<CAST((- f) AS STRING):string,CAST(abs(f) AS STRING):string,CAST((f + 0.0) AS STRING):string,CAST((f - 0.0) AS STRING):string>  [["0.0", "0.0", "0.0", "-0.0"]]
+b16_nz_div                           OK   struct<CAST((f / -1) AS STRING):string,CAST((f / -2.0) AS STRING):string,CAST(((- f) / 3) AS STRING):string>  [["-0.0", "-0.0", "-0.0"]]
+b16_nz_round                         OK   struct<CAST(round((-0.4 * f), 0) AS STRING):string,CAST(round((f * -0.1), 0) AS STRING):string>  [["0.0", "0.0"]]
+b16_nz_const                         OK   struct<CAST((-0.0 * 1) AS STRING):string,CAST((0.0 * -1) AS STRING):string,CAST((- 0.0) AS STRING):string,CAST((0.0 / -1) AS STRING):string>  [["-0.0", "-0.0", "-0.0", "-0.0"]]
+b16_nz_float                         OK   struct<CAST((CAST(f AS FLOAT) * -1) AS STRING):string,CAST((- CAST(f AS FLOAT)) AS STRING):string>  [["-0.0", "-0.0"]]
+b16_nz_decimal                       OK   struct<CAST((d * -1) AS STRING):string,CAST((- d) AS STRING):string>  [["0.0000", "0.0000"]]
+b16_nz_sum                           OK   struct<CAST(sum(f) AS STRING):string,CAST(min(f) AS STRING):string,CAST(max(f) AS STRING):string>  [["0.0", "-0.0", "-0.0"]]
+b16_cs_array_int                     OK   struct<CAST(array(1, 2, 3) AS STRING):string,CAST(array(1, CAST(NULL AS INT)) AS STRING):string,CAST(array() AS STRING):string>  [["[1, 2, 3]", "[1, null]", "[]"]]
+b16_cs_array_double                  OK   struct<CAST(array(1.0, -0.0, 0.1, 1.0E20, CAST(NaN AS DOUBLE)) AS STRING):string>  [["[1.0, -0.0, 0.1, 1.0E20, NaN]"]]
+b16_cs_array_string                  OK   struct<CAST(array(a, b c, , CAST(NULL AS STRING)) AS STRING):string>  [["[a, b c, , null]"]]
+b16_cs_array_decimal                 OK   struct<CAST(array(1.50, CAST(0 AS DECIMAL(10,2))) AS STRING):string,CAST(array(CAST(1.5 AS FLOAT)) AS STRING):string>  [["[1.50, 0.00]", "[1.5]"]]
+b16_cs_array_bool_date               OK   struct<CAST(array(true, false) AS STRING):string,CAST(array(DATE '2026-01-02') AS STRING):string,CAST(array(TIMESTAMP '2026-01-02 03:04:05') AS STRING):string>  [["[true, false]", "[2026-01-02]", "[2026-01-02 03:04:05]"]]
+b16_cs_array_nested                  OK   struct<CAST(array(array(1, 2), array(3)) AS STRING):string,CAST(array(map(a, 1)) AS STRING):string,CAST(array(named_struct(x, 1)) AS STRING):string>  [["[[1, 2], [3]]", "[{a -> 1}]", "[{1}]"]]
+b16_cs_map                           OK   struct<CAST(map(a, 1, b, 2) AS STRING):string,CAST(map(1, x) AS STRING):string,CAST(map(k, CAST(NULL AS INT)) AS STRING):string>  [["{a -> 1, b -> 2}", "{1 -> x}", "{k -> null}"]]
+b16_cs_map_empty                     OK   struct<CAST(map() AS STRING):string,CAST(map(1.5, array(1)) AS STRING):string>  [["{}", "{1.5 -> [1]}"]]
+b16_cs_struct                        OK   struct<CAST(named_struct(a, 1, b, x) AS STRING):string,CAST(struct(1, CAST(NULL AS STRING)) AS STRING):string,CAST(named_struct(a, named_struct(b, 2.5)) AS STRING):string>  [["{1, x}", "{1, null}", "{{2.5}}"]]
+b16_cs_column                        OK   struct<id:int,CAST(array(id, g) AS STRING):string,CAST(map(s2, g) AS STRING):string,CAST(named_struct(f, f) AS STRING):string>  [["1", "[1, 0]", "{0 -> 0}", "{0.0}"], ["2", "[2, 0]", "{1 -> 0}", "{-0.0}"], ["3", "[3, 1]", "{12 -> 1}", "{0.1}"]]
+b16_cs_null                          OK   struct<CAST(NULL AS STRING):string,CAST(NULL AS STRING):string>  [[null, null]]
+b16_cs_concat                        OK   struct<concat(x, CAST(array(1) AS STRING)):string,length(CAST(map(a, 1) AS STRING)):int>  [["x[1]", "8"]]
+b16_map_literal_key                  OK   struct<CAST(map_keys(map(-0.0, 1))[0] AS STRING):string,size(map(0.0, 1, -0.0, 2)):int,size(map(-0.0, 1, 0.0, 2)):int>  [["-0.0", "2", "2"]]
+b16_map_column_key                   OK   struct<CAST(map_keys(map(f, 1))[0] AS STRING):string,size(map(f, 1, 0.0, 2)):int,size(map(0.0, 1, f, 2)):int>  [["-0.0", "2", "2"]]
+b16_mfa_literal_key                  OK   struct<CAST(map_keys(map_from_arrays(array(-0.0), array(1)))[0] AS STRING):string,size(map_from_arrays(array(0.0, -0.0), array(1, 2))):int>  [["-0.0", "2"]]
+b16_mfa_column_key                   OK   struct<CAST(map_keys(map_from_arrays(array(f), array(1)))[0] AS STRING):string,size(map_from_arrays(array(f, 0.0), array(1, 2))):int>  [["-0.0", "2"]]
+b16_map_lookup                       OK   struct<map(-0.0, 1)[0.0]:int,map(0.0, 1)[-0.0]:int,map_from_arrays(array(-0.0), array(7))[0.0]:int>  [["1", "1", "7"]]
+b16_map_float                        OK   struct<size(map(CAST(0.0 AS FLOAT), 1, CAST(-0.0 AS FLOAT), 2)):int,CAST(map_keys(map(CAST(-0.0 AS FLOAT), 1))[0] AS STRING):string>  [["2", "-0.0"]]
+b16_map_int_dup                      ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.
+b16_mfa_int_dup                      ERR  [DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.
+b16_map_column_dup                   ERR  Job aborted due to stage failure: Task 0 in stage 34.0 failed 1 times, most recent failure: Lost task 0.0 in stage 34.0 (TID 36) (dev03.ws.com executor driver): org.apache.spark.SparkRuntimeException: [DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to rem
+
+RESULT: spark-only run finished (nothing compared)
