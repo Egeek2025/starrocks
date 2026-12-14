@@ -113,6 +113,7 @@ public final class Spark2SRFunctionCallTransformer {
         SparkNumberFormatFunctions.registerAll();
         SparkCollectionFunctions.registerAll();
         SparkP0Functions.registerAll();
+        SparkP1Functions.registerAll();
     }
 
     private Spark2SRFunctionCallTransformer() {

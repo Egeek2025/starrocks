@@ -429,9 +429,11 @@ final class SparkDateTimeFunctions {
 
     private static void registerCurrentTime() {
         // Spark reads the clock at microsecond precision, StarRocks defaults to seconds; the value is the same
-        // wall clock time of the session time zone, see the time zone model in the alignment catalog (D3)
-        register("now", c -> c.size() == 0 ? fn("now", intLit(6)) : null);
-        register("current_timestamp", c -> c.size() == 0 ? fn("current_timestamp", intLit(6)) : null);
-        register("localtimestamp", c -> c.size() == 0 ? fn("now", intLit(6)) : null);
+        // wall clock time of the session time zone, see the time zone model in the alignment catalog (D3). Spark takes
+        // no argument: now(1) is WRONG_NUM_ARGS in Spark (batch 14), the native now(1) would run otherwise
+        register("now", c -> c.size() == 0 ? fn("now", intLit(6)) : SparkP1Functions.wrongNumArgs(c, 0));
+        register("current_timestamp", c -> c.size() == 0 ? fn("current_timestamp", intLit(6))
+                : SparkP1Functions.wrongNumArgs(c, 0));
+        register("localtimestamp", c -> c.size() == 0 ? fn("now", intLit(6)) : SparkP1Functions.wrongNumArgs(c, 0));
     }
 }

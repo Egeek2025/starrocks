@@ -1,0 +1,93 @@
+-- name: test_spark_b14_p1_functions
+-- Phase 2 batch 14 (batch14-p1-functions.md): percentile_cont(p) WITHIN GROUP (ORDER BY x) on the native percentile_cont,
+-- the Spark errors of percentile_cont/percentile_disc, now(1) and get(). Every expected value is the measured Spark
+-- output of tools/spark-compat/diff/probes/p1_functions.sql (research/evidence-p1fn/spark-3.5.2-LEGACY.txt and
+-- spark-4.2.0-LEGACY.txt, ansi=false, Asia/Shanghai) unless a comment says otherwise; t14 holds rows 1-28 of the harness
+-- table diff_t (id, d, dt, g). A DOUBLE result is selected through CAST(... AS STRING), which prints Java's
+-- Double.toString as Spark does (6.0), and a BOOLEAN the same way (true). The probe p1_pc_double (-0.0 in Spark) is
+-- left to the harness, which compares DOUBLE values numerically.
+set sql_dialect = 'starrocks';
+CREATE TABLE t14 (id INT, d DECIMAL(18, 4) NULL, dt DATETIME NULL, g INT NULL) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+INSERT INTO t14 VALUES (1, 0.0000, '2020-01-01 00:00:00', 0), (2, -0.0001, '2021-02-27 14:02:02', 0), (3, 1.5000, '2024-02-29 23:59:59.999999', 1), (4, -1.5000, '2026-12-31 00:00:00', 1), (5, 99999999999999.9999, '2021-09-06 12:00:00', 2), (6, -99999999999999.9999, '2021-03-01 01:01:01.000001', 2), (7, 0.0005, '1970-01-01 00:00:00', 3), (8, 2.0005, '2000-02-29 12:30:45.500000', 3), (9, 3.0005, '2025-01-01 00:00:00', 4), (10, 4.0005, '2025-12-31 23:59:59', 4), (11, NULL, NULL, 5), (12, 1234.5678, '2037-12-31 23:59:59.999999', 5), (13, -1234.5678, '1969-12-31 23:59:59', 6), (14, 10.0000, '2022-06-15 06:06:06', 6), (15, 0.5000, '2023-03-31 00:00:00', 7), (16, 1.0000, '2023-05-31 23:00:00', 7), (17, 7.7777, '2021-01-03 00:00:00', 8), (18, 8.8888, '2021-01-10 12:00:00', 8), (19, 9.9999, '2020-12-31 23:59:59', 9), (20, 0.1234, '2021-07-04 12:00:00', 9), (21, 0.9999, '2024-02-29 00:00:00', 9), (22, -0.9999, '0999-02-09 01:02:03.000123', 9), (23, 99999999999.9999, '2024-12-31 23:59:59.000001', 10), (24, -99999999999.9999, '2024-01-01 00:00:00', 10), (25, 1.0050, '2024-03-01 00:00:00.999999', NULL), (26, -1.0050, '2024-02-28 23:59:59.500000', NULL), (27, 0.0000, '1970-01-01 08:00:00', 10), (28, 0.0000, '2038-01-19 03:14:07', 10);
+set time_zone = 'Asia/Shanghai';
+set sql_dialect = 'spark';
+-- Spark 3.5
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+-- p1_pc_basic
+select cast(percentile_cont(0.5) within group (order by g) as string), cast(percentile_cont(0.25) within group (order by g) as string) from t14;
+-- p1_pc_desc
+select cast(percentile_cont(0.25) within group (order by g desc) as string) from t14;
+-- p1_pc_bounds
+select cast(percentile_cont(0) within group (order by g) as string), cast(percentile_cont(1) within group (order by g) as string) from t14;
+-- p1_pc_decimal
+select cast(percentile_cont(0.5) within group (order by d) as string), typeof(percentile_cont(0.5) within group (order by d)) from t14;
+-- p1_pc_group
+select id % 3 k, cast(percentile_cont(0.5) within group (order by g) as string) from t14 group by id % 3 order by k;
+-- p1_pc_nulls_empty
+select (select percentile_cont(0.5) within group (order by g) from t14 where g is null), (select percentile_cont(0.5) within group (order by g) from t14 where 1 = 0);
+-- p1_pc_filter
+select cast(percentile_cont(0.5) within group (order by g) filter (where id % 2 = 0) as string) from t14;
+-- p1_pc_nulls_last
+select cast(percentile_cont(0.5) within group (order by g desc nulls last) as string), cast(percentile_cont(0.5) within group (order by g asc nulls first) as string) from t14;
+-- p1_pc_vs_percentile
+select cast(percentile_cont(0.9) within group (order by g) = percentile(g, 0.9) as string) from t14;
+-- p1_pc_typeof
+select typeof(percentile_cont(0.5) within group (order by g)) from t14;
+-- p1_pc_bad_percent
+select percentile_cont(1.5) within group (order by g) from t14;
+-- p1_pc_column_percent
+select percentile_cont(id / 100) within group (order by g) from t14;
+-- p1_pc_date
+select percentile_cont(0.5) within group (order by dt) from t14;
+-- p1_pc_two_items: a syntax error in Spark 3.5 as well
+select percentile_cont(0.5) within group (order by g, id) from t14;
+-- p1_pc_function_form, p1_pd_function_form
+select percentile_cont(g, 0.5) from t14;
+select percentile_disc(g, 0.5) from t14;
+-- p1_pc_window: Spark returns 1.5 for every row, the dialect rejects the window form (documented)
+select id, percentile_cont(0.5) within group (order by g) over (partition by id % 2) from t14 where id <= 8 order by id;
+-- p1_pc_disc: Spark returns 6.0, the dialect rejects percentile_disc WITHIN GROUP (documented)
+select percentile_disc(0.5) within group (order by g) from t14;
+-- percentile and median keep their rewrite: not measured directly, p1_pc_vs_percentile shows percentile(g, p) is the WITHIN GROUP value
+select cast(percentile(g, 0.5) as string), cast(median(g) as string) from t14;
+-- get: p1_get_basic, p1_get_index_types, p1_get_bigint_index
+select get(array(1, 2, 3), 0), get(array(10, 20, 30), cast(1 as tinyint)), get(array(10, 20, 30), 1L);
+-- p1_get_column
+select id, get(array(g, id), id % 3) from t14 where id <= 6 order by id;
+-- p1_get_string_index
+select get(array(10, 20, 30), '1');
+-- p1_get_map
+select get(map('a', 1), 'a');
+-- p1_now_args, p1_now_args_others, p1_localtimestamp_args
+select now(1);
+select current_timestamp(1);
+select localtimestamp(1);
+-- p1_now_typeof (localtimestamp is TIMESTAMP_NTZ in Spark: documented, the first two only), p1_now_equals
+select typeof(now()), typeof(current_timestamp()), cast(now() = current_timestamp() as string), cast(now() = now() as string);
+-- a view: the native call with the reversed DESC percentage and the DOUBLE value (p1_pc_desc, p1_pc_decimal)
+create view v14 as select percentile_cont(0.25) within group (order by g desc) p, percentile_cont(0.5) within group (order by d) q from t14;
+select cast(p as string), cast(q as string), typeof(p) from v14;
+-- Spark 4.2
+set spark_version = '4.2';
+-- p1_pc_basic, p1_pc_desc
+select cast(percentile_cont(0.5) within group (order by g) as string), cast(percentile_cont(0.25) within group (order by g desc) as string) from t14;
+-- p1_pc_date
+select percentile_cont(0.5) within group (order by dt) from t14;
+-- p1_pc_column_percent
+select percentile_cont(id / 100) within group (order by g) from t14;
+-- p1_pc_function_form, p1_pd_function_form
+select percentile_cont(g, 0.5) from t14;
+select percentile_disc(g, 0.5) from t14;
+-- p1_get_string_index: Spark 4.2 casts the index to INT
+select get(array(10, 20, 30), '1');
+-- p1_get_map
+select get(map('a', 1), 'a');
+-- p1_now_args
+select now(1);
+-- the view reads the same in a Spark 4.2 session
+select cast(p as string), cast(q as string), typeof(p) from v14;
+drop view v14;
+-- the default dialect keeps the native percentile_cont(x, p), now(p) and the 1-based subscript (StarRocks values)
+set sql_dialect = 'starrocks';
+select percentile_cont(g, 0.5) = 6, now(1) is not null, [10, 20, 30][1] from t14 limit 1;

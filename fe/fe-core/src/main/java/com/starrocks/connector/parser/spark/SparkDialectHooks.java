@@ -301,6 +301,15 @@ public final class SparkDialectHooks {
         boolean sparkElementAtTry = node.isSparkElementAtTry();
         boolean sparkElt = node.isSparkElt();
         int sparkArrayAccess = node.getSparkArrayAccess();
+        // get(arr, i) (SparkCollectionFunctions): 0-based, no access kind, not element_at or elt. Analyzed once: the
+        // array branch below clears the 0-based flag, and the other bases are rejected (batch 14, G1 and G2)
+        boolean sparkGet = zeroBased && !sparkElementAt && !sparkElt
+                && sparkArrayAccess == CollectionElementExpr.SPARK_ARRAY_ACCESS_NONE;
+        if (sparkGet) {
+            SparkSemantics semantics = SparkSemantics.of(node);
+            subscript = SparkFunctionRewriter.checkSparkGet(node,
+                    bridge.rewriteContext(semantics != null ? semantics : SparkSemantics.defaults()));
+        }
         node.setSparkElementAt(false);
         if (expr.getType().isArrayType()) {
             // clear the flag so that analyzing the node again does not shift the subscript twice

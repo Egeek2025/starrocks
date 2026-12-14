@@ -30,7 +30,9 @@ import com.starrocks.sql.ast.expression.BoolLiteral;
 import com.starrocks.sql.ast.expression.CaseExpr;
 import com.starrocks.sql.ast.expression.CaseWhenClause;
 import com.starrocks.sql.ast.expression.CastExpr;
+import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.CompoundPredicate;
+import com.starrocks.sql.ast.expression.DecimalLiteral;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.ExprToSql;
 import com.starrocks.sql.ast.expression.FloatLiteral;
@@ -38,6 +40,7 @@ import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.InPredicate;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.IsNullPredicate;
+import com.starrocks.sql.ast.expression.LargeIntLiteral;
 import com.starrocks.sql.ast.expression.LiteralExpr;
 import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.sql.ast.expression.StringLiteral;
@@ -53,6 +56,7 @@ import com.starrocks.type.Type;
 import com.starrocks.type.TypeFactory;
 import com.starrocks.type.VarcharType;
 
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -249,6 +253,8 @@ public final class SparkFunctionRewriter {
                 return rewriteToJson(node, args, ctx);
             case FunctionSet.SPARK_FORMAT_NUMBER:
                 return rewriteFormatNumber(node, args, ctx);
+            case FunctionSet.PERCENTILE_CONT:
+                return rewritePercentileContWithinGroup(node, args, ctx);
             case "shiftleft":
                 return rewriteShift(node, args, ctx, FunctionSet.SPARK_SHIFT_LEFT);
             case "shiftright":
@@ -700,6 +706,161 @@ public final class SparkFunctionRewriter {
     /** The constant version mode argument (batch 13): the DigitMode code of the statement's Spark version. */
     private static IntLiteral versionMode(Context ctx) {
         return new IntLiteral(ctx.semantics().digitMode().code(), IntegerType.TINYINT);
+    }
+
+    // Spark's PercentileCont input types: the value is numeric or an ANSI interval (which the dialect does not have)
+    private static final String PERCENTILE_INPUT_TYPES =
+            "(\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or \"INTERVAL YEAR TO MONTH\")";
+
+    /**
+     * Batch 14 (batch14-p1-functions.md 2.1): {@code percentile_cont(x, p, desc)}, the parse time form of Spark's
+     * {@code percentile_cont(p) WITHIN GROUP (ORDER BY x [DESC])} ({@link SparkP1Functions#percentileContWithinGroup}),
+     * becomes the native {@code percentile_cont(CAST(x AS DOUBLE), p')}: the native aggregate interpolates linearly
+     * like Spark and returns a DOUBLE (measured on the cluster with the probes of p1_functions.sql, which give the
+     * Spark values of research/evidence-p1fn). DESC is Spark's reversed ordering, the same percentile as {@code 1 - p}
+     * ascending ({@code p1_pc_desc}: 0.25 DESC is 9, the 0.75 ascending). Checked in Spark's order:
+     * <ul>
+     *   <li>x: a numeric value (DECIMAL and LARGEINT included) or NULL is cast to DOUBLE; a STRING is converted with
+     *   Spark's string to DOUBLE cast of the statement's ANSI mode ({@code p1_pc_bad_type}: implicit in LEGACY); a DATE,
+     *   TIMESTAMP, BOOLEAN or complex value is DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE ({@code p1_pc_date});</li>
+     *   <li>p: not a constant is DATATYPE_MISMATCH.NON_FOLDABLE_INPUT ({@code p1_pc_column_percent}); a literal outside
+     *   [0, 1] is DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE ({@code p1_pc_bad_percent}).</li>
+     * </ul>
+     * The literals are cast explicitly, so a view, which stores the StarRocks SQL of the call, reads them back with the
+     * same types (batch 13, N9). The two argument call that remains is the native one and is left alone, as are the
+     * native calls that percentile(x, p) and median(x) build.
+     */
+    private static boolean rewritePercentileContWithinGroup(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() != 3 || !(args.get(2) instanceof BoolLiteral)) {
+            return false;
+        }
+        boolean v42 = ctx.semantics().isV42();
+        Expr value = args.get(0);
+        Expr percentage = args.get(1);
+        boolean descending = ((BoolLiteral) args.get(2)).getValue();
+        Type type = value.getType();
+        Expr number;
+        if (type != null && type.isStringType()) {
+            number = toDouble(value, ctx);
+        } else if (type != null && (type.isNull() || type.isNumericType())) {
+            number = storedTypedCastTo(FloatType.DOUBLE, value, ctx);
+        } else {
+            throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"percentile_cont(%s, "
+                    + "%s)\" due to data type mismatch: %s requires the %s type, however \"%s\" has the type \"%s\".",
+                    sqlOf(value), sqlOf(percentage), parameterLabel(1, v42), PERCENTILE_INPUT_TYPES, sqlOf(value),
+                    type == null ? "UNKNOWN" : sparkTypeName(type));
+        }
+        if (!percentage.isConstant()) {
+            throw new SemanticException("[DATATYPE_MISMATCH.NON_FOLDABLE_INPUT] Cannot resolve \"percentile_cont(%s, "
+                    + "%s)\" due to data type mismatch: the input %s should be a foldable \"DOUBLE\" expression; "
+                    + "however, got \"%s\".", sqlOf(value), sqlOf(percentage), v42 ? "`percentage`" : "percentage",
+                    sqlOf(percentage));
+        }
+        Type percentageType = percentage.getType();
+        if (percentageType == null || percentageType.isNull() || percentage instanceof NullLiteral) {
+            // not measured: Spark's Percentile rejects a NULL percentage, and the native aggregate needs a value
+            throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_NULL] Cannot resolve \"percentile_cont(%s, %s)\" "
+                    + "due to data type mismatch: The `percentage` must not be null.", sqlOf(value), sqlOf(percentage));
+        }
+        if (!percentageType.isNumericType()) {
+            // not measured: Spark's percentage input type is DOUBLE
+            throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"percentile_cont(%s, "
+                    + "%s)\" due to data type mismatch: %s requires the \"DOUBLE\" type, however \"%s\" has the type "
+                    + "\"%s\".", sqlOf(value), sqlOf(percentage), parameterLabel(2, v42), sqlOf(percentage),
+                    sparkTypeName(percentageType));
+        }
+        BigDecimal literal = percentageLiteral(percentage);
+        Expr rate;
+        if (literal != null) {
+            if (literal.signum() < 0 || literal.compareTo(BigDecimal.ONE) > 0) {
+                throw new SemanticException("[DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve \"percentile_cont(%s, "
+                        + "%s)\" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = "
+                        + "%sD).", sqlOf(value), sqlOf(percentage), Double.toString(literal.doubleValue()));
+            }
+            BigDecimal ascending = descending ? BigDecimal.ONE.subtract(literal) : literal;
+            rate = storedTypedCastTo(FloatType.DOUBLE, new FloatLiteral(ascending.doubleValue(), FloatType.DOUBLE), ctx);
+        } else {
+            // a constant expression (0.1 + 0.2): the backend checks the range when it reads the value
+            Expr asDouble = storedCastTo(FloatType.DOUBLE, percentage, ctx);
+            if (descending) {
+                Expr reversed = new ArithmeticExpr(ArithmeticExpr.Operator.SUBTRACT,
+                        new FloatLiteral(1.0D, FloatType.DOUBLE), asDouble);
+                ctx.analyze(reversed);
+                rate = reversed;
+            } else {
+                rate = asDouble;
+            }
+        }
+        return replace(node, FunctionSet.PERCENTILE_CONT, Lists.newArrayList(number, rate));
+    }
+
+    /**
+     * The value of a numeric literal percentage, also under the unary minus of the Spark parser ({@code -1 * k}); null
+     * for any other constant, whose range the backend checks.
+     */
+    private static BigDecimal percentageLiteral(Expr expr) {
+        if (expr instanceof DecimalLiteral) {
+            return ((DecimalLiteral) expr).getValue();
+        }
+        if (expr instanceof IntLiteral) {
+            return BigDecimal.valueOf(((IntLiteral) expr).getLongValue());
+        }
+        if (expr instanceof LargeIntLiteral) {
+            return new BigDecimal(((LargeIntLiteral) expr).getValue());
+        }
+        if (expr instanceof FloatLiteral) {
+            double value = ((FloatLiteral) expr).getDoubleValue();
+            return Double.isFinite(value) ? new BigDecimal(Double.toString(value)) : null;
+        }
+        if (expr instanceof ArithmeticExpr && ((ArithmeticExpr) expr).getOp() == ArithmeticExpr.Operator.MULTIPLY
+                && expr.getChildren().size() == 2) {
+            Long sign = constInt(expr.getChild(0));
+            BigDecimal magnitude = percentageLiteral(expr.getChild(1));
+            if (sign != null && sign == -1 && magnitude != null) {
+                return magnitude.negate();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Batch 14 (batch14-p1-functions.md 2.3): Spark's {@code get(array, index)}, which the parser builds as a 0-based
+     * {@link CollectionElementExpr} without an access kind. Called from the Spark analysis of the access before the
+     * index is shifted, with the analyzed children. Spark 3.5 requires an INTEGRAL index ({@code p1_get_string_index},
+     * also before it looks at the first argument: {@code p1_get_map}); Spark 4.2 requires an ARRAY first argument and
+     * casts a STRING index to INT ({@code get(array(10, 20, 30), '1')} is 20), here with Spark's string to INT cast of
+     * the statement's ANSI mode. Every other index type keeps the access as it was.
+     *
+     * @return the index to use, the same expression unless it was converted
+     */
+    public static Expr checkSparkGet(CollectionElementExpr node, Context ctx) {
+        Expr base = node.getChild(0);
+        Expr index = node.getChild(1);
+        Type baseType = base.getType();
+        Type indexType = index.getType();
+        boolean v42 = ctx.semantics().isV42();
+        boolean stringIndex = indexType != null && indexType.isStringType();
+        if (!v42 && stringIndex) {
+            throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"%s[%s]\" due to data "
+                    + "type mismatch: %s requires the \"INTEGRAL\" type, however \"%s\" has the type \"%s\".",
+                    sqlOf(base), sqlOf(index), parameterLabel(2, false), sqlOf(index), sparkTypeName(indexType));
+        }
+        if (baseType != null && !baseType.isArrayType() && !baseType.isNull()) {
+            // 3.5 with an integral index is not measured (audit-b14.md, section 7): the same rule with the 3.5 label
+            throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"%s\" due to data "
+                    + "type mismatch: %s requires the \"ARRAY\" type, however \"%s\" has the type \"%s\".",
+                    v42 ? "get(" + sqlOf(base) + ", " + sqlOf(index) + ")" : sqlOf(base) + "[" + sqlOf(index) + "]",
+                    parameterLabel(1, v42), sqlOf(base), sparkTypeName(baseType));
+        }
+        if (v42 && stringIndex && baseType != null && baseType.isArrayType()) {
+            Expr converted = SparkTypeCoercion.castTo(index, IntegerType.INT, ctx.semantics().ansi());
+            if (converted != index) {
+                ctx.analyze(converted);
+            }
+            node.setChild(1, converted);
+            return converted;
+        }
+        return index;
     }
 
     /**

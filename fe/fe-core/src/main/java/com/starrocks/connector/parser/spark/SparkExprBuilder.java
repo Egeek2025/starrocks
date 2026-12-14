@@ -20,6 +20,7 @@ import com.starrocks.common.util.DateUtils;
 import com.starrocks.connector.parser.spark.function.SparkExprs;
 import com.starrocks.connector.parser.spark.function.SparkFunctionCallTranslator;
 import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
+import com.starrocks.connector.parser.spark.function.SparkP1Functions;
 import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.OrderByElement;
 import com.starrocks.sql.ast.ParseNode;
@@ -1313,6 +1314,37 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             throw unsupported("window function " + name);
         }
         return buildOver((FunctionCallExpr) translated, ctx.windowSpec(), pos);
+    }
+
+    /**
+     * Batch 14 (batch14-p1-functions.md 2.1): {@code percentile_cont(p) WITHIN GROUP (ORDER BY x [ASC|DESC] [NULLS
+     * FIRST|LAST]) [FILTER (WHERE cond)]}. Only the value, the percentage and the direction are kept here; the types
+     * are checked and the native {@code percentile_cont(CAST(x AS DOUBLE), p')} is built at analysis time, where the
+     * type of x and whether p is a constant are known ({@link SparkP1Functions#percentileContWithinGroup}). NULLS
+     * FIRST/LAST does not change Spark's result ({@code p1_pc_nulls_last}), and FILTER becomes CASE WHEN cond THEN x
+     * END like the other aggregates that ignore a NULL value. The window form ({@code OVER}) and
+     * {@code percentile_disc} are rejected with a SemanticException, which is not handed to the StarRocks parser.
+     */
+    @Override
+    public ParseNode visitPercentile(SparkSqlBaseParser.PercentileContext ctx) {
+        NodePosition pos = pos(ctx);
+        boolean disc = ctx.name.getType() == SparkSqlBaseLexer.PERCENTILE_DISC;
+        if (disc) {
+            throw new SemanticException(SparkP1Functions.percentileDiscMessage(), pos);
+        }
+        if (ctx.windowSpec() != null) {
+            throw new SemanticException(SparkP1Functions.withinGroupOverMessage(), pos);
+        }
+        Expr percentage = expr(ctx.percentage);
+        SparkSqlBaseParser.SortItemContext item = ctx.sortItem();
+        Expr value = expr(item.expression());
+        boolean descending = item.ordering != null && item.ordering.getType() == SparkSqlBaseLexer.DESC;
+        if (ctx.where != null) {
+            Expr condition = expr(ctx.where);
+            value = SparkExprs.sparkSnapshot(new CaseExpr(null,
+                    Lists.newArrayList(new CaseWhenClause(condition, value)), null, pos));
+        }
+        return SparkP1Functions.percentileContWithinGroup(value, percentage, descending, pos);
     }
 
     /** lag/lead(x, 0) OVER (spec): Spark WindowResolution requires an ordered window and no frame of its own. */
