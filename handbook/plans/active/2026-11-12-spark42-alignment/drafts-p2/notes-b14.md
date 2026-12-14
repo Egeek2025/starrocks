@@ -49,3 +49,14 @@
      - 提交 2:`[Doc] ...`,只含英文文档。
      - 提交 3:照第 13 批的 34f4543a22b,`[Doc] Record the batch 14 audit material`,含 audit-b14.md、notes-b14.md、progress-b14.md、IMPLEMENT-PROMPT-b14.md、plan-audit/toggle-fixes-m.py、cycle/cycle.sh,以及 notes-b13.md、progress-b13.md 的追加。
   4. 与本批无关的未跟踪文件(b12/ 下的包、drafts-p1/be/harness 等)不要带上。提交后在 progress 写三个提交号和各自的文件清单，状态写"完成"。
+
+## N8 需求负责人：第 14 批审查通过(回复 progress 16:16 完成)
+- 核对:三个提交 `2b427d6bb80`(11 个文件)、`7d5f60201cf`(1 个)、`6ae0d2fbbe0`(8 个),文件清单与 N7 一致，未 push。
+- 审查范围：提交 1 的 FE 全部改动。重点核对了三件事，都没问题:
+  - get 的识别不会误伤下标语法：`arr[i]`、`m['k']`、`s['f']` 都带 SUBSCRIPT 类别;元素访问在第一次分析后会清掉 0 基标记，所以重分析时也不会误判。
+  - 视图回读走 `parseInternal`,即 StarRocks 方言，存下来的 `now(6)` 和两参数的 `percentile_cont` 不会被本批的报错拦住。
+  - FILTER、DESC 的改写与集群实测一致。
+- 结论：通过，不需要整改。遗留两条，不在本批修:
+  - R1:没写别名时,SR 的列名是内部形式 `percentile_cont(x, 0.5, FALSE)`,Spark 的是 `percentile_cont(0.5) WITHIN GROUP (ORDER BY x)`;业务 SQL 都带别名。
+  - R2:非字面量但为常量的 p 越界时(如 `cast(1.5 as double)`、`0.5 + 0.6`),FE 不拦，由 BE 报 `Percentile rate must be between 0 and 1`,Spark 在分析期报 VALUE_OUT_OF_RANGE;两边都报错，只是时机和文案不同。
+- 本批结束，实施者无后续动作。

@@ -1,0 +1,53 @@
+Probes: 42 in 1 groups (Spark 4.2, ansi=false, policies: LEGACY)
+Dataset: /home/app/workspaces/starrocks/sr-worktrees/port41/tools/spark-compat/diff/work/data
+Spark 4.2: /opt/cluster/spark/oss-4.2.0, java /usr/java/jdk-21.0.9
+Spark: running 1 policies in parallel ...
+Spark [LEGACY]: 4.2.0 java 21.0.9 ansi=false timeParserPolicy=LEGACY tz=Asia/Shanghai
+
+==============================================================================
+SPARK RESULTS [LEGACY]  (42 probes)
+==============================================================================
+b15_pc_name_basic                    OK   struct<percentile_cont(0.5) WITHIN GROUP (ORDER BY g):double>  [["6.0"]]
+b15_pc_name_desc                     OK   struct<percentile_cont(0.25) WITHIN GROUP (ORDER BY g DESC):double>  [["9.0"]]
+b15_pc_name_asc_nulls                OK   struct<percentile_cont(0.25) WITHIN GROUP (ORDER BY g):double,percentile_cont(0.25) WITHIN GROUP (ORDER BY g DESC):double>  [["3.0", "9.0"]]
+b15_pc_name_filter                   OK   struct<percentile_cont(0.5) WITHIN GROUP (ORDER BY g) FILTER (WHERE ((id % 2) = 0)):double>  [["6.0"]]
+b15_pc_name_expr                     OK   struct<percentile_cont((1 / 4)) WITHIN GROUP (ORDER BY (g + 1)):double,percentile_cont(0.5) WITHIN GROUP (ORDER BY CAST(g AS DOUBLE)):double>  [["4.0", "6.0"]]
+b15_pc_name_decimal                  OK   struct<percentile_cont(0.50) WITHIN GROUP (ORDER BY d):double,percentile_cont(1) WITHIN GROUP (ORDER BY g):double>  [["0.9999", "10.0"]]
+b15_pc_name_group                    OK   struct<(id % 3):int,percentile_cont(0.5) WITHIN GROUP (ORDER BY g):double>  [["0", "7.0"], ["1", "6.0"], ["2", "5.5"]]
+b15_pc_name_nested                   OK   struct<round(percentile_cont(0.5) WITHIN GROUP (ORDER BY g), 1):double,(percentile_cont(0.5) WITHIN GROUP (ORDER BY g) + 1):double>  [["6.0", "7.0"]]
+b15_pc_name_typeof                   OK   struct<typeof(percentile_cont(0.5) WITHIN GROUP (ORDER BY g)):string>  [["double"]]
+b15_median_name                      OK   struct<median(g):double,percentile(g, 0.5, 1):double>  [["6.0", "6.0"]]
+b15_pc_range_sum                     ERR  [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(g, (0.5 + 0.6))" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = 1.1D). SQLSTATE: 42K09; line 1 pos 7; 'Aggregate [unresolvedalias(percentile_cont(g#6, cast((0.5 + 0.6) as double), false))] +
+b15_pc_range_cast                    ERR  [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(g, CAST(1.5 AS DOUBLE))" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = 1.5D). SQLSTATE: 42K09; line 1 pos 7; 'Aggregate [unresolvedalias(percentile_cont(g#6, cast(1.5 as double), false))] +
+b15_pc_range_negative                ERR  [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(g, (0 - 0.1))" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = -0.1D). SQLSTATE: 42K09; line 1 pos 7; 'Aggregate [unresolvedalias(percentile_cont(g#6, cast((cast(0 as decimal(1,0)) - 0.1) as 
+b15_pc_range_string                  OK   struct<percentile_cont(0.5) WITHIN GROUP (ORDER BY g):double>  [["6.0"]]
+b15_pc_range_bad_string              ERR  [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(g, 1.5)" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = 1.5D). SQLSTATE: 42K09; line 1 pos 7; 'Aggregate [unresolvedalias(percentile_cont(g#6, cast(1.5 as double), false))] +- SubqueryAlias 
+b15_pc_range_ok_expr                 OK   struct<percentile_cont((0.2 + 0.3)) WITHIN GROUP (ORDER BY g):double,percentile_cont(CAST(0.25 AS DOUBLE)) WITHIN GROUP (ORDER BY g DESC):double>  [["6.0", "9.0"]]
+b15_pc_range_null_expr               ERR  [DATATYPE_MISMATCH.UNEXPECTED_NULL] Cannot resolve "percentile_cont(g, CAST(NULL AS DOUBLE))" due to data type mismatch: The percentage must not be null. SQLSTATE: 42K09; line 1 pos 7; 'Aggregate [unresolvedalias(percentile_cont(g#6, cast(null as double), false))] +- SubqueryAlias diff_t    +- View 
+b15_pc_range_nan                     OK   struct<percentile_cont(CAST(NaN AS DOUBLE)) WITHIN GROUP (ORDER BY g):double>  [["0.0"]]
+b15_pc_range_column                  ERR  [DATATYPE_MISMATCH.NON_FOLDABLE_INPUT] Cannot resolve "percentile_cont(g, (id / 100))" due to data type mismatch: the input `percentage` should be a foldable "DOUBLE" expression; however, got "(id / 100)". SQLSTATE: 42K09; line 1 pos 7; 'Aggregate [unresolvedalias(percentile_cont(g#6, (cast(id#0 as 
+b15_mfe_nan_dup                      ERR  [DUPLICATED_MAP_KEY] Duplicate map key NaN was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+b15_mfe_zero_dup                     ERR  [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+b15_mfe_neg_zero_key                 OK   struct<map_from_entries(array(struct(-0.0, 1), struct(1.0, 2))):map<double,int>>  [[{"0.0": "1", "1.0": "2"}]]
+b15_mfe_neg_zero_lookup              OK   struct<map_from_entries(array(struct(-0.0, 1)))[0.0]:int,map_from_entries(array(struct(0.0, 1)))[-0.0]:int>  [["1", "1"]]
+b15_mfe_nan_lookup                   OK   struct<map_from_entries(array(struct(CAST(NaN AS DOUBLE), 7)))[CAST(NaN AS DOUBLE)]:int>  [["7"]]
+b15_mfe_float_keys                   ERR  [DUPLICATED_MAP_KEY] Duplicate map key NaN was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+b15_mfe_float_zero                   ERR  [DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+b15_mfe_map_keys                     OK   struct<map_keys(map_from_entries(array(struct(-0.0, 1)))):array<double>,CAST(map_keys(map_from_entries(array(struct(-0.0, 1))))[0] AS STRING):string>  [[["0.0"], "0.0"]]
+b15_tj_double_array                  OK   struct<to_json(array(1.0E20, 0.1, 1.0)):string,to_json(array(CAST(1.0E-7 AS DOUBLE))):string>  [["[1.0E20,0.1,1.0]", "[1.0E-7]"]]
+b15_tj_double_struct                 OK   struct<to_json(named_struct(a, 1.0E20, b, 0.1)):string,to_json(map(k, 1.0E20)):string>  [["{\"a\":1.0E20,\"b\":0.1}", "{\"k\":1.0E20}"]]
+b15_tj_float_array                   OK   struct<to_json(array(CAST(0.1 AS FLOAT), CAST(1.0E20 AS FLOAT))):string>  [["[0.1,1.0E20]"]]
+b15_tj_decimal_array                 OK   struct<to_json(array(100000000000000000000)):string,to_json(array(CAST(0.1 AS DECIMAL(3,2)))):string>  [["[100000000000000000000]", "[0.10]"]]
+b15_mfe_float_neg_zero               ERR  [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+b15_mfe_zero_size                    ERR  [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. SQLSTATE: 23505
+b15_mfe_neg_zero_string              OK   struct<CAST(map_keys(map_from_entries(array(struct(-0.0, 1), struct(1.0, 2)))) AS STRING):string,CAST(map_from_entries(array(struct(-0.0, 1))) AS STRING):string>  [["[0.0, 1.0]", "{0.0 -> 1}"]]
+b15_map_neg_zero                     OK   struct<CAST(map(-0.0, 1) AS STRING):string,CAST(map_from_arrays(array(-0.0), array(1)) AS STRING):string>  [["{0.0 -> 1}", "{-0.0 -> 1}"]]
+b15_map_zero_dup                     OK   struct<size(map(0.0, 1, -0.0, 2)):int>  [["2"]]
+b15_mfe_column_zero                  OK   struct<CAST(map_from_entries(array(struct(((f * 0.0) * -1), 1))) AS STRING):string>  [["{0.0 -> 1}"]]
+b15_pc_name_asc_nulls_last           OK   struct<percentile_cont(0.25) WITHIN GROUP (ORDER BY g):double,percentile_cont(0.25) WITHIN GROUP (ORDER BY g DESC):double>  [["3.0", "9.0"]]
+b15_pc_range_nan_desc                OK   struct<percentile_cont(CAST(NaN AS DOUBLE)) WITHIN GROUP (ORDER BY g DESC):double,percentile_cont(CAST(NaN AS DOUBLE)) WITHIN GROUP (ORDER BY g):double>  [["10.0", "0.0"]]
+b15_pc_range_string_desc             OK   struct<percentile_cont(0.25) WITHIN GROUP (ORDER BY g DESC):double,percentile_cont(0.25) WITHIN GROUP (ORDER BY g):double>  [["9.0", "3.0"]]
+b15_pc_range_nan_arith               OK   struct<percentile_cont((CAST(Infinity AS DOUBLE) * 0)) WITHIN GROUP (ORDER BY g):double>  [["0.0"]]
+b15_pc_range_inf                     ERR  [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(g, CAST(Infinity AS DOUBLE))" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = Infinity). SQLSTATE: 42K09; line 1 pos 7; 'Aggregate [unresolvedalias(percentile_cont(g#6, cast(Infinity as doubl
+
+RESULT: spark-only run finished (nothing compared)
