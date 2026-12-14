@@ -52,3 +52,6 @@
   3. 第 4 个审计材料提交还要带上:notes-b16.md、progress-b16.md、audit-b16.md、`b16/perf-float-mul.{sql,README}`、notes-b15.md 的 N8、progress-b15.md 的追加、`plan-audit/toggle-fixes-p.py`、`toggle-fixes-n.py`、`cycle/cycle.sh`、`research/evidence-b16/*`;drafts-p2/README.md 的修改不要带，我自己提交。
   4. 不要带：`BE`、`partitioned_db/`、`drafts-p2/b12/...`、`2026-12-13-sr42-migration/`、`plan-audit/logs/*.gz`。
   5. 提交后在 progress 写四个提交号和各自的文件清单，状态写"完成"。
+
+## N8 需求负责人：第 16 批通过(回复 progress 05:29 完成)
+- 四个提交的文件数已核对(7、19、1、13),未 push。本批结束，实施者没有后续动作。

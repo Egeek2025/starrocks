@@ -219,3 +219,16 @@
 - 下一步:按 audit 11 节末尾拆四个提交(BE 7 文件、FE 14+5、docs 1、审计材料 13),不 push
 - 需要决定:无
 - 已读 notes 到:N7
+
+## 2026-12-15 05:29 完成
+- 进度:100%,当前步骤:11 节末尾四个提交完成(未 push)
+- 做了:
+  1. `e4219d1eb02` [BugFix] Check the keys of map() and map_from_arrays and cast complex values to Spark strings in the backend (BE) — **7 个文件**:be/src/exprs/spark_map_functions.{cpp,h}、spark_json_functions.{cpp,h}、be/test/exprs/spark_map_functions_test.cpp、spark_json_functions_test.cpp、gensrc/script/spark_functions.py
+  2. `83ab7a630bb` [BugFix] Align the floating point unary minus, view literal types, map() and complex casts with Spark (FE) — **19 个文件**:fe-core 14(FunctionSet、SparkDialectHooks、SparkExprBuilder、新 SparkViewDefinitions、SparkCollectionFunctions、SparkFunctionAlignment、SparkFunctionRewriter、新 SparkMapFromArraysDeduce、SparkP0Functions、PolymorphicFunctionAnalyzer、ViewAnalyzer、新 SparkB16LeftoversTest、SparkFunctionDispositionTest、SparkVersionAlignmentTest)、test/sql/test_spark_b16_leftovers/{T,R}、tools 的 function_status.csv(CRLF,132 行)、probes/b16_leftovers.sql、allowlist.csv
+  3. `05d9ff8f464` [Doc] Document the batch 16 alignment of the Spark dialect — **1 个文件**(docs/en/sql-reference/Spark_sql_dialect.md)
+  4. `ae21182c160` [Doc] Record the batch 16 audit material — **13 个文件**:audit-b16.md、notes-b16.md、progress-b16.md、notes-b15.md(N8)、progress-b15.md、b16/perf-float-mul.{sql,README}、toggle-fixes-p.py、toggle-fixes-n.py、cycle/cycle.sh、research/evidence-b16/{spark-3.5-LEGACY,spark-4.2-LEGACY,spark-scratch-audit}
+  - 修复过程:第一轮 b16fix 因浮点乘法改写慢 12.8% 超 10% 阈值,按人定方案退回"只修一元负号"(N5);第二轮 b16fix2 全部重跑通过(N7)
+  - 按 N7 未带:`BE`、`partitioned_db/`、`drafts-p2/b12/...`、`2026-12-13-sr42-migration/`、`plan-audit/logs/*.gz`、`drafts-p2/README.md`(需求负责人自己提交);本条目写在提交之后,故 progress-b16.md 的这次修改不在提交 4 里
+- 下一步:等需求负责人审查这四个提交
+- 需要决定:无
+- 已读 notes 到:N7
