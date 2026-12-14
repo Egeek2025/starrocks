@@ -241,6 +241,9 @@ def generate_cpp(path):
         # "StringFunctions" is a substring of "SparkStringFunctions".
         "SparkStringFunctions",
         "StringFunctions",
+        # Spark dialect batch 13: must precede "JsonFunctions" and "MapFunctions" (substring dispatch, see above).
+        "SparkJsonFunctions",
+        "SparkMapFunctions",
         "LikePredicate",
         "BinaryFunctions",
         "BitFunctions",

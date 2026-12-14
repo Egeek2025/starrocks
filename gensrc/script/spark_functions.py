@@ -350,4 +350,32 @@ vectorized_functions = [
      'SparkMathFunctions::cast_decimal<TYPE_BIGINT>'],
     [400152, 'spark_cast_decimal', True, False, 'DECIMAL128', ['DOUBLE', 'INT', 'INT', 'TINYINT'],
      'SparkMathFunctions::cast_decimal<TYPE_DOUBLE>'],
+    # Batch 13 (P0 functions, batch13-p0-functions.md): the backend functions that the Spark dialect calls for to_json,
+    # format_number, encode and map_from_entries. The last TINYINT of spark_to_json/spark_format_number/spark_encode is
+    # the constant version mode the FE writes at analysis time (0 Spark 3.5 on Java 17, 1 Spark 4.2 on Java 21, the
+    # DigitMode of util/java_double_to_string.h, read by exprs/spark_digit_mode.h).
+    [400164, 'spark_to_json', True, False, 'VARCHAR', ['ANY_STRUCT', 'TINYINT'], 'SparkJsonFunctions::to_json'],
+    [400165, 'spark_to_json', True, False, 'VARCHAR', ['ANY_MAP', 'TINYINT'], 'SparkJsonFunctions::to_json'],
+    [400166, 'spark_to_json', True, False, 'VARCHAR', ['ANY_ARRAY', 'TINYINT'], 'SparkJsonFunctions::to_json'],
+    [400167, 'spark_format_number', True, False, 'VARCHAR', ['BIGINT', 'INT', 'TINYINT'],
+     'SparkNumberFormatFunctions::format_number'],
+    [400168, 'spark_format_number', True, False, 'VARCHAR', ['BIGINT', 'VARCHAR', 'TINYINT'],
+     'SparkNumberFormatFunctions::format_number'],
+    [400169, 'spark_format_number', True, False, 'VARCHAR', ['DOUBLE', 'INT', 'TINYINT'],
+     'SparkNumberFormatFunctions::format_number'],
+    [400170, 'spark_format_number', True, False, 'VARCHAR', ['DOUBLE', 'VARCHAR', 'TINYINT'],
+     'SparkNumberFormatFunctions::format_number'],
+    [400171, 'spark_format_number', True, False, 'VARCHAR', ['DECIMAL128', 'INT', 'TINYINT'],
+     'SparkNumberFormatFunctions::format_number'],
+    [400172, 'spark_format_number', True, False, 'VARCHAR', ['DECIMAL128', 'VARCHAR', 'TINYINT'],
+     'SparkNumberFormatFunctions::format_number'],
+    [400173, 'spark_encode', True, False, 'VARBINARY', ['VARCHAR', 'VARCHAR', 'TINYINT'],
+     'SparkStringFunctions::encode'],
+    [400174, 'spark_map_from_entries', True, False, 'ANY_MAP', ['ANY_ARRAY'], 'SparkMapFunctions::map_from_entries'],
+    # A FLOAT value keeps its type to the backend, which widens it exactly like Spark's format(x.asInstanceOf[Float]):
+    # a FLOAT constant cast to DOUBLE in the FE is folded to the decimal value (cast(0.1 as float) -> 0.1).
+    [400175, 'spark_format_number', True, False, 'VARCHAR', ['FLOAT', 'INT', 'TINYINT'],
+     'SparkNumberFormatFunctions::format_number'],
+    [400176, 'spark_format_number', True, False, 'VARCHAR', ['FLOAT', 'VARCHAR', 'TINYINT'],
+     'SparkNumberFormatFunctions::format_number'],
 ]

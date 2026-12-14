@@ -95,7 +95,11 @@ set(EXPR_FILES
   spark_array_access.cpp
   spark_date_functions.cpp
   spark_dialect_hooks.cpp
+  spark_encode.cpp
+  spark_format_number.cpp
+  spark_json_functions.cpp
   spark_lazy_eval.cpp
+  spark_map_functions.cpp
   spark_math_functions.cpp
   spark_native_math_functions.cpp
   spark_number_format_functions.cpp

@@ -233,6 +233,10 @@ set(EXEC_FILES
         ./exprs/spark_ceil_floor_test.cpp
         ./exprs/spark_conditional_gate_test.cpp
         ./exprs/spark_date_functions_test.cpp
+        ./exprs/spark_encode_test.cpp
+        ./exprs/spark_format_number_test.cpp
+        ./exprs/spark_json_functions_test.cpp
+        ./exprs/spark_map_functions_test.cpp
         ./exprs/spark_math_functions_test.cpp
         ./exprs/spark_number_format_test.cpp
         ./exprs/spark_selective_eval_test.cpp

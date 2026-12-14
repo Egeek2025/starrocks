@@ -63,6 +63,11 @@ public:
     // parse_url(url, part, eval_mode): java.net.URI.getXxx semantics; an invalid URL raises [INVALID_URL] in
     // ANSI mode and returns NULL in LEGACY/TRY. The part name is case sensitive like Spark.
     DEFINE_VECTORIZED_FN(parse_url);
+    // spark_encode(str, charset, version_mode) -> VARBINARY: Spark's encode for UTF-8, US-ASCII, ISO-8859-1, UTF-16,
+    // UTF-16BE, UTF-16LE and UTF-32 (phase 2 batch 13; defined in spark_encode.cpp). version_mode 0 is Spark 3.5
+    // (Java aliases, '?' for an unmappable character), 1 is Spark 4.2 (canonical names only, an unmappable
+    // character raises [MALFORMED_CHARACTER_CODING]).
+    static StatusOr<ColumnPtr> encode(FunctionContext* context, const Columns& columns);
 };
 
 } // namespace starrocks

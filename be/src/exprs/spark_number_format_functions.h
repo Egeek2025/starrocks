@@ -31,6 +31,12 @@ class SparkNumberFormatFunctions {
 public:
     // spark_to_char(DECIMAL128, VARCHAR) -> VARCHAR
     static StatusOr<ColumnPtr> to_char(FunctionContext* context, const Columns& columns);
+
+    // spark_format_number(BIGINT | FLOAT | DOUBLE | DECIMAL128 x, INT d | VARCHAR pattern, TINYINT version_mode) -> VARCHAR:
+    // Spark's format_number, java.text.DecimalFormat with Locale.US and HALF_EVEN (phase 2 batch 13; defined in
+    // spark_format_number.cpp). d < 0 or a NULL argument is NULL; an empty pattern is "#,###,###,###,###,###,##0".
+    // version_mode picks the Java digits of a DOUBLE (0 Spark 3.5 on Java 17, 1 Spark 4.2 on Java 21).
+    static StatusOr<ColumnPtr> format_number(FunctionContext* context, const Columns& columns);
 };
 
 } // namespace starrocks

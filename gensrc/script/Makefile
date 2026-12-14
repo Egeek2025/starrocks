@@ -51,6 +51,8 @@ GEN_FUNCTIONS_OUTPUT = ${FE_TARGET_DIR}/com/starrocks/builtins/VectorizedBuiltin
 					${BUILD_DIR}/gen_cpp/opcode/SparkDateFunctions.inc \
 					${BUILD_DIR}/gen_cpp/opcode/SparkNumberFormatFunctions.inc \
 					${BUILD_DIR}/gen_cpp/opcode/SparkStringFunctions.inc \
+					${BUILD_DIR}/gen_cpp/opcode/SparkJsonFunctions.inc \
+					${BUILD_DIR}/gen_cpp/opcode/SparkMapFunctions.inc \
 
 ${GEN_FUNCTIONS_OUTPUT}: functions.py spark_functions.py gen_functions.py 
 	${PYTHON} ${CURDIR}/gen_functions.py --cpp ${BUILD_DIR}/gen_cpp  --java ${FE_TARGET_DIR}
