@@ -396,4 +396,208 @@ TEST_F(SparkJsonFunctionsTest, versionModeMustBeAKnownConstant) {
     EXPECT_FALSE(SparkJsonFunctions::to_json(ctx.get(), not_constant).ok());
 }
 
+// ---- Batch 16 (batch16-leftovers.md 1.4): spark_complex_to_string, Spark's CAST of an ARRAY, MAP or STRUCT to
+// STRING. The expected texts are the measured Spark 3.5.2 / 4.2.0 outputs (ansi=false) of
+// tools/spark-compat/diff/probes/b16_leftovers.sql (research/evidence-b16/spark-{3.5,4.2}-LEGACY.txt, b16_cs_*) and
+// of the scratch probes listed in audit-b16.md 4.4 (zz_cs_*); the two versions write the same text.
+
+namespace {
+
+StatusOr<ColumnPtr> complex_to_string(const TypeDescriptor& type, const ColumnPtr& input, int mode) {
+    std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context(
+            std::vector<FunctionContext::TypeDesc>{type, type_of(TYPE_TINYINT)}, varchar_type()));
+    Columns columns{input,
+                    ColumnHelper::create_const_column<TYPE_TINYINT>(static_cast<int8_t>(mode), input->size())};
+    return SparkJsonFunctions::complex_to_string(ctx.get(), columns);
+}
+
+void expect_string_both(const TypeDescriptor& type, const ColumnPtr& input,
+                        const std::vector<std::optional<std::string>>& expected) {
+    for (int mode : {kJdk17, kShortest}) {
+        auto result = complex_to_string(type, input, mode);
+        ASSERT_TRUE(result.ok()) << result.status();
+        EXPECT_EQ(expected, rows(result.value())) << "mode " << mode;
+    }
+}
+
+} // namespace
+
+// b16_cs_array_int, b16_cs_array_string, zz_cs_struct_empty_str, zz_cs_json_like: ", " between the elements, a NULL
+// element is null, a string is written as it is (no quotes, no escaping), an empty array is [].
+TEST(SparkComplexToStringTest, arrays) {
+    const auto ints = TypeDescriptor::create_array_type(type_of(TYPE_INT));
+    auto input = column_of(ints, {Datum(DatumArray{Datum(int32_t(1)), Datum(int32_t(2)), Datum(int32_t(3))}),
+                                  Datum(DatumArray{Datum(int32_t(1)), Datum()}), Datum(DatumArray{}), Datum()});
+    expect_string_both(ints, input, {"[1, 2, 3]", "[1, null]", "[]", std::nullopt});
+
+    const auto strings = TypeDescriptor::create_array_type(varchar_type());
+    auto texts = column_of(strings, {Datum(DatumArray{Datum(Slice("a")), Datum(Slice("b c")), Datum(Slice("")),
+                                                      Datum()}),
+                                     Datum(DatumArray{Datum(Slice("a, b")), Datum(Slice("[x]")), Datum(Slice("{y}")),
+                                                      Datum(Slice("null"))})});
+    expect_string_both(strings, texts, {"[a, b c, , null]", "[a, b, [x], {y}, null]"});
+}
+
+// b16_cs_map, b16_cs_map_empty: {k -> v, ...}, a NULL value is null, an empty map is {}.
+TEST(SparkComplexToStringTest, maps) {
+    const auto string_int = TypeDescriptor::create_map_type(varchar_type(), type_of(TYPE_INT));
+    auto two = map_of(nullable_column(varchar_type(), {Datum(Slice("a")), Datum(Slice("b")), Datum(Slice("k"))}),
+                      nullable_column(type_of(TYPE_INT), {Datum(int32_t(1)), Datum(int32_t(2)), Datum()}),
+                      {0, 2, 3, 3});
+    expect_string_both(string_int, two, {"{a -> 1, b -> 2}", "{k -> null}", "{}"});
+
+    const auto int_string = TypeDescriptor::create_map_type(type_of(TYPE_INT), varchar_type());
+    auto one = map_of(nullable_column(type_of(TYPE_INT), {Datum(int32_t(1))}),
+                      nullable_column(varchar_type(), {Datum(Slice("x"))}), {0, 1});
+    expect_string_both(int_string, one, {"{1 -> x}"});
+
+    // b16_cs_map_empty: {1.5 -> [1]}
+    const auto ints = TypeDescriptor::create_array_type(type_of(TYPE_INT));
+    const auto double_array = TypeDescriptor::create_map_type(type_of(TYPE_DOUBLE), ints);
+    auto nested = map_of(nullable_column(type_of(TYPE_DOUBLE), {Datum(1.5)}),
+                         nullable_column(ints, {Datum(DatumArray{Datum(int32_t(1))})}), {0, 1});
+    expect_string_both(double_array, nested, {"{1.5 -> [1]}"});
+}
+
+// b16_cs_struct, zz_cs_nested_null: the values only, a NULL field is null, nested {{2.5}}.
+TEST(SparkComplexToStringTest, structs) {
+    const auto type = TypeDescriptor::create_struct_type({"a", "b"}, {type_of(TYPE_INT), varchar_type()});
+    auto input = column_of(type, {Datum(DatumStruct{Datum(int32_t(1)), Datum(Slice("x"))}),
+                                  Datum(DatumStruct{Datum(int32_t(1)), Datum()}), Datum()});
+    expect_string_both(type, input, {"{1, x}", "{1, null}", std::nullopt});
+
+    const auto inner = TypeDescriptor::create_struct_type({"b"}, {type_of(TYPE_DOUBLE)});
+    const auto outer = TypeDescriptor::create_struct_type({"a"}, {inner});
+    auto nested = column_of(outer, {Datum(DatumStruct{Datum(DatumStruct{Datum(2.5)})}), Datum(DatumStruct{Datum()})});
+    expect_string_both(outer, nested, {"{{2.5}}", "{null}"});
+}
+
+// b16_cs_array_nested, zz_cs_nested_null, zz_cs_map_null_value_struct: any depth.
+TEST(SparkComplexToStringTest, nestedValues) {
+    const auto ints = TypeDescriptor::create_array_type(type_of(TYPE_INT));
+    const auto arrays = TypeDescriptor::create_array_type(ints);
+    auto input = column_of(arrays, {Datum(DatumArray{Datum(DatumArray{Datum(int32_t(1)), Datum(int32_t(2))}),
+                                                     Datum(DatumArray{Datum(int32_t(3))})}),
+                                    Datum(DatumArray{Datum(), Datum(DatumArray{Datum(int32_t(1))})})});
+    expect_string_both(arrays, input, {"[[1, 2], [3]]", "[null, [1]]"});
+
+    const auto map_type = TypeDescriptor::create_map_type(varchar_type(), type_of(TYPE_INT));
+    const auto maps = TypeDescriptor::create_array_type(map_type);
+    DatumMap map;
+    map[Slice("a")] = Datum(int32_t(1));
+    auto in_array = column_of(maps, {Datum(DatumArray{Datum(map)})});
+    expect_string_both(maps, in_array, {"[{a -> 1}]"});
+
+    const auto structs =
+            TypeDescriptor::create_array_type(TypeDescriptor::create_struct_type({"x"}, {type_of(TYPE_INT)}));
+    auto struct_elements = column_of(structs, {Datum(DatumArray{Datum(DatumStruct{Datum(int32_t(1))})})});
+    expect_string_both(structs, struct_elements, {"[{1}]"});
+
+    const auto entry = TypeDescriptor::create_struct_type({"a"}, {type_of(TYPE_INT)});
+    const auto struct_map = TypeDescriptor::create_map_type(type_of(TYPE_INT), entry);
+    auto in_map = map_of(nullable_column(type_of(TYPE_INT), {Datum(int32_t(1)), Datum(int32_t(2))}),
+                         nullable_column(entry, {Datum(DatumStruct{Datum()}), Datum()}), {0, 2});
+    expect_string_both(struct_map, in_map, {"{1 -> {null}, 2 -> null}"});
+}
+
+// b16_cs_array_double, zz_cs_float, zz_cs_double_big, b16_cs_column: the Java text of a DOUBLE and a FLOAT (-0.0,
+// 1.0E20, NaN, Infinity; a FLOAT 0.1 is the FLOAT text 0.1, the probe's 0.10000000149011612 is the DOUBLE of the
+// FLOAT that Spark's array() widened to).
+TEST(SparkComplexToStringTest, doublesAndFloats) {
+    const auto doubles = TypeDescriptor::create_array_type(type_of(TYPE_DOUBLE));
+    auto values = column_of(doubles, {Datum(DatumArray{Datum(1.0), Datum(-0.0), Datum(0.1), Datum(1e20),
+                                                       Datum(std::numeric_limits<double>::quiet_NaN())}),
+                                      Datum(DatumArray{Datum(1e7), Datum(1e-3), Datum(1e-4), Datum(0.1 + 0.2),
+                                                       Datum(123456789.0),
+                                                       Datum(std::numeric_limits<double>::infinity())})});
+    expect_string_both(doubles, values, {"[1.0, -0.0, 0.1, 1.0E20, NaN]",
+                                         "[1.0E7, 0.001, 1.0E-4, 0.30000000000000004, 1.23456789E8, Infinity]"});
+
+    const auto floats = TypeDescriptor::create_array_type(type_of(TYPE_FLOAT));
+    auto float_values = column_of(floats, {Datum(DatumArray{Datum(1.5f), Datum(-0.0f), Datum(0.1f)})});
+    expect_string_both(floats, float_values, {"[1.5, -0.0, 0.1]"});
+
+    // the digits follow the version mode as spark_double_to_string does (doubleDigitsFollowTheVersionMode)
+    auto digits = column_of(doubles, {Datum(DatumArray{Datum(2707772172257312768.0), Datum(1.0E23)})});
+    auto jdk17 = complex_to_string(doubles, digits, kJdk17);
+    ASSERT_TRUE(jdk17.ok()) << jdk17.status();
+    EXPECT_EQ((std::vector<std::optional<std::string>>{"[2.7077721722573128E18, 9.999999999999999E22]"}),
+              rows(jdk17.value()));
+    auto shortest = complex_to_string(doubles, digits, kShortest);
+    ASSERT_TRUE(shortest.ok()) << shortest.status();
+    EXPECT_EQ((std::vector<std::optional<std::string>>{"[2.707772172257313E18, 1.0E23]"}), rows(shortest.value()));
+}
+
+// b16_cs_array_decimal, zz_cs_decimal_big, zz_cs_ansi_fmt, zz_cs_dec_zero, zz_cs_dec_struct: BigDecimal.toString, with
+// the scale (1.50) and scientific below an adjusted exponent of -6 (0E-8, 1.000E-7), in an array, a struct and a map
+// key alike.
+TEST(SparkComplexToStringTest, decimals) {
+    const auto decimal = TypeDescriptor::create_decimalv3_type(TYPE_DECIMAL64, 10, 2);
+    const auto type = TypeDescriptor::create_array_type(decimal);
+    auto values = column_of(type, {Datum(DatumArray{Datum(int64_t(150)), Datum(int64_t(0)), Datum(int64_t(-5))})});
+    expect_string_both(type, values, {"[1.50, 0.00, -0.05]"});
+
+    const auto wide = TypeDescriptor::create_decimalv3_type(TYPE_DECIMAL128, 38, 8);
+    const auto wide_type = TypeDescriptor::create_array_type(wide);
+    auto wide_values = column_of(wide_type, {Datum(DatumArray{Datum(decimal_value("100000000000000000000", 38, 8)),
+                                                              Datum(decimal_value("0.000001", 38, 8)),
+                                                              Datum(decimal_value("0", 38, 8))})});
+    expect_string_both(wide_type, wide_values, {"[100000000000000000000.00000000, 0.00000100, 0E-8]"});
+
+    const auto small = TypeDescriptor::create_decimalv3_type(TYPE_DECIMAL64, 20, 10);
+    const auto small_struct = TypeDescriptor::create_struct_type({"a"}, {small});
+    expect_string_both(small_struct, column_of(small_struct, {Datum(DatumStruct{Datum(int64_t(1000))})}),
+                       {"{1.000E-7}"});
+}
+
+// b16_cs_array_bool_date, zz_cs_ts_frac, zz_cs_date_old, zz_cs_binary, zz_cs_bigint: true/false, yyyy-MM-dd,
+// yyyy-MM-dd HH:mm:ss with the fraction up to its last non-zero digit, a binary as its bytes, the integer types.
+TEST(SparkComplexToStringTest, otherElementTypes) {
+    const auto bools = TypeDescriptor::create_array_type(type_of(TYPE_BOOLEAN));
+    expect_string_both(bools, column_of(bools, {Datum(DatumArray{Datum(uint8_t(1)), Datum(uint8_t(0))})}),
+                       {"[true, false]"});
+
+    const auto dates = TypeDescriptor::create_array_type(type_of(TYPE_DATE));
+    expect_string_both(dates,
+                       column_of(dates, {Datum(DatumArray{Datum(DateValue::create(2026, 1, 2)),
+                                                          Datum(DateValue::create(1, 1, 1))})}),
+                       {"[2026-01-02, 0001-01-01]"});
+
+    const auto timestamps = TypeDescriptor::create_array_type(type_of(TYPE_DATETIME));
+    const DatumArray instants{Datum(TimestampValue::create(2026, 1, 2, 3, 4, 5, 0)),
+                              Datum(TimestampValue::create(2026, 1, 2, 3, 4, 5, 123000)),
+                              Datum(TimestampValue::create(2026, 1, 2, 0, 0, 0, 1))};
+    expect_string_both(timestamps, column_of(timestamps, {Datum(instants)}),
+                       {"[2026-01-02 03:04:05, 2026-01-02 03:04:05.123, 2026-01-02 00:00:00.000001]"});
+
+    const auto binaries = TypeDescriptor::create_array_type(type_of(TYPE_VARBINARY));
+    expect_string_both(binaries, column_of(binaries, {Datum(DatumArray{Datum(Slice("ab"))})}), {"[ab]"});
+
+    const auto bigints = TypeDescriptor::create_array_type(type_of(TYPE_BIGINT));
+    expect_string_both(bigints, column_of(bigints, {Datum(DatumArray{Datum(int64_t(100000000000))})}),
+                       {"[100000000000]"});
+    const auto smalls = TypeDescriptor::create_struct_type({"t", "s"}, {type_of(TYPE_TINYINT), type_of(TYPE_SMALLINT)});
+    expect_string_both(smalls, column_of(smalls, {Datum(DatumStruct{Datum(int8_t(1)), Datum(int16_t(-2))})}),
+                       {"{1, -2}"});
+}
+
+// A constant input gives a constant result, a NULL constant a NULL constant; the version mode is checked.
+TEST(SparkComplexToStringTest, constantsAndTheVersionMode) {
+    const auto type = TypeDescriptor::create_array_type(type_of(TYPE_INT));
+    auto one = ColumnHelper::create_column(type, true);
+    one->append_datum(Datum(DatumArray{Datum(int32_t(7))}));
+    ColumnPtr constant = ConstColumn::create(std::move(one), 3);
+    auto result = complex_to_string(type, constant, kJdk17);
+    ASSERT_TRUE(result.ok()) << result.status();
+    ASSERT_TRUE(result.value()->is_constant());
+    EXPECT_EQ((std::vector<std::optional<std::string>>{"[7]", "[7]", "[7]"}), rows(result.value()));
+
+    auto null_result = complex_to_string(type, ColumnHelper::create_const_null_column(2), kShortest);
+    ASSERT_TRUE(null_result.ok()) << null_result.status();
+    EXPECT_EQ((std::vector<std::optional<std::string>>{std::nullopt, std::nullopt}), rows(null_result.value()));
+
+    auto input = column_of(type, {Datum(DatumArray{Datum(int32_t(1))})});
+    EXPECT_FALSE(complex_to_string(type, input, 7).ok());
+}
+
 } // namespace starrocks

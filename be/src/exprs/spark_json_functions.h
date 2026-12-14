@@ -30,6 +30,10 @@ public:
     // a binary as Base64. A map key is the text of Spark's internal value: the days since the epoch for a DATE,
     // the microseconds since the epoch for a DATETIME.
     static StatusOr<ColumnPtr> to_json(FunctionContext* context, const Columns& columns);
+    // Batch 16: spark_complex_to_string(ARRAY | MAP | STRUCT, TINYINT version_mode) -> VARCHAR, Spark's CAST of the
+    // value to STRING ("[1, null]", "{a -> 1}", "{1, x}"); the elements are written as Spark casts them to STRING, a
+    // FLOAT or DOUBLE with the Java text of the Spark version. A NULL value is NULL.
+    static StatusOr<ColumnPtr> complex_to_string(FunctionContext* context, const Columns& columns);
 };
 
 } // namespace starrocks

@@ -405,6 +405,148 @@ private:
     const cctz::time_zone _zone;
 };
 
+// Batch 16 (batch16-leftovers.md 1.4): Spark's CAST of an ARRAY, a MAP or a STRUCT to STRING (Cast.castToString,
+// spark.sql.legacy.castComplexTypesToString.enabled=false): "[1, 2]", "{a -> 1, b -> 2}", "{1, x}" (the struct
+// writes its values only), a NULL element, map value or field as null, at any depth. An element is written as Spark
+// casts it to STRING: a string or a binary as it is (no quotes), a FLOAT or DOUBLE with the Java text of the Spark
+// version (1.0E20, -0.0, NaN, Infinity), a DECIMAL as BigDecimal.toString (1.50, 0E-8, 1.000E-7: Spark's
+// Decimal.toString, the same text as to_json), a BOOLEAN as true/false, a DATE as
+// yyyy-MM-dd, a TIMESTAMP as yyyy-MM-dd HH:mm:ss with the fraction digits up to the last non-zero one. Measured on
+// Spark 3.5.2 and 4.2.0, b16_cs_* and the scratch probes listed in audit-b16.md; both versions write the same text.
+class SparkComplexStringWriter {
+public:
+    explicit SparkComplexStringWriter(DigitMode mode) : _mode(mode) {}
+
+    Status write(const TypeDescriptor& type, const Column* column, size_t row, std::string* out) const {
+        const Cell cell = resolve(column, row);
+        if (cell.is_null) {
+            out->append("null");
+            return Status::OK();
+        }
+        return write_value(type, cell.data, cell.row, out);
+    }
+
+    // A value that is not NULL, of a column without the const and nullable wrappers.
+    Status write_value(const TypeDescriptor& type, const Column* data, size_t row, std::string* out) const {
+        switch (type.type) {
+        case TYPE_ARRAY: {
+            const auto* array = down_cast<const ArrayColumn*>(data);
+            const auto& offsets = array->offsets().get_data();
+            out->push_back('[');
+            for (uint32_t i = offsets[row]; i < offsets[row + 1]; ++i) {
+                if (i != offsets[row]) {
+                    out->append(", ");
+                }
+                RETURN_IF_ERROR(write(type.children[0], array->elements_column().get(), i, out));
+            }
+            out->push_back(']');
+            return Status::OK();
+        }
+        case TYPE_MAP: {
+            const auto* map = down_cast<const MapColumn*>(data);
+            const auto& offsets = map->offsets().get_data();
+            out->push_back('{');
+            for (uint32_t i = offsets[row]; i < offsets[row + 1]; ++i) {
+                if (i != offsets[row]) {
+                    out->append(", ");
+                }
+                RETURN_IF_ERROR(write(type.children[0], map->keys_column().get(), i, out));
+                out->append(" -> ");
+                RETURN_IF_ERROR(write(type.children[1], map->values_column().get(), i, out));
+            }
+            out->push_back('}');
+            return Status::OK();
+        }
+        case TYPE_STRUCT: {
+            const auto* fields = down_cast<const StructColumn*>(data);
+            out->push_back('{');
+            for (size_t i = 0; i < type.children.size(); ++i) {
+                if (i != 0) {
+                    out->append(", ");
+                }
+                RETURN_IF_ERROR(write(type.children[i], fields->field_column_raw_ptr(i), row, out));
+            }
+            out->push_back('}');
+            return Status::OK();
+        }
+        case TYPE_CHAR:
+        case TYPE_VARCHAR:
+        case TYPE_VARBINARY: {
+            const Slice text = slice_at(data, row);
+            out->append(text.data, text.size);
+            return Status::OK();
+        }
+        case TYPE_BOOLEAN:
+            out->append(fixed_at<uint8_t>(data, row) != 0 ? "true" : "false");
+            return Status::OK();
+        case TYPE_TINYINT:
+            out->append(std::to_string(fixed_at<int8_t>(data, row)));
+            return Status::OK();
+        case TYPE_SMALLINT:
+            out->append(std::to_string(fixed_at<int16_t>(data, row)));
+            return Status::OK();
+        case TYPE_INT:
+            out->append(std::to_string(fixed_at<int32_t>(data, row)));
+            return Status::OK();
+        case TYPE_BIGINT:
+            out->append(std::to_string(fixed_at<int64_t>(data, row)));
+            return Status::OK();
+        case TYPE_LARGEINT: {
+            const int128_t value = fixed_at<int128_t>(data, row);
+            if (value < 0) {
+                out->push_back('-');
+            }
+            out->append(abs_digits(value));
+            return Status::OK();
+        }
+        case TYPE_FLOAT: {
+            char buffer[JAVA_DOUBLE_TO_STRING_MAX_LENGTH];
+            out->append(buffer, java_float_to_chars(fixed_at<float>(data, row), _mode, buffer));
+            return Status::OK();
+        }
+        case TYPE_DOUBLE: {
+            char buffer[JAVA_DOUBLE_TO_STRING_MAX_LENGTH];
+            out->append(buffer, java_double_to_chars(fixed_at<double>(data, row), _mode, buffer));
+            return Status::OK();
+        }
+        case TYPE_DECIMAL32:
+            append_java_big_decimal(decimal_unscaled<int32_t>(data, row), type.scale, out);
+            return Status::OK();
+        case TYPE_DECIMAL64:
+            append_java_big_decimal(decimal_unscaled<int64_t>(data, row), type.scale, out);
+            return Status::OK();
+        case TYPE_DECIMAL128:
+            append_java_big_decimal(decimal_unscaled<int128_t>(data, row), type.scale, out);
+            return Status::OK();
+        case TYPE_DATE:
+            out->append(fixed_at<DateValue>(data, row).to_string());
+            return Status::OK();
+        case TYPE_DATETIME: {
+            int year, month, day, hour, minute, second, usec;
+            fixed_at<TimestampValue>(data, row).to_timestamp(&year, &month, &day, &hour, &minute, &second, &usec);
+            char buffer[64];
+            int length = snprintf(buffer, sizeof(buffer), "%04d-%02d-%02d %02d:%02d:%02d", year, month, day, hour,
+                                  minute, second);
+            out->append(buffer, length);
+            if (usec != 0) {
+                // Spark's TimestampFormatter writes the fraction up to its last non-zero digit (.123, .000001)
+                length = snprintf(buffer, sizeof(buffer), ".%06d", usec);
+                while (length > 1 && buffer[length - 1] == '0') {
+                    --length;
+                }
+                out->append(buffer, length);
+            }
+            return Status::OK();
+        }
+        default:
+            return Status::NotSupported("spark_complex_to_string does not support the type " + type.debug_string());
+        }
+    }
+
+private:
+    const DigitMode _mode;
+};
+
 } // namespace
 
 StatusOr<ColumnPtr> SparkJsonFunctions::to_json(FunctionContext* context, const Columns& columns) {
@@ -428,6 +570,48 @@ StatusOr<ColumnPtr> SparkJsonFunctions::to_json(FunctionContext* context, const 
     std::string buffer;
     if (input->is_constant()) {
         // one value for every row: written once, a NULL constant stays a NULL constant
+        const Cell cell = resolve(input.get(), 0);
+        if (cell.is_null) {
+            return ColumnHelper::create_const_null_column(num_rows);
+        }
+        RETURN_IF_ERROR(writer.write_value(*type, cell.data, cell.row, &buffer));
+        auto data = BinaryColumn::create();
+        data->append(Slice(buffer));
+        return ConstColumn::create(std::move(data), num_rows);
+    }
+    ColumnBuilder<TYPE_VARCHAR> builder(static_cast<int32_t>(num_rows));
+    for (size_t row = 0; row < num_rows; ++row) {
+        const Cell cell = resolve(input.get(), row);
+        if (cell.is_null) {
+            builder.append_null();
+            continue;
+        }
+        buffer.clear();
+        RETURN_IF_ERROR(writer.write_value(*type, cell.data, cell.row, &buffer));
+        builder.append(Slice(buffer));
+    }
+    return builder.build(false);
+}
+
+StatusOr<ColumnPtr> SparkJsonFunctions::complex_to_string(FunctionContext* context, const Columns& columns) {
+    constexpr const char* kName = "spark_complex_to_string";
+    if (columns.size() != 2) {
+        return Status::InvalidArgument(std::string(kName) + " expects 2 arguments");
+    }
+    ASSIGN_OR_RETURN(const DigitMode mode, spark_version_mode(columns[1], kName));
+    const FunctionContext::TypeDesc* type = context != nullptr ? context->get_arg_type(0) : nullptr;
+    if (type == nullptr || (type->type != TYPE_STRUCT && type->type != TYPE_MAP && type->type != TYPE_ARRAY)) {
+        return Status::InvalidArgument(std::string(kName) + " expects a STRUCT, MAP or ARRAY argument");
+    }
+    const ColumnPtr& input = columns[0];
+    const size_t num_rows = input->size();
+    if (input->only_null()) {
+        return ColumnHelper::create_const_null_column(num_rows);
+    }
+    const SparkComplexStringWriter writer(mode);
+    std::string buffer;
+    if (input->is_constant()) {
+        // one value for every row: written once
         const Cell cell = resolve(input.get(), 0);
         if (cell.is_null) {
             return ColumnHelper::create_const_null_column(num_rows);

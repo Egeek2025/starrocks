@@ -111,6 +111,102 @@ Status raise(FunctionContext* context, const std::string& error_class, const std
     return status;
 }
 
+// The key checks of one map, the entries [begin, end) in entry order, as Spark's ArrayBasedMapBuilder.put makes them
+// with spark.sql.mapKeyDedupPolicy=EXCEPTION: a NULL key raises [NULL_MAP_KEY] at its entry, a repeated key
+// [DUPLICATED_MAP_KEY] at its second entry, printed from `input_keys` (the keys as written; `keys` may be the
+// normalized copy). `hashes` holds the fnv hash of every element of `keys`. A row of up to kPairwiseLimit entries
+// compares its keys pairwise (hash first); a longer row has a map of its own, sized for it: one map cleared for every
+// row costs its largest bucket array on every later row. Shared by map_from_entries (batch 13) and map_from_arrays
+// (batch 16).
+Status check_map_keys(FunctionContext* context, const TypeDescriptor* key_type, const ColumnPtr& keys,
+                      const ColumnPtr& input_keys, const uint32_t* hashes, uint32_t begin, uint32_t end,
+                      DigitMode mode) {
+    const auto duplicate = [&](uint32_t i) {
+        return raise(context, "DUPLICATED_MAP_KEY",
+                     "Duplicate map key " + key_text(key_type, input_keys.get(), i, mode) +
+                             " was found, please check the input data. If you want to remove the "
+                             "duplicated keys, you can set \"spark.sql.mapKeyDedupPolicy\" to "
+                             "\"LAST_WIN\" so that the key inserted at last takes precedence.");
+    };
+    constexpr uint32_t kPairwiseLimit = 16;
+    if (end - begin <= kPairwiseLimit) {
+        for (uint32_t i = begin; i < end; ++i) {
+            if (keys->is_null(i)) {
+                return raise(context, "NULL_MAP_KEY", "Cannot use null as map key.");
+            }
+            for (uint32_t j = begin; j < i; ++j) {
+                if (hashes[j] == hashes[i] && keys->equals(j, *keys, i)) {
+                    return duplicate(i);
+                }
+            }
+        }
+        return Status::OK();
+    }
+    std::unordered_multimap<uint32_t, uint32_t> seen;
+    seen.reserve(end - begin);
+    for (uint32_t i = begin; i < end; ++i) {
+        if (keys->is_null(i)) {
+            return raise(context, "NULL_MAP_KEY", "Cannot use null as map key.");
+        }
+        const auto range = seen.equal_range(hashes[i]);
+        for (auto it = range.first; it != range.second; ++it) {
+            if (keys->equals(it->second, *keys, i)) {
+                return duplicate(i);
+            }
+        }
+        seen.emplace(hashes[i], i);
+    }
+    return Status::OK();
+}
+
+// One fnv hash per element of `keys` (fnv_hash adds to the seed, which starts at 0).
+std::unique_ptr<uint32_t[]> key_hashes(const ColumnPtr& keys) {
+    const size_t num_elements = keys->size();
+    std::unique_ptr<uint32_t[]> hashes(new uint32_t[num_elements == 0 ? 1 : num_elements]());
+    if (num_elements > 0) {
+        keys->fnv_hash(hashes.get(), 0, static_cast<uint32_t>(num_elements));
+    }
+    return hashes;
+}
+
+// The map column of the result: a map keeps nullable keys and values.
+ColumnPtr make_map(MutableColumnPtr key_column, MutableColumnPtr value_column, UInt32Column::MutablePtr offsets,
+                   NullColumn::MutablePtr nulls, bool has_null) {
+    if (!key_column->is_nullable()) {
+        const size_t size = key_column->size();
+        key_column = NullableColumn::create(std::move(key_column), NullColumn::create(size, 0));
+    }
+    if (!value_column->is_nullable()) {
+        const size_t size = value_column->size();
+        value_column = NullableColumn::create(std::move(value_column), NullColumn::create(size, 0));
+    }
+    auto map = MapColumn::create(std::move(key_column), std::move(value_column), std::move(offsets));
+    if (!has_null) {
+        return ColumnPtr(std::move(map));
+    }
+    return ColumnPtr(NullableColumn::create(std::move(map), std::move(nulls)));
+}
+
+// An ARRAY argument without its const and nullable wrappers: the array column and the NULL flags of its rows.
+struct ArrayArg {
+    ColumnPtr holder;
+    const ArrayColumn* array = nullptr;
+    const NullColumn* nulls = nullptr;
+};
+
+ArrayArg unpack_array(const ColumnPtr& column, size_t num_rows) {
+    ArrayArg arg;
+    arg.holder = ColumnHelper::unpack_and_duplicate_const_column(num_rows, column);
+    if (arg.holder->is_nullable()) {
+        const auto* nullable = down_cast<const NullableColumn*>(arg.holder.get());
+        arg.nulls = nullable->null_column_raw_ptr();
+        arg.array = down_cast<const ArrayColumn*>(nullable->data_column().get());
+    } else {
+        arg.array = down_cast<const ArrayColumn*>(arg.holder.get());
+    }
+    return arg;
+}
+
 } // namespace
 
 StatusOr<ColumnPtr> SparkMapFunctions::map_from_entries(FunctionContext* context, const Columns& columns) {
@@ -161,12 +257,8 @@ StatusOr<ColumnPtr> SparkMapFunctions::map_from_entries(FunctionContext* context
     const ColumnPtr keys = mode == DigitMode::SHORTEST ? normalized_keys(key_type, input_keys) : input_keys;
     const ColumnPtr& values = entries->get_column_by_idx(1);
 
-    // one hash per key element, for the duplicate check of every row (fnv_hash adds to the seed, which starts at 0)
-    const size_t num_elements = keys->size();
-    std::unique_ptr<uint32_t[]> hashes(new uint32_t[num_elements == 0 ? 1 : num_elements]());
-    if (num_elements > 0) {
-        keys->fnv_hash(hashes.get(), 0, static_cast<uint32_t>(num_elements));
-    }
+    // one hash per key element, for the duplicate check of every row
+    const std::unique_ptr<uint32_t[]> hashes = key_hashes(keys);
 
     auto result_nulls = NullColumn::create(num_rows, 0);
     auto& null_flags = result_nulls->get_data();
@@ -177,9 +269,6 @@ StatusOr<ColumnPtr> SparkMapFunctions::map_from_entries(FunctionContext* context
     auto map_keys = keys->clone_empty();
     auto map_values = values->clone_empty();
     uint32_t offset = 0;
-    // a row of up to kPairwiseLimit entries compares its keys pairwise (hash first); a longer row has a map of its
-    // own, sized for it: one map cleared for every row costs its largest bucket array on every later row
-    constexpr uint32_t kPairwiseLimit = 16;
     for (size_t row = 0; row < num_rows; ++row) {
         const uint32_t begin = offsets[row];
         const uint32_t end = offsets[row + 1];
@@ -200,41 +289,8 @@ StatusOr<ColumnPtr> SparkMapFunctions::map_from_entries(FunctionContext* context
             map_offsets->append(offset);
             continue;
         }
-        const auto duplicate = [&](uint32_t i) {
-            return raise(context, "DUPLICATED_MAP_KEY",
-                         "Duplicate map key " + key_text(key_type, input_keys.get(), i, mode) +
-                                 " was found, please check the input data. If you want to remove the "
-                                 "duplicated keys, you can set \"spark.sql.mapKeyDedupPolicy\" to "
-                                 "\"LAST_WIN\" so that the key inserted at last takes precedence.");
-        };
         // in entry order: a NULL key is reported at its entry, a repeated key at its second entry
-        if (end - begin <= kPairwiseLimit) {
-            for (uint32_t i = begin; i < end; ++i) {
-                if (keys->is_null(i)) {
-                    return raise(context, "NULL_MAP_KEY", "Cannot use null as map key.");
-                }
-                for (uint32_t j = begin; j < i; ++j) {
-                    if (hashes[j] == hashes[i] && keys->equals(j, *keys, i)) {
-                        return duplicate(i);
-                    }
-                }
-            }
-        } else {
-            std::unordered_multimap<uint32_t, uint32_t> seen;
-            seen.reserve(end - begin);
-            for (uint32_t i = begin; i < end; ++i) {
-                if (keys->is_null(i)) {
-                    return raise(context, "NULL_MAP_KEY", "Cannot use null as map key.");
-                }
-                const auto range = seen.equal_range(hashes[i]);
-                for (auto it = range.first; it != range.second; ++it) {
-                    if (keys->equals(it->second, *keys, i)) {
-                        return duplicate(i);
-                    }
-                }
-                seen.emplace(hashes[i], i);
-            }
-        }
+        RETURN_IF_ERROR(check_map_keys(context, key_type, keys, input_keys, hashes.get(), begin, end, mode));
         if (end > begin) {
             map_keys->append(*keys, begin, end - begin);
             map_values->append(*values, begin, end - begin);
@@ -243,22 +299,85 @@ StatusOr<ColumnPtr> SparkMapFunctions::map_from_entries(FunctionContext* context
         map_offsets->append(offset);
     }
 
-    // a map column keeps nullable keys and values
-    MutableColumnPtr key_column = std::move(map_keys);
-    MutableColumnPtr value_column = std::move(map_values);
-    if (!key_column->is_nullable()) {
-        const size_t size = key_column->size();
-        key_column = NullableColumn::create(std::move(key_column), NullColumn::create(size, 0));
+    return make_map(std::move(map_keys), std::move(map_values), std::move(map_offsets), std::move(result_nulls),
+                    has_null);
+}
+
+StatusOr<ColumnPtr> SparkMapFunctions::map_from_arrays(FunctionContext* context, const Columns& columns) {
+    constexpr const char* kName = "spark_map_from_arrays";
+    if (columns.size() != 4) {
+        return Status::InvalidArgument(std::string(kName) + " expects 4 arguments");
     }
-    if (!value_column->is_nullable()) {
-        const size_t size = value_column->size();
-        value_column = NullableColumn::create(std::move(value_column), NullColumn::create(size, 0));
+    ASSIGN_OR_RETURN(const DigitMode mode, spark_version_mode(columns[2], kName));
+    if (!columns[3]->is_constant() || columns[3]->only_null()) {
+        return Status::InvalidArgument(std::string(kName) + ": the constant map flag must be a non-NULL constant");
     }
-    auto map = MapColumn::create(std::move(key_column), std::move(value_column), std::move(map_offsets));
-    if (!has_null) {
-        return map;
+    const bool constant_map = ColumnHelper::get_const_value<TYPE_BOOLEAN>(columns[3]) != 0;
+    const size_t num_rows = columns[0]->size();
+    if (columns[0]->only_null() || columns[1]->only_null()) {
+        return ColumnHelper::create_const_null_column(num_rows);
     }
-    return NullableColumn::create(std::move(map), std::move(result_nulls));
+    // the element type of the key array, for the text of a repeated key and the -0.0 rule
+    const FunctionContext::TypeDesc* keys_type = context != nullptr ? context->get_arg_type(0) : nullptr;
+    const TypeDescriptor* key_type =
+            keys_type != nullptr && keys_type->type == TYPE_ARRAY && keys_type->children.size() == 1
+                    ? &keys_type->children[0]
+                    : nullptr;
+    const ArrayArg key_arrays = unpack_array(columns[0], num_rows);
+    const ArrayArg value_arrays = unpack_array(columns[1], num_rows);
+    const auto& key_offsets = key_arrays.array->offsets().get_data();
+    const auto& value_offsets = value_arrays.array->offsets().get_data();
+    const ColumnPtr& input_keys = key_arrays.array->elements_column();
+    const ColumnPtr& values = value_arrays.array->elements_column();
+    // Spark 4.2 compares a -0.0 key as 0.0 (b16_mfa_literal_key, b16_mfa_column_key: DUPLICATED_MAP_KEY) and keeps
+    // the key as written in the map it builds (b16_mfa_single_key: -0.0), except for a map() of constants, which its
+    // optimizer folds with the keys normalized (b16_map_literal_key: 0.0; a map() with a column keeps -0.0,
+    // b16_map_column_key). Spark 3.5 compares and keeps every key as written.
+    const ColumnPtr compared_keys =
+            mode == DigitMode::SHORTEST ? normalized_keys(key_type, input_keys) : input_keys;
+    const ColumnPtr& stored_keys = constant_map ? compared_keys : input_keys;
+    const std::unique_ptr<uint32_t[]> hashes = key_hashes(compared_keys);
+
+    auto result_nulls = NullColumn::create(num_rows, 0);
+    auto& null_flags = result_nulls->get_data();
+    bool has_null = false;
+    auto map_offsets = UInt32Column::create();
+    map_offsets->reserve(num_rows + 1);
+    map_offsets->append(0);
+    auto map_keys = input_keys->clone_empty();
+    auto map_values = values->clone_empty();
+    uint32_t offset = 0;
+    for (size_t row = 0; row < num_rows; ++row) {
+        // a NULL key array or a NULL value array is a NULL map (b16_mfa_null_arrays)
+        if ((key_arrays.nulls != nullptr && key_arrays.nulls->get_data()[row] != 0) ||
+            (value_arrays.nulls != nullptr && value_arrays.nulls->get_data()[row] != 0)) {
+            null_flags[row] = 1;
+            has_null = true;
+            map_offsets->append(offset);
+            continue;
+        }
+        const uint32_t begin = key_offsets[row];
+        const uint32_t end = key_offsets[row + 1];
+        const uint32_t value_begin = value_offsets[row];
+        if (value_offsets[row + 1] - value_begin != end - begin) {
+            // Spark's message, which has no error class (b16_mfa_length, 3.5.2 and 4.2.0)
+            Status status =
+                    Status::InvalidArgument("The key array and value array of MapData must have the same length.");
+            if (context != nullptr) {
+                context->set_error(std::string(status.message()).c_str());
+            }
+            return status;
+        }
+        RETURN_IF_ERROR(check_map_keys(context, key_type, compared_keys, input_keys, hashes.get(), begin, end, mode));
+        if (end > begin) {
+            map_keys->append(*stored_keys, begin, end - begin);
+            map_values->append(*values, value_begin, end - begin);
+        }
+        offset += end - begin;
+        map_offsets->append(offset);
+    }
+    return make_map(std::move(map_keys), std::move(map_values), std::move(map_offsets), std::move(result_nulls),
+                    has_null);
 }
 
 } // namespace starrocks

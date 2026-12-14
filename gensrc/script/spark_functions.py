@@ -382,4 +382,16 @@ vectorized_functions = [
      'SparkNumberFormatFunctions::format_number'],
     [400176, 'spark_format_number', True, False, 'VARCHAR', ['FLOAT', 'VARCHAR', 'TINYINT'],
      'SparkNumberFormatFunctions::format_number'],
+    # Batch 16 (batch16-leftovers.md): Spark's map() and map_from_arrays with the duplicate and NULL key checks of
+    # map_from_entries, the constant version mode and whether the map() was all constants (Spark 4.2 folds such a map
+    # with its -0.0 keys normalized); Spark's CAST of an ARRAY, MAP or STRUCT to STRING with the constant version mode.
+    # 400178 was the DOUBLE spark_multiply of the first round, withdrawn for its cost (audit-b16.md 4.1); not reused.
+    [400179, 'spark_map_from_arrays', True, False, 'ANY_MAP', ['ANY_ARRAY', 'ANY_ARRAY', 'TINYINT', 'BOOLEAN'],
+     'SparkMapFunctions::map_from_arrays'],
+    [400180, 'spark_complex_to_string', True, False, 'VARCHAR', ['ANY_ARRAY', 'TINYINT'],
+     'SparkJsonFunctions::complex_to_string'],
+    [400181, 'spark_complex_to_string', True, False, 'VARCHAR', ['ANY_MAP', 'TINYINT'],
+     'SparkJsonFunctions::complex_to_string'],
+    [400182, 'spark_complex_to_string', True, False, 'VARCHAR', ['ANY_STRUCT', 'TINYINT'],
+     'SparkJsonFunctions::complex_to_string'],
 ]
