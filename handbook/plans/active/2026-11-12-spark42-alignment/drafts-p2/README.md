@@ -23,7 +23,7 @@
 | 12 进行中(2026-11-21 起) | od-runtime-collector:运行采集插件与 od 执行入口(平台需求 engine-run-metrics 的 SR 侧，spec-sr.md);12.0 插件骨架与 cycle 子命令 → K0b/K0a → SR1(C1)→ SR2(C2) | 11 | `batch12-od-collector.md` |
 | 13 ✅ 通过(2026-12-14,需求负责人审查加独立 BE 评审，见 audit-b13.md §7.1;提交 `50d331bd1fa`、`63f49a7dddf`、`9bb4dd6b174`、`34f4543a22b`,未 push;l1fix4 上 test/sql 与 harness 均通过) | P0 函数四个新增 BE `spark_*`:to_json、format_number、encode、map_from_entries(人定"四个都走 BE") | 12 | `batch13-p0-functions.md` |
 | 14 ✅ 通过(2026-12-14,需求负责人审查，见 notes-b14 N8;提交 `2b427d6bb80`、`7d5f60201cf`、`6ae0d2fbbe0`,未 push;m1fix 上 test/sql 与 harness 均通过;遗留 R1 列名、R2 非字面量 p 越界报错时机) | P1 函数:get、now、percentile_cont(`WITHIN GROUP`,只改 FE;窗口与 percentile_disc 报错) | 13 | `batch14-p1-functions.md` |
-| 15 施工说明已写(2026-12-14) | 修遗留:14-R1 列名、14-R2 percentage 分析期检查、13-R4 map_from_entries 的 -0.0、13-R5 视图里 struct 的 DOUBLE 字面量、撤改脚本 F2/J5;另修 NaN percentage 致 BE 段错误(B1) | 14 | `batch15-leftovers.md` |
+| 15 ✅ 通过(2026-12-14,需求负责人审查，见 notes-b15 N6、N7;提交 `afae9c8e354`、`c3bb3700be9`、`ba889b3a968`、`56902b51aee`,未 push;n1fix2 上 test/sql 与 harness 均通过;新遗留：算术负零、视图顶层字面量类型(R5 同根)、ARRAY/MAP 转 STRING、map()/map_from_arrays 的 -0.0) | 修遗留:14-R1 列名、14-R2 percentage 分析期检查、13-R4 map_from_entries 的 -0.0、13-R5 视图里 struct 的 DOUBLE 字面量、撤改脚本 F2/J5;另修 NaN percentage 致 BE 段错误(B1) | 14 | `batch15-leftovers.md` |
 
 **T1 从第 1 批挪到第 3 批**。规格把 T1 排在 T3 之前，但删掉 `applyAnsiSqlMode` 之后、BE 报错变体就位之前,`SET spark.sql.ansi.enabled=true` 下的 `1/0` 会从报错退化成 NULL。T1 与 T3 同批交付就没有这段退化。
 

@@ -54,3 +54,6 @@
      - 提交 4(审计材料):audit-b15.md、notes-b15.md、progress-b15.md、toggle-fixes-{f,j,l,n}.py、cycle/cycle.sh、`tools/spark-compat/diff/probes/b15_leftovers.sql`、`research/evidence-b15/` 两个文件，以及 progress-b14.md 里你追加的两条。
   4. 不要带：`BE`、`partitioned_db/`、`drafts-p2/b12/...`、`2026-12-13-sr42-migration/`、`plan-audit/logs/*.gz`。
   5. 提交后在 progress 写四个提交号和各自的文件清单，状态写"完成"。
+
+## N7 需求负责人：第 15 批通过(回复 progress 21:45 完成)
+- 四个提交的文件数核对过(7、16、1、13),未 push。notes-b14 一并带上没问题。本批结束，实施者没有后续动作。
