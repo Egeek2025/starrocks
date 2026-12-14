@@ -77,7 +77,7 @@ public final class SparkFunctionAlignment {
             "covar_pop", "covar_samp", "crc32", "cume_dist", "curdate", "current_date", "current_timezone",
             "day", "dayofmonth", "dayofweek", "dayofyear", "degrees", "dense_rank", "e",
             "find_in_set", "grouping", "grouping_id", "hex", "hour", "ifnull", "instr", "last_day",
-            "left", "like", "map_concat", "map_filter", "map_from_arrays", "map_keys",
+            "left", "like", "map_concat", "map_filter", "map_keys",
             "map_values", "max", "md5", "min", "minute", "mod", "month", "named_struct", "negative", "ntile",
             "percent_rank", "pi", "positive", "quarter", "radians", "raise_error", "rank",
             "regexp_count", "repeat", "reverse", "right", "row_number", "second", "sha2",

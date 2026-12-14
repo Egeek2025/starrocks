@@ -491,6 +491,9 @@ public class FunctionSet {
     public static final String SPARK_FORMAT_NUMBER = "spark_format_number";
     public static final String SPARK_ENCODE = "spark_encode";
     public static final String SPARK_MAP_FROM_ENTRIES = "spark_map_from_entries";
+    // Spark dialect batch 16: map()/map_from_arrays with Spark's key checks, and the CAST of an ARRAY/MAP/STRUCT to STRING
+    public static final String SPARK_MAP_FROM_ARRAYS = "spark_map_from_arrays";
+    public static final String SPARK_COMPLEX_TO_STRING = "spark_complex_to_string";
     public static final String ARRAY_CONCAT = "array_concat";
     public static final String ARRAY_DIFFERENCE = "array_difference";
     public static final String ARRAY_INTERSECT = "array_intersect";

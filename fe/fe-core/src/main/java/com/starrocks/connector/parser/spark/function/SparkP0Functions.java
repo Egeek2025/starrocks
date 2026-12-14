@@ -18,6 +18,7 @@ import com.google.common.collect.Lists;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.Call;
+import com.starrocks.sql.ast.expression.BoolLiteral;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.type.IntegerType;
@@ -48,6 +49,7 @@ final class SparkP0Functions {
         register("format_number", SparkP0Functions::formatNumber);
         register("encode", SparkP0Functions::encode);
         register("map_from_entries", SparkP0Functions::mapFromEntries);
+        register("map_from_arrays", SparkP0Functions::mapFromArrays);
     }
 
     /** The constant version mode argument of the statement being parsed. */
@@ -94,5 +96,17 @@ final class SparkP0Functions {
             return c.unsupported("map_from_entries expects 1 argument");
         }
         return fn(FunctionSet.SPARK_MAP_FROM_ENTRIES, c.arg(0), versionMode(SparkSemantics.current()));
+    }
+
+    // map_from_arrays(keys, values): batch 16 (batch16-leftovers.md 1.3). The native map_from_arrays keeps the last of
+    // a repeated key and accepts a NULL key; Spark raises DUPLICATED_MAP_KEY (b16_mfa_int_dup) and NULL_MAP_KEY. The
+    // backend function shares the key checks of map_from_entries and takes the version mode (Spark 4.2 compares a -0.0
+    // key as 0.0, b16_mfa_literal_key) and false: the keys are kept as written (SparkMapFromArraysDeduce types it)
+    private static Expr mapFromArrays(Call c) {
+        if (c.size() != 2) {
+            return c.unsupported("map_from_arrays expects 2 arguments");
+        }
+        return fn(FunctionSet.SPARK_MAP_FROM_ARRAYS, c.arg(0), c.arg(1), versionMode(SparkSemantics.current()),
+                new BoolLiteral(false));
     }
 }

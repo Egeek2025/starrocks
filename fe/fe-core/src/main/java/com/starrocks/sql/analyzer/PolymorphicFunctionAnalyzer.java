@@ -24,6 +24,7 @@ import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.catalog.ScalarFunction;
 import com.starrocks.catalog.TableFunction;
+import com.starrocks.connector.parser.spark.function.SparkMapFromArraysDeduce;
 import com.starrocks.connector.parser.spark.function.SparkMapFromEntriesDeduce;
 import com.starrocks.sql.common.TypeManager;
 import com.starrocks.type.AnyArrayType;
@@ -325,6 +326,8 @@ public class PolymorphicFunctionAnalyzer {
             .put(FunctionSet.ARRAYS_ZIP, new ArraysZipDeduce())
             // Spark dialect batch 13: MAP<k, v> of spark_map_from_entries(ARRAY<STRUCT<k, v>>), checked in the Spark package
             .put(FunctionSet.SPARK_MAP_FROM_ENTRIES, new SparkMapFromEntriesDeduce())
+            // Spark dialect batch 16: MAP<k, v> of spark_map_from_arrays(ARRAY<k>, ARRAY<v>, mode, constant_map)
+            .put(FunctionSet.SPARK_MAP_FROM_ARRAYS, new SparkMapFromArraysDeduce())
             .build();
 
     private static Function resolveByDeducingReturnType(Function fn, Type[] inputArgTypes) {

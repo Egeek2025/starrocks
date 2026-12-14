@@ -21,6 +21,7 @@ import com.starrocks.catalog.Table;
 import com.starrocks.common.ErrorCode;
 import com.starrocks.common.ErrorReport;
 import com.starrocks.connector.ConnectorType;
+import com.starrocks.connector.parser.spark.SparkViewDefinitions;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.server.CatalogMgr;
 import com.starrocks.server.GlobalStateMgr;
@@ -30,6 +31,7 @@ import com.starrocks.sql.ast.AlterViewStmt;
 import com.starrocks.sql.ast.AstVisitorExtendInterface;
 import com.starrocks.sql.ast.ColWithComment;
 import com.starrocks.sql.ast.CreateViewStmt;
+import com.starrocks.sql.ast.ParsedDialect;
 import com.starrocks.sql.ast.QueryRelation;
 import com.starrocks.sql.ast.StatementBase;
 import com.starrocks.sql.ast.TableRef;
@@ -83,7 +85,9 @@ public class ViewAnalyzer {
 
             // reserve the original view sql
 
-            String viewSql = AstToSQLBuilder.toSQLWithCredential(stmt.getQueryStatement());
+            String viewSql = stmt.getParsedDialect() == ParsedDialect.SPARK   // Spark dialect, see SparkViewDefinitions
+                    ? SparkViewDefinitions.toSql(stmt.getQueryStatement(), true)
+                    : AstToSQLBuilder.toSQLWithCredential(stmt.getQueryStatement());
             stmt.setInlineViewDef(viewSql);
             Preconditions.checkArgument(stmt.getOrigStmt() != null, "View's original statement is null");
             String originalViewDef = stmt.getOrigStmt().originStmt;
@@ -134,7 +138,9 @@ public class ViewAnalyzer {
             List<Column> viewColumns = analyzeViewColumns(alterViewClause.getQueryStatement().getQueryRelation(),
                     alterViewClause.getColWithComments());
             alterViewClause.setColumns(viewColumns);
-            String viewSql = AstToSQLBuilder.toSQL(alterViewClause.getQueryStatement());
+            String viewSql = stmt.getParsedDialect() == ParsedDialect.SPARK   // Spark dialect, see SparkViewDefinitions
+                    ? SparkViewDefinitions.toSql(alterViewClause.getQueryStatement(), false)
+                    : AstToSQLBuilder.toSQL(alterViewClause.getQueryStatement());
             alterViewClause.setInlineViewDef(viewSql);
             Preconditions.checkArgument(stmt.getOrigStmt() != null, "View's original statement is null");
             String originalViewDef = stmt.getOrigStmt().originStmt;

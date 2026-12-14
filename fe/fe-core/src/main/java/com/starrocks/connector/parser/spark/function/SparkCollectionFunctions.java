@@ -22,6 +22,7 @@ import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.LambdaFunctionExpr;
+import com.starrocks.sql.ast.expression.MapExpr;
 import com.starrocks.type.IntegerType;
 
 import static com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.alias;
@@ -132,10 +133,36 @@ final class SparkCollectionFunctions {
         });
     }
 
+    /**
+     * The element count of {@code size(array(...))} / {@code size(map(...))} with a constructor argument, as the INT
+     * literal Spark's optimizer makes of it; null for any other argument.
+     */
+    private static Expr constructorSize(Spark2SRFunctionCallTransformer.Call c) {
+        if (c.size() != 1) {
+            return null;
+        }
+        Expr arg = c.arg(0);
+        if (arg instanceof ArrayExpr) {
+            return new IntLiteral(arg.getChildren().size(), IntegerType.INT);
+        }
+        if (arg instanceof MapExpr) {
+            return new IntLiteral(arg.getChildren().size() / 2, IntegerType.INT);
+        }
+        return null;
+    }
+
     private static void registerArrays() {
         alias("flatten", "array_flatten");
         register("array", c -> new ArrayExpr(null, c.args(), c.pos()));
-        register("cardinality", c -> sparkFn("size", c.args(), c.pos()));
+        register("cardinality", c -> {
+            Expr count = constructorSize(c);
+            return count != null ? count : sparkFn("size", c.args(), c.pos());
+        });
+        // batch 16: Spark's optimizer (SimplifyExtractValueOps) replaces size(array(...)) and size(map(...)) of a
+        // constructor by the number of its elements, without evaluating it: size(map(f, 1, f, 2)) is 2 although the
+        // keys repeat, size(map(cast(null as int), 1)) is 1 (3.5.2 and 4.2.0, audit-b16.md 4.3); any other size runs
+        // the analysis rewrite of size
+        register("size", SparkCollectionFunctions::constructorSize);
         register("array_union", c -> c.size() == 2 ? fn("array_distinct", fn("array_concat", c.arg(0), c.arg(1))) : null);
         // trap 19: Spark returns NULL when the value is not found and the array has a NULL element, StarRocks
         // returns false; a NULL array or NULL search value is NULL in both

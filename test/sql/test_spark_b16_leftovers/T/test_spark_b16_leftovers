@@ -1,0 +1,255 @@
+-- name: test_spark_b16_leftovers
+-- Phase 2 batch 16 (batch16-leftovers.md, audit-b16.md): the sign of a DOUBLE/FLOAT zero through * and unary minus
+-- (1.1), the literal types of a view (1.2), map() and map_from_arrays with the key checks and -0.0 keys (1.3), and the
+-- CAST of an ARRAY, MAP or STRUCT to STRING (1.4). Every expected value in a comment is the measured Spark output of
+-- tools/spark-compat/diff/probes/b16_leftovers.sql (research/evidence-b16/spark-3.5-LEGACY.txt and
+-- spark-4.2-LEGACY.txt, ansi=false, Asia/Shanghai; the probe name is given) or of the audit's scratch probes
+-- (research/evidence-b16/spark-scratch-audit.txt, zz_*), unless a comment says "derived". t16 holds rows 1-3 of the
+-- harness table diff_t: id, f as the string fs (0.0, -0.0, 0.1; a CAST of the string keeps the sign, an INSERT of the
+-- literal -0.0 would not), g, d, s2; the Spark view t16v reads f back as a DOUBLE. A DOUBLE is selected through
+-- CAST(... AS STRING), which shows the sign of a zero, a map key through CAST(map_keys(m)[i] AS STRING).
+-- 1.1 second round (audit-b16.md 4.1): only the unary minus is aligned (negative(f) keeps the sign); a FLOAT/DOUBLE
+-- product of a column keeps the native multiplication, which returns 0.0 for any zero operand, so a zero product is
+-- 0.0 in StarRocks where Spark has -0.0 (a known difference, marked "known difference: SR ..." below). The division
+-- (spark_divide) and the product of two constants (folded with the IEEE product) keep the sign.
+set sql_dialect = 'starrocks';
+CREATE TABLE t16 (id INT, fs VARCHAR(16) NULL, g INT NULL, d DECIMAL(18, 4) NULL, s2 VARCHAR(16) NULL) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+INSERT INTO t16 VALUES (1, '0.0', 0, 0.0000, '0'), (2, '-0.0', 0, -0.0001, '1'), (3, '0.1', 1, 1.5000, '12');
+set time_zone = 'Asia/Shanghai';
+set sql_dialect = 'spark';
+-- Spark 3.5
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+create view t16v as select id, cast(fs as double) f, g, d, s2 from t16;
+-- the source rows: 1 0.0, 2 -0.0 (b16_nz_stored)
+select id, cast(f as string) from t16v where id <= 2 order by id;
+-- 1.1 b16_nz_mul: Spark -0.0 -0.0 -0.0 -0.0; known difference: SR 0.0 0.0 0.0 0.0
+select cast(f * -1 as string), cast(f * -1.0D as string), cast(-1 * f as string), cast(f * 0.0D * -1 as string) from t16v where id = 1;
+-- b16_nz_mul_pos (f = 0.1): Spark -0.0 -0.0 -0.0; known difference: SR 0.0 0.0 0.0 ((-f) * 0 is a product as well)
+select cast(f * 0.0D * -1 as string), cast((-f) * 0 as string), cast(f * -0.0D as string) from t16v where id = 3;
+-- b16_nz_neg: -0.0 0.0 -0.0 0.0
+select cast(-f as string), cast(-(-f) as string), cast(negative(f) as string), cast(0 - f as string) from t16v where id = 1;
+-- b16_nz_neg_of_neg (f = -0.0): 0.0 0.0 0.0 -0.0
+select cast(-f as string), cast(abs(f) as string), cast(f + 0.0D as string), cast(f - 0.0D as string) from t16v where id = 2;
+-- b16_nz_div: -0.0 -0.0 -0.0 (aligned: the division is IEEE, and -f is negative(f))
+select cast(f / -1 as string), cast(f / -2.0D as string), cast(-f / 3 as string) from t16v where id = 1;
+-- b16_nz_round (f = 0.1): 0.0 0.0
+select cast(round(-0.4D * f, 0) as string), cast(round(f * -0.1D, 0) as string) from t16v where id = 3;
+-- b16_nz_const: -0.0 -0.0 -0.0 -0.0
+select cast(-0.0D * 1 as string), cast(0.0D * -1 as string), cast(-(0.0D) as string), cast(0.0D / -1 as string);
+-- b16_nz_float: Spark -0.0 -0.0; SR 0.0 (known difference, the product) -0.0 (the negation)
+select cast(cast(f as float) * -1 as string), cast(-cast(f as float) as string) from t16v where id = 1;
+-- b16_nz_decimal: 0.0000 0.0000
+select cast(d * -1 as string), cast(-d as string) from t16v where id = 1;
+-- b16_nz_sum (f = -0.0): 0.0 -0.0 -0.0
+select cast(sum(f) as string), cast(min(f) as string), cast(max(f) as string) from t16v where id = 2;
+-- the product of a column and a computed value, and many rows: Spark (derived: the IEEE product) 1 -0.0, 2 0.0,
+-- 3 -0.1; known difference: SR 1 0.0, 2 0.0, 3 -0.1
+select id, cast(f * cast(-1 as double) as string) from t16v order by id;
+-- 1.4 b16_cs_array_int: [1, 2, 3] [1, null] []
+select cast(array(1, 2, 3) as string), cast(array(1, cast(null as int)) as string), cast(array() as string);
+-- b16_cs_array_double: [1.0, -0.0, 0.1, 1.0E20, NaN]
+select cast(array(1.0D, -0.0D, 0.1D, 1e20D, cast('NaN' as double)) as string);
+-- b16_cs_array_string: [a, b c, , null]
+select cast(array('a', 'b c', '', cast(null as string)) as string);
+-- b16_cs_array_decimal: [1.50, 0.00] [1.5]
+select cast(array(1.50BD, cast(0 as decimal(10, 2))) as string), cast(array(cast(1.5 as float)) as string);
+-- b16_cs_array_bool_date: [true, false] [2026-01-02] [2026-01-02 03:04:05]
+select cast(array(true, false) as string), cast(array(date'2026-01-02') as string), cast(array(timestamp'2026-01-02 03:04:05') as string);
+-- b16_cs_array_nested: [[1, 2], [3]] [{a -> 1}] [{1}]
+select cast(array(array(1, 2), array(3)) as string), cast(array(map('a', 1)) as string), cast(array(named_struct('x', 1)) as string);
+-- b16_cs_map: {a -> 1, b -> 2} {1 -> x} {k -> null}
+select cast(map('a', 1, 'b', 2) as string), cast(map(1, 'x') as string), cast(map('k', cast(null as int)) as string);
+-- b16_cs_map_empty: {} {1.5 -> [1]}
+select cast(map() as string), cast(map(1.5D, array(1)) as string);
+-- b16_cs_struct: {1, x} {1, null} {{2.5}}
+select cast(named_struct('a', 1, 'b', 'x') as string), cast(struct(1, cast(null as string)) as string), cast(named_struct('a', named_struct('b', 2.5D)) as string);
+-- b16_cs_column: 1 [1, 0] {0 -> 0} {0.0}; 2 [2, 0] {1 -> 0} {-0.0}; 3 [3, 1] {12 -> 1} {0.1}
+select id, cast(array(id, g) as string), cast(map(s2, g) as string), cast(named_struct('f', f) as string) from t16v order by id;
+-- b16_cs_null: NULL NULL
+select cast(cast(null as array<int>) as string), cast(cast(null as map<string, int>) as string);
+-- b16_cs_concat: x[1] 8
+select concat('x', cast(array(1) as string)), length(cast(map('a', 1) as string));
+-- b16_cs_decimal_text: [0E-8] {1.000E-7}
+select cast(array(cast(0 as decimal(10,8))) as string), cast(named_struct('a', cast(0.0000001 as decimal(20,10))) as string);
+-- b16_cs_binary: [ab] {k -> ab}
+select cast(array(cast('ab' as binary)) as string), cast(map('k', cast('ab' as binary)) as string);
+-- b16_cs_more: [2026-01-02 03:04:05.123] [null, [1]] {1 -> {null}}
+select cast(array(timestamp'2026-01-02 03:04:05.123') as string), cast(array(cast(null as array<int>), array(1)) as string), cast(map(1, named_struct('a', cast(null as int))) as string);
+-- zz_cs_float, zz_cs_double_big: [1.0E7, 0.001, 1.0E-4, 0.30000000000000004, 1.23456789E8] [true]
+select cast(array(1e7D, 1e-3D, 1e-4D, 0.1D + 0.2D, 123456789.0D) as string), cast(array(id > 1) as string) from t16v where id = 2;
+-- TRY_CAST takes the same path (derived: the text of the CAST): [1]
+select try_cast(array(1) as string);
+-- 1.3 map() and map_from_arrays, Spark 3.5
+-- b16_map_int_dup, b16_mfa_int_dup: [DUPLICATED_MAP_KEY] Duplicate map key 1 was found
+select map(1, 'a', 1, 'b');
+select map_from_arrays(array(1, 1), array('a', 'b'));
+-- b16_map_column_dup (g = 0): [DUPLICATED_MAP_KEY] Duplicate map key 0 was found, at run time
+select map(g, 'a', 0, 'b') from t16v where id = 1;
+-- b16_map_literal_key: -0.0 2 2 (3.5 keeps -0.0 a key of its own; size() of a constructor is its element count)
+select cast(map_keys(map(-0.0D, 1))[0] as string), size(map(0.0D, 1, -0.0D, 2)), size(map(-0.0D, 1, 0.0D, 2));
+-- b16_map_column_key (f = -0.0): -0.0 2 2
+select cast(map_keys(map(f, 1))[0] as string), size(map(f, 1, 0.0D, 2)), size(map(0.0D, 1, f, 2)) from t16v where id = 2;
+-- b16_mfa_literal_key: -0.0 2
+select cast(map_keys(map_from_arrays(array(-0.0D), array(1)))[0] as string), size(map_from_arrays(array(0.0D, -0.0D), array(1, 2)));
+-- b16_mfa_column_key (f = -0.0): -0.0 2
+select cast(map_keys(map_from_arrays(array(f), array(1)))[0] as string), size(map_from_arrays(array(f, 0.0D), array(1, 2))) from t16v where id = 2;
+-- b16_map_lookup: 1 1 7
+select map(-0.0D, 1)[0.0D], map(0.0D, 1)[-0.0D], map_from_arrays(array(-0.0D), array(7))[0.0D];
+-- b16_map_float: 2 -0.0
+select size(map(cast(0.0D as float), 1, cast(-0.0D as float), 2)), cast(map_keys(map(cast(-0.0D as float), 1))[0] as string);
+-- b16_map_two_keys: [0.0, -0.0]
+select cast(map_keys(map(0.0D, 1, -0.0D, 2)) as string);
+-- b16_map_mixed_key (id = 1): -0.0
+select cast(map_keys(map(-0.0D, id))[0] as string) from t16v where id = 1;
+-- b16_mfa_single_key: -0.0 -0.0
+select cast(map_keys(map_from_arrays(array(-0.0D), array(1)))[0] as string), cast(map_keys(map_from_arrays(array(f), array(1)))[0] as string) from t16v where id = 2;
+-- b16_size_constructor (id = 2): 2 2 1 2
+select size(map(f, 1, f, 2)), size(map(g, 'a', 0, 'b')), cardinality(map(cast(null as int), 1)), size(array(f, f)) from t16v where id = 2;
+-- b16_map_null_key, b16_map_null_key_column, b16_mfa_null_key: [NULL_MAP_KEY] Cannot use null as map key.
+select map(cast(null as int), 1);
+select map(case when id = 1 then null else id end, 1) from t16v where id = 1;
+select map_from_arrays(array(1, cast(null as int)), array(1, 2));
+-- b16_mfa_null_arrays: NULL NULL
+select map_from_arrays(cast(null as array<int>), array(1)), map_from_arrays(array(1), cast(null as array<int>));
+-- b16_mfa_length: The key array and value array of MapData must have the same length.
+select map_from_arrays(array(1, 2), array('a'));
+-- b16_mfa_nan_dup: [DUPLICATED_MAP_KEY] Duplicate map key NaN was found
+select map_from_arrays(array(cast('NaN' as double), cast('NaN' as double)), array(1, 2));
+-- the keys of distinct rows are not duplicates (derived): 1 {1 -> 0} 2 {2 -> 0} 3 {3 -> 1}
+select id, cast(map(id, g) as string) from t16v order by id;
+-- the lookup of a map(...) constructor builds no map (Spark's optimizer turns it into a CASE, audit-b16.md 4.5):
+-- b16_mget_dup_col (g = 0): a a a (the first matching key; no DUPLICATED_MAP_KEY)
+select map(g, 'a', 0, 'b')[0], map(g, 'a', 0, 'b')[g], map(0, 'a', g, 'b')[0] from t16v where id = 1;
+-- b16_mget_dup_miss: NULL NULL
+select map(g, 'a', 0, 'b')[1], map(g, 'a', 0, 'b')[cast(null as int)] from t16v where id = 1;
+-- b16_mget_null_key_col: b NULL (a NULL key of a column matches nothing, no NULL_MAP_KEY)
+select map(case when id = 1 then null else id end, 'a', 1, 'b')[1], map(case when id = 1 then null else id end, 'a')[cast(null as int)] from t16v where id = 1;
+-- b16_mget_neg_zero_col (f = -0.0): a a a
+select map(f, 'a', 0.0D, 'b')[0.0D], map(f, 'a')[0.0D], map(0.0D, 'a', f, 'b')[-0.0D] from t16v where id = 2;
+-- b16_mget_nan_col: b (Spark's EqualTo finds NaN; the CASE compares with the dialect's =, see audit-b16.md 7.1)
+select map(f / 0.0D, 'a', cast('NaN' as double), 'b')[cast('NaN' as double)] from t16v where id = 1;
+-- b16_mget_rows: 1 a, 2 a, 3 a
+select id, map(g, 'a', 0, 'b', 1, 'c')[g] from t16v order by id;
+-- b16_mget_type: double 1.0; b16_mget_const_keys_col_value (id = 1, g = 0): 0 a; b16_mget_view_like: a false
+-- (SR prints the BOOLEAN false as 0 over the MySQL protocol: a 0)
+select typeof(map(g, 1, 0, 2.5D)[0]), cast(map(g, 1, 0, 2.5D)[0] as string) from t16v where id = 1;
+select map(1, g, 1, id)[1], map(0, 'a', 0, s2)[0] from t16v where id = 1;
+select coalesce(map(g, 'a', 0, 'b')[0], 'none'), map(g, 'a', 0, 'b')[0] is null from t16v where id = 1;
+-- a map of constants is folded first and raises: b16_mget_const_dup, b16_mget_const_null, b16_mget_const_map_col_lookup
+select map(1, 'a', 1, 'b')[1];
+select map(cast(null as int), 'a')[1];
+select map(1, 'a', 1, 'b')[g] from t16v where id = 1;
+-- element_at and try_element_at build the map: b16_mget_element_at, b16_mget_try_element_at (DUPLICATED_MAP_KEY 0),
+-- b16_mget_element_at_null_key (NULL_MAP_KEY); b16_mget_nested: DUPLICATED_MAP_KEY 0 (the inner map is a value)
+select element_at(map(g, 'a', 0, 'b'), 0) from t16v where id = 1;
+select try_element_at(map(g, 'a', 0, 'b'), 0) from t16v where id = 1;
+select element_at(map(case when id = 1 then null else id end, 'a'), 1) from t16v where id = 1;
+select map(g, map(g, 1, 0, 2), 0, map(0, 3))[0][0] from t16v where id = 1;
+-- b16_mget_subquery: Spark a (its optimizer collapses the subquery); the dialect builds the map of the subquery column
+-- and raises DUPLICATED_MAP_KEY 0 (a documented difference, audit-b16.md 7.1)
+select m[0] from (select map(g, 'a', 0, 'b') m from t16v where id = 1) t;
+-- a view stores the CASE: a x (derived: b16_mget_dup_col, b16_mget_neg_zero_col; read again in 4.2 below)
+create view v16l as select map(g, 'a', 0, 'b')[0] a, map(f, 'x')[0.0D] b from t16v where id = 2;
+select * from v16l;
+-- 1.2 the literals of a view keep the types of the query (research/evidence-b16/sr-n1fix2-view-literals.txt measured the
+-- direct query on n1fix2, which is Spark's typeof; the view read decimal(21,0), tinyint, string, ... there)
+create view v16 as select 1e20D a, 0.1D b, -0.0D c, 1 d, date'2026-01-02' e, timestamp'2026-01-02 03:04:05' f, 1.5BD g, 100000000000L h, 10Y i, 10S j, 1.5F k, 'x' l, true m, coalesce(1e20D, 0D) n, if(true, 1e20D, 0D) o, case when true then 0.1D end p, abs(-0.0D) q, array(1e20D)[0] r, 1.0 s;
+-- double double double int date timestamp decimal(2,1) bigint tinyint smallint float string boolean double double double double double decimal(2,1)
+select typeof(a),typeof(b),typeof(c),typeof(d),typeof(e),typeof(f),typeof(g),typeof(h),typeof(i),typeof(j),typeof(k),typeof(l),typeof(m),typeof(n),typeof(o),typeof(p),typeof(q),typeof(r),typeof(s) from v16;
+-- 1.0E20 0.1 -0.0 1.0E20 1.0E20 0.1 0.0 1.0E20 1.0 (the direct query of the measurement; Spark's CAST of -0.0D is -0.0, zz_view_neg_zero)
+select cast(a as string),cast(b as string),cast(c as string),cast(n as string),cast(o as string),cast(p as string),cast(q as string),cast(r as string),cast(s as string) from v16;
+-- the same select without the view gives the same two rows
+select typeof(a),typeof(b),typeof(c),typeof(d),typeof(e),typeof(f),typeof(g),typeof(h),typeof(i),typeof(j),typeof(k),typeof(l),typeof(m),typeof(n),typeof(o),typeof(p),typeof(q),typeof(r),typeof(s) from (select 1e20D a, 0.1D b, -0.0D c, 1 d, date'2026-01-02' e, timestamp'2026-01-02 03:04:05' f, 1.5BD g, 100000000000L h, 10Y i, 10S j, 1.5F k, 'x' l, true m, coalesce(1e20D, 0D) n, if(true, 1e20D, 0D) o, case when true then 0.1D end p, abs(-0.0D) q, array(1e20D)[0] r, 1.0 s) t;
+-- the other value positions of an integer literal (derived: Spark types the literal INT / SMALLINT):
+-- int smallint struct<i:int,x:double,dt:date> int {"i":1,"x":1.0E20,"dt":"2026-01-02"}
+create view v16i as select if(true, 1, 2) t, case when true then 10S else 20S end u, named_struct('i', 1, 'x', 1e20D, 'dt', date'2026-01-02') v, coalesce(1, 2) x;
+select typeof(t), typeof(u), typeof(v), typeof(x), to_json(v) from v16i;
+-- ordinals stay ordinals in a view (derived): 0 0.0 2, 1 1.5 1 (GROUP BY 1, 2 / ORDER BY 1, 2 of the stored text)
+create view v16o as select g, round(d, 1) r, count(*) n from t16v group by 1, 2 order by 1, 2;
+select g, cast(r as string), n from v16o order by g, r;
+-- the functions of this batch in a view keep their version mode (read in 4.2 below): Spark -0.0 -0.0 [0.0]
+-- {-0.0 -> 1}; SR 0.0 -0.0 [0.0] {-0.0 -> 1} (known difference of the product f * -1)
+create view v16f as select cast(f * -1 as string) a, cast(-f as string) b, cast(array(f) as string) c, cast(map(-0.0D, 1) as string) d from t16v where id = 1;
+select * from v16f;
+-- Spark 4.2
+set spark_version = '4.2';
+-- 1.1 the same in 4.2 (b16_nz_mul, b16_nz_neg, b16_nz_float): Spark -0.0 -0.0 -0.0 -0.0; -0.0 0.0 -0.0 0.0;
+-- -0.0 -0.0. SR: 0.0 0.0 0.0 0.0 (known difference); -0.0 0.0 -0.0 0.0; 0.0 (known difference) -0.0
+select cast(f * -1 as string), cast(f * -1.0D as string), cast(-1 * f as string), cast(f * 0.0D * -1 as string) from t16v where id = 1;
+select cast(-f as string), cast(-(-f) as string), cast(negative(f) as string), cast(0 - f as string) from t16v where id = 1;
+select cast(cast(f as float) * -1 as string), cast(-cast(f as float) as string) from t16v where id = 1;
+-- 1.4 in 4.2: the same text (b16_cs_array_double, b16_cs_map, b16_cs_struct, b16_cs_decimal_text)
+select cast(array(1.0D, -0.0D, 0.1D, 1e20D, cast('NaN' as double)) as string);
+select cast(map('a', 1, 'b', 2) as string), cast(named_struct('a', 1, 'b', 'x') as string), cast(array(cast(0 as decimal(10,8))) as string);
+-- 1.3 map() and map_from_arrays, Spark 4.2
+-- b16_map_int_dup, b16_mfa_int_dup, b16_map_column_dup: [DUPLICATED_MAP_KEY] Duplicate map key 1 / 1 / 0 was found
+select map(1, 'a', 1, 'b');
+select map_from_arrays(array(1, 1), array('a', 'b'));
+select map(g, 'a', 0, 'b') from t16v where id = 1;
+-- b16_map_literal_key: 0.0 2 2 (a map of constants is folded with its key normalized; size() counts the elements)
+select cast(map_keys(map(-0.0D, 1))[0] as string), size(map(0.0D, 1, -0.0D, 2)), size(map(-0.0D, 1, 0.0D, 2));
+-- b16_map_column_key (f = -0.0): -0.0 2 2
+select cast(map_keys(map(f, 1))[0] as string), size(map(f, 1, 0.0D, 2)), size(map(0.0D, 1, f, 2)) from t16v where id = 2;
+-- b16_mfa_literal_key: [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found
+select cast(map_keys(map_from_arrays(array(-0.0D), array(1)))[0] as string), size(map_from_arrays(array(0.0D, -0.0D), array(1, 2)));
+-- b16_mfa_column_key (f = -0.0): [DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found
+select cast(map_keys(map_from_arrays(array(f), array(1)))[0] as string), size(map_from_arrays(array(f, 0.0D), array(1, 2))) from t16v where id = 2;
+-- b16_map_lookup: 1 1 7
+select map(-0.0D, 1)[0.0D], map(0.0D, 1)[-0.0D], map_from_arrays(array(-0.0D), array(7))[0.0D];
+-- b16_map_float: 2 0.0
+select size(map(cast(0.0D as float), 1, cast(-0.0D as float), 2)), cast(map_keys(map(cast(-0.0D as float), 1))[0] as string);
+-- b16_map_two_keys: [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found
+select cast(map_keys(map(0.0D, 1, -0.0D, 2)) as string);
+-- zz_map_col_neg_plain: [DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found (map(f, 1, 0.0D, 2) built, f = -0.0)
+select cast(map(f, 1, 0.0D, 2) as string) from t16v where id = 2;
+-- b16_map_mixed_key, b16_mfa_single_key: -0.0; -0.0 -0.0 (not constants: the key as written)
+select cast(map_keys(map(-0.0D, id))[0] as string) from t16v where id = 1;
+select cast(map_keys(map_from_arrays(array(-0.0D), array(1)))[0] as string), cast(map_keys(map_from_arrays(array(f), array(1)))[0] as string) from t16v where id = 2;
+-- b16_size_constructor: 2 2 1 2
+select size(map(f, 1, f, 2)), size(map(g, 'a', 0, 'b')), cardinality(map(cast(null as int), 1)), size(array(f, f)) from t16v where id = 2;
+-- b16_map_null_key, b16_mfa_null_key: [NULL_MAP_KEY]; b16_mfa_null_arrays: NULL NULL; b16_mfa_length; b16_mfa_nan_dup
+select map(cast(null as int), 1);
+select map_from_arrays(array(1, cast(null as int)), array(1, 2));
+select map_from_arrays(cast(null as array<int>), array(1)), map_from_arrays(array(1), cast(null as array<int>));
+select map_from_arrays(array(1, 2), array('a'));
+select map_from_arrays(array(cast('NaN' as double), cast('NaN' as double)), array(1, 2));
+-- the lookup of a constructor in 4.2: the same (b16_mget_dup_col, b16_mget_null_key_col, b16_mget_neg_zero_col,
+-- b16_mget_rows): a a a; b NULL; a a a; 1 a, 2 a, 3 a; b16_mget_const_dup and b16_mget_element_at raise
+select map(g, 'a', 0, 'b')[0], map(g, 'a', 0, 'b')[g], map(0, 'a', g, 'b')[0] from t16v where id = 1;
+select map(case when id = 1 then null else id end, 'a', 1, 'b')[1], map(case when id = 1 then null else id end, 'a')[cast(null as int)] from t16v where id = 1;
+select map(f, 'a', 0.0D, 'b')[0.0D], map(f, 'a')[0.0D], map(0.0D, 'a', f, 'b')[-0.0D] from t16v where id = 2;
+select id, map(g, 'a', 0, 'b', 1, 'c')[g] from t16v order by id;
+select map(1, 'a', 1, 'b')[1];
+select element_at(map(g, 'a', 0, 'b'), 0) from t16v where id = 1;
+-- the view of the 3.5 session: a x
+select * from v16l;
+-- 1.2 the views of the 3.5 session read the same in 4.2
+select typeof(a),typeof(b),typeof(c),typeof(d),typeof(e),typeof(f),typeof(g),typeof(h),typeof(i),typeof(j),typeof(k),typeof(l),typeof(m),typeof(n),typeof(o),typeof(p),typeof(q),typeof(r),typeof(s) from v16;
+select cast(a as string),cast(b as string),cast(c as string),cast(n as string),cast(o as string),cast(p as string),cast(q as string),cast(r as string),cast(s as string) from v16;
+select typeof(t), typeof(u), typeof(v), typeof(x), to_json(v) from v16i;
+select g, cast(r as string), n from v16o order by g, r;
+-- the 3.5 view keeps the 3.5 rule of its map (a map of constants keeps -0.0 in 3.5): Spark -0.0 -0.0 [0.0]
+-- {-0.0 -> 1}; SR 0.0 -0.0 [0.0] {-0.0 -> 1} (known difference of the product)
+select * from v16f;
+-- a view of this session keeps the 4.2 rule when read in a 3.5 session: {0.0 -> 1} (derived: b16_map_literal_key 4.2)
+create view v16f42 as select cast(map(-0.0D, 1) as string) d;
+set spark_version = '3.5';
+select * from v16f42;
+-- the default dialect reads the Spark views with their types (StarRocks text of the values): the DOUBLE 1e20 and the
+-- -0.0 are written 100000000000000000000 and 0 by the native cast of a DOUBLE to a string (measured, b16fix R)
+set sql_dialect = 'starrocks';
+select cast(a as string), cast(c as string), d, e, f, k from v16;
+select a, b, c, d from v16f;
+-- the default dialect keeps its multiplication (derived: the native MulOp gives 0 for a zero product) and its map
+-- constructor (the last value of a repeated key: {1:"b"}) and rejects the complex cast
+select cast(cast(fs as double) * -1 as string) from t16 where id = 1;
+select map(1, 'a', 1, 'b');
+select cast([1, 2] as string);
+drop view v16;
+drop view v16l;
+drop view v16i;
+drop view v16o;
+drop view v16f;
+drop view v16f42;
+drop view t16v;

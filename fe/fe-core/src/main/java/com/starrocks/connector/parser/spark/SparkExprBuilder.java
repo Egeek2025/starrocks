@@ -951,6 +951,9 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             // Spark renders a BOOLEAN as true/false and a DOUBLE/FLOAT with Java's toString (N-I7, N-I8), for
             // CAST and TRY_CAST alike. The source type is known at analysis time only, so the cast is wrapped in a
             // marker that SparkFunctionRewriter turns into the Spark backend function or into an identity coalesce.
+            // Batch 16 (1.4): the cast itself carries the semantics as well, so the analysis sees it before the native
+            // visit rejects an ARRAY, MAP or STRUCT source (SparkFunctionRewriter.rewriteSparkCast)
+            cast.setDialectContext(SparkSemantics.current());
             FunctionCallExpr marker = new FunctionCallExpr(SparkFunctionRewriter.CAST_STRING_SOURCE_MARKER,
                     Lists.newArrayList(cast), pos(ctx));
             marker.setSparkSemantics(SparkSemantics.current());

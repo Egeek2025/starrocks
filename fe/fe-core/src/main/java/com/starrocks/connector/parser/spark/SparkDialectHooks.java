@@ -40,6 +40,7 @@ import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.InPredicate;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.LikePredicate;
+import com.starrocks.sql.ast.expression.MapExpr;
 import com.starrocks.sql.ast.expression.SlotRef;
 import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.ast.expression.SubfieldExpr;
@@ -183,6 +184,14 @@ public final class SparkDialectHooks {
                 return dateArithmetic;
             }
         }
+        if (expr instanceof CollectionElementExpr element && isSparkSubscript(element)) {
+            // Spark's optimizer turns map(k1, v1, ...)[key] into a CASE and never builds the map (batch 16 follow-up,
+            // SparkFunctionRewriter#rewriteMapConstructorLookup); element_at and get keep their own path
+            SparkSemantics map = SparkFunctionRewriter.mapConstructorSemantics(element.getChild(0));
+            if (map != null) {
+                return SparkFunctionRewriter.rewriteMapConstructorLookup(element, bridge.rewriteContext(map));
+            }
+        }
         if (expr instanceof CastExpr cast && cast.getDialectContext() instanceof SparkSemantics semantics) {
             // Spark CAST(string AS DECIMAL/DATE/TIMESTAMP/DOUBLE/FLOAT/BOOLEAN) runs the Spark error-variant function
             Expr sparkCast = SparkFunctionRewriter.rewriteSparkCast(cast, bridge.rewriteContext(semantics));
@@ -228,6 +237,11 @@ public final class SparkDialectHooks {
         if (expr instanceof CollectionElementExpr element) {
             return rewriteStructSubscript(element);
         }
+        if (expr instanceof MapExpr map && map.getDialectContext() instanceof SparkSemantics semantics) {
+            // Spark's map() raises DUPLICATED_MAP_KEY / NULL_MAP_KEY (batch 16, SparkFunctionRewriter#rewriteSparkMap)
+            Expr sparkMap = SparkFunctionRewriter.rewriteSparkMap(map, bridge.rewriteContext(semantics));
+            return sparkMap != null ? sparkMap : expr;
+        }
         if (expr instanceof FunctionCallExpr call && call.isSparkDialect()) {
             // the constant fold of abs/negate needs a replacement of the whole node
             Expr folded = SparkFunctionRewriter.foldConstantUnaryFunction(call);
@@ -255,6 +269,14 @@ public final class SparkDialectHooks {
             }
         }
         return expr;
+    }
+
+    /** The subscript {@code base[key]} of the Spark parser, not yet analyzed: not element_at, elt or get. */
+    private static boolean isSparkSubscript(CollectionElementExpr element) {
+        int access = element.getSparkArrayAccess();
+        return element.isZeroBasedSubscript() && !element.isSparkElementAt() && !element.isSparkElt()
+                && (access == CollectionElementExpr.SPARK_ARRAY_ACCESS_SUBSCRIPT_ANSI
+                || access == CollectionElementExpr.SPARK_ARRAY_ACCESS_SUBSCRIPT_LEGACY);
     }
 
     /**

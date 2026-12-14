@@ -15,6 +15,7 @@
 package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.collect.Lists;
+import com.google.common.collect.MapMaker;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.connector.parser.spark.SparkEvalMode;
 import com.starrocks.connector.parser.spark.SparkRaisingFunctions;
@@ -40,6 +41,7 @@ import com.starrocks.sql.ast.expression.InPredicate;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.IsNullPredicate;
 import com.starrocks.sql.ast.expression.LiteralExpr;
+import com.starrocks.sql.ast.expression.MapExpr;
 import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.ast.expression.Subquery;
@@ -48,6 +50,7 @@ import com.starrocks.type.BooleanType;
 import com.starrocks.type.DateType;
 import com.starrocks.type.FloatType;
 import com.starrocks.type.IntegerType;
+import com.starrocks.type.MapType;
 import com.starrocks.type.PrimitiveType;
 import com.starrocks.type.ScalarType;
 import com.starrocks.type.Type;
@@ -61,6 +64,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -125,6 +129,14 @@ public final class SparkFunctionRewriter {
     public static final int ROUND_HALF_EVEN = 1;
     public static final int ROUND_CEILING = 2;
     public static final int ROUND_FLOOR = 3;
+
+    /**
+     * The {@code spark_map_from_arrays} calls that {@link #rewriteSparkMap} made of a {@code map(...)} constructor with
+     * a non-constant key or value, with the semantics of the constructor. Weak keys compared by identity: the entry
+     * lives as long as the analyzed call, and only the very node that the constructor became is found (a copy is
+     * not, and a {@code map_from_arrays} that the query wrote is never put here, so its lookup builds the map).
+     */
+    private static final Map<Expr, SparkSemantics> MAP_CONSTRUCTORS = new MapMaker().weakKeys().makeMap();
 
     /**
      * The names handled by the switch of {@link #rewriteInPlace}, kept in sync with it. A rewrite is conditional:
@@ -253,8 +265,6 @@ public final class SparkFunctionRewriter {
                 return rewriteFormatNumber(node, args, ctx);
             case FunctionSet.PERCENTILE_CONT:
                 return rewritePercentileContWithinGroup(node, args, ctx);
-            case FunctionSet.NAMED_STRUCT:
-                return keepStructLiteralTypes(node, args, ctx);
             case "shiftleft":
                 return rewriteShift(node, args, ctx, FunctionSet.SPARK_SHIFT_LEFT);
             case "shiftright":
@@ -519,7 +529,14 @@ public final class SparkFunctionRewriter {
      * @return the replacement, or null when the cast is analyzed as before
      */
     public static Expr rewriteSparkCast(CastExpr node, Context ctx) {
-        if (node.isTryCast() || node.getTargetTypeDef() == null) {
+        if (node.getTargetTypeDef() == null) {
+            return null;
+        }
+        Expr complexString = complexToString(node, ctx);
+        if (complexString != null) {
+            return complexString;
+        }
+        if (node.isTryCast()) {
             return null;
         }
         Type target = node.getTargetTypeDef().getType();
@@ -548,6 +565,113 @@ public final class SparkFunctionRewriter {
         }
         ctx.analyze(converted);
         return converted;
+    }
+
+    /**
+     * Batch 16 (batch16-leftovers.md 1.4): Spark's CAST (and TRY_CAST) of an ARRAY, a MAP or a STRUCT to STRING, which
+     * the native cast rejects ("Invalid type cast from array&lt;int&gt; to varchar"). It runs the backend function
+     * {@code spark_complex_to_string(x, version_mode)}: {@code [1, null]}, {@code {a -> 1}}, {@code {1, x}}, with the
+     * elements written as Spark casts them to STRING (b16_cs_*, the same text on 3.5.2 and 4.2.0 except the Java digits
+     * of a DOUBLE, which follow the version mode as spark_double_to_string does). The enclosing string source marker
+     * then becomes its identity coalesce. A CHAR(n)/VARCHAR(n) target is a plain string in a Spark CAST.
+     *
+     * @return the call, or null for any other cast
+     */
+    private static Expr complexToString(CastExpr node, Context ctx) {
+        Type target = node.getTargetTypeDef().getType();
+        Type source = node.getChild(0).getType();
+        if (target == null || source == null || !target.isStringType()
+                || !(source.isArrayType() || source.isMapType() || source.isStructType())) {
+            return null;
+        }
+        return analyzedCall(FunctionSet.SPARK_COMPLEX_TO_STRING, Lists.newArrayList(node.getChild(0), versionMode(ctx)),
+                ctx);
+    }
+
+    /**
+     * Batch 16 (batch16-leftovers.md 1.3): Spark's {@code map(k1, v1, ...)}, analyzed as the native map constructor
+     * (its key and value types are the common types of the native rule, unchanged), runs as
+     * {@code spark_map_from_arrays(ARRAY<k>[k1, ...], ARRAY<v>[v1, ...], version_mode, constant_map)}: the native
+     * constructor keeps the last of a repeated key and accepts a NULL key, Spark raises DUPLICATED_MAP_KEY at the later
+     * key ({@code map(1, 'a', 1, 'b')}, b16_map_int_dup; at run time for {@code map(g, 'a', 0, 'b')}, b16_map_column_dup)
+     * and NULL_MAP_KEY. Spark 3.5 keeps a -0.0 key as a key of its own; Spark 4.2 compares it as 0.0 and keeps it as
+     * written, except in a map of constants, which its optimizer folds with the keys normalized (b16_map_literal_key:
+     * {@code map_keys(map(-0.0D, 1))[0]} is 0.0 on 4.2, -0.0 with a column). The two arrays print their types, so a view
+     * keeps the key and value types. An empty {@code map()} has no key to check and stays the native constructor.
+     *
+     * @return the call, or null to keep the native constructor
+     */
+    public static Expr rewriteSparkMap(MapExpr node, Context ctx) {
+        if (node.getChildren().isEmpty() || !(node.getType() instanceof MapType)) {
+            return null;
+        }
+        MapType type = (MapType) node.getType();
+        List<Expr> keys = new ArrayList<>();
+        List<Expr> values = new ArrayList<>();
+        boolean constant = true;
+        for (int i = 0; i + 1 < node.getChildren().size(); i += 2) {
+            keys.add(node.getChild(i));
+            values.add(node.getChild(i + 1));
+            constant &= node.getChild(i).isConstant() && node.getChild(i + 1).isConstant();
+        }
+        Expr keyArray = new ArrayExpr(new ArrayType(type.getKeyType()), keys, node.getPos());
+        Expr valueArray = new ArrayExpr(new ArrayType(type.getValueType()), values, node.getPos());
+        ctx.analyze(keyArray);
+        ctx.analyze(valueArray);
+        FunctionCallExpr call = analyzedCall(FunctionSet.SPARK_MAP_FROM_ARRAYS,
+                Lists.newArrayList(keyArray, valueArray, versionMode(ctx), new BoolLiteral(constant)), ctx);
+        if (!constant) {
+            // a lookup of this constructor is a CASE (rewriteMapConstructorLookup); a map of constants is folded first
+            MAP_CONSTRUCTORS.put(call, ctx.semantics());
+        }
+        return call;
+    }
+
+    /** The semantics of a {@code map(...)} constructor that {@link #rewriteSparkMap} marked, or null. */
+    public static SparkSemantics mapConstructorSemantics(Expr base) {
+        return base instanceof FunctionCallExpr && base.getType() instanceof MapType ? MAP_CONSTRUCTORS.get(base) : null;
+    }
+
+    /**
+     * Batch 16 follow-up (audit-b16.md 4.5): Spark's optimizer rule SimplifyExtractValueOps turns the subscript of a
+     * {@code map(...)} constructor, {@code map(k1, v1, k2, v2, ...)[key]}, into {@code CaseKeyWhen(key, k1, v1, ...)},
+     * {@code CASE WHEN key = k1 THEN v1 WHEN key = k2 THEN v2 ... END}, and never builds the map, so a repeated or a
+     * NULL key of a column raises nothing: the first matching key gives the value (b16_mget_dup_col,
+     * {@code map(g, 'a', 0, 'b')[0]} is {@code a} for g = 0; b16_mget_rows), a NULL key matches no lookup
+     * (b16_mget_null_key_col), a NULL lookup or a key that is not there is NULL (b16_mget_dup_miss), and the
+     * comparison is EqualTo, so -0.0 finds 0.0 and the other way round in both versions (b16_mget_neg_zero_col).
+     * Spark 3.5.2 and 4.2.0 agree. A map of constants is folded by ConstantFolding before the rule runs and raises
+     * as before (b16_mget_const_dup, b16_mget_const_null, b16_mget_const_map_col_lookup), which is why only a
+     * constructor with a non-constant key or value is marked; {@code element_at} and {@code try_element_at} are not
+     * simplified and build the map (b16_mget_element_at, b16_mget_try_element_at), so only the subscript is
+     * rewritten here. The lookup key is cast to the key type of the map first (GetMapValue's implicit cast), the
+     * values already have the value type of the map, so the CASE has the type of the map value. Each comparison
+     * reads its own analyzed copy of the key, as each EqualTo of CaseKeyWhen reads the key expression.
+     *
+     * <p>Precondition (caller gate, SparkDialectHooks#beforeVisit): {@code node} is a Spark subscript whose children
+     * are analyzed and whose own visit has not run, its base is a marked constructor
+     * ({@link #mapConstructorSemantics} is not null), and {@code ctx} has the semantics of the constructor.
+     *
+     * @return the analyzed CASE
+     */
+    public static Expr rewriteMapConstructorLookup(CollectionElementExpr node, Context ctx) {
+        SparkSemantics semantics = ctx.semantics();
+        FunctionCallExpr map = (FunctionCallExpr) node.getChild(0);
+        MapType type = (MapType) map.getType();
+        Expr keys = map.getChild(0);
+        Expr values = map.getChild(1);
+        Expr key = castTo(type.getKeyType(), node.getChild(1), ctx);
+        List<CaseWhenClause> clauses = new ArrayList<>(keys.getChildren().size());
+        for (int i = 0; i < keys.getChildren().size(); i++) {
+            BinaryPredicate equal = cmp(BinaryType.EQ, ctx.copyOf(key), keys.getChild(i));
+            equal.setDialectContext(semantics);
+            ctx.analyze(equal);
+            clauses.add(new CaseWhenClause(equal, values.getChild(i)));
+        }
+        CaseExpr lookup = new CaseExpr(null, clauses, typedNull(type.getValueType(), ctx), node.getPos());
+        lookup.setDialectContext(semantics);
+        ctx.analyze(lookup);
+        return lookup;
     }
 
     /**
@@ -814,30 +938,6 @@ public final class SparkFunctionRewriter {
             }
         }
         return replace(node, FunctionSet.PERCENTILE_CONT, Lists.newArrayList(number, rate));
-    }
-
-    /**
-     * Batch 15 (batch15-leftovers.md 1.4, 13-R5): the literal field values of a Spark {@code struct(...)} /
-     * {@code named_struct(...)} are cast explicitly to their own type. A view stores the StarRocks SQL of the call,
-     * where a literal is printed without its type, and the StarRocks parser reads it back with the native one: the
-     * DOUBLE {@code 1e20D} is printed {@code 1.0E20} and read back as a DECIMAL ({@code AstBuilder.visitDoubleValue}),
-     * {@code 0.1D} as DECIMAL(1,1), the INT {@code 1} as a TINYINT and the DATE {@code date'2026-01-02'} as a STRING,
-     * so the struct type of the view differed from the struct type of the query ({@code to_json} of the view printed
-     * {@code {"a":100000000000000000000,"b":0.1}}). An array or a map keeps its element types without this: the
-     * stored SQL prints the type of the constructor ({@code ARRAY<DOUBLE>[...]}, {@code MAP<VARCHAR,DOUBLE>{...}}).
-     * A STRING, BOOLEAN or NULL literal reads back with its type and is left alone, as are the field names. Nothing
-     * changes but the children, so the call is not analyzed again (a second analysis finds the casts and stops).
-     */
-    private static boolean keepStructLiteralTypes(FunctionCallExpr node, List<Expr> args, Context ctx) {
-        for (int i = 1; i < args.size(); i += 2) {
-            Expr value = args.get(i);
-            Type type = value.getType();
-            if (value instanceof LiteralExpr && !(value instanceof StringLiteral) && !(value instanceof NullLiteral)
-                    && !(value instanceof BoolLiteral) && type != null && type.isScalarType() && !type.isNull()) {
-                node.setChild(i, storedTypedCastTo(type, value, ctx));
-            }
-        }
-        return false;
     }
 
     /**
@@ -1699,6 +1799,17 @@ public final class SparkFunctionRewriter {
                 return castTo(operand.getType(), product, ctx);
             }
             return analyzedCall(FunctionSet.NEGATIVE, Lists.newArrayList(operand), ctx);
+        }
+        if (operand.getType().isFloatingPointType() && !operand.isConstant()) {
+            // Batch 16 (1.1): the native (-1) * x gives +0.0 for a zero x (ArithmeticBinaryOperator<MulOp> in
+            // be/src/exprs/arithmetic_operation.h returns 0 when an operand is 0, also in its JIT code); Spark's
+            // UnaryMinus negates, so -f of a 0.0 column is -0.0 (b16_nz_neg). The native negative() is -v, with
+            // the DOUBLE result the native multiplication has (a FLOAT operand is widened, as before). A constant
+            // keeps the (-1) * c the planner folds with the sign (ScalarOperatorFunctions.multiplyDouble is the
+            // IEEE product). A FLOAT/DOUBLE product of a column keeps the native MulOp and its +0.0: the IEEE
+            // spark_multiply of the first round cost 12.8% on a 288M row query (audit-b16.md 4.1).
+            return analyzedCall(FunctionSet.NEGATIVE,
+                    Lists.newArrayList(storedCastTo(FloatType.DOUBLE, operand, ctx)), ctx);
         }
         if (!isIntegral(operand.getType())) {
             return null;

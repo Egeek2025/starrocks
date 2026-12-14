@@ -629,7 +629,8 @@ public class SparkVersionAlignmentTest extends SparkTestBase {
     public void testCallsCarryTheSnapshotOfTheStatement() {
         for (String version : new String[] {"3.5", "4.2"}) {
             useVersion(version);
-            StatementBase statement = parseOne("select abs(v1), size(array(1)) from t0");
+            // batch 16: size(array(1)) of a constructor is the literal 1 now (Spark folds it), so a call argument
+            StatementBase statement = parseOne("select abs(v1), size(array_distinct(array(1))) from t0");
             SelectRelation relation = (SelectRelation) ((QueryStatement) statement).getQueryRelation();
             SparkSemantics expected = SparkSemantics.of(connectContext.getSessionVariable());
             for (int i = 0; i < 2; i++) {
