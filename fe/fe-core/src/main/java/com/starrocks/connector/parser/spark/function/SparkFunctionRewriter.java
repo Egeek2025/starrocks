@@ -32,7 +32,6 @@ import com.starrocks.sql.ast.expression.CaseWhenClause;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.CompoundPredicate;
-import com.starrocks.sql.ast.expression.DecimalLiteral;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.ExprToSql;
 import com.starrocks.sql.ast.expression.FloatLiteral;
@@ -40,7 +39,6 @@ import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.InPredicate;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.IsNullPredicate;
-import com.starrocks.sql.ast.expression.LargeIntLiteral;
 import com.starrocks.sql.ast.expression.LiteralExpr;
 import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.sql.ast.expression.StringLiteral;
@@ -255,6 +253,8 @@ public final class SparkFunctionRewriter {
                 return rewriteFormatNumber(node, args, ctx);
             case FunctionSet.PERCENTILE_CONT:
                 return rewritePercentileContWithinGroup(node, args, ctx);
+            case FunctionSet.NAMED_STRUCT:
+                return keepStructLiteralTypes(node, args, ctx);
             case "shiftleft":
                 return rewriteShift(node, args, ctx, FunctionSet.SPARK_SHIFT_LEFT);
             case "shiftright":
@@ -723,21 +723,30 @@ public final class SparkFunctionRewriter {
      *   <li>x: a numeric value (DECIMAL and LARGEINT included) or NULL is cast to DOUBLE; a STRING is converted with
      *   Spark's string to DOUBLE cast of the statement's ANSI mode ({@code p1_pc_bad_type}: implicit in LEGACY); a DATE,
      *   TIMESTAMP, BOOLEAN or complex value is DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE ({@code p1_pc_date});</li>
-     *   <li>p: not a constant is DATATYPE_MISMATCH.NON_FOLDABLE_INPUT ({@code p1_pc_column_percent}); a literal outside
-     *   [0, 1] is DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE ({@code p1_pc_bad_percent}).</li>
+     *   <li>p: not a constant is DATATYPE_MISMATCH.NON_FOLDABLE_INPUT ({@code p1_pc_column_percent}); a constant is
+     *   evaluated here like Spark's checkInputDataTypes (batch 15, batch15-leftovers.md 1.2, {@link #percentageValue}):
+     *   NULL is DATATYPE_MISMATCH.UNEXPECTED_NULL ({@code b15_pc_range_null_expr}), a value outside [0, 1], the
+     *   infinities included, DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE ({@code b15_pc_range_sum}, {@code _cast},
+     *   {@code _negative}, {@code _bad_string}, {@code _inf}), and NaN is the first value in the order of the sort
+     *   ({@code b15_pc_range_nan}, {@code _nan_desc}, {@code _nan_arith}: Spark's position {@code (n - 1) * NaN} reads
+     *   the first element), so the native rate is 0 for ASC and 1 for DESC and NaN never reaches the backend (B1). A
+     *   STRING constant is Spark's implicit cast to DOUBLE ({@code b15_pc_range_string}: '0.5' is 0.5).</li>
      * </ul>
      * The literals are cast explicitly, so a view, which stores the StarRocks SQL of the call, reads them back with the
      * same types (batch 13, N9). The two argument call that remains is the native one and is left alone, as are the
-     * native calls that percentile(x, p) and median(x) build.
+     * native calls that percentile(x, p) and median(x) build. The errors print x and p in Spark's text when the parser
+     * passed it (the fourth and fifth argument), else in the StarRocks SQL of the analyzed expressions.
      */
     private static boolean rewritePercentileContWithinGroup(FunctionCallExpr node, List<Expr> args, Context ctx) {
-        if (args.size() != 3 || !(args.get(2) instanceof BoolLiteral)) {
+        if ((args.size() != 3 && args.size() != 5) || !(args.get(2) instanceof BoolLiteral)) {
             return false;
         }
         boolean v42 = ctx.semantics().isV42();
         Expr value = args.get(0);
         Expr percentage = args.get(1);
         boolean descending = ((BoolLiteral) args.get(2)).getValue();
+        String valueSql = args.size() == 5 ? ((StringLiteral) args.get(3)).getStringValue() : sqlOf(value);
+        String percentageSql = args.size() == 5 ? ((StringLiteral) args.get(4)).getStringValue() : sqlOf(percentage);
         Type type = value.getType();
         Expr number;
         if (type != null && type.isStringType()) {
@@ -747,41 +756,54 @@ public final class SparkFunctionRewriter {
         } else {
             throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"percentile_cont(%s, "
                     + "%s)\" due to data type mismatch: %s requires the %s type, however \"%s\" has the type \"%s\".",
-                    sqlOf(value), sqlOf(percentage), parameterLabel(1, v42), PERCENTILE_INPUT_TYPES, sqlOf(value),
+                    valueSql, percentageSql, parameterLabel(1, v42), PERCENTILE_INPUT_TYPES, valueSql,
                     type == null ? "UNKNOWN" : sparkTypeName(type));
         }
         if (!percentage.isConstant()) {
             throw new SemanticException("[DATATYPE_MISMATCH.NON_FOLDABLE_INPUT] Cannot resolve \"percentile_cont(%s, "
                     + "%s)\" due to data type mismatch: the input %s should be a foldable \"DOUBLE\" expression; "
-                    + "however, got \"%s\".", sqlOf(value), sqlOf(percentage), v42 ? "`percentage`" : "percentage",
-                    sqlOf(percentage));
+                    + "however, got \"%s\".", valueSql, percentageSql, v42 ? "`percentage`" : "percentage",
+                    percentageSql);
         }
         Type percentageType = percentage.getType();
-        if (percentageType == null || percentageType.isNull() || percentage instanceof NullLiteral) {
-            // not measured: Spark's Percentile rejects a NULL percentage, and the native aggregate needs a value
-            throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_NULL] Cannot resolve \"percentile_cont(%s, %s)\" "
-                    + "due to data type mismatch: The `percentage` must not be null.", sqlOf(value), sqlOf(percentage));
-        }
-        if (!percentageType.isNumericType()) {
-            // not measured: Spark's percentage input type is DOUBLE
+        if (percentageType != null && !percentageType.isNull() && !percentageType.isNumericType()
+                && !percentageType.isStringType()) {
+            // not measured: Spark's percentage input type is DOUBLE, and only a number or a string casts to it
             throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"percentile_cont(%s, "
                     + "%s)\" due to data type mismatch: %s requires the \"DOUBLE\" type, however \"%s\" has the type "
-                    + "\"%s\".", sqlOf(value), sqlOf(percentage), parameterLabel(2, v42), sqlOf(percentage),
+                    + "\"%s\".", valueSql, percentageSql, parameterLabel(2, v42), percentageSql,
                     sparkTypeName(percentageType));
         }
-        BigDecimal literal = percentageLiteral(percentage);
+        SparkConstantDouble constant = percentageValue(percentage, ctx);
+        if (constant.isNull() || percentageType == null || percentageType.isNull()) {
+            throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_NULL] Cannot resolve \"percentile_cont(%s, %s)\" "
+                    + "due to data type mismatch: The percentage must not be null.", valueSql, percentageSql);
+        }
         Expr rate;
-        if (literal != null) {
-            if (literal.signum() < 0 || literal.compareTo(BigDecimal.ONE) > 0) {
+        if (constant.isKnown()) {
+            double p = constant.doubleValue();
+            double ascending;
+            if (Double.isNaN(p)) {
+                // b15_pc_range_nan(_desc): the first value of the sort, the smallest ascending, the largest descending
+                ascending = descending ? 1.0D : 0.0D;
+            } else if (p < 0 || p > 1) {
                 throw new SemanticException("[DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve \"percentile_cont(%s, "
                         + "%s)\" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = "
-                        + "%sD).", sqlOf(value), sqlOf(percentage), Double.toString(literal.doubleValue()));
+                        + "%s).", valueSql, percentageSql, sparkDoubleSql(p));
+            } else if (descending) {
+                // 1 - p with the exact value where there is one (0.1 DESC is 0.9, not 0.9000000000000001)
+                BigDecimal exact = constant.exactValue() != null ? constant.exactValue()
+                        : new BigDecimal(Double.toString(p));
+                ascending = BigDecimal.ONE.subtract(exact).doubleValue();
+            } else {
+                ascending = p;
             }
-            BigDecimal ascending = descending ? BigDecimal.ONE.subtract(literal) : literal;
-            rate = storedTypedCastTo(FloatType.DOUBLE, new FloatLiteral(ascending.doubleValue(), FloatType.DOUBLE), ctx);
+            rate = storedTypedCastTo(FloatType.DOUBLE, new FloatLiteral(ascending, FloatType.DOUBLE), ctx);
         } else {
-            // a constant expression (0.1 + 0.2): the backend checks the range when it reads the value
-            Expr asDouble = storedCastTo(FloatType.DOUBLE, percentage, ctx);
+            // a constant this analysis does not evaluate (another function): the backend checks the range when it
+            // reads the value, and a NaN fails that check (be/src/exprs/agg/percentile_cont.h, batch 15 B1)
+            Expr asDouble = percentageType.isStringType() ? toDouble(percentage, ctx)
+                    : storedCastTo(FloatType.DOUBLE, percentage, ctx);
             if (descending) {
                 Expr reversed = new ArithmeticExpr(ArithmeticExpr.Operator.SUBTRACT,
                         new FloatLiteral(1.0D, FloatType.DOUBLE), asDouble);
@@ -795,32 +817,43 @@ public final class SparkFunctionRewriter {
     }
 
     /**
-     * The value of a numeric literal percentage, also under the unary minus of the Spark parser ({@code -1 * k}); null
-     * for any other constant, whose range the backend checks.
+     * Batch 15 (batch15-leftovers.md 1.4, 13-R5): the literal field values of a Spark {@code struct(...)} /
+     * {@code named_struct(...)} are cast explicitly to their own type. A view stores the StarRocks SQL of the call,
+     * where a literal is printed without its type, and the StarRocks parser reads it back with the native one: the
+     * DOUBLE {@code 1e20D} is printed {@code 1.0E20} and read back as a DECIMAL ({@code AstBuilder.visitDoubleValue}),
+     * {@code 0.1D} as DECIMAL(1,1), the INT {@code 1} as a TINYINT and the DATE {@code date'2026-01-02'} as a STRING,
+     * so the struct type of the view differed from the struct type of the query ({@code to_json} of the view printed
+     * {@code {"a":100000000000000000000,"b":0.1}}). An array or a map keeps its element types without this: the
+     * stored SQL prints the type of the constructor ({@code ARRAY<DOUBLE>[...]}, {@code MAP<VARCHAR,DOUBLE>{...}}).
+     * A STRING, BOOLEAN or NULL literal reads back with its type and is left alone, as are the field names. Nothing
+     * changes but the children, so the call is not analyzed again (a second analysis finds the casts and stops).
      */
-    private static BigDecimal percentageLiteral(Expr expr) {
-        if (expr instanceof DecimalLiteral) {
-            return ((DecimalLiteral) expr).getValue();
-        }
-        if (expr instanceof IntLiteral) {
-            return BigDecimal.valueOf(((IntLiteral) expr).getLongValue());
-        }
-        if (expr instanceof LargeIntLiteral) {
-            return new BigDecimal(((LargeIntLiteral) expr).getValue());
-        }
-        if (expr instanceof FloatLiteral) {
-            double value = ((FloatLiteral) expr).getDoubleValue();
-            return Double.isFinite(value) ? new BigDecimal(Double.toString(value)) : null;
-        }
-        if (expr instanceof ArithmeticExpr && ((ArithmeticExpr) expr).getOp() == ArithmeticExpr.Operator.MULTIPLY
-                && expr.getChildren().size() == 2) {
-            Long sign = constInt(expr.getChild(0));
-            BigDecimal magnitude = percentageLiteral(expr.getChild(1));
-            if (sign != null && sign == -1 && magnitude != null) {
-                return magnitude.negate();
+    private static boolean keepStructLiteralTypes(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        for (int i = 1; i < args.size(); i += 2) {
+            Expr value = args.get(i);
+            Type type = value.getType();
+            if (value instanceof LiteralExpr && !(value instanceof StringLiteral) && !(value instanceof NullLiteral)
+                    && !(value instanceof BoolLiteral) && type != null && type.isScalarType() && !type.isNull()) {
+                node.setChild(i, storedTypedCastTo(type, value, ctx));
             }
         }
-        return null;
+        return false;
+    }
+
+    /**
+     * The value of a constant percentage as Spark folds it (batch 15): {@link SparkConstantDouble}, a STRING converted
+     * with Spark's string to DOUBLE cast of the statement's ANSI mode.
+     */
+    private static SparkConstantDouble percentageValue(Expr percentage, Context ctx) {
+        return SparkConstantDouble.ofPercentage(percentage, ctx.semantics().ansi());
+    }
+
+    /**
+     * Spark's Literal.sql of a DOUBLE in an error: {@code 1.5D}, {@code -0.1D}; an infinity is {@code Infinity} /
+     * {@code -Infinity} without the suffix ({@code b15_pc_range_inf}).
+     */
+    private static String sparkDoubleSql(double value) {
+        return Double.toString(value) + (Double.isInfinite(value) ? "" : "D");
     }
 
     /**

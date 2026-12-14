@@ -1344,7 +1344,10 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             value = SparkExprs.sparkSnapshot(new CaseExpr(null,
                     Lists.newArrayList(new CaseWhenClause(condition, value)), null, pos));
         }
-        return SparkP1Functions.percentileContWithinGroup(value, percentage, descending, pos);
+        // batch 15: the Spark text of the two arguments for the analysis time errors ("percentile_cont(g, 1.5)")
+        return SparkP1Functions.percentileContWithinGroup(value, percentage, descending,
+                SparkOutputNaming.renderExpression(item.expression()),
+                SparkOutputNaming.renderExpression(ctx.percentage), pos);
     }
 
     /** lag/lead(x, 0) OVER (spec): Spark WindowResolution requires an ordered window and no frame of its own. */

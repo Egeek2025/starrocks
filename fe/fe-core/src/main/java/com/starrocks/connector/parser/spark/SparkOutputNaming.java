@@ -99,6 +99,22 @@ public final class SparkOutputNaming {
         }
     }
 
+    /**
+     * Batch 15: the Spark text of an expression as Spark prints it in an error message (toSQLExpr of the analyzed
+     * expression, which renders like a column name: {@code (0.5 + 0.6)}, {@code CAST(NULL AS DOUBLE)}, a string
+     * literal without its quotes), or {@code null} when it cannot be rendered. Never throws.
+     */
+    public static String renderExpression(ParseTree tree) {
+        if (tree == null) {
+            return null;
+        }
+        try {
+            return render(tree);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     // ------------------------------------------- select item ---------------------------------------------------
 
     /**
@@ -436,6 +452,9 @@ public final class SparkOutputNaming {
         if (ctx instanceof SparkSqlBaseParser.ExtractContext) {
             return renderExtract((SparkSqlBaseParser.ExtractContext) ctx);
         }
+        if (ctx instanceof SparkSqlBaseParser.PercentileContext) {
+            return renderPercentile((SparkSqlBaseParser.PercentileContext) ctx);
+        }
         return null;
     }
 
@@ -580,6 +599,35 @@ public final class SparkOutputNaming {
         return "extract(" + SparkParserUtils.identifier(ctx.field).toLowerCase(Locale.ROOT) + " FROM " + source + ")";
     }
 
+    /**
+     * Batch 15 (batch15-leftovers.md 1.1): {@code percentile_cont(0.5) WITHIN GROUP (ORDER BY g)}, the name of
+     * Spark's PercentileCont in a WITHIN GROUP (measured on 3.5.2 and 4.2.0, b15_pc_name_*): the percentage as written
+     * (a string without its quotes), the ordering shown only for DESC, NULLS FIRST / LAST never, and a FILTER clause
+     * after it. percentile_disc and the OVER form are rejected by the parser, so they have no name.
+     */
+    private static String renderPercentile(SparkSqlBaseParser.PercentileContext ctx) {
+        if (ctx.name.getType() != SparkSqlBaseLexer.PERCENTILE_CONT || ctx.windowSpec() != null) {
+            return null;
+        }
+        String percentage = render(ctx.percentage);
+        SparkSqlBaseParser.SortItemContext item = ctx.sortItem();
+        String value = render(item.expression());
+        if (percentage == null || value == null) {
+            return null;
+        }
+        boolean descending = item.ordering != null && item.ordering.getType() == SparkSqlBaseLexer.DESC;
+        String name = "percentile_cont(" + percentage + ") WITHIN GROUP (ORDER BY " + value
+                + (descending ? " DESC" : "") + ")";
+        if (ctx.where != null) {
+            String condition = render(ctx.where);
+            if (condition == null) {
+                return null;
+            }
+            name = name + " FILTER (WHERE " + condition + ")";
+        }
+        return name;
+    }
+
     // -------------------------------------------- functions ----------------------------------------------------
 
     private static String renderFunctionCall(SparkSqlBaseParser.FunctionCallContext ctx) {
@@ -640,6 +688,10 @@ public final class SparkOutputNaming {
         if (rawName.equals("percentile_approx") && args.size() == 2) {
             // Spark shows the default accuracy
             args.add("10000");
+        }
+        if (rawName.equals("percentile") && args.size() == 2) {
+            // Spark shows the default frequency (batch 15, b15_median_name: percentile(g, 0.5, 1))
+            args.add("1");
         }
         if (rawName.equals("lag") || rawName.equals("lead")) {
             // Spark always shows the offset and the default value of the offset functions

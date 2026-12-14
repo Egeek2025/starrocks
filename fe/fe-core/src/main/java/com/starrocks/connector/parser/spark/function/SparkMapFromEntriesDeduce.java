@@ -36,7 +36,8 @@ import java.util.function.Function;
 public final class SparkMapFromEntriesDeduce implements Function<Type[], Type> {
     @Override
     public Type apply(Type[] types) {
-        Type input = types.length == 1 ? types[0] : null;
+        // the constant version mode of batch 15 may follow the array; a view of batch 13 has the array alone
+        Type input = types.length == 1 || types.length == 2 ? types[0] : null;
         if (input instanceof ArrayType && ((ArrayType) input).getItemType() instanceof StructType) {
             StructType entry = (StructType) ((ArrayType) input).getItemType();
             if (entry.getFields().size() == 2) {

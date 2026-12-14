@@ -1,0 +1,130 @@
+-- name: test_spark_b15_leftovers
+-- Phase 2 batch 15 (batch15-leftovers.md): the constant percentage of percentile_cont WITHIN GROUP (1.2, and the NaN
+-- that crashed the BE, 1.5), the -0.0 key of map_from_entries in Spark 4.2 (1.3) and the DOUBLE literals of a struct in
+-- a view (1.4). Every expected value is the measured Spark output of tools/spark-compat/diff/probes/b15_leftovers.sql
+-- (research/evidence-b15/spark-3.5-LEGACY.txt and spark-4.2-LEGACY.txt, ansi=false, Asia/Shanghai) unless a comment
+-- says otherwise; t15 holds rows 1-28 of the harness table diff_t (id, d, g) as t14 of batch 14 does; t15f holds the
+-- strings '0.0', '-0.0', '0.1', the source of a column -0.0 (CAST(s AS DOUBLE) keeps the sign; a computed -0.0 such as
+-- f * 0.0D * -1 is +0.0 in StarRocks, and a -0.0D literal in a view reads back as a DECIMAL, two known differences
+-- outside map_from_entries, audit-b15.md 7.13 and 7.14). A DOUBLE result is selected through CAST(... AS STRING) (Java's Double.toString, as Spark prints it), a
+-- map key through CAST(map_keys(m)[i] AS STRING), which shows the sign of a zero. The output names of 1.1 are checked by
+-- the frontend test SparkP1FunctionsTest (sql-tester does not print them).
+set sql_dialect = 'starrocks';
+CREATE TABLE t15 (id INT, d DECIMAL(18, 4) NULL, g INT NULL) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+INSERT INTO t15 VALUES (1, 0.0000, 0), (2, -0.0001, 0), (3, 1.5000, 1), (4, -1.5000, 1), (5, 99999999999999.9999, 2), (6, -99999999999999.9999, 2), (7, 0.0005, 3), (8, 2.0005, 3), (9, 3.0005, 4), (10, 4.0005, 4), (11, NULL, 5), (12, 1234.5678, 5), (13, -1234.5678, 6), (14, 10.0000, 6), (15, 0.5000, 7), (16, 1.0000, 7), (17, 7.7777, 8), (18, 8.8888, 8), (19, 9.9999, 9), (20, 0.1234, 9), (21, 0.9999, 9), (22, -0.9999, 9), (23, 99999999999.9999, 10), (24, -99999999999.9999, 10), (25, 1.0050, NULL), (26, -1.0050, NULL), (27, 0.0000, 10), (28, 0.0000, 10);
+CREATE TABLE t15f (id INT, s VARCHAR(16) NULL) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+INSERT INTO t15f VALUES (1, '0.0'), (2, '-0.0'), (3, '0.1');
+set time_zone = 'Asia/Shanghai';
+set sql_dialect = 'spark';
+-- Spark 3.5
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+-- 1.2 b15_pc_range_sum, b15_pc_range_cast, b15_pc_range_negative: [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] at analysis (1.1D, 1.5D, -0.1D)
+select percentile_cont(0.5 + 0.6) within group (order by g) from t15;
+select percentile_cont(cast(1.5 as double)) within group (order by g) from t15;
+select percentile_cont(0 - 0.1) within group (order by g) from t15;
+-- b15_pc_range_bad_string: "percentile_cont(g, 1.5)" (current value = 1.5D)
+select percentile_cont('1.5') within group (order by g) from t15;
+-- b15_pc_range_inf: (current value = Infinity), without the D
+select percentile_cont(cast('Infinity' as double)) within group (order by g) from t15;
+-- b15_pc_range_null_expr: [DATATYPE_MISMATCH.UNEXPECTED_NULL] The percentage must not be null.
+select percentile_cont(cast(null as double)) within group (order by g) from t15;
+-- b15_pc_range_column: [DATATYPE_MISMATCH.NON_FOLDABLE_INPUT]
+select percentile_cont(id / 100) within group (order by g) from t15;
+-- b15_pc_range_string: 6.0; b15_pc_range_string_desc: 9.0 3.0; b15_pc_range_ok_expr: 6.0 9.0
+select cast(percentile_cont('0.5') within group (order by g) as string) from t15;
+select cast(percentile_cont('0.25') within group (order by g desc) as string), cast(percentile_cont('0.25') within group (order by g) as string) from t15;
+select cast(percentile_cont(0.2 + 0.3) within group (order by g) as string), cast(percentile_cont(cast(0.25 as double)) within group (order by g desc) as string) from t15;
+-- b15_pc_range_nan: 0.0; b15_pc_range_nan_desc: 10.0 0.0; b15_pc_range_nan_arith: 0.0
+select cast(percentile_cont(cast('NaN' as double)) within group (order by g) as string) from t15;
+select cast(percentile_cont(cast('NaN' as double)) within group (order by g desc) as string), cast(percentile_cont(cast('NaN' as double)) within group (order by g) as string) from t15;
+select cast(percentile_cont(cast('Infinity' as double) * 0) within group (order by g) as string) from t15;
+-- B1 (1.5): the statement of the brief that made the BE exit with SIGSEGV on m1fix; Spark 1.0 (derived from b15_pc_range_nan: the first value ascending)
+select cast(percentile_cont(cast('NaN' as double)) within group (order by g) as string) from (select 1 as g union all select 5 union all select 10) t;
+-- the same with GROUP BY, where each group reads the rate again: 0 1.0, 1 0.0, 2 0.0 (derived: the smallest g of each group)
+select id % 3 k, cast(percentile_cont(cast('NaN' as double)) within group (order by g) as string) from t15 group by id % 3 order by k;
+-- a view keeps the evaluated rate (1.2 item 6): a string percentage with DESC, NaN with DESC, a constant sum: 9.0 10.0 6.0
+create view v15p as select percentile_cont('0.25') within group (order by g desc) a, percentile_cont(cast('NaN' as double)) within group (order by g desc) b, percentile_cont(0.2 + 0.3) within group (order by g) c from t15;
+select cast(a as string), cast(b as string), cast(c as string) from v15p;
+-- 1.3 map_from_entries, Spark 3.5 keeps -0.0 as a key of its own
+-- b15_mfe_zero_size: 2, keys 0.0 -0.0
+select size(m), cast(map_keys(m)[0] as string), cast(map_keys(m)[1] as string) from (select map_from_entries(array(struct(0.0D, 1), struct(-0.0D, 2))) m) t;
+-- b15_mfe_neg_zero_string: keys -0.0 1.0
+select cast(map_keys(m)[0] as string), cast(map_keys(m)[1] as string) from (select map_from_entries(array(struct(-0.0D, 1), struct(1.0D, 2))) m) t;
+-- b15_mfe_map_keys: -0.0
+select cast(map_keys(map_from_entries(array(struct(-0.0D, 1))))[0] as string);
+-- b15_mfe_neg_zero_lookup: 1 1 (both versions)
+select map_from_entries(array(struct(-0.0D, 1)))[0.0D], map_from_entries(array(struct(0.0D, 1)))[-0.0D];
+-- b15_mfe_float_neg_zero_size: 2 (two FLOAT keys)
+select size(map_from_entries(array(struct(cast(0.0D as float), 1), struct(cast(-0.0D as float), 2))));
+-- b15_float_neg_zero_string: -0.0 -0.0
+select cast(cast(-0.0D as float) as string), cast(map_keys(map_from_entries(array(struct(cast(-0.0D as float), 1))))[0] as string);
+-- b15_mfe_column_zero with a column -0.0 that no arithmetic made: 2 -0.0 -0.0 (derived: Spark's CAST('-0.0' AS DOUBLE/FLOAT) is -0.0, kept by 3.5)
+select id, cast(map_keys(map_from_entries(array(struct(cast(s as double), 1))))[0] as string), cast(map_keys(map_from_entries(array(struct(cast(s as float), 1))))[0] as string) from t15f where id = 2;
+-- the same column next to a 0.0 key: 2 (derived, as b15_mfe_zero_size)
+select size(map_from_entries(array(struct(cast(s as double), 1), struct(0.0D, 2)))) from t15f where id = 2;
+-- b15_mfe_nan_dup: [DUPLICATED_MAP_KEY] Duplicate map key NaN (both versions, as before batch 15)
+select map_from_entries(array(struct(cast('NaN' as double), 1), struct(cast('NaN' as double), 2)));
+-- a view of a Spark 3.5 session keeps the 3.5 rule in a 4.2 session (read below): -0.0. The key comes from the column, not
+-- from a -0.0D literal, which a view reads back as a DECIMAL 0 (the R5 kind of difference, audit-b15.md 7.14)
+create view v15m35 as select map_from_entries(array(struct(cast(s as double), 1))) m from t15f where id = 2;
+-- 1.4 to_json of DOUBLE values in a view, the measured probe of the brief: the direct query and the view give the same
+-- b15_tj_double_array, b15_tj_double_struct: [1.0E20,0.1,1.0] {"a":1.0E20,"b":0.1} [0.1] {"k":1.0E20} [1.0E-7]
+select to_json(array(1e20D, 0.1D, 1.0D)), to_json(named_struct('a', 1e20D, 'b', 0.1D)), to_json(array(cast(0.1 as float))), to_json(map('k', 1e20D)), to_json(array(cast(1e-7 as double)));
+create view v15j as select to_json(array(1e20D, 0.1D, 1.0D)) a, to_json(named_struct('a', 1e20D, 'b', 0.1D)) b, to_json(array(cast(0.1 as float))) c, to_json(map('k', 1e20D)) d, to_json(array(cast(1e-7 as double))) e;
+select * from v15j;
+-- the field types of a struct of literals survive the view (not measured: Spark's typeof of the same struct and its to_json)
+-- struct<i:int,b:bigint,f:float,x:double,dt:date> {"i":1,"b":2,"f":1.5,"x":1.0E20,"dt":"2026-01-02"} struct<col1:double,col2:int> {"col1":0.1,"col2":3}
+create view v15s as select named_struct('i', 1, 'b', 2L, 'f', cast(1.5 as float), 'x', 1e20D, 'dt', date'2026-01-02') s, struct(0.1D, 3) t;
+select typeof(s), to_json(s), typeof(t), to_json(t) from v15s;
+select typeof(named_struct('i', 1, 'b', 2L, 'f', cast(1.5 as float), 'x', 1e20D, 'dt', date'2026-01-02'));
+-- Spark 4.2
+set spark_version = '4.2';
+-- b15_pc_range_column: the 4.2 text (`percentage`)
+select percentile_cont(id / 100) within group (order by g) from t15;
+-- b15_pc_range_inf, b15_pc_range_bad_string
+select percentile_cont(cast('Infinity' as double)) within group (order by g) from t15;
+select percentile_cont('1.5') within group (order by g) from t15;
+-- b15_pc_range_nan_desc, b15_pc_range_string_desc: 10.0 0.0; 9.0 3.0
+select cast(percentile_cont(cast('NaN' as double)) within group (order by g desc) as string), cast(percentile_cont(cast('NaN' as double)) within group (order by g) as string) from t15;
+select cast(percentile_cont('0.25') within group (order by g desc) as string), cast(percentile_cont('0.25') within group (order by g) as string) from t15;
+-- the batch 15 view of percentile_cont reads the same in a 4.2 session: 9.0 10.0 6.0
+select cast(a as string), cast(b as string), cast(c as string) from v15p;
+-- 1.3 Spark 4.2 normalizes -0.0 to 0.0
+-- b15_mfe_zero_size: [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found
+select size(map_from_entries(array(struct(0.0D, 1), struct(-0.0D, 2))));
+-- b15_mfe_neg_zero_string: keys 0.0 1.0
+select cast(map_keys(m)[0] as string), cast(map_keys(m)[1] as string) from (select map_from_entries(array(struct(-0.0D, 1), struct(1.0D, 2))) m) t;
+-- b15_mfe_map_keys: 0.0
+select cast(map_keys(map_from_entries(array(struct(-0.0D, 1))))[0] as string);
+-- b15_mfe_neg_zero_lookup: 1 1
+select map_from_entries(array(struct(-0.0D, 1)))[0.0D], map_from_entries(array(struct(0.0D, 1)))[-0.0D];
+-- b15_mfe_float_neg_zero, b15_mfe_float_neg_zero_size: [DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found
+select map_from_entries(array(struct(cast(0.0D as float), 1), struct(cast(-0.0D as float), 2)));
+select size(map_from_entries(array(struct(cast(0.0D as float), 1), struct(cast(-0.0D as float), 2))));
+-- b15_float_neg_zero_string: -0.0 0.0 (the cast keeps the sign, the map key is normalized)
+select cast(cast(-0.0D as float) as string), cast(map_keys(map_from_entries(array(struct(cast(-0.0D as float), 1))))[0] as string);
+-- b15_mfe_column_zero with the column -0.0: 2 0.0 0.0 (derived)
+select id, cast(map_keys(map_from_entries(array(struct(cast(s as double), 1))))[0] as string), cast(map_keys(map_from_entries(array(struct(cast(s as float), 1))))[0] as string) from t15f where id = 2;
+-- next to a 0.0 key: [DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found (derived: Spark reports the later key as written, here 0.0D; b15_mfe_zero_size has -0.0 second)
+select size(map_from_entries(array(struct(cast(s as double), 1), struct(0.0D, 2)))) from t15f where id = 2;
+-- b15_mfe_nan_dup
+select map_from_entries(array(struct(cast('NaN' as double), 1), struct(cast('NaN' as double), 2)));
+-- the view of the 3.5 session keeps -0.0; a view of this session keeps 0.0 when read in a 3.5 session
+select cast(map_keys(m)[0] as string) from v15m35;
+create view v15m42 as select map_from_entries(array(struct(cast(s as double), 1))) m from t15f where id = 2;
+set spark_version = '3.5';
+select cast(map_keys(m)[0] as string) from v15m42;
+set spark_version = '4.2';
+-- 1.4 in a 4.2 session: the same text (b15_tj_double_struct is the same on 4.2)
+select * from v15j;
+select typeof(s), to_json(s), typeof(t), to_json(t) from v15s;
+drop view v15p;
+drop view v15m35;
+drop view v15m42;
+drop view v15j;
+drop view v15s;
+-- the default dialect keeps the native percentile_cont(x, p) and its range check (StarRocks values and text)
+set sql_dialect = 'starrocks';
+select percentile_cont(g, 0.5) = 6 from t15;
+select percentile_cont(g, 1.5) from t15;

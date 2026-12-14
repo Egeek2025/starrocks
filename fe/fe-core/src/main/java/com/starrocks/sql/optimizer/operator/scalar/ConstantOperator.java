@@ -544,6 +544,15 @@ public final class ConstantOperator extends ScalarOperator implements Comparable
             return castBinaryTo(desc);
         }
 
+        // A floating point negative zero keeps its sign in a floating point cast. The text path below goes through
+        // BigDecimal (toString), which has no -0.0, so CAST(-0.0 AS FLOAT) folded to +0.0 while the backend keeps
+        // the sign (Spark dialect batch 15: map_from_entries of a FLOAT -0.0 key, cast(cast(-0.0D as float) as
+        // string) is -0.0 in Spark). Every other value takes the text path as before.
+        if (type.isFloatingPointType() && desc.isFloatingPointType() && !isNull() && isNegativeZero(getDouble())) {
+            return Optional.of(desc.isFloat() ? ConstantOperator.createFloat(-0.0D)
+                    : ConstantOperator.createDouble(-0.0D));
+        }
+
         String childString = toString();
         if (getType().isBoolean()) {
             childString = getBoolean() ? "1" : "0";
@@ -688,6 +697,10 @@ public final class ConstantOperator extends ScalarOperator implements Comparable
 
         // The BE only supports casting a binary value to a string, so don't fold anything else either.
         return Optional.empty();
+    }
+
+    private static boolean isNegativeZero(double value) {
+        return value == 0.0D && Double.doubleToRawLongBits(value) != 0L;
     }
 
     // Explicit SQL casts may truncate; generic type adaptation must preserve values for sink validation.

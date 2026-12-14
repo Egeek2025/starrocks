@@ -24,18 +24,22 @@ import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.IntLiteral;
+import com.starrocks.sql.optimizer.operator.scalar.ConstantOperator;
 import com.starrocks.sql.parser.SqlParser;
+import com.starrocks.type.DateType;
 import com.starrocks.type.FloatType;
 import com.starrocks.type.IntegerType;
 import com.starrocks.type.MapType;
 import com.starrocks.type.PrimitiveType;
 import com.starrocks.type.ScalarType;
+import com.starrocks.type.StructType;
 import com.starrocks.type.Type;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -313,14 +317,16 @@ public class SparkP0FunctionsTest extends SparkTestBase {
         for (String version : VERSIONS) {
             useVersion(version);
             FunctionCallExpr named = call("select map_from_entries(array(named_struct('k', 'x', 'v', 1), "
-                    + "named_struct('k', 'y', 'v', 2)))", "spark_map_from_entries", 1);
+                    + "named_struct('k', 'y', 'v', 2)))", "spark_map_from_entries", 2);
+            // batch 15: the version mode follows the array (Spark 4.2 normalizes a -0.0 key)
+            assertVersionMode(named, version);
             Assertions.assertTrue(named.getType() instanceof MapType, named.getType().toString());
             MapType map = (MapType) named.getType();
             Assertions.assertTrue(map.getKeyType().isStringType(), map.toString());
             Assertions.assertTrue(map.getValueType().isIntegerType(), map.toString());
 
             FunctionCallExpr positional = call("select map_from_entries(array(struct(1, array(1, 2))))",
-                    "spark_map_from_entries", 1);
+                    "spark_map_from_entries", 2);
             MapType nested = (MapType) positional.getType();
             Assertions.assertTrue(nested.getKeyType().isIntegerType(), nested.toString());
             Assertions.assertTrue(nested.getValueType().isArrayType(), nested.toString());
@@ -341,6 +347,139 @@ public class SparkP0FunctionsTest extends SparkTestBase {
         }
     }
 
+    // ------------------------------------ batch 15 (batch15-leftovers.md) ------------------------------------
+
+    /**
+     * 1.3 (13-R4): the version mode of map_from_entries is part of the stored SQL, so a view of a Spark 4.2 session
+     * keeps the 4.2 rule for a -0.0 key in any session, and a view of a 3.5 session the 3.5 rule. A view stored by
+     * batch 13 has the array alone and still resolves (the one argument signature, the 3.5 rule).
+     */
+    @Test
+    public void testMapFromEntriesInAViewKeepsTheVersionMode() throws Exception {
+        for (String version : VERSIONS) {
+            useVersion(version);
+            CreateViewStmt view = (CreateViewStmt) SqlParser.parse("create view b15_mfe_view as select "
+                    + "map_from_entries(array(struct(-0.0D, 1), struct(1.0D, 2))) m", connectContext.getSessionVariable())
+                    .get(0);
+            Analyzer.analyze(view, connectContext);
+            String definition = view.getInlineViewDef();
+            for (String reader : new String[] {"3.5", "4.2", "StarRocks"}) {
+                if (reader.equals("StarRocks")) {
+                    connectContext.getSessionVariable().setSqlDialect("StarRocks");
+                } else {
+                    useVersion(reader);
+                }
+                StatementBase stored = SqlParser.parseInternal(definition, connectContext.getSessionVariable()).get(0);
+                Analyzer.analyze(stored, connectContext);
+                Expr m = ((SelectRelation) ((QueryStatement) stored).getQueryRelation()).getOutputExpression().get(0);
+                String what = "created in " + version + ", read in " + reader + ": " + definition;
+                Assertions.assertTrue(m instanceof FunctionCallExpr, what);
+                FunctionCallExpr call = (FunctionCallExpr) m;
+                Assertions.assertEquals("spark_map_from_entries", call.getFunctionName().toLowerCase(), what);
+                Assertions.assertEquals(2, call.getChildren().size(), what);
+                Assertions.assertNotNull(call.getFn(), what);
+                assertVersionMode(call, version);
+                Assertions.assertTrue(call.getType() instanceof MapType, what);
+            }
+        }
+        // the stored SQL of batch 13: the one argument call
+        connectContext.getSessionVariable().setSqlDialect("StarRocks");
+        StatementBase old = SqlParser.parseInternal("SELECT spark_map_from_entries([named_struct('col1', 1.0, "
+                + "'col2', 1)]) AS m", connectContext.getSessionVariable()).get(0);
+        Analyzer.analyze(old, connectContext);
+        Expr m = ((SelectRelation) ((QueryStatement) old).getQueryRelation()).getOutputExpression().get(0);
+        Assertions.assertTrue(m instanceof FunctionCallExpr && ((FunctionCallExpr) m).getFn() != null, m.toString());
+        Assertions.assertEquals(1, m.getChildren().size(), m.toString());
+    }
+
+    /**
+     * 1.3, FLOAT (n1fix test/sql, notes-b15 N3): the frontend fold of {@code CAST(-0.0D AS FLOAT)} went through the
+     * decimal text of the constant (BigDecimal has no -0.0) and gave +0.0, so a FLOAT -0.0 key was a duplicate of 0.0
+     * on 3.5, the 4.2 error printed 0.0, and {@code cast(cast(-0.0D as float) as string)} was 0.0. Spark: 2 keys on 3.5,
+     * "Duplicate map key -0.0" on 4.2, and -0.0 for the string in both (b15_mfe_float_neg_zero_size,
+     * b15_float_neg_zero_string). A floating point cast of a negative zero keeps the sign; other values are as before.
+     */
+    @Test
+    public void testFoldedFloatingCastKeepsTheNegativeZero() throws Exception {
+        for (Type from : new Type[] {FloatType.DOUBLE, FloatType.FLOAT}) {
+            ConstantOperator negative = from.isFloat() ? ConstantOperator.createFloat(-0.0D)
+                    : ConstantOperator.createDouble(-0.0D);
+            for (Type to : new Type[] {FloatType.FLOAT, FloatType.DOUBLE}) {
+                for (boolean explicit : new boolean[] {true, false}) {
+                    ConstantOperator folded = (explicit ? negative.castToExplicitly(to) : negative.castTo(to)).get();
+                    String what = from + " -0.0 to " + to + (explicit ? " (explicit)" : " (implicit)");
+                    Assertions.assertEquals(to, folded.getType(), what);
+                    Assertions.assertEquals(Double.doubleToRawLongBits(-0.0D),
+                            Double.doubleToRawLongBits(folded.getDouble()), what);
+                }
+            }
+        }
+        // +0.0 and the other values keep the former fold
+        Assertions.assertEquals(0L, Double.doubleToRawLongBits(
+                ConstantOperator.createDouble(0.0D).castTo(FloatType.FLOAT).get().getDouble()));
+        Assertions.assertEquals(1.5D, ConstantOperator.createDouble(1.5D).castTo(FloatType.FLOAT).get().getDouble());
+        Assertions.assertEquals(-2.0D, ConstantOperator.createFloat(-2.0D).castTo(FloatType.DOUBLE).get().getDouble());
+        // the plan keeps the FLOAT -0.0 that the string conversion and the map keys read
+        for (String version : VERSIONS) {
+            useVersion(version);
+            assertPlanContains("select cast(cast(-0.0D as float) as string)", "spark_float_to_string(-0.0");
+        }
+    }
+
+    /**
+     * 1.4 (13-R5): the literal field values of a struct keep their types in a view. On m1fix
+     * {@code to_json(named_struct('a', 1e20D, 'b', 0.1D))} read back from a view printed {"a":100000000000000000000,...}:
+     * the stored SQL printed the DOUBLE literal as 1.0E20, which the StarRocks parser reads as a DECIMAL. An INT, a
+     * BIGINT and a DATE literal changed type the same way (TINYINT, TINYINT, VARCHAR); arrays and maps print their
+     * type and were not affected.
+     */
+    @Test
+    public void testStructLiteralsKeepTheirTypesInAView() throws Exception {
+        for (String version : VERSIONS) {
+            useVersion(version);
+            String select = "select named_struct('i', 1, 'b', 2L, 'f', cast(1.5 as float), 'x', 1e20D, 'y', 0.1D, "
+                    + "'dt', date'2026-01-02', 's', 'str') s, struct(0.1D, 3) t, to_json(named_struct('a', 1e20D)) j";
+            Type[][] expected = new Type[][] {
+                    new Type[] {IntegerType.INT, IntegerType.BIGINT, FloatType.FLOAT, FloatType.DOUBLE, FloatType.DOUBLE,
+                            DateType.DATE, null},
+                    new Type[] {FloatType.DOUBLE, IntegerType.INT}};
+            List<Expr> direct = ((SelectRelation) ((QueryStatement) analyzeSuccess(select)).getQueryRelation())
+                    .getOutputExpression();
+            CreateViewStmt view = (CreateViewStmt) SqlParser.parse("create view b15_struct_view as " + select,
+                    connectContext.getSessionVariable()).get(0);
+            Analyzer.analyze(view, connectContext);
+            String definition = view.getInlineViewDef();
+            for (String dialect : new String[] {"spark", "StarRocks"}) {
+                connectContext.getSessionVariable().setSqlDialect(dialect);
+                StatementBase stored = SqlParser.parseInternal(definition, connectContext.getSessionVariable()).get(0);
+                Analyzer.analyze(stored, connectContext);
+                List<Expr> outputs = ((SelectRelation) ((QueryStatement) stored).getQueryRelation()).getOutputExpression();
+                for (int column = 0; column < expected.length; column++) {
+                    String what = "column " + column + " read back in the " + dialect + " dialect: " + definition;
+                    StructType read = (StructType) outputs.get(column).getType();
+                    StructType query = (StructType) direct.get(column).getType();
+                    for (int field = 0; field < expected[column].length; field++) {
+                        Type type = read.getField(field).getType();
+                        Assertions.assertEquals(query.getField(field).getType(), type, what + " field " + field);
+                        if (expected[column][field] != null) {
+                            Assertions.assertEquals(expected[column][field], type, what + " field " + field);
+                        } else {
+                            Assertions.assertTrue(type.isStringType(), what + " field " + field);
+                        }
+                    }
+                }
+                // to_json reads a DOUBLE field
+                List<Expr> structs = new ArrayList<>();
+                outputs.get(2).collect((Expr e) -> e.getType() instanceof StructType, structs);
+                Assertions.assertFalse(structs.isEmpty(), definition);
+                Assertions.assertEquals(FloatType.DOUBLE, ((StructType) structs.get(0).getType()).getField(0).getType(),
+                        definition);
+            }
+            connectContext.getSessionVariable().setSqlDialect("spark");
+        }
+    }
+
+    // ------------------------------------------- the default dialect -------------------------------------------
     // ------------------------------------------- the default dialect -------------------------------------------
 
     @Test

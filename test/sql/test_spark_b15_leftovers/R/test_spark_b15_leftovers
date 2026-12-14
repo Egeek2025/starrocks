@@ -1,0 +1,276 @@
+-- name: test_spark_b15_leftovers
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+CREATE TABLE t15 (id INT, d DECIMAL(18, 4) NULL, g INT NULL) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO t15 VALUES (1, 0.0000, 0), (2, -0.0001, 0), (3, 1.5000, 1), (4, -1.5000, 1), (5, 99999999999999.9999, 2), (6, -99999999999999.9999, 2), (7, 0.0005, 3), (8, 2.0005, 3), (9, 3.0005, 4), (10, 4.0005, 4), (11, NULL, 5), (12, 1234.5678, 5), (13, -1234.5678, 6), (14, 10.0000, 6), (15, 0.5000, 7), (16, 1.0000, 7), (17, 7.7777, 8), (18, 8.8888, 8), (19, 9.9999, 9), (20, 0.1234, 9), (21, 0.9999, 9), (22, -0.9999, 9), (23, 99999999999.9999, 10), (24, -99999999999.9999, 10), (25, 1.0050, NULL), (26, -1.0050, NULL), (27, 0.0000, 10), (28, 0.0000, 10);
+-- result:
+-- !result
+CREATE TABLE t15f (id INT, s VARCHAR(16) NULL) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO t15f VALUES (1, '0.0'), (2, '-0.0'), (3, '0.1');
+-- result:
+-- !result
+set time_zone = 'Asia/Shanghai';
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select percentile_cont(0.5 + 0.6) within group (order by g) from t15;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(g, (0.5 + 0.6))" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = 1.1D)..')
+-- !result
+select percentile_cont(cast(1.5 as double)) within group (order by g) from t15;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(g, CAST(1.5 AS DOUBLE))" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = 1.5D)..')
+-- !result
+select percentile_cont(0 - 0.1) within group (order by g) from t15;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(g, (0 - 0.1))" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = -0.1D)..')
+-- !result
+select percentile_cont('1.5') within group (order by g) from t15;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(g, 1.5)" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = 1.5D)..')
+-- !result
+select percentile_cont(cast('Infinity' as double)) within group (order by g) from t15;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(g, CAST(Infinity AS DOUBLE))" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = Infinity)..')
+-- !result
+select percentile_cont(cast(null as double)) within group (order by g) from t15;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_NULL] Cannot resolve "percentile_cont(g, CAST(NULL AS DOUBLE))" due to data type mismatch: The percentage must not be null..')
+-- !result
+select percentile_cont(id / 100) within group (order by g) from t15;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.NON_FOLDABLE_INPUT] Cannot resolve "percentile_cont(g, (id / 100))" due to data type mismatch: the input percentage should be a foldable "DOUBLE" expression; however, got "(id / 100)"..')
+-- !result
+select cast(percentile_cont('0.5') within group (order by g) as string) from t15;
+-- result:
+6.0
+-- !result
+select cast(percentile_cont('0.25') within group (order by g desc) as string), cast(percentile_cont('0.25') within group (order by g) as string) from t15;
+-- result:
+9.0	3.0
+-- !result
+select cast(percentile_cont(0.2 + 0.3) within group (order by g) as string), cast(percentile_cont(cast(0.25 as double)) within group (order by g desc) as string) from t15;
+-- result:
+6.0	9.0
+-- !result
+select cast(percentile_cont(cast('NaN' as double)) within group (order by g) as string) from t15;
+-- result:
+0.0
+-- !result
+select cast(percentile_cont(cast('NaN' as double)) within group (order by g desc) as string), cast(percentile_cont(cast('NaN' as double)) within group (order by g) as string) from t15;
+-- result:
+10.0	0.0
+-- !result
+select cast(percentile_cont(cast('Infinity' as double) * 0) within group (order by g) as string) from t15;
+-- result:
+0.0
+-- !result
+select cast(percentile_cont(cast('NaN' as double)) within group (order by g) as string) from (select 1 as g union all select 5 union all select 10) t;
+-- result:
+1.0
+-- !result
+select id % 3 k, cast(percentile_cont(cast('NaN' as double)) within group (order by g) as string) from t15 group by id % 3 order by k;
+-- result:
+0	1.0
+1	0.0
+2	0.0
+-- !result
+create view v15p as select percentile_cont('0.25') within group (order by g desc) a, percentile_cont(cast('NaN' as double)) within group (order by g desc) b, percentile_cont(0.2 + 0.3) within group (order by g) c from t15;
+-- result:
+-- !result
+select cast(a as string), cast(b as string), cast(c as string) from v15p;
+-- result:
+9.0	10.0	6.0
+-- !result
+select size(m), cast(map_keys(m)[0] as string), cast(map_keys(m)[1] as string) from (select map_from_entries(array(struct(0.0D, 1), struct(-0.0D, 2))) m) t;
+-- result:
+2	0.0	-0.0
+-- !result
+select cast(map_keys(m)[0] as string), cast(map_keys(m)[1] as string) from (select map_from_entries(array(struct(-0.0D, 1), struct(1.0D, 2))) m) t;
+-- result:
+-0.0	1.0
+-- !result
+select cast(map_keys(map_from_entries(array(struct(-0.0D, 1))))[0] as string);
+-- result:
+-0.0
+-- !result
+select map_from_entries(array(struct(-0.0D, 1)))[0.0D], map_from_entries(array(struct(0.0D, 1)))[-0.0D];
+-- result:
+1	1
+-- !result
+select size(map_from_entries(array(struct(cast(0.0D as float), 1), struct(cast(-0.0D as float), 2))));
+-- result:
+2
+-- !result
+select cast(cast(-0.0D as float) as string), cast(map_keys(map_from_entries(array(struct(cast(-0.0D as float), 1))))[0] as string);
+-- result:
+-0.0	-0.0
+-- !result
+select id, cast(map_keys(map_from_entries(array(struct(cast(s as double), 1))))[0] as string), cast(map_keys(map_from_entries(array(struct(cast(s as float), 1))))[0] as string) from t15f where id = 2;
+-- result:
+2	-0.0	-0.0
+-- !result
+select size(map_from_entries(array(struct(cast(s as double), 1), struct(0.0D, 2)))) from t15f where id = 2;
+-- result:
+2
+-- !result
+select map_from_entries(array(struct(cast('NaN' as double), 1), struct(cast('NaN' as double), 2)));
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key NaN was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+create view v15m35 as select map_from_entries(array(struct(cast(s as double), 1))) m from t15f where id = 2;
+-- result:
+-- !result
+select to_json(array(1e20D, 0.1D, 1.0D)), to_json(named_struct('a', 1e20D, 'b', 0.1D)), to_json(array(cast(0.1 as float))), to_json(map('k', 1e20D)), to_json(array(cast(1e-7 as double)));
+-- result:
+[1.0E20,0.1,1.0]	{"a":1.0E20,"b":0.1}	[0.1]	{"k":1.0E20}	[1.0E-7]
+-- !result
+create view v15j as select to_json(array(1e20D, 0.1D, 1.0D)) a, to_json(named_struct('a', 1e20D, 'b', 0.1D)) b, to_json(array(cast(0.1 as float))) c, to_json(map('k', 1e20D)) d, to_json(array(cast(1e-7 as double))) e;
+-- result:
+-- !result
+select * from v15j;
+-- result:
+[1.0E20,0.1,1.0]	{"a":1.0E20,"b":0.1}	[0.1]	{"k":1.0E20}	[1.0E-7]
+-- !result
+create view v15s as select named_struct('i', 1, 'b', 2L, 'f', cast(1.5 as float), 'x', 1e20D, 'dt', date'2026-01-02') s, struct(0.1D, 3) t;
+-- result:
+-- !result
+select typeof(s), to_json(s), typeof(t), to_json(t) from v15s;
+-- result:
+struct<i:int,b:bigint,f:float,x:double,dt:date>	{"i":1,"b":2,"f":1.5,"x":1.0E20,"dt":"2026-01-02"}	struct<col1:double,col2:int>	{"col1":0.1,"col2":3}
+-- !result
+select typeof(named_struct('i', 1, 'b', 2L, 'f', cast(1.5 as float), 'x', 1e20D, 'dt', date'2026-01-02'));
+-- result:
+struct<i:int,b:bigint,f:float,x:double,dt:date>
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+select percentile_cont(id / 100) within group (order by g) from t15;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.NON_FOLDABLE_INPUT] Cannot resolve "percentile_cont(g, (id / 100))" due to data type mismatch: the input `percentage` should be a foldable "DOUBLE" expression; however, got "(id / 100)"..')
+-- !result
+select percentile_cont(cast('Infinity' as double)) within group (order by g) from t15;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(g, CAST(Infinity AS DOUBLE))" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = Infinity)..')
+-- !result
+select percentile_cont('1.5') within group (order by g) from t15;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(g, 1.5)" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = 1.5D)..')
+-- !result
+select cast(percentile_cont(cast('NaN' as double)) within group (order by g desc) as string), cast(percentile_cont(cast('NaN' as double)) within group (order by g) as string) from t15;
+-- result:
+10.0	0.0
+-- !result
+select cast(percentile_cont('0.25') within group (order by g desc) as string), cast(percentile_cont('0.25') within group (order by g) as string) from t15;
+-- result:
+9.0	3.0
+-- !result
+select cast(a as string), cast(b as string), cast(c as string) from v15p;
+-- result:
+9.0	10.0	6.0
+-- !result
+select size(map_from_entries(array(struct(0.0D, 1), struct(-0.0D, 2))));
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. backend [id=11001] [')
+-- !result
+select cast(map_keys(m)[0] as string), cast(map_keys(m)[1] as string) from (select map_from_entries(array(struct(-0.0D, 1), struct(1.0D, 2))) m) t;
+-- result:
+0.0	1.0
+-- !result
+select cast(map_keys(map_from_entries(array(struct(-0.0D, 1))))[0] as string);
+-- result:
+0.0
+-- !result
+select map_from_entries(array(struct(-0.0D, 1)))[0.0D], map_from_entries(array(struct(0.0D, 1)))[-0.0D];
+-- result:
+1	1
+-- !result
+select map_from_entries(array(struct(cast(0.0D as float), 1), struct(cast(-0.0D as float), 2)));
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map_from_entries(array(struct(cast(0.0D as float), 1), struct(cast(-0.0D as float), 2))));
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. backend [id=11001] [')
+-- !result
+select cast(cast(-0.0D as float) as string), cast(map_keys(map_from_entries(array(struct(cast(-0.0D as float), 1))))[0] as string);
+-- result:
+-0.0	0.0
+-- !result
+select id, cast(map_keys(map_from_entries(array(struct(cast(s as double), 1))))[0] as string), cast(map_keys(map_from_entries(array(struct(cast(s as float), 1))))[0] as string) from t15f where id = 2;
+-- result:
+2	0.0	0.0
+-- !result
+select size(map_from_entries(array(struct(cast(s as double), 1), struct(0.0D, 2)))) from t15f where id = 2;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select map_from_entries(array(struct(cast('NaN' as double), 1), struct(cast('NaN' as double), 2)));
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key NaN was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select cast(map_keys(m)[0] as string) from v15m35;
+-- result:
+-0.0
+-- !result
+create view v15m42 as select map_from_entries(array(struct(cast(s as double), 1))) m from t15f where id = 2;
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+select cast(map_keys(m)[0] as string) from v15m42;
+-- result:
+0.0
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+select * from v15j;
+-- result:
+[1.0E20,0.1,1.0]	{"a":1.0E20,"b":0.1}	[0.1]	{"k":1.0E20}	[1.0E-7]
+-- !result
+select typeof(s), to_json(s), typeof(t), to_json(t) from v15s;
+-- result:
+struct<i:int,b:bigint,f:float,x:double,dt:date>	{"i":1,"b":2,"f":1.5,"x":1.0E20,"dt":"2026-01-02"}	struct<col1:double,col2:int>	{"col1":0.1,"col2":3}
+-- !result
+drop view v15p;
+-- result:
+-- !result
+drop view v15m35;
+-- result:
+-- !result
+drop view v15m42;
+-- result:
+-- !result
+drop view v15j;
+-- result:
+-- !result
+drop view v15s;
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select percentile_cont(g, 0.5) = 6 from t15;
+-- result:
+1
+-- !result
+select percentile_cont(g, 1.5) from t15;
+-- result:
+E: (1064, "Getting analyzing error at line 1, column 26. Detail message: percentile_cont second parameter'value should be between 0 and 1.")
+-- !result

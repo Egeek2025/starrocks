@@ -21,7 +21,10 @@ import com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransfo
 import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.expression.BoolLiteral;
 import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.parser.NodePosition;
+
+import java.util.List;
 
 import static com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.register;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.sparkFn;
@@ -95,10 +98,19 @@ public final class SparkP1Functions {
      * {@code percentile_cont(CAST(x AS DOUBLE), p')}, see {@link SparkFunctionRewriter}. The third argument tells it
      * apart from the native two argument call that percentile(x, p) and median(x) build; the function form a user
      * writes never reaches the analysis ({@link #functionForm}).
+     *
+     * <p>Batch 15: when the Spark texts of x and p are known ({@code SparkOutputNaming.renderExpression}), they follow
+     * as two STRING constants, {@code percentile_cont(x, p, desc, 'x text', 'p text')}, for the analysis errors, which
+     * print the expressions as Spark does ({@code percentile_cont(g, (0.5 + 0.6))}); the native call has none of them.
      */
-    public static Expr percentileContWithinGroup(Expr value, Expr percentage, boolean descending, NodePosition pos) {
-        return sparkFn(FunctionSet.PERCENTILE_CONT, Lists.newArrayList(value, percentage, new BoolLiteral(descending)),
-                pos);
+    public static Expr percentileContWithinGroup(Expr value, Expr percentage, boolean descending, String valueText,
+                                                 String percentageText, NodePosition pos) {
+        List<Expr> args = Lists.newArrayList(value, percentage, new BoolLiteral(descending));
+        if (valueText != null && percentageText != null) {
+            args.add(new StringLiteral(valueText));
+            args.add(new StringLiteral(percentageText));
+        }
+        return sparkFn(FunctionSet.PERCENTILE_CONT, args, pos);
     }
 
     /** {@code percentile_cont(p) WITHIN GROUP (...) OVER (...)}: Spark's frame is the whole partition. */

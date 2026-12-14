@@ -85,11 +85,14 @@ final class SparkP0Functions {
         return fn(FunctionSet.SPARK_ENCODE, c.arg(0), c.arg(1), versionMode(SparkSemantics.current()));
     }
 
-    // map_from_entries(array<struct<k, v>>): the return type MAP<k, v> is deduced by SparkMapFromEntriesDeduce
+    // map_from_entries(array<struct<k, v>>): the return type MAP<k, v> is deduced by SparkMapFromEntriesDeduce. Batch 15
+    // (batch15-leftovers.md 1.3): the version mode follows, because Spark 4.2 normalizes a -0.0 key of a FLOAT or
+    // DOUBLE map to 0.0 and Spark 3.5 keeps it (b15_mfe_zero_size, b15_mfe_neg_zero_string); a view keeps the mode it
+    // was created with, and a view of batch 13, without it, runs the 3.5 rule
     private static Expr mapFromEntries(Call c) {
         if (c.size() != 1) {
             return c.unsupported("map_from_entries expects 1 argument");
         }
-        return fn(FunctionSet.SPARK_MAP_FROM_ENTRIES, c.arg(0));
+        return fn(FunctionSet.SPARK_MAP_FROM_ENTRIES, c.arg(0), versionMode(SparkSemantics.current()));
     }
 }

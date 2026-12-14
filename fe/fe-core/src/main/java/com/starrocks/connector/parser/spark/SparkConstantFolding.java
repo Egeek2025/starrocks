@@ -375,6 +375,42 @@ public final class SparkConstantFolding {
     }
 
     /**
+     * Batch 15: the DOUBLE value of Spark's string to DOUBLE cast, the non finite values included, for the analysis
+     * time checks that need the value itself and not a constant operator (the percentage of percentile_cont WITHIN
+     * GROUP: {@code '0.5'}, {@code CAST('NaN' AS DOUBLE)}, {@code CAST('Infinity' AS DOUBLE)}). The same grammar as
+     * {@link #floating}: Java's parseDouble on the trimmed string, then Cast.processFloatingPointSpecialLiterals.
+     *
+     * @return the value, or null when the string is not a DOUBLE (NULL in LEGACY, an error in ANSI)
+     */
+    public static Double sparkStringToDouble(String value) {
+        String text = value.trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        boolean negative = text.charAt(0) == '-';
+        String body = negative || text.charAt(0) == '+' ? text.substring(1) : text;
+        if (body.equals("NaN")) {
+            return Double.NaN;
+        }
+        if (body.equals("Infinity")) {
+            return negative ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
+        }
+        int end = javaFloatingNumberEnd(body);
+        if (end < 0) {
+            String lower = asciiLower(text);
+            if (!FLOATING_SPECIAL_LITERALS.contains(lower)) {
+                return null;
+            }
+            if (lower.equals("nan")) {
+                return Double.NaN;
+            }
+            return lower.startsWith("-") ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
+        }
+        double parsed = Double.parseDouble(body.substring(0, end));
+        return negative ? -parsed : parsed;
+    }
+
+    /**
      * The end of the number of a Java floating point literal without its sign, which must be followed by nothing
      * or by one of the suffixes f, F, d and D; -1 when the text is not such a literal.
      * <pre>

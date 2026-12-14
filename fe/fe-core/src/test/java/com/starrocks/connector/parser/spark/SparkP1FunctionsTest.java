@@ -29,6 +29,7 @@ import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.LiteralExpr;
 import com.starrocks.sql.ast.expression.SlotRef;
 import com.starrocks.sql.ast.expression.StringLiteral;
+import com.starrocks.sql.ast.expression.TypeDef;
 import com.starrocks.sql.parser.SqlParser;
 import com.starrocks.type.FloatType;
 import com.starrocks.type.IntegerType;
@@ -279,6 +280,176 @@ public class SparkP1FunctionsTest extends SparkTestBase {
         }
     }
 
+    // ------------------------------------ batch 15 (batch15-leftovers.md) ------------------------------------
+
+    /**
+     * notes-b15 N2: the Spark rewrites build explicit casts from a resolved type (no TypeDef); comparing one with a
+     * parsed CAST (the aggregate deduplication of the select analysis does) threw a NullPointerException.
+     */
+    @Test
+    public void testCastsWithAndWithoutATypeDefAreComparable() {
+        IntLiteral column = new IntLiteral(1);
+        CastExpr parsed = new CastExpr(new TypeDef(FloatType.DOUBLE), column);
+        CastExpr resolved = new CastExpr(FloatType.DOUBLE, column);
+        resolved.setImplicit(false);
+        Assertions.assertFalse(parsed.equals(resolved));
+        Assertions.assertFalse(resolved.equals(parsed));
+        Assertions.assertEquals(parsed, new CastExpr(new TypeDef(FloatType.DOUBLE), column));
+        useVersion("3.5");
+        // the user's CAST and the rewrite's CAST of the other value meet in one select
+        analyzeSuccess("select percentile_cont(0.5) within group (order by tc), "
+                + "percentile_cont(0.5) within group (order by cast(tc as double)) from tall");
+    }
+
+    private static List<String> names(String sql) {
+        return ((SelectRelation) ((QueryStatement) analyzeSuccess(sql)).getQueryRelation()).getColumnOutputNames();
+    }
+
+    /**
+     * 1.1 (14-R1): the output name Spark gives an unaliased WITHIN GROUP call, measured on 3.5.2 and 4.2.0
+     * (b15_pc_name_*, b15_median_name; the same in both versions): the percentage as written, DESC shown and ASC and
+     * NULLS FIRST / LAST not, FILTER after the call, and the default frequency of percentile(x, p).
+     */
+    @Test
+    public void testWithinGroupOutputNames() {
+        for (String version : VERSIONS) {
+            useVersion(version);
+            Assertions.assertEquals(List.of("percentile_cont(0.5) WITHIN GROUP (ORDER BY tc)"),
+                    names("select percentile_cont(0.5) within group (order by tc) from tall"), version);
+            Assertions.assertEquals(List.of("percentile_cont(0.25) WITHIN GROUP (ORDER BY tc DESC)"),
+                    names("select percentile_cont(0.25) within group (order by tc desc) from tall"), version);
+            Assertions.assertEquals(List.of("percentile_cont(0.25) WITHIN GROUP (ORDER BY tc)",
+                            "percentile_cont(0.25) WITHIN GROUP (ORDER BY tc DESC)",
+                            "percentile_cont(0.25) WITHIN GROUP (ORDER BY tc)",
+                            "percentile_cont(0.25) WITHIN GROUP (ORDER BY tc DESC)"),
+                    names("select percentile_cont(0.25) within group (order by tc asc nulls first), "
+                            + "percentile_cont(0.25) within group (order by tc desc nulls last), "
+                            + "percentile_cont(0.25) within group (order by tc asc nulls last), "
+                            + "percentile_cont(0.25) within group (order by tc desc nulls first) from tall"), version);
+            Assertions.assertEquals(List.of("percentile_cont(0.5) WITHIN GROUP (ORDER BY tc) FILTER (WHERE ((tb % 2) = 0))"),
+                    names("select percentile_cont(0.5) within group (order by tc) filter (where tb % 2 = 0) from tall"),
+                    version);
+            Assertions.assertEquals(List.of("percentile_cont((1 / 4)) WITHIN GROUP (ORDER BY (tc + 1))",
+                            "percentile_cont(0.5) WITHIN GROUP (ORDER BY CAST(tc AS DOUBLE))"),
+                    names("select percentile_cont(1 / 4) within group (order by tc + 1), "
+                            + "percentile_cont(0.5) within group (order by cast(tc as double)) from tall"), version);
+            Assertions.assertEquals(List.of("percentile_cont(0.50) WITHIN GROUP (ORDER BY tj)",
+                            "percentile_cont(1) WITHIN GROUP (ORDER BY tc)", "percentile_cont(0.25) WITHIN GROUP (ORDER BY tc)",
+                            "percentile_cont(CAST(NaN AS DOUBLE)) WITHIN GROUP (ORDER BY tc)"),
+                    names("select percentile_cont(0.50) within group (order by tj), percentile_cont(1) within group "
+                            + "(order by tc), percentile_cont('0.25') within group (order by tc), "
+                            + "percentile_cont(cast('NaN' as double)) within group (order by tc) from tall"), version);
+            Assertions.assertEquals(List.of("(tb % 3)", "percentile_cont(0.5) WITHIN GROUP (ORDER BY tc)"),
+                    names("select tb % 3, percentile_cont(0.5) within group (order by tc) from tall group by tb % 3"),
+                    version);
+            Assertions.assertEquals(List.of("round(percentile_cont(0.5) WITHIN GROUP (ORDER BY tc), 1)",
+                            "(percentile_cont(0.5) WITHIN GROUP (ORDER BY tc) + 1)",
+                            "typeof(percentile_cont(0.5) WITHIN GROUP (ORDER BY tc))"),
+                    names("select round(percentile_cont(0.5) within group (order by tc), 1), percentile_cont(0.5) within "
+                            + "group (order by tc) + 1, typeof(percentile_cont(0.5) within group (order by tc)) from tall"),
+                    version);
+            Assertions.assertEquals(List.of("median(tc)", "percentile(tc, 0.5, 1)"),
+                    names("select median(tc), percentile(tc, 0.5) from tall"), version);
+            // an alias wins as before
+            Assertions.assertEquals(List.of("p"), names("select percentile_cont(0.5) within group (order by tc) p from tall"),
+                    version);
+        }
+    }
+
+    /**
+     * 1.2 (14-R2) and 1.5 (B1): a constant percentage is evaluated at analysis time like Spark (b15_pc_range_*): a
+     * string, a sum and a cast run with their value, NaN takes the first value of the sort (rate 0 ascending, 1
+     * descending) and never reaches the backend.
+     */
+    @Test
+    public void testWithinGroupEvaluatesAConstantPercentage() {
+        for (String version : VERSIONS) {
+            useVersion(version);
+            // b15_pc_range_string, b15_pc_range_string_desc, b15_pc_range_ok_expr
+            Assertions.assertEquals(0.5, rate(percentile("select percentile_cont('0.5') within group (order by tc) "
+                    + "from tall")), version);
+            Assertions.assertEquals(0.75, rate(percentile("select percentile_cont('0.25') within group (order by tc "
+                    + "desc) from tall")), version);
+            Assertions.assertEquals(0.5, rate(percentile("select percentile_cont(0.2 + 0.3) within group (order by tc) "
+                    + "from tall")), version);
+            Assertions.assertEquals(0.75, rate(percentile("select percentile_cont(cast(0.25 as double)) within group "
+                    + "(order by tc desc) from tall")), version);
+            Assertions.assertEquals(0.25, rate(percentile("select percentile_cont(1 / 4) within group (order by tc) "
+                    + "from tall")), version);
+            // b15_pc_range_nan, b15_pc_range_nan_desc, b15_pc_range_nan_arith
+            Assertions.assertEquals(0.0, rate(percentile("select percentile_cont(cast('NaN' as double)) within group "
+                    + "(order by tc) from tall")), version);
+            Assertions.assertEquals(1.0, rate(percentile("select percentile_cont(cast('NaN' as double)) within group "
+                    + "(order by tc desc) from tall")), version);
+            Assertions.assertEquals(0.0, rate(percentile("select percentile_cont(cast('Infinity' as double) * 0) within "
+                    + "group (order by tc) from tall")), version);
+        }
+    }
+
+    /** 1.2: the errors of a constant percentage, with Spark's text of the arguments (b15_pc_range_*). */
+    @Test
+    public void testWithinGroupRejectsAConstantPercentageOutOfRange() {
+        for (String version : VERSIONS) {
+            useVersion(version);
+            String outOfRange = "[DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve \"percentile_cont(tc, ";
+            String between = "due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = ";
+            // b15_pc_range_sum
+            analyzeFail("select percentile_cont(0.5 + 0.6) within group (order by tc) from tall",
+                    outOfRange + "(0.5 + 0.6))\" " + between + "1.1D).");
+            // b15_pc_range_cast
+            analyzeFail("select percentile_cont(cast(1.5 as double)) within group (order by tc) from tall",
+                    outOfRange + "CAST(1.5 AS DOUBLE))\" " + between + "1.5D).");
+            // b15_pc_range_negative
+            analyzeFail("select percentile_cont(0 - 0.1) within group (order by tc desc) from tall",
+                    outOfRange + "(0 - 0.1))\" " + between + "-0.1D).");
+            // b15_pc_range_bad_string: the string without its quotes
+            analyzeFail("select percentile_cont('1.5') within group (order by tc) from tall",
+                    outOfRange + "1.5)\" " + between + "1.5D).");
+            // b15_pc_range_inf: no D after an infinity
+            analyzeFail("select percentile_cont(cast('Infinity' as double)) within group (order by tc) from tall",
+                    outOfRange + "CAST(Infinity AS DOUBLE))\" " + between + "Infinity).");
+            analyzeFail("select percentile_cont(cast('-Infinity' as double)) within group (order by tc) from tall",
+                    "(current value = -Infinity).");
+            // b15_pc_range_null_expr
+            analyzeFail("select percentile_cont(cast(null as double)) within group (order by tc) from tall",
+                    "[DATATYPE_MISMATCH.UNEXPECTED_NULL] Cannot resolve \"percentile_cont(tc, CAST(NULL AS DOUBLE))\" due "
+                            + "to data type mismatch: The percentage must not be null.");
+            // b15_pc_range_column
+            analyzeFail("select percentile_cont(tc / 100) within group (order by tc) from tall",
+                    "[DATATYPE_MISMATCH.NON_FOLDABLE_INPUT] Cannot resolve \"percentile_cont(tc, (tc / 100))\"");
+            analyzeFail("select percentile_cont(tc / 100) within group (order by tc) from tall",
+                    "should be a foldable \"DOUBLE\" expression; however, got \"(tc / 100)\".");
+        }
+    }
+
+    /**
+     * 1.2 item 6: a view stores the evaluated rate as a DOUBLE literal with its cast: a string percentage with DESC,
+     * NaN with DESC and a constant sum read back as 0.75, 1.0 and 0.5 in both dialects.
+     */
+    @Test
+    public void testEvaluatedPercentageInAView() throws Exception {
+        useVersion("3.5");
+        String select = "select percentile_cont('0.25') within group (order by tc desc) a, "
+                + "percentile_cont(cast('NaN' as double)) within group (order by tc desc) b, "
+                + "percentile_cont(0.2 + 0.3) within group (order by tc) c from tall";
+        CreateViewStmt view = (CreateViewStmt) SqlParser.parse("create view b15_pc_view as " + select,
+                connectContext.getSessionVariable()).get(0);
+        Analyzer.analyze(view, connectContext);
+        String definition = view.getInlineViewDef();
+        double[] expected = {0.75, 1.0, 0.5};
+        for (String dialect : new String[] {"spark", "StarRocks"}) {
+            connectContext.getSessionVariable().setSqlDialect(dialect);
+            StatementBase stored = SqlParser.parseInternal(definition, connectContext.getSessionVariable()).get(0);
+            Analyzer.analyze(stored, connectContext);
+            List<Expr> outputs = outputs(stored);
+            for (int i = 0; i < expected.length; i++) {
+                String what = "column " + i + " read back in the " + dialect + " dialect: " + definition;
+                Assertions.assertEquals(expected[i], rate(percentileCall(outputs.get(i), what)), what);
+            }
+        }
+    }
+
+    // ---------------------------------------- the function forms ----------------------------------------------
     // ---------------------------------------- the function forms ----------------------------------------------
 
     @Test

@@ -140,7 +140,13 @@ public class CastExpr extends Expr {
         }
         CastExpr castExpr = (CastExpr) o;
 
-        if (targetTypeDef != null && !targetTypeDef.getType().equals(castExpr.getTargetTypeDef().getType())) {
+        if (targetTypeDef != null && castExpr.getTargetTypeDef() != null) {
+            if (!targetTypeDef.getType().equals(castExpr.getTargetTypeDef().getType())) {
+                return false;
+            }
+        } else if (targetTypeDef != null || castExpr.getTargetTypeDef() != null) {
+            // a cast built from a resolved type (no TypeDef) is never equal to a parsed one: this also keeps
+            // equals symmetric and consistent with hashCode, which hashes the TypeDef type
             return false;
         }
 
