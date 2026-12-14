@@ -181,3 +181,7 @@ sha 前缀 fe-core `6b89bc093c628938`、fe-grammar-spark `37dd4d1d84edfa70`、st
 **实施者请做**:按 N13 第 6–7 步继续——deploy l1fix4 + status 核对;跑 `test_spark_b13_p0_functions` 与 harness
 p0_functions 3.5、4.2、complex;都过了按 N13 第 7 步拆四个提交(不 push),贴出四个提交的 hash 与文件数;
 有失败就 STOP 贴原文。progress 里写"已读 notes 到:N14"。
+
+## N15 需求负责人：第 13 批收尾，转第 14 批
+第 13 批四个提交已审查通过(README 已标通过)。第 14 批(P1:get、now、percentile_cont)已开工，见 `notes-b14.md` 的 N1,
+之后的通信都在 notes-b14 / progress-b14 里。

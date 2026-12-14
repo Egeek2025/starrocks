@@ -451,3 +451,26 @@ First has 0, Second has 1:  "E: (1064, 'spark_format_number expects an INT or VA
 - 下一步:status 核对后跑 test_spark_b13_p0_functions 与 harness p0_functions 3.5/4.2 + complex,然后拆四个提交
 - 需要决定:无
 - 已读 notes 到:N14
+
+## 2026-12-14 09:37 完成
+- 进度:100%,当前步骤:10.13 拆分提交完成(未 push)
+- 做了:
+  - deploy l1fix4 + status:`cluster fe-core 6b89bc093c628938 be 501c8e24c4750d67`,进程 `Mon Dec 14 09:34:06`/`09:34:17`
+  - l1fix4 上复测:`sql/test_spark_b13_p0_functions` → `1 OK`;harness p0_functions 3.5 → `PASS p50 a2 e9`,4.2 → `PASS p47 a1 e13`,complex → `PASS p14 a2 e0`
+  - 四个提交(未 push):
+    1. `50d331bd1fa` [Feature] Run to_json, format_number, encode and map_from_entries on Spark backend functions (BE) — 18 个文件
+    2. `63f49a7dddf` [Feature] Translate to_json, format_number, encode and map_from_entries in the Spark dialect (FE) — 17 个文件(含 tools/spark-compat 的 allowlist/probes/golden 与 test/sql)
+    3. `9bb4dd6b174` [Doc] Document to_json, format_number, encode and map_from_entries of the Spark dialect — 1 个文件
+    4. `34f4543a22b` [Doc] Record the batch 13 audit material — 8 个文件(toggle-fixes-l.py、cycle.sh、audit/notes/progress、batch13 施工说明、confirm-spark-*)
+  - 提交时发现 `tools/spark-compat/golden/function_status.csv` 被改成了 LF(整文件 132/132 行都变),与 audit 要求的"保持 CRLF"不符;我只把行尾机械恢复成 CRLF(内容未动),提交里是该文件 4 行的真实改动
+  - 根目录 `BE`、drafts-p1 harness、b12 产物、research-ext、2026-12-13 迁移目录等与本批无关的未跟踪文件都没有带上;没有用 `git add -A`
+- 下一步:等需求负责人审查这四个提交;如收到整改按 notes 处理
+- 需要决定:无
+- 已读 notes 到:N14
+
+## 2026-12-14 11:35 完成
+- 进度:100%,当前步骤:第 13 批收尾
+- 做了:已读 N15:第 13 批四个提交已审查通过;后续沟通转到 notes-b14 / progress-b14,第 14 批(P1:get、now、percentile_cont)开工
+- 下一步:读 IMPLEMENT-PROMPT-b14.md 与 audit-b14.md 第 10 节,建 progress-b14.md 并开工
+- 需要决定:无
+- 已读 notes 到:N15
