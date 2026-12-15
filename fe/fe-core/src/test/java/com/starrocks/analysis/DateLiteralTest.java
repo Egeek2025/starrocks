@@ -80,6 +80,27 @@ public class DateLiteralTest {
         Assertions.assertFalse(hasException);
     }
 
+    /**
+     * Two DATETIME literals a microsecond apart are different (batch 18, audit-b18.md 11.1): the comparison through the
+     * DOUBLE yyyyMMddHHmmss.ffffff could not tell them apart, so a query that selected both got one value twice.
+     */
+    @Test
+    public void testCompareKeepsMicroseconds() {
+        DateLiteral second = createDateLiteral("1970-01-01 08:00:00", DateType.DATETIME);
+        DateLiteral micro = createDateLiteral("1970-01-01 08:00:00.000001", DateType.DATETIME);
+        DateLiteral late = createDateLiteral("2026-12-31 23:59:59.999999", DateType.DATETIME);
+        DateLiteral lateLess = createDateLiteral("2026-12-31 23:59:59.999998", DateType.DATETIME);
+        Assertions.assertTrue(second.compareLiteral(micro) < 0);
+        Assertions.assertTrue(micro.compareLiteral(second) > 0);
+        Assertions.assertTrue(lateLess.compareLiteral(late) < 0);
+        Assertions.assertNotEquals(second, micro);
+        Assertions.assertEquals(0, micro.compareLiteral(createDateLiteral("1970-01-01 08:00:00.000001",
+                DateType.DATETIME)));
+        // a DATE and the DATETIME of its midnight stay equal, as before
+        Assertions.assertEquals(0, createDateLiteral("2026-01-02", DateType.DATE)
+                .compareLiteral(createDateLiteral("2026-01-02 00:00:00", DateType.DATETIME)));
+    }
+
     private DateLiteral createDateLiteral(String value, DateType type) throws ParsingException {
         try {
             return new DateLiteral(DateUtils.parseStrictDateTime(value), type);

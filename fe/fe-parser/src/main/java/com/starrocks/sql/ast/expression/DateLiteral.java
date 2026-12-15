@@ -184,6 +184,12 @@ public class DateLiteral extends LiteralExpr {
         if (expr == MaxLiteral.MAX_VALUE) {
             return -1;
         }
+        if (expr instanceof DateLiteral other) {
+            // exact: the DOUBLE yyyyMMddHHmmss.ffffff below has a resolution of about 4 ms at these magnitudes, so
+            // 08:00:00 and 08:00:00.000001 compared equal, and the planner reused one projection column for both
+            int order = Long.compare(getLongValue(), other.getLongValue());
+            return order != 0 ? order : Long.compare(microsecond, other.microsecond);
+        }
         if (getDoubleValue() < expr.getDoubleValue()) {
             return -1;
         } else if (getDoubleValue() > expr.getDoubleValue()) {
