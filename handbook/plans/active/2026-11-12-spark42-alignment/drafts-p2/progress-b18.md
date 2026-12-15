@@ -174,3 +174,18 @@
 - 下一步:等需求负责人补 allowlist(M6、M8、b18_semantics 已接受差异;删 b16 两条 stale;更新 datetime 漂移)并放行拆分提交
 - 需要决定:无(等 allowlist)
 - 已读 notes 到:N7
+
+## 2026-12-15 16:40 完成
+- 进度:100%,当前步骤:按 N8 拆成 7 个提交(未 push)
+- 做了:
+  1. `914f8f07bdb` [Enhancement] Add Spark greatest/least, double to float and timestamp to micros functions (BE) — **7 个文件**:be/src/exprs/spark_math_functions.{cpp,h}、spark_date_functions.{cpp,h}、be/test/exprs/spark_ansi_functions_test.cpp、spark_date_functions_test.cpp、gensrc/script/spark_functions.py
+  2. `d5a8bbe8a02` [BugFix] Let the ranking window predicate push down see through a cast to INT (FE optimizer) — **1 个文件**:PushDownPredicateRankingWindowRule.java
+  3. `0d4a5ab44e4` [BugFix] Compare datetime literals with microseconds (FE parser) — **2 个文件**:DateLiteral.java、DateLiteralTest.java
+  4. `56e87cfe113` [BugFix] Align NaN comparisons, FLOAT arithmetic, temporal casts and result types with Spark (FE) — **18 个文件**:FE main 9(FunctionSet、SparkDateTimeFunctions、SparkFunctionAlignment、SparkFunctionNames、SparkFunctionRewriter、SparkDialectHooks、SparkExprBuilder、新 SparkFloatingComparisons、新 SparkResultTypes)、FE test 3(SparkB16LeftoversTest、SparkVersionAlignmentTest、新 SparkB18SemanticsTest)、test/sql 的 b18 T/R 与 b16 R、function_status.csv、probes/b18_semantics.sql、allowlist.csv
+  5. `5903cd05149` [Tool] Fix proleptic dates, void columns and DOUBLE view checks in the Spark diff harness — **3 个文件**:run.py、src/SparkDiff.java、tools README.md
+  6. `ae36fafd329` [Doc] Document the batch 18 alignment of the Spark dialect — **1 个文件**(docs/en)
+  7. `23deac2d07a` [Doc] Record the batch 18 audit material — **24 个文件**:toggle-fixes-q.py、cycle.sh、research/evidence-b18/(15)、audit-b18.md、notes-b18.md、progress-b18.md、notes-b16.md、drafts-p2/README.md、batch19-rf-nan.md、audit-b19.md
+  - 提交后 `git status --short | grep -v '^??'` 无输出(已跟踪文件全部干净);未带与本批无关的未跟踪文件(BE、partitioned_db/、b12/、2026-12-13-sr42-migration/、plan-audit/logs/*.gz、research-ext/ 等)
+- 下一步:等需求负责人审查这 7 个提交
+- 需要决定:无
+- 已读 notes 到:N8
