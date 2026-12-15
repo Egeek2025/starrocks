@@ -15,6 +15,7 @@
 package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.collect.Lists;
+import com.starrocks.catalog.FunctionSet;
 import com.starrocks.catalog.TableName;
 import com.starrocks.sql.ast.expression.BetweenPredicate;
 import com.starrocks.sql.ast.expression.BinaryPredicate;
@@ -24,6 +25,7 @@ import com.starrocks.sql.ast.expression.CaseExpr;
 import com.starrocks.sql.ast.expression.CaseWhenClause;
 import com.starrocks.sql.ast.expression.CompoundPredicate;
 import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.InPredicate;
 import com.starrocks.sql.ast.expression.IsNullPredicate;
 import com.starrocks.sql.ast.expression.NullLiteral;
@@ -57,10 +59,10 @@ import java.util.Set;
  *   DOUBLE column to make a NaN value pass (audit-b18.md 4.1, open question 1);</li>
  *   <li>a constant NaN operand turns the comparison into the NaN test of the other operand ({@code x = NaN} is
  *   {@code x != x}), and two known constants fold to the Spark result;</li>
- *   <li>{@code =} and {@code <=>} of two operands that read columns of two different relations stay native: that is the
- *   key of a hash join (or of a correlated subquery the planner turns into a join), which the OR of the rewrite would
- *   turn into a nested loop join. A NaN join key therefore does not match, as a NaN GROUP BY key and the -0.0/0.0 keys
- *   do not group in the native hash tables (documented differences);</li>
+ *   <li>{@code =} and {@code <=>} of two operands that read columns of two different relations are the key of a hash
+ *   join (or of a correlated subquery the planner turns into a join), which the OR of the rewrite would turn into a
+ *   nested loop join. Batch 18 kept them native (a NaN key did not match, -0.0 did not match 0.0); batch 21 compares
+ *   their keys {@code spark_float_key(x) = spark_float_key(y)}, still one expression per side (audit-b21.md S1);</li>
  *   <li>an operand with a nondeterministic function is not repeated, so its comparison stays native.</li>
  * </ul>
  * Everywhere else the comparison of two values x and y becomes, with only native nodes ({@code x != x} is the NaN test,
@@ -292,9 +294,28 @@ public final class SparkFloatingComparisons {
             return null;
         }
         if (joinKeyCheck && (op == BinaryType.EQ || op == BinaryType.EQ_FOR_NULL) && differentRelations(left, right)) {
-            return null;
+            return keyEquality(op, left, right, ctx);
         }
         return twoValues(op, new Operand(left), new Operand(right), ctx);
+    }
+
+    /**
+     * Batch 21 (audit-b21.md S1): the equality of two operands of two different relations, the key of a hash join or
+     * of a correlated subquery. {@code spark_float_key(x) = spark_float_key(y)} compares the BIGINT bits of the
+     * normalized values, which are equal exactly when Spark's EqualTo holds (-0.0 = 0.0, NaN = NaN), and stays an
+     * equality of two expressions, one per side, so the planner still builds a hash join on it (the OR of the
+     * rewrite below would make it a nested loop join). Every hash table, set and exchange the join uses then sees one
+     * key for -0.0/0.0 and one for every NaN, which the native FLOAT/DOUBLE key (hashed by its bytes, compared with ==)
+     * does not give. A NULL operand keeps the NULL of = and the NULL handling of <=>.
+     */
+    private static Expr keyEquality(BinaryType op, Expr left, Expr right, SparkFunctionRewriter.Context ctx) {
+        return binary(op, floatKey(left, ctx), floatKey(right, ctx), ctx);
+    }
+
+    private static Expr floatKey(Expr value, SparkFunctionRewriter.Context ctx) {
+        FunctionCallExpr key = new FunctionCallExpr(FunctionSet.SPARK_FLOAT_KEY, Lists.newArrayList(value));
+        ctx.analyze(key);
+        return key;
     }
 
     /** Whether {@code order} (the Spark comparison of left with right: -1, 0, 1) satisfies the operator. */

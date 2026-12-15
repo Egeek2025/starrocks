@@ -500,6 +500,15 @@ public class FunctionSet {
     public static final String SPARK_LEAST = "spark_least";
     public static final String SPARK_DOUBLE_TO_FLOAT = "spark_double_to_float";
     public static final String SPARK_TIMESTAMP_TO_MICROS = "spark_timestamp_to_micros";
+    // batch 21 (audit-b21.md): the keys of Spark's NormalizeFloatingNumbers, max/min and array_max/array_min with NaN the
+    // greatest FLOAT/DOUBLE value
+    public static final String SPARK_NORMALIZE_FLOATING = "spark_normalize_floating";
+    public static final String SPARK_FLOAT_KEY = "spark_float_key";
+    public static final String SPARK_FLOAT_NAAJ_KEY = "spark_float_naaj_key";
+    public static final String SPARK_MAX = "spark_max";
+    public static final String SPARK_MIN = "spark_min";
+    public static final String SPARK_ARRAY_MAX = "spark_array_max";
+    public static final String SPARK_ARRAY_MIN = "spark_array_min";
     public static final String ARRAY_CONCAT = "array_concat";
     public static final String ARRAY_DIFFERENCE = "array_difference";
     public static final String ARRAY_INTERSECT = "array_intersect";

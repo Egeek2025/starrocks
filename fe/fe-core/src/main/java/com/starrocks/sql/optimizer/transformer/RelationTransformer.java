@@ -36,6 +36,7 @@ import com.starrocks.common.Pair;
 import com.starrocks.common.tvr.TvrVersionRange;
 import com.starrocks.connector.ConnectorTableVersion;
 import com.starrocks.connector.metadata.MetadataTable;
+import com.starrocks.connector.parser.spark.plan.SparkFloatingKeys;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.qe.SessionVariable;
 import com.starrocks.server.GlobalStateMgr;
@@ -329,6 +330,12 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
     }
 
     private LogicalPlan processSetOperation(SetOperationRelation setOperationRelation) {
+        // batch 21 (audit-b21.md S2): UNION DISTINCT, INTERSECT and EXCEPT of the Spark dialect compare the normalized
+        // FLOAT/DOUBLE values (-0.0 is 0.0, every NaN one value) and output them, as Spark's aggregate and semi/anti
+        // join do; the native set operations compare the bytes of the value
+        boolean normalizeFloatingKeys = SparkFloatingKeys.isSpark(setOperationRelation)
+                && !(setOperationRelation instanceof UnionRelation
+                && !SetQualifier.DISTINCT.equals(setOperationRelation.getQualifier()));
         List<OptExprBuilder> childPlan = new ArrayList<>();
         /*
          * setColumns records the columns of all children,
@@ -382,6 +389,9 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
                 optExprBuilder = optExprBuilder.withNewRoot(projectOperator);
                 childOutputColumnList.add(newChildOutputs);
             }
+            if (normalizeFloatingKeys) {
+                optExprBuilder = normalizeFloatingSetKeys(optExprBuilder, childOutputColumnList);
+            }
             childPlan.add(optExprBuilder);
         }
 
@@ -434,6 +444,34 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
         root = addProject(root, outputColumns, setOperationRelation);
         root = addOrderByLimit(root, setOperationRelation);
         return new LogicalPlan(root, outputColumns, List.of());
+    }
+
+    /**
+     * Batch 21: puts {@code spark_normalize_floating(column)} on every FLOAT/DOUBLE output column of a set operation
+     * child (the last entry of childOutputColumnList) and replaces the entry with the normalized columns.
+     */
+    private OptExprBuilder normalizeFloatingSetKeys(OptExprBuilder child,
+                                                   List<List<ColumnRefOperator>> childOutputColumnList) {
+        int last = childOutputColumnList.size() - 1;
+        List<ColumnRefOperator> outputs = childOutputColumnList.get(last);
+        if (outputs.stream().noneMatch(c -> SparkFloatingKeys.isFloating(c.getType()))) {
+            return child;
+        }
+        Map<ColumnRefOperator, ScalarOperator> projections = Maps.newHashMap();
+        List<ColumnRefOperator> normalized = new ArrayList<>();
+        for (ColumnRefOperator column : outputs) {
+            if (SparkFloatingKeys.isFloating(column.getType())) {
+                ColumnRefOperator key = columnRefFactory.create(FunctionSet.SPARK_NORMALIZE_FLOATING, column.getType(),
+                        column.isNullable());
+                projections.put(key, SparkFloatingKeys.normalize(column));
+                normalized.add(key);
+            } else {
+                projections.put(column, column);
+                normalized.add(column);
+            }
+        }
+        childOutputColumnList.set(last, normalized);
+        return child.withNewRoot(new LogicalProjectOperator(projections));
     }
 
     private OptExprBuilder addProject(OptExprBuilder root, List<ColumnRefOperator> outputColumns,

@@ -50,6 +50,13 @@ public abstract class Relation implements ParseNode {
 
     protected final NodePosition pos;
 
+    /**
+     * The dialect semantics snapshot of the parser that built the relation, like {@code Expr#getDialectContext()}:
+     * the Spark parser sets its SparkSemantics (batch 21, the floating point keys of a Spark dialect query block, set
+     * operation and DISTINCT, audit-b21.md S2). Null for a relation of the StarRocks parser.
+     */
+    private Object dialectContext;
+
     protected Relation(NodePosition pos) {
         this.pos = pos;
     }
@@ -63,6 +70,14 @@ public abstract class Relation implements ParseNode {
 
     public void setScope(Scope scope) {
         this.scope = scope;
+    }
+
+    public Object getDialectContext() {
+        return dialectContext;
+    }
+
+    public void setDialectContext(Object dialectContext) {
+        this.dialectContext = dialectContext;
     }
 
     public RelationFields getRelationFields() {

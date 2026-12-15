@@ -21,6 +21,7 @@ import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 import com.starrocks.catalog.TableName;
 import com.starrocks.common.Pair;
+import com.starrocks.connector.parser.spark.plan.SparkFloatingKeys;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.analyzer.RelationFields;
 import com.starrocks.sql.analyzer.RelationId;
@@ -75,6 +76,9 @@ public class QueryTransformer {
     private final List<ColumnRefOperator> correlation = new ArrayList<>();
     private final CTETransformerContext cteContext;
     private final MVTransformerContext mvTransformerContext;
+    // batch 21 (audit-b21.md S2): the FLOAT/DOUBLE GROUP BY and DISTINCT keys of a Spark dialect query block are
+    // normalized (SparkFloatingKeys); set by plan() for the block it plans
+    private boolean sparkFloatingKeys;
     public static final String GROUPING_ID = "GROUPING_ID";
     public static final String GROUPING = "GROUPING";
 
@@ -88,6 +92,7 @@ public class QueryTransformer {
     }
 
     public LogicalPlan plan(SelectRelation queryBlock, ExpressionMapping outer) {
+        sparkFloatingKeys = SparkFloatingKeys.isSpark(queryBlock) || SparkFloatingKeys.anySpark(queryBlock.getGroupBy());
         OptExprBuilder builder = planFrom(queryBlock.getRelation(), cteContext);
         builder.setExpressionMapping(new ExpressionMapping(builder.getScope(), builder.getFieldMappings(), outer,
                 builder.getColumnRefToConstOperators()));
@@ -523,6 +528,10 @@ public class QueryTransformer {
         if (!Iterables.isEmpty(inputs)) {
             subOpt = project(subOpt, inputs);
         }
+        // batch 21: a Spark FLOAT/DOUBLE group key groups by its normalized value (the aggregate arguments keep the
+        // value itself); not for grouping sets, whose repeat operator reads the projected key columns
+        Map<Expr, ColumnRefOperator> normalizedKeys = groupingSetsList == null
+                ? normalizeFloatingKeys(subOpt, groupByExpressions) : Map.of();
         ExpressionMapping groupingTranslations =
                 new ExpressionMapping(subOpt.getScope(), subOpt.getFieldMappings(),
                         subOpt.getColumnRefToConstOperators());
@@ -542,7 +551,7 @@ public class QueryTransformer {
             ScalarOperator groupingKey =
                     SqlToScalarOperatorTranslator.translate(groupingItem, subOpt.getExpressionMapping(),
                             columnRefFactory);
-            ColumnRefOperator colRef = (ColumnRefOperator) groupingKey;
+            ColumnRefOperator colRef = normalizedKeys.getOrDefault(groupingItem, (ColumnRefOperator) groupingKey);
 
             //remove repeated grouping expr, such as group by v1, v1
             if (!groupByColumnRefs.contains(colRef)) {
@@ -740,6 +749,12 @@ public class QueryTransformer {
         if (isDistinct) {
             // Add project before DISTINCT to express select item
             subOpt = project(subOpt, outputExpressions);
+            if (sparkFloatingKeys) {
+                // batch 21: SELECT DISTINCT of a Spark FLOAT/DOUBLE value outputs the normalized value, like Spark's
+                // aggregate over the select list
+                Map<Expr, ColumnRefOperator> normalized = normalizeFloatingKeys(subOpt, outputExpressions);
+                normalized.forEach(subOpt.getExpressionMapping()::put);
+            }
 
             // For duplicated output expressions under DISTINCT, bind their aliases to a single canonical column
             // to keep ORDER BY keys consistent with DISTINCT output.
@@ -779,6 +794,35 @@ public class QueryTransformer {
         } else {
             return subOpt;
         }
+    }
+
+    /**
+     * Batch 21 (audit-b21.md S2): for a Spark dialect query block, adds {@code spark_normalize_floating(key)} of every
+     * FLOAT/DOUBLE key to the projection that {@link #project} just put on top of subOpt, and returns the column of
+     * each normalized key. The aggregation hash tables compare the bytes of a key, so the normalized value groups -0.0
+     * with 0.0 and every NaN together, as Spark's NormalizeFloatingNumbers does. The expression mapping of subOpt is not
+     * changed: the caller decides which uses read the normalized column.
+     */
+    private Map<Expr, ColumnRefOperator> normalizeFloatingKeys(OptExprBuilder subOpt, List<Expr> keys) {
+        if (!sparkFloatingKeys || !(subOpt.getRoot().getOp() instanceof LogicalProjectOperator project)) {
+            return Map.of();
+        }
+        Map<ColumnRefOperator, ScalarOperator> projections = project.getColumnRefMap();
+        Map<Expr, ColumnRefOperator> normalized = new HashMap<>();
+        for (Expr key : keys) {
+            if (key.isConstant() || !SparkFloatingKeys.isFloating(key.getType()) || normalized.containsKey(key)) {
+                continue;
+            }
+            ScalarOperator column = SqlToScalarOperatorTranslator.translate(key, subOpt.getExpressionMapping(),
+                    columnRefFactory);
+            if (!(column instanceof ColumnRefOperator) || !projections.containsKey(column)) {
+                continue;
+            }
+            ColumnRefOperator normalizedKey = columnRefFactory.create(key, key.getType(), column.isNullable());
+            projections.put(normalizedKey, SparkFloatingKeys.normalize(projections.get(column)));
+            normalized.put(key, normalizedKey);
+        }
+        return normalized;
     }
 
     private ColumnRefOperator getOrCreateColumnRefOperator(Expr expression, ScalarOperator scalarOperator,

@@ -64,10 +64,10 @@ select cast(least(x, 0.0D) as string), cast(greatest(0.0D, x) as string) from t1
 select greatest(f, cast(0 as float)), least(f, cast(0 as float)), typeof(greatest(f, cast(0 as float))) from t18v where id = 3;
 -- b18_gl_rows (derived for t18): 1 1.5 0.0, 2 1.5 -0.0, 3 NaN 1.5, 4 Infinity 1.5, 5 1.5 1.5, 6 1.5 1.5
 select id, cast(greatest(x, 1.5D) as string), cast(least(x, 1.5D) as string) from t18v order by id;
--- known differences (audit-b18.md 4.1, 7.3): b18_nan_minmax (t18): Spark max NaN; known difference: SR Infinity
+-- b18_nan_minmax (t18): NaN (spark_max since batch 21, audit-b21.md S4; before: Infinity)
 select cast(max(x) as string) from t18v;
--- b18_nan_array_max (derived for t18): Spark 1 1.0, 2 1.0, 3 NaN, 4 Infinity, 5 1.5, 6 1.0; known difference: SR
--- 3 1.0 (array_max compares with <, a NaN that is not first never wins)
+-- b18_nan_array_max (derived for t18): 1 1.0, 2 1.0, 3 NaN, 4 Infinity, 5 1.5, 6 1.0 (spark_array_max since batch 21,
+-- audit-b21.md S5; before: 3 1.0, array_max compared with < and a NaN that is not first never won)
 select id, cast(array_max(array(x, 1.0D)) as string) from t18v order by id;
 -- 1.1 M4 b18_rej_bool_add: [DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] ... ("BOOLEAN" and "INT")
 select b + 1 from t18v;

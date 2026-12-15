@@ -130,13 +130,13 @@ select id, cast(greatest(x, 1.5D) as string), cast(least(x, 1.5D) as string) fro
 -- !result
 select cast(max(x) as string) from t18v;
 -- result:
-Infinity
+NaN
 -- !result
 select id, cast(array_max(array(x, 1.0D)) as string) from t18v order by id;
 -- result:
 1	1.0
 2	1.0
-3	1.0
+3	NaN
 4	Infinity
 5	1.5
 6	1.0

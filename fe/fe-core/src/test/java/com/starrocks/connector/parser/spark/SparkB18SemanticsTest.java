@@ -180,8 +180,9 @@ public class SparkB18SemanticsTest extends SparkTestBase {
     }
 
     /**
-     * An equality of two relations is a join key: it stays the native predicate, so the join stays a hash join (a NaN key
-     * does not match, a documented difference); a comparison inside one relation follows Spark.
+     * An equality of two relations is a join key: it stays an equality of one expression per side, so the join stays a
+     * hash join (batch 21 compares spark_float_key of the two sides, SparkB21FloatKeysTest); a comparison inside one
+     * relation follows Spark.
      */
     @Test
     public void testAJoinKeyStaysNative() throws Exception {

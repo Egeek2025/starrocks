@@ -20,6 +20,7 @@ import com.starrocks.sql.ast.InsertStmt;
 import com.starrocks.sql.ast.ParseNode;
 import com.starrocks.sql.ast.QueryRelation;
 import com.starrocks.sql.ast.QueryStatement;
+import com.starrocks.sql.ast.Relation;
 import com.starrocks.sql.ast.StatementBase;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser;
@@ -151,6 +152,10 @@ public class SparkAstBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         // rewrites build nodes without going through this visitor.
         if (node instanceof Expr expr && expr.getDialectContext() == null) {
             expr.setDialectContext(SparkSemantics.current());
+        } else if (node instanceof Relation relation && relation.getDialectContext() == null) {
+            // batch 21: the planner normalizes the FLOAT/DOUBLE keys of a Spark query block and set operation
+            // (SparkFloatingKeys)
+            relation.setDialectContext(SparkSemantics.current());
         }
         return node;
     }

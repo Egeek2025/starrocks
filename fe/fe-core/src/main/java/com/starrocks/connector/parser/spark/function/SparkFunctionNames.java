@@ -56,5 +56,6 @@ public final class SparkFunctionNames {
     // a registered one failed the native call spark_collect_list_state(x) with an IllegalStateException.
     public static final ImmutableSet<String> AGGREGATES_WITHOUT_AGG_STATE =
             ImmutableSet.of(FunctionSet.SPARK_COLLECT_LIST, FunctionSet.SPARK_COLLECT_SET, FunctionSet.SPARK_AVG,
-                    FunctionSet.SPARK_SUM, FunctionSet.SPARK_PERCENTILE_APPROX);
+                    FunctionSet.SPARK_SUM, FunctionSet.SPARK_PERCENTILE_APPROX, FunctionSet.SPARK_MAX,
+                    FunctionSet.SPARK_MIN);
 }

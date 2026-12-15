@@ -60,7 +60,10 @@ import java.util.Set;
  *   ceil, floor): Spark keeps NaN and infinities where StarRocks returns NULL, which does not change the
  *   ranges;</li>
  *   <li>the aggregates spark_sum and spark_avg: the value of a group that does not overflow is the native sum
- *   and average.</li>
+ *   and average; spark_max and spark_min (batch 21): the value of a group without NaN is the native max/min;</li>
+ *   <li>the floating point keys of batch 21 ({@code spark_float_key}, {@code spark_float_naaj_key},
+ *   {@code spark_normalize_floating}): the value of the key is its argument, -0.0/0.0 and the NaN bit patterns
+ *   merged.</li>
  * </ul>
  * A function that is not listed keeps the default (unknown) estimate; for most of them the native counterpart has
  * no special case either (audit-plan-impact.md table 1 lists every {@code spark_*} function and why).
@@ -83,6 +86,9 @@ public final class SparkStatisticsEquivalents {
             .put("spark_floor", FunctionSet.FLOOR)
             .put("spark_ceil_double", FunctionSet.CEIL)
             .put("spark_floor_double", FunctionSet.FLOOR)
+            // batch 21: max/min whose NaN is the greatest value; the value of a group without NaN is the native one
+            .put(FunctionSet.SPARK_MAX, FunctionSet.MAX)
+            .put(FunctionSet.SPARK_MIN, FunctionSet.MIN)
             .build();
 
     /** spark_x(value args..., eval_mode) whose statistics are those of native(value args...). */
@@ -109,7 +115,13 @@ public final class SparkStatisticsEquivalents {
 
     /** spark_x(value, ...) whose value is its first argument. */
     private static final Set<String> FIRST_ARGUMENT =
-            ImmutableSet.of(FunctionSet.SPARK_DECIMAL_CHECK, FunctionSet.SPARK_DECIMAL_DIV_CHECK);
+            ImmutableSet.of(FunctionSet.SPARK_DECIMAL_CHECK, FunctionSet.SPARK_DECIMAL_DIV_CHECK,
+                    // batch 21: the keys of a FLOAT/DOUBLE join, group by and IN subquery (audit-b21.md S1-S3) map
+                    // every value to one key, only -0.0/0.0 and the NaN bit patterns merge, so the NDV, the row
+                    // count and the null fraction are those of the value; without this the join of two keys had
+                    // unknown statistics and the join reorder lost its estimate
+                    FunctionSet.SPARK_FLOAT_KEY, FunctionSet.SPARK_FLOAT_NAAJ_KEY,
+                    FunctionSet.SPARK_NORMALIZE_FLOATING);
 
     /** spark_x(value, ...) that is a conversion of its first argument to the call type. */
     private static final Set<String> CAST_PREFIXES =

@@ -159,7 +159,10 @@ public final class SparkFunctionRewriter {
             FunctionSet.SPARK_UNIX_TIMESTAMP,
             "spark_collect_set", "shiftleft", "shiftright", "shiftrightunsigned",
             // batch 18: the type checks of negative/positive and the fractional second of EXTRACT
-            "negative", "positive", EXTRACT_SECOND_MARKER)));
+            "negative", "positive", EXTRACT_SECOND_MARKER,
+            // batch 21: max/min and array_max/array_min of FLOAT/DOUBLE (NaN is the greatest value), the key of
+            // count(DISTINCT FLOAT/DOUBLE)
+            "max", "min", "array_max", "array_min", "count")));
 
     /**
      * The names with an analysis time rewrite: the switch of {@link #rewriteInPlace} and the result type casts of
@@ -297,9 +300,75 @@ public final class SparkFunctionRewriter {
                 return rewriteShift(node, args, ctx, FunctionSet.SPARK_SHIFT_RIGHT);
             case "shiftrightunsigned":
                 return rewriteShift(node, args, ctx, FunctionSet.SPARK_SHIFT_RIGHT_UNSIGNED);
+            case "max":
+            case "min":
+                return rewriteFloatingMaxMin(node, args, "max".equals(name) ? FunctionSet.SPARK_MAX
+                        : FunctionSet.SPARK_MIN);
+            case "array_max":
+            case "array_min":
+                return rewriteFloatingArrayMaxMin(node, args, "array_max".equals(name) ? FunctionSet.SPARK_ARRAY_MAX
+                        : FunctionSet.SPARK_ARRAY_MIN);
+            case "count":
+                return rewriteCountDistinctFloating(node, args, ctx);
             default:
                 return false;
         }
+    }
+
+    /**
+     * Batch 21 (audit-b21.md S4): Spark's max/min of a FLOAT/DOUBLE order NaN above every value (b18_nan_minmax: max of
+     * a column with a NaN is NaN, min skips it), the native max/min compare with < and skip every NaN (a group of NaN
+     * returns -1.797e308 / 1.797e308). spark_max/spark_min have no meta scan, zone map or materialized view rewrite:
+     * the zone map of a FLOAT/DOUBLE column leaves NaN out (batch 20), so it cannot answer Spark's max.
+     */
+    private static boolean rewriteFloatingMaxMin(FunctionCallExpr node, List<Expr> args, String target) {
+        if (args.size() != 1 || !isFloatingPoint(args.get(0).getType())) {
+            return false;
+        }
+        return replace(node, target, Lists.newArrayList(args.get(0)));
+    }
+
+    /** Batch 21 (S5): Spark's array_max/array_min of a FLOAT/DOUBLE array, NaN is the greatest element. */
+    private static boolean rewriteFloatingArrayMaxMin(FunctionCallExpr node, List<Expr> args, String target) {
+        if (args.size() != 1) {
+            return false;
+        }
+        Type type = args.get(0).getType();
+        if (!(type instanceof ArrayType) || !isFloatingPoint(((ArrayType) type).getItemType())) {
+            return false;
+        }
+        return replace(node, target, Lists.newArrayList(args.get(0)));
+    }
+
+    /**
+     * Batch 21 (S3): count(DISTINCT x) of a FLOAT/DOUBLE counts -0.0 and 0.0 as one value and all NaN as one (Spark
+     * normalizes the key of the distinct aggregate). The single DISTINCT count runs multi_distinct_count, whose set
+     * compares with the IEEE == (every NaN a new value, -0.0 = 0.0), and with other DISTINCT calls it becomes a
+     * group by, which compares the bytes (-0.0 != 0.0, one NaN pattern one value): the two plans counted 7 and 8 values
+     * of diff_edges. The key spark_float_key(x) is the BIGINT of the normalized value, equal in both plans exactly when
+     * Spark's values are equal; NULL stays NULL, so a NULL argument still drops the row.
+     */
+    private static boolean rewriteCountDistinctFloating(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (!node.isDistinct() || args.isEmpty()) {
+            return false;
+        }
+        boolean changed = false;
+        List<Expr> keys = new ArrayList<>();
+        for (Expr arg : args) {
+            if (isFloatingPoint(arg.getType())) {
+                FunctionCallExpr key = new FunctionCallExpr(FunctionSet.SPARK_FLOAT_KEY, Lists.newArrayList(arg));
+                ctx.analyze(key);
+                keys.add(key);
+                changed = true;
+            } else {
+                keys.add(arg);
+            }
+        }
+        return changed && replace(node, FunctionSet.COUNT, keys);
+    }
+
+    private static boolean isFloatingPoint(Type type) {
+        return type != null && type.isFloatingPointType();
     }
 
     private static SemanticException unsupported(FunctionCallExpr node) {

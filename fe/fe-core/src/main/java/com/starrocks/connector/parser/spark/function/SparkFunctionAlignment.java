@@ -86,7 +86,8 @@ public final class SparkFunctionAlignment {
             "uuid", "var_pop", "var_samp", "weekday", "weekofyear");
     // Batch 18 (audit-b18.md): year, month, day, dayofmonth, hour, minute, second, row_number, rank, dense_rank, ntile
     // and grouping left this set for the result type casts of SparkResultTypes, negative and positive for the type
-    // checks of SparkFunctionRewriter; max, min, array_max and array_min for ACCEPT_DOCUMENTED (NaN).
+    // checks of SparkFunctionRewriter; max, min, array_max and array_min for ACCEPT_DOCUMENTED (NaN), and batch 21
+    // moved those four to the rewrite of SparkFunctionRewriter.
 
     /**
      * Measured differences that the plan accepts and records instead of rewriting: D1 (NaN and Infinity become
@@ -115,15 +116,8 @@ public final class SparkFunctionAlignment {
         accepted.put("get_json_object", "2.4 #10: the nested JSON text is re-serialized");
         // catalog 2.4 #19: the engine identity, accepted by the plan.
         accepted.put("version", "2.4 #19: engine identity");
-        // batch 18 (audit-b18.md 4.1): Spark's max/min and array_max/array_min order a FLOAT/DOUBLE with NaN above every
-        // value (b18_nan_minmax: max of a column with NaN is NaN, b18_nan_array_max); the native aggregates and array
-        // functions compare with < and skip NaN unless it comes first. Every other type agrees.
-        accepted.put("max", "batch 18: a FLOAT/DOUBLE NaN is compared with the IEEE operators, not as the greatest value");
-        accepted.put("min", "batch 18: a FLOAT/DOUBLE NaN is compared with the IEEE operators, not as the greatest value");
-        accepted.put("array_max", "batch 18: a FLOAT/DOUBLE NaN is compared with the IEEE operators, not as the greatest "
-                + "value");
-        accepted.put("array_min", "batch 18: a FLOAT/DOUBLE NaN is compared with the IEEE operators, not as the greatest "
-                + "value");
+        // batch 18 put max, min, array_max and array_min here (a FLOAT/DOUBLE NaN compared with the IEEE operators);
+        // batch 21 rewrites them to spark_max/spark_min/spark_array_max/spark_array_min (SparkFunctionRewriter).
         ACCEPT_DOCUMENTED = Collections.unmodifiableMap(accepted);
     }
 

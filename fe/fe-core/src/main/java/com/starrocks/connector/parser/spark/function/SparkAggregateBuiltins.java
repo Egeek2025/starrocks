@@ -32,6 +32,8 @@ import java.util.function.Consumer;
 import static com.starrocks.catalog.FunctionSet.SPARK_AVG;
 import static com.starrocks.catalog.FunctionSet.SPARK_COLLECT_LIST;
 import static com.starrocks.catalog.FunctionSet.SPARK_COLLECT_SET;
+import static com.starrocks.catalog.FunctionSet.SPARK_MAX;
+import static com.starrocks.catalog.FunctionSet.SPARK_MIN;
 import static com.starrocks.catalog.FunctionSet.SPARK_PERCENTILE_APPROX;
 import static com.starrocks.catalog.FunctionSet.SPARK_SUM;
 
@@ -69,6 +71,15 @@ public final class SparkAggregateBuiltins {
                 true, true, true));
         // spark_collect_set(value, dedup_nan) needs no second signature: the registered one has varargs, and
         // FunctionAnalyzer fixes the argument types of the call (see SparkFunctionRewriter#rewriteCollectSet).
+
+        // Batch 21 (audit-b21.md S4): Spark's max/min of FLOAT/DOUBLE, NaN is the greatest value. Like the native max/min
+        // they ignore DISTINCT and have a window form; the intermediate is the value itself.
+        for (ScalarType type : Arrays.<ScalarType>asList(FloatType.FLOAT, FloatType.DOUBLE)) {
+            addBuiltin(AggregateFunction.createBuiltin(SPARK_MAX, Lists.newArrayList(type), type, type, true, true,
+                    false));
+            addBuiltin(AggregateFunction.createBuiltin(SPARK_MIN, Lists.newArrayList(type), type, type, true, true,
+                    false));
+        }
 
         // Spark avg(DECIMAL) returns DECIMAL(min(p + 4, 38), min(s + 4, 38)). The DECIMAL32/64/128
         // argument types are wildcard signatures; DecimalV3FunctionAnalyzer's spark_avg branch fixes

@@ -295,6 +295,8 @@ public final class SparkDialectHooks {
             }
         }
         if (expr instanceof AnalyticExpr analytic && analytic.getFnCall().isSparkDialect()) {
+            // batch 21 (audit-b21.md S2): a FLOAT/DOUBLE partition key is normalized like Spark's window partition
+            normalizeFloatingPartitions(analytic, bridge.rewriteContext(analytic.getFnCall().getSparkSemantics()));
             // the same for the window form; the window function itself is visited through its AnalyticExpr
             Expr nativeWindow = SparkNativeDecimalAggregates.rewriteAnalytic(analytic,
                     bridge.rewriteContext(analytic.getFnCall().getSparkSemantics()));
@@ -309,6 +311,35 @@ public final class SparkDialectHooks {
             }
         }
         return expr;
+    }
+
+    /**
+     * Batch 21 (audit-b21.md S2): Spark's NormalizeFloatingNumbers normalizes the PARTITION BY keys of a window: -0.0
+     * and 0.0 are one partition, all NaN one partition. The native window sorts the keys (NaN the greatest value since
+     * batch 21) and finds the partition ends by comparing them, after a local shuffle by the bytes of the key, so
+     * -0.0, 0.0 and NaN were apart or together depending on the degree of parallelism. A partition key of FLOAT/DOUBLE
+     * becomes {@code spark_normalize_floating(key)}; the key is not an output, so the select list keeps the value.
+     * The replacement is a native call and a view stores it.
+     */
+    private static void normalizeFloatingPartitions(AnalyticExpr analytic, SparkFunctionRewriter.Context ctx) {
+        List<Expr> partitions = analytic.getPartitionExprs();
+        int numArgs = analytic.getFnCall().getChildren().size();
+        for (int i = 0; i < partitions.size(); i++) {
+            Expr partition = partitions.get(i);
+            Type type = partition.getType();
+            if (type == null || !type.isFloatingPointType() || partition.isConstant()
+                    || (partition instanceof FunctionCallExpr call
+                            && FunctionSet.SPARK_NORMALIZE_FLOATING.equals(call.getFunctionName()))) {
+                continue;
+            }
+            FunctionCallExpr normalized = new FunctionCallExpr(FunctionSet.SPARK_NORMALIZE_FLOATING,
+                    Lists.newArrayList(partition));
+            ctx.analyze(normalized);
+            partitions.set(i, normalized);
+            if (numArgs + i < analytic.getChildren().size()) {
+                analytic.setChild(numArgs + i, normalized);
+            }
+        }
     }
 
     /** The subscript {@code base[key]} of the Spark parser, not yet analyzed: not element_at, elt or get. */

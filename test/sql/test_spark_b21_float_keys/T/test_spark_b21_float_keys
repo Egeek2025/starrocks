@@ -1,0 +1,138 @@
+-- name: test_spark_b21_float_keys
+-- Phase 2 batch 21 (batch21-float-hash-group.md, audit-b21.md): the FLOAT/DOUBLE keys of the Spark dialect follow
+-- Spark's NormalizeFloatingNumbers (S1 joins, S2 GROUP BY/DISTINCT/set operations/window partitions, S3 IN subquery and
+-- count(DISTINCT)): -0.0 is 0.0, every NaN one value and NaN equals NaN. The single column NOT IN subquery is Spark's
+-- null aware anti join, which keeps -0.0 apart from 0.0 (S3). max/min and array_max/array_min order NaN above every
+-- value (S4, S5); ORDER BY, TopN, window ORDER BY and sort_array/array_sort put NaN last (T1, T2, native as well).
+-- Every expected value in a comment is the measured Spark 3.5.2 output (4.2.0 identical) of the same query over the same
+-- rows (audit-b21.md section 3, local spark-sql, ansi=false). t21: id; ds, fs the DOUBLE and FLOAT values as strings
+-- (an INSERT would fold -0.0 and NaN); the CTE v reads them back in the Spark dialect: 1 0.0, 2 -0.0, 3 NaN,
+-- 4 Infinity, 5 -Infinity, 6 NULL, 7 1.5, 8 -1.5, 9 NULL, 10 NaN; w holds x - x of rows 3 and 4 (NaN, and the NaN of
+-- Infinity - Infinity, whose bits differ on x86). A DOUBLE is shown through CAST(... AS STRING) where the sign of a
+-- zero matters. Expected rows are written "a b; c d" in query order.
+set sql_dialect = 'starrocks';
+CREATE TABLE t21 (id INT, ds VARCHAR(32) NULL, fs VARCHAR(32) NULL) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+INSERT INTO t21 VALUES (1, '0.0', '0.0'), (2, '-0.0', '-0.0'), (3, 'NaN', 'NaN'), (4, 'Infinity', 'Infinity'), (5, '-Infinity', '-Infinity'), (6, null, null), (7, '1.5', '1.5'), (8, '-1.5', '-1.5'), (9, null, null), (10, 'NaN', 'NaN');
+set sql_dialect = 'spark';
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+-- data check: 1 0.0 0.0; 2 -0.0 -0.0; 3 NaN NaN; 4 Infinity Infinity; 5 -Infinity -Infinity; 6 NULL NULL; 7 1.5 1.5; 8 -1.5 -1.5; 9 NULL NULL; 10 NaN NaN
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id, cast(x as string), cast(f as string) from v order by id;
+-- J1 S1 DOUBLE join: -0.0 matches 0.0, NaN matches NaN (rows 3, 10): 1 1; 1 2; 2 1; 2 2; 3 3; 3 10; 4 4; 5 5; 7 7; 8 8; 10 3; 10 10
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select a.id, b.id from v a join v b on a.x = b.x order by a.id, b.id;
+-- J2 S1 FLOAT join: 1 1; 1 2; 2 1; 2 2; 3 3; 3 10; 4 4; 5 5; 7 7; 8 8; 10 3; 10 10
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select a.id, b.id from v a join v b on a.f = b.f order by a.id, b.id;
+-- J3 S1 two keys, DOUBLE and FLOAT: 1 1; 1 2; 2 1; 2 2; 3 3; 3 10; 4 4; 5 5; 7 7; 8 8; 10 3; 10 10
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select a.id, b.id from v a join v b on a.x = b.x and a.f = b.f order by a.id, b.id;
+-- J4 S1 <=> join (NULL <=> NULL): 1 2; 3 10; 6 9
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select a.id, b.id from v a join v b on a.x <=> b.x where a.id < b.id order by a.id, b.id;
+-- J5 S1 left join, the build side holds -0.0 (2) and NaN (10): 1 2; 2 2; 3 10; 4 NULL; 5 NULL; 6 NULL; 7 NULL; 8 NULL; 9 NULL; 10 10
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select a.id, b.id from v a left join (select * from v where id in (2, 10)) b on a.x = b.x order by a.id, b.id;
+-- J6 S1 DOUBLE against FLOAT (the FLOAT is widened): 1 2; 2 1; 3 10; 10 3
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select a.id, b.id from v a join v b on a.x = b.f where a.id <> b.id order by a.id, b.id;
+-- E1 S1 correlated EXISTS: 1; 2; 3; 10
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id from v a where exists (select 1 from v b where b.id in (2, 10) and b.x = a.x) order by id;
+-- E2 S1 correlated NOT EXISTS: 4; 5; 6; 7; 8; 9
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id from v a where not exists (select 1 from v b where b.id in (2, 10) and b.x = a.x) order by id;
+-- E3 S1 LEFT ANTI JOIN: 4; 5; 6; 7; 8; 9
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select a.id from v a left anti join (select * from v where id in (2, 10)) b on a.x = b.x order by a.id;
+-- I1 S3 IN subquery: 1; 2; 3; 10
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id from v where x in (select x from v where id in (2, 10)) order by id;
+-- I2 S3 NOT IN subquery (null aware anti join): NaN is excluded, 0.0 is not excluded by -0.0 (Spark compares the bytes there): 1; 4; 5; 7; 8
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id from v where x not in (select x from v where id in (2, 10)) order by id;
+-- I3 S3 NOT IN (SELECT 0.0): -0.0 (row 2) is kept, NaN rows are kept: 2; 3; 4; 5; 7; 8; 10
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id from v where x not in (select x from v where id = 1) order by id;
+-- I4 S3 NOT IN subquery of FLOAT: 1; 4; 5; 7; 8
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id from v where f not in (select f from v where id in (2, 10)) order by id;
+-- I5 S3 IN subquery whose NaN comes from Infinity - Infinity (another bit pattern on x86): 1; 2; 3; 10
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id from v where x in (select x from v where id in (2, 10) union all select y from w) order by id;
+-- G1 S2 GROUP BY DOUBLE: one 0.0 group, one NaN group: NULL 2; -1.5 1; -Infinity 1; 0.0 2; 1.5 1; Infinity 1; NaN 2
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select cast(x as string) k, count(*) from v group by x order by k;
+-- G2 S2 GROUP BY FLOAT: NULL 2; -1.5 1; -Infinity 1; 0.0 2; 1.5 1; Infinity 1; NaN 2
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select cast(f as string) k, count(*) from v group by f order by k;
+-- G3 S2 GROUP BY of two NaN bit patterns (stored NaN, Infinity - Infinity): NaN 2
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select cast(y as string) k, count(*) from w group by y order by k;
+-- G4 S2 GROUP BY two FLOAT/DOUBLE keys: NULL NULL 2; -1.5 -1.5 1; -Infinity -Infinity 1; 0.0 0.0 2; 1.5 1.5 1; Infinity Infinity 1; NaN NaN 2
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select cast(x as string) k, cast(f as string) l, count(*) from v group by x, f order by k, l;
+-- G5 S2 GROUP BY with HAVING over the normalized key: NULL 2 6; 0.0 2 1; NaN 2 3
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select cast(x as string) k, count(*), min(id) from v group by x having count(*) > 1 order by k;
+-- D1 S2 SELECT DISTINCT outputs the normalized values: NULL; -1.5; -Infinity; 0.0; 1.5; Infinity; NaN
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select cast(x as string) k from (select distinct x from v) t order by k;
+-- D2 S3 count(DISTINCT) of two columns and count(*) (multi_distinct_count plan): 6 6 10
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select count(distinct x), count(distinct f), count(*) from v;
+-- D3 S3 count(DISTINCT) alone: 6
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select count(distinct x) from v;
+-- D4 S3 count(DISTINCT) of two NaN bit patterns: 1
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select count(distinct y) from w;
+-- D5 S3 count(DISTINCT x, f): 6
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select count(distinct x, f) from v;
+-- S1 S2 UNION DISTINCT: NULL; -1.5; -Infinity; 0.0; 1.5; Infinity; NaN
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select cast(x as string) k from (select x from v union select x from v) t order by k;
+-- S2 S2 INTERSECT {0.0, NaN} with {-0.0, NaN}: 0.0; NaN
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select cast(x as string) k from (select x from v where id in (1, 3) intersect select x from v where id in (2, 10)) t order by k;
+-- S3 S2 EXCEPT {0.0, NaN} minus {-0.0, NaN}: empty: (no row)
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select cast(x as string) k from (select x from v where id in (1, 3) except select x from v where id in (2, 10)) t order by k;
+-- S4 UNION ALL keeps every row: 20
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select count(*) from (select x from v union all select x from v) t;
+-- W1 S2 window PARTITION BY DOUBLE: 1 2; 2 2; 3 2; 4 1; 5 1; 6 2; 7 1; 8 1; 9 2; 10 2
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id, count(*) over (partition by x) from v order by id;
+-- W2 S2 window PARTITION BY FLOAT with ORDER BY: 1 1; 2 2; 3 1; 4 1; 5 1; 6 1; 7 1; 8 1; 9 2; 10 2
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id, row_number() over (partition by f order by id) from v order by id;
+-- W3 T1 rank over ORDER BY with NaN the greatest: 1 5; 2 5; 3 9; 4 8; 5 3; 6 1; 7 7; 8 4; 9 1; 10 9
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id, rank() over (order by x) from v order by id;
+-- O1 T1 ORDER BY ASC: NaN last, nulls first: 6; 9; 5; 8; 1; 2; 7; 4; 3; 10
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id from v order by x, id;
+-- O2 T1 ORDER BY DESC: NaN first: 3; 10; 4; 7; 1; 2; 8; 5; 6; 9
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id from v order by x desc, id;
+-- O3 T1 TopN ASC NULLS LAST: 5; 8; 1; 2
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id from v order by x nulls last, id limit 4;
+-- O4 T1 TopN DESC: 3; 10; 4
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id from v order by x desc, id limit 3;
+-- O5 T1 ORDER BY FLOAT DESC: 3; 10; 4; 7; 1; 2; 8; 5; 6; 9
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id from v order by f desc, id;
+-- M1 S4 max/min: max NaN, min skips NaN: NaN -Infinity NaN -Infinity
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select max(x), min(x), max(f), min(f) from v;
+-- M2 S4 max/min of NaN only: NaN (native: -1.797e308 / 1.797e308): NaN NaN NaN NaN
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select max(x), min(x), max(f), min(f) from v where id in (3, 10);
+-- M3 S4 max/min of 0.0 and -0.0: 0.0 0.0
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select max(x), min(x) from v where id in (1, 2);
+-- M4 S4 max/min per group: false NaN -Infinity; true NaN -1.5
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id > 5, max(x), min(x) from v group by id > 5 order by 1;
+-- M5 S4 max/min over a sliding frame (NaN enters and leaves the frame; -Infinity alone): 1 0.0 0.0; 2 0.0 0.0; 3 NaN -0.0; 4 NaN Infinity; 5 Infinity -Infinity; 6 -Infinity -Infinity; 7 1.5 1.5; 8 1.5 -1.5; 9 -1.5 -1.5; 10 NaN NaN
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id, max(x) over (order by id rows between 1 preceding and current row), min(x) over (order by id rows between 1 preceding and current row) from v order by id;
+-- M6 S4 max/min of two NaN bit patterns: NaN NaN
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select max(y), min(y) from w;
+-- A1 S5 array_max/array_min: NaN the greatest: NaN 1.0 NaN 1.0
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select array_max(array(x, 1.0D)), array_min(array(x, 1.0D)), array_max(array(1.0D, x)), array_min(array(1.0D, x)) from v where id = 3;
+-- A2 S5 NULL elements skipped, the first of equal elements kept: -0.0 -0.0; NaN NaN
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select array_max(array(x, cast(null as double), -1.0D)), array_min(array(cast(null as double), x)) from v where id in (2, 3) order by id;
+-- A3 T2 sort_array/array_sort with NaN: [-1.0,1.0,2.0,NaN] [NaN,1.0,-1.0] [-1.0,1.0,NaN,null]
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select sort_array(array(1.0D, x, -1.0D, 2.0D)), sort_array(array(1.0D, x, -1.0D), false), array_sort(array(1.0D, x, cast(null as double), -1.0D)) from v where id = 3;
+-- A4 T2 sort_array of FLOAT: [-1.0,1.0,NaN]
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select sort_array(array(f, 1.0F, -1.0F)) from v where id = 3;
+-- A5 batch 18 greatest/least for reference: NaN 1.0
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select greatest(x, 1.0D), least(x, 1.0D) from v where id = 3;
+-- Spark 4.2 with ANSI on: the same keys (spot checks)
+set spark_version = '4.2';
+set spark_ansi_enabled = true;
+-- J1 (4.2): 1 1; 1 2; 2 1; 2 2; 3 3; 3 10; 4 4; 5 5; 7 7; 8 8; 10 3; 10 10
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select a.id, b.id from v a join v b on a.x = b.x order by a.id, b.id;
+-- I2 (4.2): 1; 4; 5; 7; 8
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id from v where x not in (select x from v where id in (2, 10)) order by id;
+-- G1 (4.2): NULL 2; -1.5 1; -Infinity 1; 0.0 2; 1.5 1; Infinity 1; NaN 2
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select cast(x as string) k, count(*) from v group by x order by k;
+-- S2 (4.2): 0.0; NaN
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select cast(x as string) k from (select x from v where id in (1, 3) intersect select x from v where id in (2, 10)) t order by k;
+-- W1 (4.2): 1 2; 2 2; 3 2; 4 1; 5 1; 6 2; 7 1; 8 1; 9 2; 10 2
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id, count(*) over (partition by x) from v order by id;
+-- O2 (4.2): 3; 10; 4; 7; 1; 2; 8; 5; 6; 9
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select id from v order by x desc, id;
+-- M2 (4.2): NaN NaN NaN NaN
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select max(x), min(x), max(f), min(f) from v where id in (3, 10);
+-- A1 (4.2): NaN 1.0 NaN 1.0
+with v as (select id, cast(ds as double) x, cast(fs as float) f from t21), w as (select id, x - x y from v where id in (3, 4)) select array_max(array(x, 1.0D)), array_min(array(x, 1.0D)), array_max(array(1.0D, x)), array_min(array(1.0D, x)) from v where id = 3;
+-- The default dialect keeps its keys (batch 21 layer 3 is not done, audit-b21.md 2): -0.0 and 0.0 are two groups. Expect
+-- -0 1; 0 1 (measured on the b20fix cluster).
+set sql_dialect = 'starrocks';
+select cast(k as string) s, count(*) from (select cast('-0.0' as double) k union all select cast(0 as double)) t group by k order by s;
+drop table t21;

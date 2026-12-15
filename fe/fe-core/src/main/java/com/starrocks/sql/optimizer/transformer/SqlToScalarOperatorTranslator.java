@@ -21,6 +21,8 @@ import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.catalog.SqlFunction;
 import com.starrocks.catalog.TableName;
+import com.starrocks.connector.parser.spark.SparkSemantics;
+import com.starrocks.connector.parser.spark.plan.SparkFloatingKeys;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.analyzer.ExpressionAnalyzer;
@@ -83,6 +85,7 @@ import com.starrocks.sql.optimizer.Utils;
 import com.starrocks.sql.optimizer.base.ColumnRefFactory;
 import com.starrocks.sql.optimizer.base.ColumnRefSet;
 import com.starrocks.sql.optimizer.operator.logical.LogicalApplyOperator;
+import com.starrocks.sql.optimizer.operator.logical.LogicalProjectOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ArrayOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ArraySliceOperator;
 import com.starrocks.sql.optimizer.operator.scalar.BetweenPredicateOperator;
@@ -744,6 +747,24 @@ public final class SqlToScalarOperatorTranslator {
                 throw new SemanticException("subquery must return a single column when used in InPredicate");
             }
             ColumnRefOperator rightColRef = rightColRefs.get(0);
+            OptExprBuilder subqueryRoot = subqueryPlan.getRootBuilder();
+            if (SparkSemantics.of(node) != null && SparkFloatingKeys.isFloating(leftColRef.getType())
+                    && SparkFloatingKeys.isFloating(rightColRef.getType())) {
+                // batch 21 (audit-b21.md S3): Spark's IN subquery matches -0.0 with 0.0 and NaN with NaN (the semi join
+                // on normalized keys); its single column NOT IN subquery is a null aware anti join that compares the
+                // bytes with only NaN canonical, so 0.0 NOT IN (SELECT -0.0) is true and NaN NOT IN (SELECT NaN) false
+                // (measured on Spark 3.5.2 and 4.2.0). Both sides become the BIGINT key, the subquery side through a
+                // projection on top of the subquery plan.
+                boolean nullAwareAntiJoin = node.isNotIn();
+                leftColRef = SparkFloatingKeys.key(leftColRef, nullAwareAntiJoin);
+                CallOperator rightKey = SparkFloatingKeys.key(rightColRef, nullAwareAntiJoin);
+                ColumnRefOperator rightKeyRef = columnRefFactory.create(rightKey.getFnName(), rightKey.getType(),
+                        rightColRef.isNullable());
+                Map<ColumnRefOperator, ScalarOperator> keyProjection = Maps.newHashMap();
+                keyProjection.put(rightKeyRef, rightKey);
+                subqueryRoot = subqueryRoot.withNewRoot(new LogicalProjectOperator(keyProjection));
+                rightColRef = rightKeyRef;
+            }
 
             ScalarOperatorRewriter rewriter = new ScalarOperatorRewriter();
             ScalarOperator inPredicateOperator =
@@ -759,7 +780,7 @@ public final class SqlToScalarOperatorTranslator {
                     .setUseSemiAnti(context.useSemiAnti).build();
 
             SubqueryOperator subqueryOperator = new SubqueryOperator(rightColRef.getType(), queryStatement,
-                    applyOperator, subqueryPlan.getRootBuilder());
+                    applyOperator, subqueryRoot);
 
             subqueryPlaceholders.put(outputPredicateRef, subqueryOperator);
 
