@@ -80,6 +80,11 @@ public:
     // null_on_overflow is false (Spark 3.5), NULL when the value does not fit when it is true (Spark 4.2).
     // BIGINT is the number of seconds, the flag has no effect on it.
     DEFINE_VECTORIZED_FN_TEMPLATE(timestamp_to_integral);
+    // Batch 18 (audit-b18.md, M5): spark_timestamp_to_micros(DATETIME) -> BIGINT, the microseconds of the session wall
+    // clock as an instant (Spark's internal TimestampType value, unix_micros): the floored epoch seconds of
+    // timestamp_to_integral times 1000000 plus the fraction, which a DATETIME stores as a non negative microsecond.
+    // The FE builds CAST(TIMESTAMP AS DOUBLE/FLOAT/DECIMAL) of the Spark dialect on it.
+    DEFINE_VECTORIZED_FN(timestamp_to_micros);
 };
 
 } // namespace starrocks

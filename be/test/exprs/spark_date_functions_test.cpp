@@ -766,6 +766,36 @@ TEST_F(SparkDateFunctionsTest, timestampToIntegralNullsAndConstants) {
     EXPECT_FALSE(SparkDateFunctions::timestamp_to_integral<TYPE_INT>(ctx(), wrong_arity).ok());
 }
 
+// Batch 18 (audit-b18.md, M5/S7): spark_timestamp_to_micros is the microseconds of the session wall clock as an
+// instant, the base of CAST(TIMESTAMP AS DOUBLE/DECIMAL/BOOLEAN) and EXTRACT(SECOND ...). Asia/Shanghai: the epoch is
+// 1970-01-01 08:00; a fraction before the epoch stays exact (b18_cast_ts_frac: -28800.000001 seconds for
+// 1969-12-31 23:59:59.999999); 0001-01-01 uses the local mean time of the zone (me_ts_min_castdbl: -6.2135625943E10).
+TEST_F(SparkDateFunctionsTest, timestampToMicros) {
+    Columns columns;
+    columns.emplace_back(datetime_column({ts(1970, 1, 1, 8), ts(1970, 1, 1), ts(1969, 12, 31, 23, 59, 59, 999999),
+                                          ts(2026, 1, 2, 3, 4, 5, 123456), ts(1, 1, 1), ts(1970, 1, 1)},
+                                         {0, 0, 0, 0, 0, 1}));
+    auto result = SparkDateFunctions::timestamp_to_micros(ctx(), columns);
+    ASSERT_TRUE(result.ok()) << result.status();
+    ASSERT_EQ(6, result.value()->size());
+    EXPECT_EQ(0, result.value()->get(0).get_int64());
+    EXPECT_EQ(-28800000000LL, result.value()->get(1).get_int64());
+    EXPECT_EQ(-28800000001LL, result.value()->get(2).get_int64());
+    EXPECT_EQ(1767294245123456LL, result.value()->get(3).get_int64());
+    EXPECT_EQ(-62135625943000000LL, result.value()->get(4).get_int64());
+    EXPECT_TRUE(result.value()->is_null(5));
+
+    Columns all_const;
+    all_const.emplace_back(constant(datetime_column({ts(1970, 1, 1, 8, 0, 1)}), 3));
+    auto folded = SparkDateFunctions::timestamp_to_micros(ctx(), all_const);
+    ASSERT_TRUE(folded.ok()) << folded.status();
+    EXPECT_TRUE(folded.value()->is_constant());
+    EXPECT_EQ(1000000, folded.value()->get(2).get_int64());
+
+    Columns wrong_arity;
+    EXPECT_FALSE(SparkDateFunctions::timestamp_to_micros(ctx(), wrong_arity).ok());
+}
+
 // Without a runtime state (a unit test context, or an operator that has none) the session time zone is UTC.
 TEST(SparkDateFunctionsNoStateTest, timestampToIntegralFallsBackToUtc) {
     std::unique_ptr<FunctionContext> no_state(FunctionContext::create_test_context());

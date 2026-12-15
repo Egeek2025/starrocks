@@ -1755,6 +1755,35 @@ StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_integral(FunctionContext* c
     return builder.build(all_const);
 }
 
+StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_micros(FunctionContext* context, const Columns& columns) {
+    if (columns.size() != 1) {
+        return Status::InvalidArgument("spark_timestamp_to_micros requires 1 argument");
+    }
+    const cctz::time_zone timezone = session_timezone(context);
+    ColumnViewer<TYPE_DATETIME> values(columns[0]);
+    const size_t num_rows = columns[0]->size();
+    ColumnBuilder<TYPE_BIGINT> builder(num_rows);
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (values.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        int year = 0;
+        int month = 0;
+        int day = 0;
+        int hour = 0;
+        int minute = 0;
+        int second = 0;
+        int microsecond = 0;
+        values.value(row).to_timestamp(&year, &month, &day, &hour, &minute, &second, &microsecond);
+        // the seconds of years 1..9999 are within +/-2.6e11, so the microseconds fit a BIGINT
+        const int64_t seconds = spark_wall_clock_epoch_seconds(
+                cctz::civil_second(year, month, day, hour, minute, second), timezone);
+        builder.append(seconds * 1000000 + microsecond);
+    }
+    return builder.build(columns[0]->is_constant());
+}
+
 template StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_integral<TYPE_TINYINT>(FunctionContext*, const Columns&);
 template StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_integral<TYPE_SMALLINT>(FunctionContext*, const Columns&);
 template StatusOr<ColumnPtr> SparkDateFunctions::timestamp_to_integral<TYPE_INT>(FunctionContext*, const Columns&);

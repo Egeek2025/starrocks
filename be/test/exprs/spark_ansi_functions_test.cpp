@@ -3752,4 +3752,76 @@ TEST(SparkRoundingTest, decimalDigitsRounding) {
     EXPECT_EQ("1", spark_round_decimal_digits("1", 0, -2000000000, false, SparkRoundingMode::CEILING));
 }
 
+// Batch 18 (audit-b18.md, M2/S4): Spark's greatest/least of FLOAT/DOUBLE order NaN above every value and -0.0 equal
+// to 0.0, keep the earlier of two equal values and skip NULL (b18_gl_*, b18_nan_minmax_small).
+TEST(SparkFloatingGreatestLeastTest, nanZeroAndNull) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    Columns columns;
+    columns.emplace_back(column_of<TYPE_DOUBLE>({1.0, nan, -0.0, 0.0, std::nullopt, std::nullopt, 2.0}));
+    columns.emplace_back(column_of<TYPE_DOUBLE>({nan, 1.0, 0.0, -0.0, 3.0, std::nullopt, -1.0}));
+    auto greatest = SparkMathFunctions::spark_greatest<TYPE_DOUBLE>(nullptr, columns);
+    ASSERT_TRUE(greatest.ok()) << greatest.status();
+    auto least = SparkMathFunctions::spark_least<TYPE_DOUBLE>(nullptr, columns);
+    ASSERT_TRUE(least.ok()) << least.status();
+    ColumnViewer<TYPE_DOUBLE> g(greatest.value());
+    ColumnViewer<TYPE_DOUBLE> l(least.value());
+    // greatest(1, NaN) and greatest(NaN, 1) are NaN; least of them is 1
+    EXPECT_TRUE(std::isnan(g.value(0)));
+    EXPECT_TRUE(std::isnan(g.value(1)));
+    EXPECT_EQ(1.0, l.value(0));
+    EXPECT_EQ(1.0, l.value(1));
+    // a tie of -0.0 and 0.0 keeps the first argument, in both functions
+    EXPECT_TRUE(std::signbit(g.value(2)));
+    EXPECT_TRUE(std::signbit(l.value(2)));
+    EXPECT_FALSE(std::signbit(g.value(3)));
+    EXPECT_FALSE(std::signbit(l.value(3)));
+    // NULL is skipped; all NULL is NULL
+    EXPECT_EQ(3.0, g.value(4));
+    EXPECT_EQ(3.0, l.value(4));
+    EXPECT_TRUE(g.is_null(5));
+    EXPECT_TRUE(l.is_null(5));
+    EXPECT_EQ(2.0, g.value(6));
+    EXPECT_EQ(-1.0, l.value(6));
+
+    // FLOAT, three arguments with a NaN in the middle, and constant arguments stay constant
+    const float fnan = std::numeric_limits<float>::quiet_NaN();
+    Columns floats;
+    floats.emplace_back(ColumnHelper::create_const_column<TYPE_FLOAT>(1.5f, 2));
+    floats.emplace_back(ColumnHelper::create_const_column<TYPE_FLOAT>(fnan, 2));
+    floats.emplace_back(ColumnHelper::create_const_column<TYPE_FLOAT>(-2.0f, 2));
+    auto fg = SparkMathFunctions::spark_greatest<TYPE_FLOAT>(nullptr, floats);
+    ASSERT_TRUE(fg.ok()) << fg.status();
+    EXPECT_TRUE(fg.value()->is_constant());
+    EXPECT_TRUE(std::isnan(ColumnViewer<TYPE_FLOAT>(fg.value()).value(1)));
+    auto fl = SparkMathFunctions::spark_least<TYPE_FLOAT>(nullptr, floats);
+    ASSERT_TRUE(fl.ok()) << fl.status();
+    EXPECT_EQ(-2.0f, ColumnViewer<TYPE_FLOAT>(fl.value()).value(0));
+}
+
+// Batch 18 (M3/S1): Java's (float) of a double: round to nearest even, an infinity outside the FLOAT range (the native
+// CAST(DOUBLE AS FLOAT) of a column is NULL there), NaN and the sign of a zero kept (b18_cast_dbl_float, b18_fl_max).
+TEST(SparkDoubleToFloatTest, javaNarrowing) {
+    const double max_double = std::numeric_limits<double>::max();
+    Columns columns;
+    columns.emplace_back(column_of<TYPE_DOUBLE>({max_double, -max_double, 3.4028234663852886E38 * 2, 0.1, -0.0,
+                                                 std::numeric_limits<double>::quiet_NaN(), std::nullopt,
+                                                 std::nextafter(3.4028235677973366E38, 0.0), 3.4028235677973366E38}));
+    auto result = SparkMathFunctions::spark_double_to_float(nullptr, columns);
+    ASSERT_TRUE(result.ok()) << result.status();
+    ColumnViewer<TYPE_FLOAT> f(result.value());
+    const float inf = std::numeric_limits<float>::infinity();
+    EXPECT_EQ(inf, f.value(0));
+    EXPECT_EQ(-inf, f.value(1));
+    EXPECT_EQ(inf, f.value(2));
+    EXPECT_EQ(0.1f, f.value(3));
+    EXPECT_TRUE(std::signbit(f.value(4)) && f.value(4) == 0.0f);
+    EXPECT_TRUE(std::isnan(f.value(5)));
+    EXPECT_TRUE(f.is_null(6));
+    // above FLT_MAX but below the rounding midpoint: rounds to FLT_MAX, as Java does (3.4028235E38)
+    EXPECT_EQ(std::numeric_limits<float>::max(), f.value(7));
+    // the double 3.4028235677973366E38 is exactly the midpoint between FLT_MAX and 2^128: ties to even (2^128) is
+    // an overflow, Infinity in Java ((float) 3.4028235677973366E38 == Infinity on Java 17)
+    EXPECT_EQ(inf, f.value(8));
+}
+
 } // namespace starrocks

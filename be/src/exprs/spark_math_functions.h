@@ -104,6 +104,19 @@ public:
     // DOUBLE/FLOAT, the rounding of the Java decimal form (Double.toString) of the value, never raises.
     DEFINE_VECTORIZED_FN(spark_decimal_round);
     DEFINE_VECTORIZED_FN_TEMPLATE(spark_double_round);
+    // Batch 18 (audit-b18.md, M2/S4): spark_greatest<T>(T, ...) / spark_least<T>(T, ...) -> T for FLOAT and DOUBLE,
+    // with Spark's ordering of a floating point value (SQLOrderingUtil.compareDoubles/compareFloats): NaN is greater
+    // than any other value and equal to itself, -0.0 equals 0.0, a tie keeps the earlier argument (Greatest/Least
+    // replace the result only when the next value is strictly greater/less), and a NULL argument is skipped. The
+    // native greatest/least and array_max/array_min compare with < and so never return a NaN that is not first and
+    // keep the later of -0.0 and 0.0.
+    DEFINE_VECTORIZED_FN_TEMPLATE(spark_greatest);
+    DEFINE_VECTORIZED_FN_TEMPLATE(spark_least);
+    // Batch 18 (M3/S1): spark_double_to_float(DOUBLE) -> FLOAT, Java's narrowing (double) -> (float): round to
+    // nearest, an out of range value is +/-Infinity, NaN stays NaN. The native CAST(DOUBLE AS FLOAT) returns NULL for
+    // a value outside the FLOAT range (and for an infinity), so it cannot carry Spark's FLOAT arithmetic, whose
+    // result the FE computes in DOUBLE (exact for + - * of two FLOAT values) and narrows with this function.
+    DEFINE_VECTORIZED_FN(spark_double_to_float);
 };
 
 } // namespace starrocks

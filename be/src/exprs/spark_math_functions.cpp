@@ -2475,6 +2475,100 @@ template StatusOr<ColumnPtr> SparkMathFunctions::spark_abs<TYPE_SMALLINT>(Functi
 template StatusOr<ColumnPtr> SparkMathFunctions::spark_abs<TYPE_INT>(FunctionContext*, const Columns&);
 template StatusOr<ColumnPtr> SparkMathFunctions::spark_abs<TYPE_BIGINT>(FunctionContext*, const Columns&);
 
+namespace {
+
+// Spark's ordering of a FLOAT/DOUBLE value (SQLOrderingUtil.compareDoubles/compareFloats): -0.0 equals 0.0, NaN
+// equals NaN and is greater than any other value.
+template <typename T>
+int spark_floating_compare(T x, T y) {
+    if (x == y) {
+        return 0;
+    }
+    const bool x_nan = std::isnan(x);
+    const bool y_nan = std::isnan(y);
+    if (x_nan || y_nan) {
+        return x_nan == y_nan ? 0 : (x_nan ? 1 : -1);
+    }
+    return x < y ? -1 : 1;
+}
+
+template <LogicalType Type, bool Greatest>
+StatusOr<ColumnPtr> spark_floating_greatest_least(const Columns& columns) {
+    static_assert(Type == TYPE_FLOAT || Type == TYPE_DOUBLE, "greatest/least of a FLOAT or a DOUBLE");
+    using CppType = RunTimeCppType<Type>;
+    if (columns.empty()) {
+        return Status::InvalidArgument(Greatest ? "spark_greatest requires at least one argument"
+                                                : "spark_least requires at least one argument");
+    }
+    const size_t num_rows = columns[0]->size();
+    std::vector<ColumnViewer<Type>> viewers;
+    viewers.reserve(columns.size());
+    for (const ColumnPtr& column : columns) {
+        viewers.emplace_back(column);
+    }
+    ColumnBuilder<Type> builder(static_cast<int32_t>(num_rows));
+    for (size_t row = 0; row < num_rows; ++row) {
+        bool found = false;
+        CppType best{};
+        for (const ColumnViewer<Type>& viewer : viewers) {
+            if (viewer.is_null(row)) {
+                continue;
+            }
+            const CppType value = viewer.value(row);
+            if (!found) {
+                best = value;
+                found = true;
+                continue;
+            }
+            const int order = spark_floating_compare(value, best);
+            if (Greatest ? order > 0 : order < 0) {
+                best = value;
+            }
+        }
+        if (found) {
+            builder.append(best);
+        } else {
+            builder.append_null();
+        }
+    }
+    return builder.build(ColumnHelper::is_all_const(columns));
+}
+
+} // namespace
+
+template <LogicalType Type>
+StatusOr<ColumnPtr> SparkMathFunctions::spark_greatest(FunctionContext* context, const Columns& columns) {
+    return spark_floating_greatest_least<Type, true>(columns);
+}
+
+template <LogicalType Type>
+StatusOr<ColumnPtr> SparkMathFunctions::spark_least(FunctionContext* context, const Columns& columns) {
+    return spark_floating_greatest_least<Type, false>(columns);
+}
+
+StatusOr<ColumnPtr> SparkMathFunctions::spark_double_to_float(FunctionContext* context, const Columns& columns) {
+    if (columns.size() != 1) {
+        return Status::InvalidArgument("spark_double_to_float requires 1 argument");
+    }
+    const size_t num_rows = columns[0]->size();
+    ColumnViewer<TYPE_DOUBLE> values(columns[0]);
+    ColumnBuilder<TYPE_FLOAT> builder(static_cast<int32_t>(num_rows));
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (values.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        // Java's d2f: round to nearest even, an out of range value becomes an infinity, NaN stays NaN
+        builder.append(static_cast<float>(values.value(row)));
+    }
+    return builder.build(ColumnHelper::is_all_const(columns));
+}
+
+template StatusOr<ColumnPtr> SparkMathFunctions::spark_greatest<TYPE_FLOAT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> SparkMathFunctions::spark_greatest<TYPE_DOUBLE>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> SparkMathFunctions::spark_least<TYPE_FLOAT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> SparkMathFunctions::spark_least<TYPE_DOUBLE>(FunctionContext*, const Columns&);
+
 template StatusOr<ColumnPtr> SparkMathFunctions::spark_remainder<TYPE_TINYINT>(FunctionContext*, const Columns&);
 template StatusOr<ColumnPtr> SparkMathFunctions::spark_remainder<TYPE_SMALLINT>(FunctionContext*, const Columns&);
 template StatusOr<ColumnPtr> SparkMathFunctions::spark_remainder<TYPE_INT>(FunctionContext*, const Columns&);

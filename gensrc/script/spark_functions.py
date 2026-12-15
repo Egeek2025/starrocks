@@ -394,4 +394,16 @@ vectorized_functions = [
      'SparkJsonFunctions::complex_to_string'],
     [400182, 'spark_complex_to_string', True, False, 'VARCHAR', ['ANY_STRUCT', 'TINYINT'],
      'SparkJsonFunctions::complex_to_string'],
+    # Batch 18 (audit-b18.md): greatest/least of FLOAT/DOUBLE with Spark's ordering (NaN is the greatest, -0.0 equals
+    # 0.0, a tie keeps the earlier argument); Java's DOUBLE to FLOAT narrowing for the FLOAT arithmetic (an overflow
+    # is an infinity, where the native cast returns NULL); the epoch microseconds of a TIMESTAMP in the session time
+    # zone for CAST(TIMESTAMP AS DOUBLE/FLOAT/DECIMAL).
+    [400183, 'spark_greatest', True, False, 'FLOAT', ['FLOAT', '...'], 'SparkMathFunctions::spark_greatest<TYPE_FLOAT>'],
+    [400184, 'spark_greatest', True, False, 'DOUBLE', ['DOUBLE', '...'],
+     'SparkMathFunctions::spark_greatest<TYPE_DOUBLE>'],
+    [400185, 'spark_least', True, False, 'FLOAT', ['FLOAT', '...'], 'SparkMathFunctions::spark_least<TYPE_FLOAT>'],
+    [400186, 'spark_least', True, False, 'DOUBLE', ['DOUBLE', '...'], 'SparkMathFunctions::spark_least<TYPE_DOUBLE>'],
+    [400187, 'spark_double_to_float', True, False, 'FLOAT', ['DOUBLE'], 'SparkMathFunctions::spark_double_to_float'],
+    [400188, 'spark_timestamp_to_micros', True, False, 'BIGINT', ['DATETIME'],
+     'SparkDateFunctions::timestamp_to_micros'],
 ]
