@@ -38,3 +38,27 @@
 产出 `audit-b21-survey.md`:现状矩阵(路径 × 0/-0 × NaN × 当前行为 × Spark 期望)、三方案对比表、推荐。
 可只读查询集群(默认方言与 Spark 方言,`set sql_dialect`、`cycle.sh query` 用的同一集群),不建表、不改配置;可在本机
 Spark 3.5.2 与 4.2.0 上跑探针。不改工作树里任何已有文件。
+
+## 4 人定方案(2026-12-15)
+
+人原话:"按推荐用哪个方案好一点，目标是稳定优先"、"先做1,2"。调查见 `audit-b21-survey.md`。
+
+- **第 1 层(主体，只在 Spark 方言生效)**:FE 对 Spark 方言的连接键、分组键、去重(含 count distinct)、集合运算
+  (UNION DISTINCT/INTERSECT/EXCEPT)、窗口分区键、IN 子查询包一层 BE 新函数(如 `spark_float_key`:-0 归 0,所有 NaN
+  归成同一个值;NaN 在连接与 IN 里相等);max/min、array_max/array_min、sort_array/array_sort 改走 Spark 版本(NaN 最大),
+  这些对 meta scan 改写关闭。原生路径不动。
+- **第 2 层(原生局部修复，默认方言也生效)**:排序比较器改成全序,NaN 最大(人选"NaN 最大");`array_sort` 比较器满足
+  严格弱序。不碰哈希、序列化、exchange 分区。
+- **第 3 层暂缓**:原生哈希、序列化、exchange 的统一规范化(窗口分区随 DOP 变、count distinct 随计划变),默认方言整列
+  NaN 时 max/min 的初值。记为已知问题。
+- **NOT IN**:人选"与spark对齐",Spark 方言复刻 Spark 的 NOT IN 行为(`0 NOT IN (-0, NaN)` 为真)。请先在本机 Spark
+  3.5/4.2 上查清 NOT IN、NOT IN 子查询、IN 对 -0 与 NaN 的完整规则再实现。
+- **数组集合函数**(array_distinct/array_union/array_except/array_contains 等):人选"另开一批",不在本批。
+- `ColumnExprPredicate` 遇 NaN 误跳页：另列，不在本批。
+
+## 5 第 2 步：实现
+
+写代码、测试、T 文件(test/sql `test_spark_b21_float_keys`,另建原生的 `test_sort_nan`)、撤改脚本
+`plan-audit/toggle-fixes-t.py`(T1、T2…)、cycle.sh 支持、harness 探针(`b21_float_keys.sql`)、文档、`audit-b21.md` 第 10 节
+实施者清单(构建名 b21fix)。性能：对含浮点键的 Spark 方言连接与聚合，和原生排序各做一次基准(参考 `b16/perf-float-mul.sql`
+的做法),阈值 10%。
