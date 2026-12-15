@@ -35,10 +35,12 @@ import com.starrocks.sql.optimizer.operator.logical.LogicalWindowOperator;
 import com.starrocks.sql.optimizer.operator.pattern.Pattern;
 import com.starrocks.sql.optimizer.operator.scalar.BinaryPredicateOperator;
 import com.starrocks.sql.optimizer.operator.scalar.CallOperator;
+import com.starrocks.sql.optimizer.operator.scalar.CastOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ColumnRefOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ConstantOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ScalarOperator;
 import com.starrocks.sql.optimizer.rule.RuleType;
+import com.starrocks.type.IntegerType;
 
 import java.util.Collections;
 import java.util.List;
@@ -149,6 +151,20 @@ public class PushDownPredicateRankingWindowRule extends TransformationRule {
         return true;
     }
 
+    /**
+     * The ranking column of the predicate: the window column itself, or its CAST to INT. The Spark dialect types
+     * row_number/rank/dense_rank as INT (Spark's IntegerType), so its {@code rn <= N} reaches this rule as
+     * {@code CAST(rn AS INT) <= N}. The CAST of a BIGINT to INT is NULL for a value outside the INT range, which fails
+     * the predicate, so the rows the TopN keeps are the rows the predicate keeps, as for the column itself.
+     */
+    private static boolean isRankingColumn(ScalarOperator operand, ColumnRefOperator windowCol) {
+        if (Objects.equals(windowCol, operand)) {
+            return true;
+        }
+        return operand instanceof CastOperator && operand.getType().isInt()
+                && Objects.equals(windowCol, operand.getChild(0));
+    }
+
     @Override
     public List<OptExpression> transform(OptExpression input, OptimizerContext context) {
         LogicalFilterOperator filterOperator = input.getOp().cast();
@@ -166,7 +182,7 @@ public class PushDownPredicateRankingWindowRule extends TransformationRule {
                         .filter(op -> Objects.equals(BinaryType.LE, op.getBinaryType()) ||
                                 Objects.equals(BinaryType.LT, op.getBinaryType()) ||
                                 Objects.equals(BinaryType.EQ, op.getBinaryType()))
-                        .filter(op -> Objects.equals(windowCol, op.getChild(0)))
+                        .filter(op -> isRankingColumn(op.getChild(0), windowCol))
                         .filter(op -> op.getChild(1) instanceof ConstantOperator)
                         .collect(Collectors.toList());
 
@@ -176,7 +192,11 @@ public class PushDownPredicateRankingWindowRule extends TransformationRule {
 
         BinaryPredicateOperator lessPredicate = lessPredicates.get(0);
         ConstantOperator rightChild = lessPredicate.getChild(1).cast();
-        long limitValue = rightChild.getBigint();
+        if (rightChild.isNull()) {
+            return Collections.emptyList();
+        }
+        long limitValue = rightChild.getType().isBigint() ? rightChild.getBigint()
+                : rightChild.castTo(IntegerType.BIGINT).map(ConstantOperator::getBigint).orElse(0L);
 
         // Ranking window functions start from 1, so a non-positive bound makes the predicate unsatisfiable and
         // there is nothing worth pushing down. Turning such a bound into a TopN goes wrong three ways:
