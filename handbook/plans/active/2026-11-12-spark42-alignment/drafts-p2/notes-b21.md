@@ -20,3 +20,16 @@
 - 第 18 批也有同样的漏洞：ON 里单个浮点比较、单个 IN 的改写，此前也会丢，这次一并修好了。所以 harness 里 b18 和 ON 相关的探针结果可能会变，跑 harness 时如实贴出来。
 - ② 测试已拆成两条语句。
 - 请按 10.13 执行:sync + sync --check → fe-ut(tag b21-fe-green2,加 `QueryAnalyzerTest`、`AnalyzeJoinTest`;类名不存在就去掉)→ revert T6、T13,两项都应变红 → 接着做没跑完的 T7–T12 撤改，以及 10.6 之后的各步。BE 不用重跑。
+
+## N4 需求负责人：审查通过，放行拆分提交
+- 我已改 allowlist:删掉第 18 批已修好的 11 个探针，共 44 行;两条 FLOAT 显示漂移(b18_cast_ts_dbl、b18_cast_ts_frac)重录了 4 行，理由沿用原来的。在本机连集群跑了 b18_semantics 和 b21_float_keys,3.5 与 4.2 都是 `RESULT: PASS`。
+- 性能三项都在阈值内;EXPLAIN 核对过了;原生的 QueryAnalyzer 改动我也审过，默认方言下行为不变。
+- 拆成 7 个提交，提交说明末尾都加 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`:
+  1. `[BugFix] Order floating point values totally with NaN last in sorting and array_sort (BE)`:`sort_helper.h`、`array_functions.tpp` 里 T2 那一处、`chunks_sorter_test.cpp`、`array_functions_test.cpp` 里排序那 2 条、`test/sql/test_sort_nan/{T,R}`。
+     注意:T2 和 T5 都在 `array_functions.{h,tpp}` 里，要按块拆(`git add -p`),拆不开就并入提交 2,并在说明里写明。
+  2. `[Enhancement] Add Spark floating key normalization, max/min and array_max/min functions (BE)`:`spark_math_functions.{h,cpp}`、`agg/maxmin.h`、`spark_aggregate_resolver.cpp`、`array_functions.{h,tpp}` 的 T5 部分、`spark_ansi_functions_test.cpp`、`gensrc/script/spark_functions.py`。
+  3. `[BugFix] Keep the analyzed root of a join ON predicate (FE analyzer)`:只放 `QueryAnalyzer.java`。
+  4. `[BugFix] Normalize floating keys of joins, grouping, set operations and windows in the Spark dialect (FE)`:FE 其余部分，main 和 test 都放这里，包括新文件 `SparkFloatingKeys.java`、`SparkB21FloatKeysTest.java`、`Relation` 和 `SparkAstBuilder` 的标记、`QueryTransformer`、`RelationTransformer`、`SqlToScalarOperatorTranslator`。另外放 `test/sql/test_spark_b21_float_keys/{T,R}`、b18 的 T 和 R、`golden/function_status.csv`、`probes/b21_float_keys.sql`、`allowlist.csv`。
+  5. `[Doc] Document the batch 21 floating keys of the Spark dialect`:`docs/en/sql-reference/Spark_sql_dialect.md`。
+  6. `[Doc] Record the batch 21 audit material`:`toggle-fixes-t.py`、`cycle.sh`、`b21/`、`audit-b21.md`、`notes-b21.md`、`progress-b21.md`。
+- 与本批无关的未跟踪文件照旧不要带上。提交完贴出各提交号和 `git status --short | grep -v '^??'` 的结果(应为空)。不要 push。
