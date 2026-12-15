@@ -36,6 +36,14 @@ Each data chunk can be a segment, or a data page of a column. So correspondingly
 
 </details>
 
+:::note NaN in FLOAT and DOUBLE columns
+
+The Min and Max of a FLOAT or DOUBLE ZoneMap index are taken over the values that are not NaN. A data chunk that holds nothing but NaN gets Min -Infinity and Max +Infinity, so it is never filtered out.
+
+Data written by earlier versions may carry ZoneMap indexes computed with NaN, whose Min or Max can be NaN or narrower than the real values. A query that filters such a column, or that reads `min()` or `max()` of it from the ZoneMap index, could then miss rows or return a wrong value. The current version ignores a ZoneMap index whose Min or Max is NaN, but it cannot detect one that is too narrow. If a FLOAT or DOUBLE column could hold NaN when it was loaded, rewrite its data once after the upgrade, for example by loading it again or with `INSERT OVERWRITE <table> SELECT * FROM <table>`. A manual compaction (`ALTER TABLE <table> BASE COMPACT`) rewrites only the segments it merges, so it is not a guaranteed fix.
+
+:::
+
 ## Manually created indexes
 
 If the column in the query condition is not a prefix field, you can manually create an index to this column based on the characteristics of data and queries to improve query efficiency.
