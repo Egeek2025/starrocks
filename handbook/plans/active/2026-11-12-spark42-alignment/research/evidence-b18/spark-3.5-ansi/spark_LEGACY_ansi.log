@@ -1,0 +1,105 @@
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+26/12/15 08:28:16 INFO SparkContext: Running Spark version 3.5.2
+26/12/15 08:28:16 INFO SparkContext: OS info Linux, 5.4.0-162-generic, amd64
+26/12/15 08:28:16 INFO SparkContext: Java version 17.0.17
+26/12/15 08:28:16 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+26/12/15 08:28:16 INFO ResourceUtils: ==============================================================
+26/12/15 08:28:16 INFO ResourceUtils: No custom resources configured for spark.driver.
+26/12/15 08:28:16 INFO ResourceUtils: ==============================================================
+26/12/15 08:28:16 INFO SparkContext: Submitted application: spark-compat-diff-LEGACY
+26/12/15 08:28:16 INFO ResourceProfile: Default ResourceProfile created, executor resources: Map(cores -> name: cores, amount: 1, script: , vendor: , memory -> name: memory, amount: 1024, script: , vendor: , offHeap -> name: offHeap, amount: 0, script: , vendor: ), task resources: Map(cpus -> name: cpus, amount: 1.0)
+26/12/15 08:28:16 INFO ResourceProfile: Limiting resource is cpu
+26/12/15 08:28:16 INFO ResourceProfileManager: Added ResourceProfile id: 0
+26/12/15 08:28:16 INFO SecurityManager: Changing view acls to: app
+26/12/15 08:28:16 INFO SecurityManager: Changing modify acls to: app
+26/12/15 08:28:16 INFO SecurityManager: Changing view acls groups to: 
+26/12/15 08:28:16 INFO SecurityManager: Changing modify acls groups to: 
+26/12/15 08:28:16 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: app; groups with view permissions: EMPTY; users with modify permissions: app; groups with modify permissions: EMPTY
+26/12/15 08:28:17 INFO Utils: Successfully started service 'sparkDriver' on port 35077.
+26/12/15 08:28:17 INFO SparkEnv: Registering MapOutputTracker
+26/12/15 08:28:17 INFO SparkEnv: Registering BlockManagerMaster
+26/12/15 08:28:17 INFO BlockManagerMasterEndpoint: Using org.apache.spark.storage.DefaultTopologyMapper for getting topology information
+26/12/15 08:28:17 INFO BlockManagerMasterEndpoint: BlockManagerMasterEndpoint up
+26/12/15 08:28:17 INFO SparkEnv: Registering BlockManagerMasterHeartbeat
+26/12/15 08:28:17 INFO DiskBlockManager: Created local directory at /tmp/blockmgr-06c4445d-48d9-4a69-9a6a-2efa4fec4b44
+26/12/15 08:28:17 INFO MemoryStore: MemoryStore started with capacity 17.8 GiB
+26/12/15 08:28:17 INFO SparkEnv: Registering OutputCommitCoordinator
+26/12/15 08:28:17 INFO Executor: Starting executor ID driver on host dev03.ws.com
+26/12/15 08:28:17 INFO Executor: OS info Linux, 5.4.0-162-generic, amd64
+26/12/15 08:28:17 INFO Executor: Java version 17.0.17
+26/12/15 08:28:17 INFO Executor: Starting executor with user classpath (userClassPathFirst = false): ''
+26/12/15 08:28:17 INFO Executor: Created or updated repl class loader org.apache.spark.util.MutableURLClassLoader@4d192aef for default.
+26/12/15 08:28:17 INFO Utils: Successfully started service 'org.apache.spark.network.netty.NettyBlockTransferService' on port 41617.
+26/12/15 08:28:17 INFO NettyBlockTransferService: Server created on 127.0.0.1:41617
+26/12/15 08:28:17 INFO BlockManager: Using org.apache.spark.storage.RandomBlockReplicationPolicy for block replication policy
+26/12/15 08:28:17 INFO BlockManagerMaster: Registering BlockManager BlockManagerId(driver, 127.0.0.1, 41617, None)
+26/12/15 08:28:17 INFO BlockManagerMasterEndpoint: Registering block manager 127.0.0.1:41617 with 17.8 GiB RAM, BlockManagerId(driver, 127.0.0.1, 41617, None)
+26/12/15 08:28:17 INFO BlockManagerMaster: Registered BlockManager BlockManagerId(driver, 127.0.0.1, 41617, None)
+26/12/15 08:28:17 INFO BlockManager: Initialized BlockManager: BlockManagerId(driver, 127.0.0.1, 41617, None)
+SPARKDIFF-CONF {"spark_version":"3.5.2","java":"17.0.17","ansi":"true","policy":"LEGACY","timezone":"Asia/Shanghai"}
+26/12/15 08:28:38 ERROR Executor: Exception in task 0.0 in stage 99.0 (TID 120)
+org.apache.spark.SparkArithmeticException: [ARITHMETIC_OVERFLOW] integer overflow. Use 'try_multiply' to tolerate overflow and return NULL instead. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+== SQL(line 1, position 8) ==
+select year(c_date) * 1000000, month(c_date) * 2147483647, ho...
+       ^^^^^^^^^^^^^^^^^^^^^^
+
+	at org.apache.spark.sql.errors.ExecutionErrors.arithmeticOverflowError(ExecutionErrors.scala:127)
+	at org.apache.spark.sql.errors.ExecutionErrors.arithmeticOverflowError$(ExecutionErrors.scala:113)
+	at org.apache.spark.sql.errors.ExecutionErrors$.arithmeticOverflowError(ExecutionErrors.scala:218)
+	at org.apache.spark.sql.catalyst.util.MathUtils$.withOverflow(MathUtils.scala:86)
+	at org.apache.spark.sql.catalyst.util.MathUtils$.multiplyExact(MathUtils.scala:55)
+	at org.apache.spark.sql.catalyst.util.MathUtils.multiplyExact(MathUtils.scala)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.processNext(Unknown Source)
+	at org.apache.spark.sql.execution.BufferedRowIterator.hasNext(BufferedRowIterator.java:43)
+	at org.apache.spark.sql.execution.WholeStageCodegenEvaluatorFactory$WholeStageCodegenPartitionEvaluator$$anon$1.hasNext(WholeStageCodegenEvaluatorFactory.scala:43)
+	at org.apache.spark.sql.execution.SparkPlan.$anonfun$getByteArrayRdd$1(SparkPlan.scala:388)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2(RDD.scala:893)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2$adapted(RDD.scala:893)
+	at org.apache.spark.rdd.MapPartitionsRDD.compute(MapPartitionsRDD.scala:52)
+	at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:367)
+	at org.apache.spark.rdd.RDD.iterator(RDD.scala:331)
+	at org.apache.spark.scheduler.ResultTask.runTask(ResultTask.scala:93)
+	at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:166)
+	at org.apache.spark.scheduler.Task.run(Task.scala:141)
+	at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$4(Executor.scala:620)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:64)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:61)
+	at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:94)
+	at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:623)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:842)
+26/12/15 08:28:38 ERROR TaskSetManager: Task 0 in stage 99.0 failed 1 times; aborting job
+26/12/15 08:28:39 ERROR Executor: Exception in task 0.0 in stage 105.0 (TID 127)
+org.apache.spark.SparkArithmeticException: [ARITHMETIC_OVERFLOW] integer overflow. Use 'try_add' to tolerate overflow and return NULL instead. If necessary set "spark.sql.ansi.enabled" to "false" to bypass this error.
+== SQL(line 1, position 54) ==
+...ver (order by id) * 2147483647, rank() over (order by id) + 2147483647 from diff_edges where id <= 2 o...
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+	at org.apache.spark.sql.errors.ExecutionErrors.arithmeticOverflowError(ExecutionErrors.scala:127)
+	at org.apache.spark.sql.errors.ExecutionErrors.arithmeticOverflowError$(ExecutionErrors.scala:113)
+	at org.apache.spark.sql.errors.ExecutionErrors$.arithmeticOverflowError(ExecutionErrors.scala:218)
+	at org.apache.spark.sql.catalyst.util.MathUtils$.withOverflow(MathUtils.scala:86)
+	at org.apache.spark.sql.catalyst.util.MathUtils$.addExact(MathUtils.scala:31)
+	at org.apache.spark.sql.catalyst.util.MathUtils.addExact(MathUtils.scala)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage3.processNext(Unknown Source)
+	at org.apache.spark.sql.execution.BufferedRowIterator.hasNext(BufferedRowIterator.java:43)
+	at org.apache.spark.sql.execution.WholeStageCodegenEvaluatorFactory$WholeStageCodegenPartitionEvaluator$$anon$1.hasNext(WholeStageCodegenEvaluatorFactory.scala:43)
+	at org.apache.spark.sql.execution.SparkPlan.$anonfun$getByteArrayRdd$1(SparkPlan.scala:388)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2(RDD.scala:893)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2$adapted(RDD.scala:893)
+	at org.apache.spark.rdd.MapPartitionsRDD.compute(MapPartitionsRDD.scala:52)
+	at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:367)
+	at org.apache.spark.rdd.RDD.iterator(RDD.scala:331)
+	at org.apache.spark.scheduler.ResultTask.runTask(ResultTask.scala:93)
+	at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:166)
+	at org.apache.spark.scheduler.Task.run(Task.scala:141)
+	at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$4(Executor.scala:620)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:64)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:61)
+	at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:94)
+	at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:623)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:842)
+26/12/15 08:28:39 ERROR TaskSetManager: Task 0 in stage 105.0 failed 1 times; aborting job

@@ -1,0 +1,44 @@
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+26/12/15 08:28:46 INFO SparkContext: Running Spark version 4.2.0
+26/12/15 08:28:46 INFO SparkContext: OS info Linux, 5.4.0-162-generic, amd64
+26/12/15 08:28:46 INFO SparkContext: Java version 21.0.9+7-LTS-338
+26/12/15 08:28:46 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+26/12/15 08:28:47 INFO ResourceUtils: ==============================================================
+26/12/15 08:28:47 INFO ResourceUtils: No custom resources configured for spark.driver.
+26/12/15 08:28:47 INFO ResourceUtils: ==============================================================
+26/12/15 08:28:47 INFO SparkContext: Submitted application: spark-compat-diff-LEGACY
+26/12/15 08:28:47 INFO SecurityManager: Changing view acls to: app
+26/12/15 08:28:47 INFO SecurityManager: Changing modify acls to: app
+26/12/15 08:28:47 INFO SecurityManager: Changing view acls groups to: app
+26/12/15 08:28:47 INFO SecurityManager: Changing modify acls groups to: app
+26/12/15 08:28:47 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: app groups with view permissions: EMPTY; users with modify permissions: app; groups with modify permissions: EMPTY; RPC SSL disabled
+26/12/15 08:28:47 INFO Utils: Successfully started service 'sparkDriver' on port 41881.
+26/12/15 08:28:47 INFO SparkEnv: Registering MapOutputTracker
+26/12/15 08:28:47 INFO SparkEnv: Registering BlockManagerMaster
+26/12/15 08:28:47 INFO BlockManagerMasterEndpoint: Using org.apache.spark.storage.DefaultTopologyMapper for getting topology information
+26/12/15 08:28:47 INFO BlockManagerMasterEndpoint: BlockManagerMasterEndpoint up
+26/12/15 08:28:47 INFO SparkEnv: Registering BlockManagerMasterHeartbeat
+26/12/15 08:28:47 INFO DiskBlockManager: Created local directory at /tmp/blockmgr-7bad3fd1-7f95-472b-8f4a-75d4fb9a618a
+26/12/15 08:28:47 INFO SparkEnv: Registering OutputCommitCoordinator
+26/12/15 08:28:48 INFO ResourceProfile: Default ResourceProfile created, executor resources: Map(cores -> name: cores, amount: 1, script: , vendor: , memory -> name: memory, amount: 1024, script: , vendor: , offHeap -> name: offHeap, amount: 0, script: , vendor: ), task resources: Map(cpus -> name: cpus, amount: 1.0)
+26/12/15 08:28:48 INFO ResourceProfile: Limiting resource is cpu
+26/12/15 08:28:48 INFO ResourceProfileManager: Added ResourceProfile id: 0
+26/12/15 08:28:48 INFO SecurityManager: Changing view acls to: app
+26/12/15 08:28:48 INFO SecurityManager: Changing modify acls to: app
+26/12/15 08:28:48 INFO SecurityManager: Changing view acls groups to: app
+26/12/15 08:28:48 INFO SecurityManager: Changing modify acls groups to: app
+26/12/15 08:28:48 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: app groups with view permissions: EMPTY; users with modify permissions: app; groups with modify permissions: EMPTY; RPC SSL disabled
+26/12/15 08:28:48 INFO Executor: Starting executor ID driver on host dev03.ws.com
+26/12/15 08:28:48 INFO Executor: Running Spark version 4.2.0
+26/12/15 08:28:48 INFO Executor: OS info Linux, 5.4.0-162-generic, amd64
+26/12/15 08:28:48 INFO Executor: Java version 21.0.9+7-LTS-338
+26/12/15 08:28:48 INFO Executor: Starting executor with user classpath (userClassPathFirst = false): ''
+26/12/15 08:28:48 INFO Executor: Created or updated repl class loader org.apache.spark.util.MutableURLClassLoader@283ab206 for default.
+26/12/15 08:28:48 INFO Utils: Successfully started service 'org.apache.spark.network.netty.NettyBlockTransferService' on port 35517.
+26/12/15 08:28:48 INFO NettyBlockTransferService: Server created on 127.0.0.1:35517
+26/12/15 08:28:48 INFO BlockManager: Using org.apache.spark.storage.RandomBlockReplicationPolicy for block replication policy
+26/12/15 08:28:48 INFO BlockManagerMaster: Registering BlockManager BlockManagerId(driver, 127.0.0.1, 35517, None)
+26/12/15 08:28:48 INFO BlockManagerMasterEndpoint: Registering block manager 127.0.0.1:35517 with 17.5 GiB RAM, BlockManagerId(driver, 127.0.0.1, 35517, None)
+26/12/15 08:28:48 INFO BlockManagerMaster: Registered BlockManager BlockManagerId(driver, 127.0.0.1, 35517, None)
+26/12/15 08:28:48 INFO BlockManager: Initialized BlockManager: BlockManagerId(driver, 127.0.0.1, 35517, None)
+SPARKDIFF-CONF {"spark_version":"4.2.0","java":"21.0.9","ansi":"false","policy":"LEGACY","timezone":"Asia/Shanghai"}
