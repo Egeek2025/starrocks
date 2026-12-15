@@ -159,3 +159,197 @@ set enable_rewrite_simple_agg_to_meta_scan = false; select max(d) from zm_nan;  
 4. `IN`、`NOT IN`、`NE` 与 `ColumnExprPredicate` 的 zonemap 路径没有写进 gtest,只按代码推断受影响。修复时如果采用 A1,要逐个核对。
 5. Spark 方言下的 NaN 比较语义(NaN 大于一切、NaN = NaN)与本问题是两回事。现状是 `x=x` 为 1、`x>2` 为 0,建议另立问题；如果要对齐 Spark,zonemap 需要记"含 NaN"标记。
 6. 旧文件中"界是正常数字但偏窄"的错误 zonemap 无法在读取侧识别，修复后仍需要 compaction 或重新导入，这要由人决定怎样告知或处理。
+
+## 8 修法实现(人 2026-12-15 确认 A2 加 C,"一起做")
+
+审计代理在工作树里写好了下列改动，未编译、未提交。撤改项见 `plan-audit/toggle-fixes-s.py`。
+
+### 8.1 S1 写入侧(A2):`be/src/storage/rowset/zone_map_index.cpp`
+
+- `add_values`:浮点类型(`std::is_floating_point_v<CppType>`)改走 `_add_floating_values`,逐个值维护 min/max,遇到 NaN 跳过。
+  - 新增两个成员 `_page_has_number`、`_segment_has_number`,分别记录本页、本段是否见过非 NaN 的值。
+  - 只要这一批有值，就置 `has_not_null = true`,NaN 行也算非 NULL。
+  - 其他类型的代码一行没动。
+- `flush`:页并入段的条件改为 `has_not_null && !_flush_floating_page()`。`_flush_floating_page` 只处理浮点类型:
+  - 页里有数值时，用 `<`、`>` 把页界并入段界。页界本身已不含 NaN。
+  - 页里只有 NaN 时，页界记为 `[-inf, +inf]`,**不并入段界**,好让段界保持"段内所有数值的真实 min/max"。meta scan 就靠段界回答 `min/max`。
+- `finish`:段里只有 NaN 时，段界记为 `[-inf, +inf]`。
+- 线格式不变:`"inf"`、`"-inf"` 由 `%g` 写出，读取时 `atof` 能解析。
+- lake(存算分离)和存算一体用的是同一个 `SegmentWriter`/`ScalarColumnWriter`/`ZoneMapIndexWriter`,不需要另改。
+
+### 8.2 S2 读取侧(C):`be/src/storage/rowset/column_reader.cpp`、`be/src/storage/meta_reader.cpp`
+
+- `ColumnReader::_parse_zone_map(const TypeInfoPtr&, ...)`:页级裁剪(`_zone_map_filter`)、段级裁剪(`segment_zone_map_filter`)和原始 zonemap(`get_raw_zone_map`,供 data_sample 与 meta_tool 使用)都经过这个函数。
+  - 按谓词类型解析出界之后，如果类型是 FLOAT/DOUBLE,且 min 或 max 是 NaN,两个界一起改成 `[-inf, +inf]`。原因是旧写法下另一侧的界也不可信。
+  - 新增静态模板 `widen_nan_zone_map_bounds<T>`。
+- BE 侧没有别的"tablet 级"zonemap。lake 的 `segment_metadata_filter` 用的是排序键首列的 min/max,浮点列不能作排序键，不受影响。
+- `SegmentMetaCollecter::__collect_max_or_min`(meta scan):浮点列的段界如果是 NaN 或无穷，就不当作答案，改为读这一段的数据求值:
+  - 读法：调新增的静态模板 `exact_floating_bound<is_max>` → `scan_floating_max_or_min<LT, is_max>`,用 `ColumnReader::new_iterator` 加本 collecter 的 `_read_file` 逐批读出整列，跳过 NULL 和 NaN 求 max/min。
+  - 段里一个数值都没有时，返回 NaN。
+  - **与简报不同之处(没有返回 NotFound)**:`MetaReader::_read` 对 collect 的错误直接 `RETURN_IF_ERROR`,BE 和 FE 都没有"meta scan 失败后改走正常扫描"的回退。返回 NotFound 只会让查询报错，所以改为在这一段内读数据回退。
+  - 返回 NaN 是对的：上层对 meta scan 结果做的 max/min 聚合会跳过 NaN,正常扫描对 NaN 行也是这么处理的。集群上已核对：全是 NaN 时普通 `max` 返回 `-1.797e308`、`min` 返回 `1.797e308`(即初值),meta scan 经同一个聚合，结果相同。
+  - 真实的 ±inf 也会触发读数据，只多花一点时间，结果仍正确。
+  - 修复前写下的偏窄数字界(如 `[0, 1]`)无法识别，见第 9 节。
+
+### 8.3 S3 `!=` 与 `NOT IN`:`be/src/storage/column_predicate_cmp.cpp`、`be/src/storage/column_not_in_predicate.cpp`
+
+- A2 带来一个新风险，审计第 5 节 A1 处已经提到要核对。`ColumnNePredicate`、`ColumnNotInPredicate` 在 `min == max == v` 时会跳过这一页，而 A2 下 `{7, NaN}` 的界是 `[7, 7]`,可 `NaN != 7` 为真(集群核对:`x != 2`、`x NOT IN (2,3)` 都返回 1)。不处理的话会丢掉 NaN 行。
+- 修法：这两个谓词对 FLOAT/DOUBLE 一律不按 zonemap 裁剪(`if constexpr` 直接返回 true)。
+- 旧写法下 `{7, NaN, 7}` 同样得到 `[7, 7]`,所以这其实是一个原有缺陷，S3 一并修掉。
+- 同样受益的还有：删除谓词也经由 `zone_map_filter` 决定一页"是否可能含被删行"(`_delete_partial_satisfied_pages`),界变准、NE 不再误判后，删除条件不会再漏行。
+
+### 8.4 FE 侧直接用 zonemap 或统计值改写 min/max 的路径(只列出，不改)
+
+- `RewriteSimpleAggToMetaScanRule`:把 DUP 表上无过滤、无分组的 `min/max/count` 改写成 meta scan,读的就是 8.2 的 `__collect_max_or_min`,已由 S2 兜住。
+- 同一个规则的 395–418 行会用 `IMinMaxStatsMgr`(`ColumnMinMaxMgr`)缓存的 min/max 把 `max(c)` 常量折叠。这个缓存由 `ColumnMinMaxMgr` 发起的 `[_META_]` 查询收集，走的也是 meta scan。修复前收集到的错值会留在缓存里，直到表更新后失效或节流间隔过后重新收集。
+- `RewriteMinMaxByMonotonicFunctionRule`(125 行):同样读 `IMinMaxStatsMgr` 的统计值。
+- `ApplyMinMaxStatisticRule`:用 min/max 统计决定是否走 group-by 压缩键，只影响性能，不影响结果。
+- `StatisticExecutor` 的 `[_META_]` 查询只取 `dict_merge`,与 min/max 无关。
+
+## 9 旧数据
+
+- 代码不会自动重写旧数据。已在 `docs/en/table_design/indexes/indexes.md` 的 ZoneMap 小节加了一个 note,内容如下:
+  - 浮点 zonemap 的界只取非 NaN 的值，全是 NaN 的块记为 `[-inf, +inf]`。
+  - 旧版本写入的含 NaN 的列，界可能是 NaN,也可能偏窄;新版本只能兜住界是 NaN 的情况。
+  - 建议升级后用重新导入或 `INSERT OVERWRITE <t> SELECT * FROM <t>` 重写数据。读全表不带谓词，不受旧 zonemap 影响。
+  - 手动 `ALTER TABLE <t> BASE COMPACT` 只重写它合并到的 segment,不保证覆盖全部。
+- 中文文档(`docs/zh`)没有同步，需要的话另提。
+
+## 10 实施者清单(第 20 批，构建名 b20fix)
+
+基线 HEAD `ccd7b8d3d3e`。审计代理在工作树里放好了下列改动(未编译、未提交):
+
+| 文件 | 内容 |
+|---|---|
+| `be/src/storage/rowset/zone_map_index.cpp` | S1 |
+| `be/src/storage/rowset/column_reader.cpp`、`be/src/storage/meta_reader.cpp` | S2 |
+| `be/src/storage/column_predicate_cmp.cpp`、`be/src/storage/column_not_in_predicate.cpp` | S3 |
+| `be/test/storage/rowset/zone_map_index_test.cpp` | `ColumnZoneMapNaNTest` 4 条(第 6 节;谓词集加了 `!=`、`IN`、`NOT IN`,位置用例加了 `single_number {7, NaN}`、`repeated_number {7, NaN, 7}`),`ColumnZoneMapLegacyNaNTest` 2 条(DOUBLE、FLOAT:列文件由现在的 writer 写，再把段 zonemap 手工改成 `"nan"` 界;页 zonemap 手工构造 `ZoneMapPB` 交给 `_parse_zone_map`;另断言数字界仍能裁剪) |
+| `be/test/storage/meta_reader_test.cpp` | `SegmentMetaCollecterNaNTest` 4 条:`max_min_skip_nan_in_new_zone_map`、`nan_bound_of_old_zone_map_is_read_from_data`、`segment_of_only_nan_answers_nan`、`real_infinity_is_kept` |
+| `test/sql/test_zonemap_nan/T/test_zonemap_nan` | 新用例：5 张 DUP 单桶表(NaN 在中间、开头、结尾，单个数值加 NaN,全是 NaN),d DOUBLE 与 f FLOAT 各一列。先核对 NaN 确实存成了 nan;再对 `> < = BETWEEN IN != NOT IN` 各出一行 `filter`(谓词放 WHERE,会下推裁剪)和一行 `scan`(`sum(if())`,不裁剪);最后 `min/max` 分三种方式各查一次:meta scan、`WHERE id > 0`、`SET_VAR(enable_rewrite_simple_agg_to_meta_scan=false)`。R 由实施者录 |
+| `$PLAN/plan-audit/toggle-fixes-s.py` | 撤改项 S1、S2、S3 |
+| `$PLAN/cycle/cycle.sh` | `revert-be` 识别 S 项;同步前缀加 `-s`;`sql-record` 放行 `sql/test_zonemap_nan` |
+| `docs/en/table_design/indexes/indexes.md` | 第 9 节的 note |
+
+本机已做:`toggle-fixes-s.py off` 全部,再 `on`,5 个 src 文件的 md5 与改前相同，没有 REVERTED 残留;S1、S2、S3 逐项 off/on 也一样;重复执行 off 或 on 会被跳过。`bash -n cycle.sh` 通过。
+
+**注意：修复前变红这一步还没有实跑过**,只能靠 10.4 的 revert-be 来证明。下面的命令都在 dev03 上执行，目录为 `$PLAN`,只用固定入口。任何一步与期望不符，贴出原文并 STOP。
+
+### 10.1 sync
+
+```bash
+./cycle/cycle.sh sync
+./cycle/cycle.sh sync --check
+# 期望:SYNC OK。同步前缀内变化的文件:be/src 5 个、be/test 2 个、toggle-fixes-s.py 1 个(cycle.sh、test/sql、docs 不传)
+```
+
+### 10.2 be-ut(绿)
+
+```bash
+./cycle/cycle.sh be-ut "ColumnZoneMapTest.*:ColumnZoneMapNaNTest.*:ColumnZoneMapLegacyNaNTest.*:ZoneMapIndexQualityJudgerTest.*:SegmentMetaCollecterTest.*:SegmentMetaCollecterNaNTest.*:OlapMetaReaderTest.*:LakeMetaReaderTest.*:ColumnPredicateTest.*:ColumnReaderWriterTest.*" b20-be-green
+# 期望:0 FAILED。新增 10 条:ColumnZoneMapNaNTest 4、ColumnZoneMapLegacyNaNTest 2、SegmentMetaCollecterNaNTest 4
+# STOP:编译失败(贴前 30 行，不要自己改代码);任何 FAILED
+```
+
+如果 `LakeMetaReaderTest` 的类名与此不同，以 `be/test/storage/lake/lake_meta_reader_test.cpp` 里的名字为准，可以只去掉这一项，不要换成别的测试。
+
+### 10.3 原有存储测试抽查
+
+```bash
+./cycle/cycle.sh be-ut "SegmentReaderWriterTest.*:SegmentIteratorTest.*:DataSampleTest.*" b20-be-storage
+# 期望:0 FAILED(S1 改了浮点 zonemap 的写法，S2 改了解析;这几组用到浮点 zonemap 或页 zonemap)
+```
+
+### 10.4 revert-be(先红)
+
+```bash
+./cycle/cycle.sh revert-be "ColumnZoneMapNaNTest.*:SegmentMetaCollecterNaNTest.*" S1
+# 期望 FAILED 至少含:ColumnZoneMapNaNTest 4 条(撤 S1 后 libstdc++ minmax_element 的错值见第 6 节)、
+#   SegmentMetaCollecterNaNTest.max_min_skip_nan_in_new_zone_map(段界 [0, 1],max 得 1)
+./cycle/cycle.sh revert-be "ColumnZoneMapLegacyNaNTest.*:SegmentMetaCollecterNaNTest.*" S2
+# 期望 FAILED:ColumnZoneMapLegacyNaNTest 2 条(NaN 界被拿去裁剪)、
+#   SegmentMetaCollecterNaNTest.nan_bound_of_old_zone_map_is_read_from_data(max 得 NaN)、
+#   SegmentMetaCollecterNaNTest.segment_of_only_nan_answers_nan(max 得 inf)
+./cycle/cycle.sh revert-be "ColumnZoneMapNaNTest.*NaNPositions" S3
+# 期望 FAILED:DoubleNaNPositions、FloatNaNPositions(single_number {7, NaN} 的界是 [7, 7],`x != 7`、`x NOT IN (7, 9)` 被跳过)
+# STOP:NOT RED;REVERTED 残留;toggle off/on 失败(hpdev 树可能停在撤改状态，立刻报告)
+```
+
+### 10.5 fe-ut
+
+本批没有 FE 改动，跳过。
+
+### 10.6 checkstyle
+
+```bash
+./cycle/cycle.sh checkstyle
+# 期望:rc=0,0 violations(FE 没有改动，作为基线核对)
+```
+
+### 10.7 构建 b20fix
+
+```bash
+./cycle/cycle.sh build b20fix
+# 期望：三个 sha 前缀;starrocks_be 有变化,fe-core 与上一次构建相同
+```
+
+### 10.8 deploy
+
+部署默认放行(N1 第 4 条):
+
+```bash
+./cycle/cycle.sh deploy b20fix
+./cycle/cycle.sh status
+# 期望：集群 sha 与 stage/b20fix 一致;BE 进程的启动时间晚于制品时间
+```
+
+### 10.9 test/sql
+
+```bash
+./cycle/cycle.sh sql-record sql/test_zonemap_nan
+./cycle/cycle.sh sql sql/test_zonemap_nan
+./cycle/cycle.sh sql sql/test_runtime_filter_nan
+./cycle/cycle.sh sql sql/test_spark_b18_semantics
+./cycle/cycle.sh sql sql/test_spark_b16_leftovers
+```
+
+逐条对照期望:
+- test_zonemap_nan:先录 R,再跑一遍，应为 Ran 1,OK。按下列要求逐条核对 R:
+  - 开头 5 条数据检查必须看到 `nan`(如果 NaN 存成了 NULL,STOP)。
+  - 每组 `filter` 行与 `scan` 行逐列相等。期望值:
+    - t_mid `1 2 1 1 1 4 4`(按 gt lt eq btw in_ ne not_in 的顺序，下同);
+    - t_start、t_end `1 1 1 1 1 3 3`;
+    - t_one `1 0 0 0 0 1 1`;
+    - t_only `0 0 0 0 0 2 2`。
+    - d、f 两列相同。
+  - 每张表的三条 min/max 结果相同:
+    - t_mid、t_start、t_end 的 max 为 5,min 为 0 或 1;
+    - t_one 为 7;
+    - t_only 为 `-1.7976931348623157e+308` 与 `1.7976931348623157e+308`(FLOAT 为 `±3.4028235e+38`),这是普通聚合在全 NaN 时返回的初值，三条只要一致即可。
+  - 不要改 T,不要手改 R。
+- runtime_filter_nan、b18、b16:都应为 Ran 1,OK。
+- STOP:BE 进程退出;filter 行与 scan 行不等;三条 min/max 不一致;任何一个用例失败。
+
+### 10.10 停在拆分提交之前
+
+写 `progress-b20.md`,等需求负责人审查放行。拆分提交建议:
+
+1. `[BugFix] Keep NaN out of FLOAT/DOUBLE zone map bounds`:
+   - 改动:S1、S3 的 3 个 src 文件，加 `zone_map_index_test.cpp` 中的 `ColumnZoneMapNaNTest`。
+   - 这个文件里还有 S2 的 `ColumnZoneMapLegacyNaNTest`。如果嫌拆文件麻烦，可以把 1、2 两个提交合成一个。
+2. `[BugFix] Do not prune or answer min/max with NaN bounds of old zone maps`:S2 的 2 个 src 文件，加 `ColumnZoneMapLegacyNaNTest`、`meta_reader_test.cpp`。
+3. `[UT] SQL test for NaN in zone maps`:`test/sql/test_zonemap_nan/{T,R}`。
+4. `[Doc] ZoneMap index and NaN in FLOAT/DOUBLE columns`:`docs/en/table_design/indexes/indexes.md`。
+5. 审计材料:`toggle-fixes-s.py`、`cycle.sh`、本报告(`progress-b20.md` 由实施者另提)。
+
+## 11 风险与没把握的地方(修复部分)
+
+1. 全部没有编译过。最可能出问题的几处:
+   - `meta_reader.cpp` 中 `ColumnViewer<LT>` 由 `MutableColumnPtr` 构造(仿照 `zone_map_index.cpp` 第 505 行的现有写法)、`ASSIGN_OR_RETURN(min, ...)` 给已有变量赋值;
+   - 测试中 `NullableColumn::create(data, nulls)`(仿照 meta_reader_test)、`TabletColumn(STORAGE_AGGREGATE_NONE, LT)`、`KeysType::DUP_KEYS`。
+2. meta scan 的回退要读整段数据，只在浮点段界是 NaN 或无穷时触发。旧数据中含 NaN 的段，以及只有 NaN 或含真实 inf 的段，`select max()` 会变慢，但结果正确。
+3. S3 让浮点列的 `!=`、`NOT IN` 失去了 zonemap 裁剪(`min == max` 这种情况本来就少见)。
+4. `ColumnExprPredicate::zone_map_filter` 用 min/max 两个端点去求表达式的值。如果某个单调表达式对 NaN 为真、对两个端点都为假，仍可能跳过 NaN 行。这在修复前就存在，本批没有改，也没有测试。
+5. `IMinMaxStatsMgr` 里修复前收集的错值，要等缓存失效后才会纠正;建议在发布说明中提醒，或部署后刷新统计。
+6. 修复前写下的偏窄数字界无法识别，只能按第 9 节重写数据。
+7. Spark 方言下 NaN 的比较语义(NaN 大于一切)仍是另一个问题。如果以后改成按 Spark 语义比较,`>`、`>=` 需要对含 NaN 的页放行，到时还得在 zonemap 里加"含 NaN"标记。

@@ -24,3 +24,12 @@
   3. test_zonemap_nan 的 T 开头有数据核对，NaN 没写进去就 STOP。录完 R 后自查：每条 filter 行与对应的 scan 行相等，三种 min/max 查法结果一致。
   4. 另外对 `select max(d) from <test_zonemap_nan 里任一张表>` 做一次 EXPLAIN,确认 meta scan 改写被采用(计划里有 MetaScan),原样贴出。
 - 停在拆分提交前。
+
+## N4 需求负责人：审查通过，放行拆分提交
+- 已核对:S1、S2、S3 撤改后各自变红;10 组 filter/scan 逐列相等;min/max 三种查法一致;EXPLAIN 里 MetaScan 改写被采用;四个 test/sql 全部 OK。
+- 拆成 4 个提交，提交说明末尾都加 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`:
+  1. `[BugFix] Keep NaN out of float zone map bounds and do not prune on NaN bounds (BE)`:5 个 be/src 文件(zone_map_index.cpp、column_reader.cpp、meta_reader.cpp、column_predicate_cmp.cpp、column_not_in_predicate.cpp)。S1、S2、S3 放在同一个提交里，因为它们一起才保证结果正确。
+  2. `[UT] Cover NaN in float zone maps and meta scan`:两个 be/test 文件，加 `test/sql/test_zonemap_nan/{T,R}`。
+  3. `[Doc] Note the zone map bounds of float columns with NaN`:`docs/en/table_design/indexes/indexes.md`。
+  4. `[Doc] Record the batch 20 audit material`:`toggle-fixes-s.py`、`cycle.sh`、`audit-b20.md`、`notes-b20.md`、`progress-b20.md`。
+- 与本批无关的未跟踪文件照旧不要带上。提交完贴出 4 个提交号和 `git status --short | grep -v '^??'` 的结果(应为空)。不要 push。
