@@ -71,19 +71,22 @@ public final class SparkFunctionAlignment {
      * resolved by the analyzer), so they are outside a FunctionSet enumeration.
      */
     public static final Set<String> PROVEN_EQUIVALENT = names(
-            "array_append", "array_distinct", "array_intersect", "array_join", "array_max", "array_min",
+            "array_append", "array_distinct", "array_intersect", "array_join",
             "array_remove", "array_repeat", "ascii", "assert_true", "bin", "bool_or",
             "character_length", "char_length", "coalesce", "corr", "count_if",
             "covar_pop", "covar_samp", "crc32", "cume_dist", "curdate", "current_date", "current_timezone",
-            "day", "dayofmonth", "dayofweek", "dayofyear", "degrees", "dense_rank", "e",
-            "find_in_set", "grouping", "grouping_id", "hex", "hour", "ifnull", "instr", "last_day",
+            "dayofweek", "dayofyear", "degrees", "e",
+            "find_in_set", "grouping_id", "hex", "ifnull", "instr", "last_day",
             "left", "like", "map_concat", "map_filter", "map_keys",
-            "map_values", "max", "md5", "min", "minute", "mod", "month", "named_struct", "negative", "ntile",
-            "percent_rank", "pi", "positive", "quarter", "radians", "raise_error", "rank",
-            "regexp_count", "repeat", "reverse", "right", "row_number", "second", "sha2",
+            "map_values", "md5", "mod", "named_struct",
+            "percent_rank", "pi", "quarter", "radians", "raise_error",
+            "regexp_count", "repeat", "reverse", "right", "sha2",
             "space", "stddev_pop", "stddev_samp",
             "translate", "unhex", "url_decode", "url_encode",
-            "uuid", "var_pop", "var_samp", "weekday", "weekofyear", "year");
+            "uuid", "var_pop", "var_samp", "weekday", "weekofyear");
+    // Batch 18 (audit-b18.md): year, month, day, dayofmonth, hour, minute, second, row_number, rank, dense_rank, ntile
+    // and grouping left this set for the result type casts of SparkResultTypes, negative and positive for the type
+    // checks of SparkFunctionRewriter; max, min, array_max and array_min for ACCEPT_DOCUMENTED (NaN).
 
     /**
      * Measured differences that the plan accepts and records instead of rewriting: D1 (NaN and Infinity become
@@ -112,6 +115,15 @@ public final class SparkFunctionAlignment {
         accepted.put("get_json_object", "2.4 #10: the nested JSON text is re-serialized");
         // catalog 2.4 #19: the engine identity, accepted by the plan.
         accepted.put("version", "2.4 #19: engine identity");
+        // batch 18 (audit-b18.md 4.1): Spark's max/min and array_max/array_min order a FLOAT/DOUBLE with NaN above every
+        // value (b18_nan_minmax: max of a column with NaN is NaN, b18_nan_array_max); the native aggregates and array
+        // functions compare with < and skip NaN unless it comes first. Every other type agrees.
+        accepted.put("max", "batch 18: a FLOAT/DOUBLE NaN is compared with the IEEE operators, not as the greatest value");
+        accepted.put("min", "batch 18: a FLOAT/DOUBLE NaN is compared with the IEEE operators, not as the greatest value");
+        accepted.put("array_max", "batch 18: a FLOAT/DOUBLE NaN is compared with the IEEE operators, not as the greatest "
+                + "value");
+        accepted.put("array_min", "batch 18: a FLOAT/DOUBLE NaN is compared with the IEEE operators, not as the greatest "
+                + "value");
         ACCEPT_DOCUMENTED = Collections.unmodifiableMap(accepted);
     }
 

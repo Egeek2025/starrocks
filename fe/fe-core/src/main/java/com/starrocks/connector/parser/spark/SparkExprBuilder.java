@@ -1029,7 +1029,10 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         if (number.compareTo(min) < 0 || number.compareTo(max) > 0) {
             return new NullLiteral(pos);
         }
-        return new IntLiteral(number.longValue(), targetType);
+        // batch 18 (S2): the folded value of CAST(string AS integral) is a constant expression of the target type, not
+        // an integer literal that Spark types by its value: CAST('0' AS BIGINT) + 1 is a BIGINT sum (b18_bi_zero), where
+        // the bare literal 0 would make it an INT one (SparkFunctionRewriter#sparkIntegralType)
+        return new IntLiteral(number.longValue(), targetType).asFoldedConstant();
     }
 
     /** The integer targets whose string form Spark parses with UTF8String.toInt/toLong/toByte/toShort. */
@@ -1121,6 +1124,12 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         String field = SparkParserUtils.identifier(ctx.field).toLowerCase();
         if (!EXTRACT_FIELDS.contains(field)) {
             throw unsupported("EXTRACT(" + field + " FROM ...)");
+        }
+        if (field.equals("second")) {
+            // batch 18 (S7): Spark's EXTRACT(SECOND FROM x) is a DECIMAL(8, 6) with the fraction of the second, where
+            // second(x) is the INT (b18_extract_second_frac); the analysis builds it from the source's type
+            return SparkExprs.sparkFn(SparkFunctionRewriter.EXTRACT_SECOND_MARKER,
+                    Lists.newArrayList(expr(ctx.source)), pos(ctx));
         }
         return functionTranslator.translate(
                 new FunctionCallExpr(field, Lists.newArrayList(expr(ctx.source)), pos(ctx)));

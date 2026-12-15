@@ -244,7 +244,7 @@ a	a	a
 -- !result
 select map(f / 0.0D, 'a', cast('NaN' as double), 'b')[cast('NaN' as double)] from t16v where id = 1;
 -- result:
-None
+b
 -- !result
 select id, map(g, 'a', 0, 'b', 1, 'c')[g] from t16v order by id;
 -- result:

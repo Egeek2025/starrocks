@@ -128,7 +128,11 @@ public class SparkB16LeftoversTest extends SparkTestBase {
                     "select cast(tf as float) * -1 from tall", "select tf * te from tall", "select tc * tf from tall",
                     "select tf * 0.0D * -1 from tall"}) {
                 Expr expr = output(sql);
-                Assertions.assertEquals(FloatType.DOUBLE, expr.getType(), sql);
+                // batch 18 (M3/S1): a FLOAT times an INT is a FLOAT product in Spark without ANSI (the default of 3.5),
+                // a DOUBLE one with ANSI (the default of 4.2); the product itself stays the native multiplication
+                boolean floatProduct = sql.contains("te * -1") || sql.contains("as float) * -1");
+                Assertions.assertEquals(floatProduct && "3.5".equals(version) ? FloatType.FLOAT : FloatType.DOUBLE,
+                        expr.getType(), version + " " + sql);
                 Assertions.assertTrue(calls(expr, "spark_multiply").isEmpty(), version + " " + sql + ": "
                         + ExprToSql.toSql(expr));
                 List<Expr> products = new ArrayList<>();
@@ -145,7 +149,8 @@ public class SparkB16LeftoversTest extends SparkTestBase {
             onlyCall(quotient, "spark_divide", "(-f) / 3");
             for (String sql : new String[] {"select -tf from tall", "select -te from tall", "select -(-tf) from tall"}) {
                 Expr expr = output(sql);
-                Assertions.assertEquals(FloatType.DOUBLE, expr.getType(), sql);
+                // batch 18 (M3/S1): -te is the FLOAT negation, narrowed by spark_double_to_float
+                Assertions.assertEquals(sql.contains("-te") ? FloatType.FLOAT : FloatType.DOUBLE, expr.getType(), sql);
                 Assertions.assertFalse(calls(expr, "negative").isEmpty(), sql + ": " + ExprToSql.toSql(expr));
                 Assertions.assertTrue(calls(expr, "spark_multiply").isEmpty(), sql);
             }

@@ -1,0 +1,217 @@
+-- name: test_spark_b18_semantics
+-- Phase 2 batch 18 (batch18-semantics-types.md, audit-b18.md): the computation semantics and the result types of the
+-- Spark dialect. 1.1: NaN and -0.0 in comparisons, IN, BETWEEN, CASE, nullif, greatest/least (M1, M2, S4); BOOLEAN,
+-- DATE and TIMESTAMP operands of arithmetic and abs rejected (M4); CAST of DATE/TIMESTAMP to numbers and BOOLEAN (M5);
+-- the sign of -s for a string s (S5). 1.2: FLOAT arithmetic stays FLOAT (M3/S1); CAST('0' AS BIGINT) is a BIGINT (S2);
+-- the INT date parts, EXTRACT(SECOND) as DECIMAL(8,6) (S7), INT ranking functions (S8), TINYINT grouping() (S9), INT
+-- size(NULL) (S10). Every expected value in a comment is the measured Spark output of
+-- tools/spark-compat/diff/probes/b18_semantics.sql (research/evidence-b18/spark-{3.5,4.2}-LEGACY[-ansi].txt,
+-- Asia/Shanghai; the probe name is given), or "derived" from a measured rule. A known difference is marked
+-- "known difference: SR ...". t18: id; ds, fs the DOUBLE and FLOAT values as strings (an INSERT of -0.0 or NaN would
+-- not keep them); ts, d, s, b. The view t18v reads ds and fs back as DOUBLE and FLOAT. A DOUBLE is selected through
+-- CAST(... AS STRING), which shows the sign of a zero and NaN.
+set sql_dialect = 'starrocks';
+CREATE TABLE t18 (id INT, ds VARCHAR(32) NULL, fs VARCHAR(32) NULL, ts DATETIME NULL, d DATE NULL, s VARCHAR(16) NULL, b BOOLEAN NULL) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+INSERT INTO t18 VALUES (1, '0.0', '0.0', '1970-01-01 00:00:00', '1970-01-01', '0', true), (2, '-0.0', '-0.0', '1969-12-31 23:59:59.999999', '2026-01-01', '-0', false), (3, 'NaN', 'NaN', '2026-01-02 03:04:05.123456', '0001-01-01', 'NaN', true), (4, 'Infinity', '3.4028234663852886E38', '9999-12-31 23:59:59.999999', '9999-12-31', '1.5', null), (5, '1.5', '1.5', '1970-01-01 08:00:00.5', null, null, true), (6, null, null, null, null, null, null);
+set time_zone = 'Asia/Shanghai';
+set sql_dialect = 'spark';
+-- Spark 3.5
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+create view t18v as select id, cast(ds as double) x, cast(fs as float) f, ts, d, s, b from t18;
+-- 1.1 M1 b18_nan_cmp_col: NaN = NaN, NaN <=> NaN, NaN is not < NaN: 3 true true false false true
+select id, x = x, x <=> x, x != x, x < x, x <= x from t18v where id = 3;
+-- b18_nan_cmp_rows (derived for t18): x against 1.5, row by row: 1 true false false, 2 true false false,
+-- 3 false false true, 4 false false true, 5 false true false, 6 null null null; known difference (audit-b18.md 4.1,
+-- 7.1): SR 3 false false false (x > a constant other than NaN keeps the native predicate, NaN > 1.5 is false)
+select id, x < 1.5D, x = 1.5D, x > 1.5D from t18v order by id;
+-- NaN against another column (x of row 3 against x of row 4, Infinity): NaN > Infinity is true, NaN = Infinity false
+select a.x > b.x, a.x = b.x, a.x < b.x, a.x >= b.x from t18v a, t18v b where a.id = 3 and b.id = 4;
+-- b18_nan_cmp_nan_const (derived for t18): x = NaN only for row 3; x < NaN for every non NaN, non NULL row
+select id, x = cast('NaN' as double), x < cast('NaN' as double), x <= cast('NaN' as double), x > cast('NaN' as double) from t18v order by id;
+-- b18_nan_cmp_two_consts: true true true true false
+select cast('NaN' as double) = cast('NaN' as double), cast('NaN' as double) > 1.0D, 1.0D < cast('NaN' as double), cast('NaN' as double) <=> cast('NaN' as double), cast('NaN' as double) != cast('NaN' as double);
+-- -0.0 = 0.0 and neither is less (rows 1 and 2): true false false true
+select a.x = b.x, a.x < b.x, a.x > b.x, a.x <=> b.x from t18v a, t18v b where a.id = 1 and b.id = 2;
+-- b18_nan_where_self_gt (derived for t18): x >= x keeps every row but 6: 1 2 3 4 5
+select id from t18v where x >= x order by id;
+-- b18_nan_cmp_float: the FLOAT NaN (row 3): true false true
+select f = f, f < f, f <=> f from t18v where id = 3;
+-- b18_nan_cmp_string: a string NaN compared as a DOUBLE: true false
+select x = s, x > s from t18v where id = 3;
+-- b18_nan_in: true false; b18_nan_in_consts: false true
+select x in (cast('NaN' as double), 1.0D), x not in (cast('NaN' as double)), x in (1.0D, 2.0D), x in (x, 1.0D) from t18v where id = 3;
+-- b18_in_cast_item: rows 1 and 2 (0.0 and -0.0 are 0.0)
+select id from t18v where x in (cast('1.5' as double), 0.0D) and id <= 2 order by id;
+-- b18_nan_between: true false; known difference (audit-b18.md 7.1): SR false false (x >= 0.0 keeps the native
+-- predicate, NaN >= 0.0 is false)
+select x between 0.0D and cast('NaN' as double), x between 0.0D and 1.0D from t18v where id = 3;
+-- b18_nan_case and b18_nan_case_simple: 3 nan nan, 4 other other
+select id, case when x = cast('NaN' as double) then 'nan' else 'other' end, case x when cast('NaN' as double) then 'nan' else 'other' end from t18v where id in (3, 4) order by id;
+-- b18_nan_nullif: true
+select nullif(x, cast('NaN' as double)) is null from t18v where id = 3;
+-- b16_mget_nan_col (audit-b16.md 7.1(b)): b
+select map(1.0D, 'a', x, 'b')[cast('NaN' as double)] from t18v where id = 3;
+-- 1.1 M2/S4 b18_gl_nan: NaN NaN 0.0 0.0
+select cast(greatest(x, 0.0D) as string), cast(greatest(0.0D, x) as string), cast(least(x, 0.0D) as string), cast(least(0.0D, x) as string) from t18v where id = 3;
+-- b18_gl_nan_three: NaN 1.0 NaN NaN
+select greatest(1.0D, cast('NaN' as double), 2.0D), least(1.0D, cast('NaN' as double), 2.0D), greatest(cast(null as double), cast('NaN' as double)), least(cast(null as double), cast('NaN' as double));
+-- b18_gl_zero: -0.0 0.0 -0.0 0.0 (a tie keeps the first argument)
+select cast(least(-0.0D, 0.0D) as string), cast(least(0.0D, -0.0D) as string), cast(greatest(-0.0D, 0.0D) as string), cast(greatest(0.0D, -0.0D) as string);
+-- b18_gl_zero_col (derived: the first argument of the tie), x = -0.0: -0.0 0.0
+select cast(least(x, 0.0D) as string), cast(greatest(0.0D, x) as string) from t18v where id = 2;
+-- b18_gl_float: NaN 0.0 float
+select greatest(f, cast(0 as float)), least(f, cast(0 as float)), typeof(greatest(f, cast(0 as float))) from t18v where id = 3;
+-- b18_gl_rows (derived for t18): 1 1.5 0.0, 2 1.5 -0.0, 3 NaN 1.5, 4 Infinity 1.5, 5 1.5 1.5, 6 1.5 1.5
+select id, cast(greatest(x, 1.5D) as string), cast(least(x, 1.5D) as string) from t18v order by id;
+-- known differences (audit-b18.md 4.1, 7.3): b18_nan_minmax (t18): Spark max NaN; known difference: SR Infinity
+select cast(max(x) as string) from t18v;
+-- b18_nan_array_max (derived for t18): Spark 1 1.0, 2 1.0, 3 NaN, 4 Infinity, 5 1.5, 6 1.0; known difference: SR
+-- 3 1.0 (array_max compares with <, a NaN that is not first never wins)
+select id, cast(array_max(array(x, 1.0D)) as string) from t18v order by id;
+-- 1.1 M4 b18_rej_bool_add: [DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] ... ("BOOLEAN" and "INT")
+select b + 1 from t18v;
+-- b18_rej_bool_bool: [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] ... ("NUMERIC" or "INTERVAL DAY TO SECOND" or ...)
+select b + b from t18v;
+-- b18_rej_bool_div_bool: [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] ... ("DOUBLE" or "DECIMAL"), not "BOOLEAN"
+select true / true;
+-- b18_rej_bool_null: ("BOOLEAN" and "VOID")
+select b + null from t18v;
+-- b18_rej_bool_neg: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "(- b)" ... Parameter 1 requires
+select -b from t18v;
+-- b18_rej_bool_negative: Cannot resolve "negative(b)"; b18_rej_bool_positive: Cannot resolve "(+ b)"
+select negative(b) from t18v;
+select positive(b) from t18v;
+-- b18_rej_abs_bool, b18_rej_abs_date, b18_rej_abs_ts: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE]
+select abs(b) from t18v;
+select abs(d) from t18v;
+select abs(ts) from t18v;
+-- b18_rej_abs_str: 0.0 1.5
+select abs(s), abs(-1.5D) from t18v where id = 1;
+-- b18_rej_try_bool: [DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES]
+select try_add(b, 1) from t18v;
+-- known difference (audit-b18.md 4.3): +b is dropped by the parser, so +b is b (Spark: UNEXPECTED_INPUT_TYPE)
+-- 1.1 M5 b18_cast_date_num, b18_cast_date_bool: null null null null null null null
+select cast(d as double), cast(d as float), cast(d as decimal(10, 2)), cast(d as int), cast(d as bigint), cast(d as tinyint), cast(d as boolean) from t18v where id = 2;
+-- b18_cast_date_const: null null null
+select cast(date'2026-01-01' as double), cast(date'2026-01-01' as decimal(20, 2)), cast(date'2026-01-01' as float);
+-- b18_cast_ts_dbl (derived for t18): 1 -28800.0 -28800.0 -28800, 2 -28800.000001 -28800.0 -28801,
+-- 3 1767294245.123456 1767294200.0 1767294245, 5 0.5 0.5 0 (SR's text of the same values; Spark writes row 3 as
+-- 1.767294245123456E9 1.76729421E9)
+select id, cast(ts as double), cast(ts as float), cast(ts as bigint) from t18v where id in (1, 2, 3, 5) order by id;
+-- b18_cast_ts_frac: 0.5 -28800.000001 1767294245.123456 1767294200.0 (SR's text; Spark writes the last two as
+-- 1.767294245123456E9 1.76729421E9)
+select cast(timestamp'1970-01-01 08:00:00.5' as double), cast(timestamp'1969-12-31 23:59:59.999999' as double), cast(timestamp'2026-01-02 03:04:05.123456' as double), cast(timestamp'2026-01-02 03:04:05.123456' as float);
+-- b18_cast_ts_dec: 1767294245.123456 1767294245.13 null 0
+select cast(timestamp'2026-01-02 03:04:05.123456' as decimal(20, 6)), cast(timestamp'2026-01-02 03:04:05.125' as decimal(20, 2)), cast(timestamp'2026-01-02 03:04:05.123456' as decimal(5, 2)), cast(timestamp'1970-01-01 08:00:00' as decimal(10, 0));
+-- b18_cast_ts_dec_col, 3.5: 1 -28800.000 -28800.000000, 4 253402272000.000 253402272000.000000
+select id, cast(ts as decimal(20, 3)), cast(ts as decimal(38, 6)) from t18v where id in (1, 4) order by id;
+-- b18_cast_ts_bool: false true true (audit-b18.md 11.1: the two literals a microsecond apart were one column before)
+select cast(timestamp'1970-01-01 08:00:00' as boolean), cast(timestamp'1970-01-01 08:00:00.000001' as boolean), cast(ts as boolean) from t18v where id = 3;
+-- b18_cast_ts_dst: 515529000.0 -933665399.75 (SR's text; Spark writes 5.15529E8 -9.3366539975E8)
+select cast(timestamp'1986-05-04 03:30:00' as double), cast(timestamp'1940-06-01 01:30:00.25' as double);
+-- b18_try_cast_ts: -28800.0 -28800.00
+select try_cast(ts as double), try_cast(ts as decimal(20, 2)) from t18v where id = 1;
+-- b18_try_cast_date: [DATATYPE_MISMATCH.CAST_WITH_FUNC_SUGGESTION] Cannot resolve "TRY_CAST(d AS DOUBLE)"
+select try_cast(d as double) from t18v;
+-- b18_try_cast_date_int: [DATATYPE_MISMATCH.CAST_WITH_FUNC_SUGGESTION] ... "DATE" to "INT"
+select try_cast(d as int) from t18v;
+-- b18_cast_dbl_float: Infinity Infinity (row 4, x = Infinity; and 1.7976931348623157E308 derived)
+select cast(x as float), cast(x * 0.5D as float), cast(cast('1.7976931348623157E308' as double) * cast(id as double) as float) from t18v where id = 4;
+-- 1.1 S5 b18_neg_str_rows: 1 -0.0, 2 0.0, 3 NaN, 4 -1.5 (derived), 5 null, 6 null
+select id, cast(-s as string), typeof(-s) from t18v order by id;
+-- b18_neg_str_const: -0.0 0.0 -1.5
+select cast(-('0') as string), cast(-('-0.0') as string), cast(-('1.5') as string);
+-- 1.2 M3/S1 b18_fl_types (3.5, ansi=false): float float float float double float double
+select typeof(-f), typeof(f + 1), typeof(f - 1), typeof(f * 2), typeof(f / 2), typeof(f % 2), typeof(f + 1.5D) from t18v where id = 1;
+-- b18_fl_types_more: float float double float
+select typeof(f + cast(1 as tinyint)), typeof(f * cast(id as bigint)), typeof(f - cast(1 as decimal(10, 0))), typeof(pmod(f, 2)) from t18v where id = 1;
+-- b18_fl_max (row 4, the FLOAT maximum): 3.4028235e+38 inf 3.4028235e+38 -3.4028235e+38 6.805646932770577e+38 inf
+-- (SR's text; Spark writes 3.4028235E38 Infinity 3.4028235E38 -3.4028235E38 6.805646932770577E38 Infinity)
+select f + 1, f * 2, f - 1, -f, f / 0.5D, f * cast(1.5 as float) from t18v where id = 4;
+-- b18_fl_values (derived for t18, f + 1 and -f): 1 1.0 -0.0, 2 1.0 0.0, 3 NaN NaN, 5 2.5 -1.5
+select id, cast(f + 1 as string), cast(-f as string) from t18v where id in (1, 2, 3, 5) order by id;
+-- b18_fl_const: 3.3 float inf 0.3 (SR's text of the same FLOAT values; Spark writes 3.3000002 float Infinity 0.3)
+select cast(1.1 as float) + cast(2.2 as float), typeof(cast(1.1 as float) + cast(2.2 as float)), cast(3.4e38 as float) * cast(2 as float), cast(0.1 as float) * 3;
+-- b18_fl_neg_zero: -0.0 (row 1); known difference: SR 0.0 for f * -1 (the native product, audit-b16.md 4.1)
+select cast(-f as string) from t18v where id = 1;
+-- b18_fl_try: 3.4028235E38 float Infinity double
+select try_add(f, 1), typeof(try_add(f, 1)), try_multiply(f, 2), typeof(try_divide(f, 2)) from t18v where id = 4;
+-- b18_fl_mod_types: float float double 0.0
+select typeof(f % 2), typeof(f % f), typeof(f % 2.5), f % 2 from t18v where id = 1;
+-- 1.2 S2 b18_bi_zero: bigint bigint bigint bigint; b18_bi_zero_val: 2147483647 9223372036854775807
+select typeof(cast('0' as bigint) + 1), typeof(cast('5' as bigint) + 1), typeof(cast('0' as bigint) * 2), typeof(-cast('0' as bigint)), cast('0' as bigint) + 2147483647, cast('0' as bigint) + 9223372036854775807;
+-- 1.2 S7 b18_parts_types: int int int int int int int
+select typeof(year(ts)), typeof(month(ts)), typeof(day(ts)), typeof(dayofmonth(ts)), typeof(hour(ts)), typeof(minute(ts)), typeof(second(ts)) from t18v where id = 1;
+-- b18_extract_types, b18_date_part_types: int int decimal(8,6) decimal(8,6) int
+select typeof(extract(year from ts)), typeof(extract(hour from ts)), typeof(extract(second from ts)), typeof(date_part('second', ts)), typeof(date_part('month', d)) from t18v where id = 1;
+-- b18_parts_overflow (derived for t18, the INT arithmetic of b18_parts_overflow; d = 2026-01-01, hour(ts) = 23):
+-- 2026000000 2147483625 -2147481623
+select year(d) * 1000000, hour(ts) * 2147483647, year(d) + 2147483647 from t18v where id = 2;
+-- b18_extract_second_frac: 5.123456 59.500000 5 0.000000
+select extract(second from timestamp'2026-01-02 03:04:05.123456'), date_part('second', timestamp'1969-12-31 23:59:59.5'), second(timestamp'2026-01-02 03:04:05.5'), extract(second from date'2026-01-02');
+-- b18_extract_values (derived for t18): 1 1970 0.000000, 2 1969 59.999999, 3 2026 5.123456, 4 9999 59.999999
+select id, extract(year from ts), extract(second from ts) from t18v where id <= 4 order by id;
+-- 1.2 S8 b18_win_types: int int int int; b18_win_overflow (derived): row_number * 2147483647 wraps for row 2: -2
+select typeof(row_number() over (order by id)), typeof(rank() over (order by id)), typeof(dense_rank() over (order by id)), typeof(ntile(2) over (order by id)) from t18v where id = 1;
+select id, row_number() over (order by id) * 2147483647 from t18v where id <= 2 order by id;
+-- 1.2 S9 b18_grouping_types: tinyint bigint
+select typeof(grouping(b)), typeof(grouping_id()) from t18v group by rollup(b) limit 1;
+-- 1.2 S10 b18_size_types / b18_size_values: int -1 2147483646
+select typeof(size(null)), size(null), size(null) + 2147483647;
+-- the view keeps the semantics (read in Spark 3.5 and 4.2 and StarRocks below): 3 true NaN 1767294245.123456 5.123456;
+-- desc: fp float, es decimal(8,6), rn int. typeof(...) is left out of the view: a view column of typeof reads back as
+-- varchar (known difference V1, a later batch)
+create view t18w as select id, x = x eq, cast(greatest(x, 0.0D) as string) g, f + 1 fp, cast(ts as double) td, extract(second from ts) es, row_number() over (order by id) rn from t18v;
+select id, eq, g, td, es from t18w where id = 3;
+desc t18w;
+-- Spark 3.5, ANSI
+set spark_ansi_enabled = true;
+-- b18_fl_types (3.5 ansi): float double double double double double double; b18_fl_mod_types (ansi): double float
+select typeof(-f), typeof(f + 1), typeof(f - 1), typeof(f * 2), typeof(f / 2), typeof(f % 2), typeof(f + 1.5D), typeof(f % f) from t18v where id = 1;
+-- b18_cast_date_num (ansi): [DATATYPE_MISMATCH.CAST_WITH_FUNC_SUGGESTION] ... `UNIX_DATE`
+select cast(d as double) from t18v;
+select cast(d as int) from t18v;
+-- b18_cast_date_bool (ansi): [DATATYPE_MISMATCH.CAST_WITH_CONF_SUGGESTION]
+select cast(d as boolean) from t18v;
+-- b18_cast_ts_bool (ansi): [DATATYPE_MISMATCH.CAST_WITH_CONF_SUGGESTION]
+select cast(ts as boolean) from t18v;
+-- b18_cast_ts_dbl (ansi): -28800.0
+select cast(ts as double) from t18v where id = 1;
+-- b18_cast_dbl_float (ansi): Infinity
+select cast(x as float) from t18v where id = 4;
+-- b18_rej_bool_str (ansi): [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] ... not "BOOLEAN"
+select b + s from t18v;
+-- b18_nan_cmp_col (ansi): true true false
+select x = x, x <=> x, x < x from t18v where id = 3;
+-- Spark 4.2 (ANSI by default)
+set spark_version = '4.2';
+set spark_ansi_enabled = false;
+-- b18_cast_ts_dec_col, 4.2: 1 -28800.000 -28800.000000, 4 253402272000.000 253402271999.999999
+select id, cast(ts as decimal(20, 3)), cast(ts as decimal(38, 6)) from t18v where id in (1, 4) order by id;
+-- b18_rej_bool_neg, 4.2: ... The first parameter requires
+select -b from t18v;
+-- b18_nan_cmp_col: 3 true true false false true
+select id, x = x, x <=> x, x != x, x < x, x <= x from t18v where id = 3;
+-- b18_fl_types (4.2, ansi=false): float float float float double float double
+select typeof(-f), typeof(f + 1), typeof(f - 1), typeof(f * 2), typeof(f / 2), typeof(f % 2), typeof(f + 1.5D) from t18v where id = 1;
+-- b18_parts_types, b18_win_types, b18_size_types: int int int int
+select typeof(year(ts)), typeof(extract(hour from ts)), typeof(row_number() over (order by id)), typeof(size(null)) from t18v where id = 1;
+-- b18_grouping_types: tinyint
+select typeof(grouping(b)) from t18v group by rollup(b) limit 1;
+set spark_ansi_enabled = default;
+-- b18_fl_types (4.2 ansi): float double double double double double double
+select typeof(-f), typeof(f + 1), typeof(f - 1), typeof(f * 2), typeof(f / 2), typeof(f % 2), typeof(f + 1.5D) from t18v where id = 1;
+-- b18_try_cast_ts (ansi): -28800.0 -28800.00
+select try_cast(ts as double), try_cast(ts as decimal(20, 2)) from t18v where id = 1;
+-- the view of 3.5 read in 4.2: 3 true NaN 1767294245.123456 5.123456
+select id, eq, g, td, es from t18w where id = 3;
+-- the views read in the default dialect: the stored native replacements, same values
+set sql_dialect = 'starrocks';
+select id, eq, g, td, es from t18w where id = 3;
+desc t18w;
+-- the default dialect is unchanged (native): x = x of NaN is false, typeof does not exist, f + 1 is a DOUBLE
+select x = x, f + 1 from t18v where id = 3;
+drop view t18w;
+drop view t18v;
+drop table t18;

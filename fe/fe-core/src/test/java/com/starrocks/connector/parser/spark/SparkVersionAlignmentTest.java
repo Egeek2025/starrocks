@@ -177,9 +177,9 @@ public class SparkVersionAlignmentTest extends SparkTestBase {
             assertPlanContains("select cast(tj as int) from tall", "spark_decimal_to_int(");
             assertPlanContains("select cast(ta as int) from tall", "spark_string_to_int");
         }
-        // TRY_CAST is a different Spark expression and is not rewritten by this change
+        // batch 18 (M5): TRY_CAST(TIMESTAMP AS INT) is the epoch seconds as well, NULL on overflow (spark_timestamp_*)
         useVersion("3.5");
-        assertPlanNotContains("select try_cast(th as int) from tall", "spark_timestamp");
+        assertPlanContains("select try_cast(th as int) from tall", "spark_timestamp");
     }
 
     // ------------------------------------------------ V6 digits of Double.toString -------------------------------

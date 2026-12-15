@@ -1,0 +1,467 @@
+-- name: test_spark_b18_semantics
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+CREATE TABLE t18 (id INT, ds VARCHAR(32) NULL, fs VARCHAR(32) NULL, ts DATETIME NULL, d DATE NULL, s VARCHAR(16) NULL, b BOOLEAN NULL) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO t18 VALUES (1, '0.0', '0.0', '1970-01-01 00:00:00', '1970-01-01', '0', true), (2, '-0.0', '-0.0', '1969-12-31 23:59:59.999999', '2026-01-01', '-0', false), (3, 'NaN', 'NaN', '2026-01-02 03:04:05.123456', '0001-01-01', 'NaN', true), (4, 'Infinity', '3.4028234663852886E38', '9999-12-31 23:59:59.999999', '9999-12-31', '1.5', null), (5, '1.5', '1.5', '1970-01-01 08:00:00.5', null, null, true), (6, null, null, null, null, null, null);
+-- result:
+-- !result
+set time_zone = 'Asia/Shanghai';
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+create view t18v as select id, cast(ds as double) x, cast(fs as float) f, ts, d, s, b from t18;
+-- result:
+-- !result
+select id, x = x, x <=> x, x != x, x < x, x <= x from t18v where id = 3;
+-- result:
+3	1	1	0	0	1
+-- !result
+select id, x < 1.5D, x = 1.5D, x > 1.5D from t18v order by id;
+-- result:
+1	1	0	0
+2	1	0	0
+3	0	0	0
+4	0	0	1
+5	0	1	0
+6	None	None	None
+-- !result
+select a.x > b.x, a.x = b.x, a.x < b.x, a.x >= b.x from t18v a, t18v b where a.id = 3 and b.id = 4;
+-- result:
+1	0	0	1
+-- !result
+select id, x = cast('NaN' as double), x < cast('NaN' as double), x <= cast('NaN' as double), x > cast('NaN' as double) from t18v order by id;
+-- result:
+1	0	1	1	0
+2	0	1	1	0
+3	1	0	1	0
+4	0	1	1	0
+5	0	1	1	0
+6	None	None	None	None
+-- !result
+select cast('NaN' as double) = cast('NaN' as double), cast('NaN' as double) > 1.0D, 1.0D < cast('NaN' as double), cast('NaN' as double) <=> cast('NaN' as double), cast('NaN' as double) != cast('NaN' as double);
+-- result:
+1	1	1	1	0
+-- !result
+select a.x = b.x, a.x < b.x, a.x > b.x, a.x <=> b.x from t18v a, t18v b where a.id = 1 and b.id = 2;
+-- result:
+1	0	0	1
+-- !result
+select id from t18v where x >= x order by id;
+-- result:
+1
+2
+3
+4
+5
+-- !result
+select f = f, f < f, f <=> f from t18v where id = 3;
+-- result:
+1	0	1
+-- !result
+select x = s, x > s from t18v where id = 3;
+-- result:
+1	0
+-- !result
+select x in (cast('NaN' as double), 1.0D), x not in (cast('NaN' as double)), x in (1.0D, 2.0D), x in (x, 1.0D) from t18v where id = 3;
+-- result:
+1	0	0	1
+-- !result
+select id from t18v where x in (cast('1.5' as double), 0.0D) and id <= 2 order by id;
+-- result:
+1
+2
+-- !result
+select x between 0.0D and cast('NaN' as double), x between 0.0D and 1.0D from t18v where id = 3;
+-- result:
+0	0
+-- !result
+select id, case when x = cast('NaN' as double) then 'nan' else 'other' end, case x when cast('NaN' as double) then 'nan' else 'other' end from t18v where id in (3, 4) order by id;
+-- result:
+3	nan	nan
+4	other	other
+-- !result
+select nullif(x, cast('NaN' as double)) is null from t18v where id = 3;
+-- result:
+1
+-- !result
+select map(1.0D, 'a', x, 'b')[cast('NaN' as double)] from t18v where id = 3;
+-- result:
+b
+-- !result
+select cast(greatest(x, 0.0D) as string), cast(greatest(0.0D, x) as string), cast(least(x, 0.0D) as string), cast(least(0.0D, x) as string) from t18v where id = 3;
+-- result:
+NaN	NaN	0.0	0.0
+-- !result
+select greatest(1.0D, cast('NaN' as double), 2.0D), least(1.0D, cast('NaN' as double), 2.0D), greatest(cast(null as double), cast('NaN' as double)), least(cast(null as double), cast('NaN' as double));
+-- result:
+nan	1.0	nan	nan
+-- !result
+select cast(least(-0.0D, 0.0D) as string), cast(least(0.0D, -0.0D) as string), cast(greatest(-0.0D, 0.0D) as string), cast(greatest(0.0D, -0.0D) as string);
+-- result:
+-0.0	0.0	-0.0	0.0
+-- !result
+select cast(least(x, 0.0D) as string), cast(greatest(0.0D, x) as string) from t18v where id = 2;
+-- result:
+-0.0	0.0
+-- !result
+select greatest(f, cast(0 as float)), least(f, cast(0 as float)), typeof(greatest(f, cast(0 as float))) from t18v where id = 3;
+-- result:
+nan	0.0	float
+-- !result
+select id, cast(greatest(x, 1.5D) as string), cast(least(x, 1.5D) as string) from t18v order by id;
+-- result:
+1	1.5	0.0
+2	1.5	-0.0
+3	NaN	1.5
+4	Infinity	1.5
+5	1.5	1.5
+6	1.5	1.5
+-- !result
+select cast(max(x) as string) from t18v;
+-- result:
+Infinity
+-- !result
+select id, cast(array_max(array(x, 1.0D)) as string) from t18v order by id;
+-- result:
+1	1.0
+2	1.0
+3	1.0
+4	Infinity
+5	1.5
+6	1.0
+-- !result
+select b + 1 from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.BINARY_OP_DIFF_TYPES\].*the\ left\ and\ right\ operands\ of\ the\ binary\ operator\ have\ inco.*
+-- !result
+select b + b from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.BINARY_OP_WRONG_TYPE\].*the\ binary\ operator\ requires\ the\ input\ type\ \(.*
+-- !result
+select true / true;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve "TRUE / TRUE" due to data type mismatch: the binary operator requires the input type ("DOUBLE" or "DECIMAL"), not "BOOLEAN"..')
+-- !result
+select b + null from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.BINARY_OP_DIFF_TYPES\].*the\ left\ and\ right\ operands\ of\ the\ binary\ operator\ have\ inco.*
+-- !result
+select -b from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.UNEXPECTED_INPUT_TYPE\].*Parameter\ 1\ requires\ the\ \(.*
+-- !result
+select negative(b) from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.UNEXPECTED_INPUT_TYPE\].*Parameter\ 1\ requires\ the\ \(.*
+-- !result
+select positive(b) from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.UNEXPECTED_INPUT_TYPE\].*Parameter\ 1\ requires\ the\ \(.*
+-- !result
+select abs(b) from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.UNEXPECTED_INPUT_TYPE\].*Parameter\ 1\ requires\ the\ \(.*
+-- !result
+select abs(d) from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.UNEXPECTED_INPUT_TYPE\].*Parameter\ 1\ requires\ the\ \(.*
+-- !result
+select abs(ts) from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.UNEXPECTED_INPUT_TYPE\].*Parameter\ 1\ requires\ the\ \(.*
+-- !result
+select abs(s), abs(-1.5D) from t18v where id = 1;
+-- result:
+0.0	1.5
+-- !result
+select try_add(b, 1) from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.BINARY_OP_DIFF_TYPES\].*the\ left\ and\ right\ operands\ of\ the\ binary\ operator\ have\ inco.*
+-- !result
+select cast(d as double), cast(d as float), cast(d as decimal(10, 2)), cast(d as int), cast(d as bigint), cast(d as tinyint), cast(d as boolean) from t18v where id = 2;
+-- result:
+None	None	None	None	None	None	None
+-- !result
+select cast(date'2026-01-01' as double), cast(date'2026-01-01' as decimal(20, 2)), cast(date'2026-01-01' as float);
+-- result:
+None	None	None
+-- !result
+select id, cast(ts as double), cast(ts as float), cast(ts as bigint) from t18v where id in (1, 2, 3, 5) order by id;
+-- result:
+1	-28800.0	-28800.0	-28800
+2	-28800.000001	-28800.0	-28801
+3	1767294245.123456	1767294200.0	1767294245
+5	0.5	0.5	0
+-- !result
+select cast(timestamp'1970-01-01 08:00:00.5' as double), cast(timestamp'1969-12-31 23:59:59.999999' as double), cast(timestamp'2026-01-02 03:04:05.123456' as double), cast(timestamp'2026-01-02 03:04:05.123456' as float);
+-- result:
+0.5	-28800.000001	1767294245.123456	1767294200.0
+-- !result
+select cast(timestamp'2026-01-02 03:04:05.123456' as decimal(20, 6)), cast(timestamp'2026-01-02 03:04:05.125' as decimal(20, 2)), cast(timestamp'2026-01-02 03:04:05.123456' as decimal(5, 2)), cast(timestamp'1970-01-01 08:00:00' as decimal(10, 0));
+-- result:
+1767294245.123456	1767294245.13	None	0
+-- !result
+select id, cast(ts as decimal(20, 3)), cast(ts as decimal(38, 6)) from t18v where id in (1, 4) order by id;
+-- result:
+1	-28800.000	-28800.000000
+4	253402272000.000	253402272000.000000
+-- !result
+select cast(timestamp'1970-01-01 08:00:00' as boolean), cast(timestamp'1970-01-01 08:00:00.000001' as boolean), cast(ts as boolean) from t18v where id = 3;
+-- result:
+0	1	1
+-- !result
+select cast(timestamp'1986-05-04 03:30:00' as double), cast(timestamp'1940-06-01 01:30:00.25' as double);
+-- result:
+515529000.0	-933665399.75
+-- !result
+select try_cast(ts as double), try_cast(ts as decimal(20, 2)) from t18v where id = 1;
+-- result:
+-28800.0	-28800.00
+-- !result
+select try_cast(d as double) from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.CAST_WITH_FUNC_SUGGESTION\].*cannot\ cast\ .*
+-- !result
+select try_cast(d as int) from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.CAST_WITH_FUNC_SUGGESTION\].*cannot\ cast\ .*
+-- !result
+select cast(x as float), cast(x * 0.5D as float), cast(cast('1.7976931348623157E308' as double) * cast(id as double) as float) from t18v where id = 4;
+-- result:
+inf	inf	inf
+-- !result
+select id, cast(-s as string), typeof(-s) from t18v order by id;
+-- result:
+1	-0.0	double
+2	0.0	double
+3	NaN	double
+4	-1.5	double
+5	None	double
+6	None	double
+-- !result
+select cast(-('0') as string), cast(-('-0.0') as string), cast(-('1.5') as string);
+-- result:
+-0.0	0.0	-1.5
+-- !result
+select typeof(-f), typeof(f + 1), typeof(f - 1), typeof(f * 2), typeof(f / 2), typeof(f % 2), typeof(f + 1.5D) from t18v where id = 1;
+-- result:
+float	float	float	float	double	float	double
+-- !result
+select typeof(f + cast(1 as tinyint)), typeof(f * cast(id as bigint)), typeof(f - cast(1 as decimal(10, 0))), typeof(pmod(f, 2)) from t18v where id = 1;
+-- result:
+float	float	double	float
+-- !result
+select f + 1, f * 2, f - 1, -f, f / 0.5D, f * cast(1.5 as float) from t18v where id = 4;
+-- result:
+3.4028235e+38	inf	3.4028235e+38	-3.4028235e+38	6.805646932770577e+38	inf
+-- !result
+select id, cast(f + 1 as string), cast(-f as string) from t18v where id in (1, 2, 3, 5) order by id;
+-- result:
+1	1.0	-0.0
+2	1.0	0.0
+3	NaN	NaN
+5	2.5	-1.5
+-- !result
+select cast(1.1 as float) + cast(2.2 as float), typeof(cast(1.1 as float) + cast(2.2 as float)), cast(3.4e38 as float) * cast(2 as float), cast(0.1 as float) * 3;
+-- result:
+3.3	float	inf	0.3
+-- !result
+select cast(-f as string) from t18v where id = 1;
+-- result:
+-0.0
+-- !result
+select try_add(f, 1), typeof(try_add(f, 1)), try_multiply(f, 2), typeof(try_divide(f, 2)) from t18v where id = 4;
+-- result:
+3.4028235e+38	float	inf	double
+-- !result
+select typeof(f % 2), typeof(f % f), typeof(f % 2.5), f % 2 from t18v where id = 1;
+-- result:
+float	float	double	0.0
+-- !result
+select typeof(cast('0' as bigint) + 1), typeof(cast('5' as bigint) + 1), typeof(cast('0' as bigint) * 2), typeof(-cast('0' as bigint)), cast('0' as bigint) + 2147483647, cast('0' as bigint) + 9223372036854775807;
+-- result:
+bigint	bigint	bigint	bigint	2147483647	9223372036854775807
+-- !result
+select typeof(year(ts)), typeof(month(ts)), typeof(day(ts)), typeof(dayofmonth(ts)), typeof(hour(ts)), typeof(minute(ts)), typeof(second(ts)) from t18v where id = 1;
+-- result:
+int	int	int	int	int	int	int
+-- !result
+select typeof(extract(year from ts)), typeof(extract(hour from ts)), typeof(extract(second from ts)), typeof(date_part('second', ts)), typeof(date_part('month', d)) from t18v where id = 1;
+-- result:
+int	int	decimal(8,6)	decimal(8,6)	int
+-- !result
+select year(d) * 1000000, hour(ts) * 2147483647, year(d) + 2147483647 from t18v where id = 2;
+-- result:
+2026000000	2147483625	-2147481623
+-- !result
+select extract(second from timestamp'2026-01-02 03:04:05.123456'), date_part('second', timestamp'1969-12-31 23:59:59.5'), second(timestamp'2026-01-02 03:04:05.5'), extract(second from date'2026-01-02');
+-- result:
+5.123456	59.500000	5	0.000000
+-- !result
+select id, extract(year from ts), extract(second from ts) from t18v where id <= 4 order by id;
+-- result:
+1	1970	0.000000
+2	1969	59.999999
+3	2026	5.123456
+4	9999	59.999999
+-- !result
+select typeof(row_number() over (order by id)), typeof(rank() over (order by id)), typeof(dense_rank() over (order by id)), typeof(ntile(2) over (order by id)) from t18v where id = 1;
+-- result:
+int	int	int	int
+-- !result
+select id, row_number() over (order by id) * 2147483647 from t18v where id <= 2 order by id;
+-- result:
+1	2147483647
+2	-2
+-- !result
+select typeof(grouping(b)), typeof(grouping_id()) from t18v group by rollup(b) limit 1;
+-- result:
+tinyint	bigint
+-- !result
+select typeof(size(null)), size(null), size(null) + 2147483647;
+-- result:
+int	-1	2147483646
+-- !result
+create view t18w as select id, x = x eq, cast(greatest(x, 0.0D) as string) g, f + 1 fp, cast(ts as double) td, extract(second from ts) es, row_number() over (order by id) rn from t18v;
+-- result:
+-- !result
+select id, eq, g, td, es from t18w where id = 3;
+-- result:
+3	1	NaN	1767294245.123456	5.123456
+-- !result
+desc t18w;
+-- result:
+id	int	YES	false	None	
+eq	boolean	YES	false	None	
+g	varchar	YES	false	None	
+fp	float	YES	false	None	
+td	double	YES	false	None	
+es	decimal(8,6)	YES	false	None	
+rn	int	YES	false	None	
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select typeof(-f), typeof(f + 1), typeof(f - 1), typeof(f * 2), typeof(f / 2), typeof(f % 2), typeof(f + 1.5D), typeof(f % f) from t18v where id = 1;
+-- result:
+float	double	double	double	double	double	double	float
+-- !result
+select cast(d as double) from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.CAST_WITH_FUNC_SUGGESTION\].*cannot\ cast\ .*
+-- !result
+select cast(d as int) from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.CAST_WITH_FUNC_SUGGESTION\].*cannot\ cast\ .*
+-- !result
+select cast(d as boolean) from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.CAST_WITH_CONF_SUGGESTION\].*cannot\ cast\ .*
+-- !result
+select cast(ts as boolean) from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.CAST_WITH_CONF_SUGGESTION\].*cannot\ cast\ .*
+-- !result
+select cast(ts as double) from t18v where id = 1;
+-- result:
+-28800.0
+-- !result
+select cast(x as float) from t18v where id = 4;
+-- result:
+inf
+-- !result
+select b + s from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.BINARY_OP_WRONG_TYPE\].*the\ binary\ operator\ requires\ the\ input\ type\ \(.*
+-- !result
+select x = x, x <=> x, x < x from t18v where id = 3;
+-- result:
+1	1	0
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select id, cast(ts as decimal(20, 3)), cast(ts as decimal(38, 6)) from t18v where id in (1, 4) order by id;
+-- result:
+1	-28800.000	-28800.000000
+4	253402272000.000	253402271999.999999
+-- !result
+select -b from t18v;
+-- result:
+[REGEX].*\[DATATYPE_MISMATCH\.UNEXPECTED_INPUT_TYPE\].*The\ first\ parameter\ requires\ the\ \(.*
+-- !result
+select id, x = x, x <=> x, x != x, x < x, x <= x from t18v where id = 3;
+-- result:
+3	1	1	0	0	1
+-- !result
+select typeof(-f), typeof(f + 1), typeof(f - 1), typeof(f * 2), typeof(f / 2), typeof(f % 2), typeof(f + 1.5D) from t18v where id = 1;
+-- result:
+float	float	float	float	double	float	double
+-- !result
+select typeof(year(ts)), typeof(extract(hour from ts)), typeof(row_number() over (order by id)), typeof(size(null)) from t18v where id = 1;
+-- result:
+int	int	int	int
+-- !result
+select typeof(grouping(b)) from t18v group by rollup(b) limit 1;
+-- result:
+tinyint
+-- !result
+set spark_ansi_enabled = default;
+-- result:
+-- !result
+select typeof(-f), typeof(f + 1), typeof(f - 1), typeof(f * 2), typeof(f / 2), typeof(f % 2), typeof(f + 1.5D) from t18v where id = 1;
+-- result:
+float	double	double	double	double	double	double
+-- !result
+select try_cast(ts as double), try_cast(ts as decimal(20, 2)) from t18v where id = 1;
+-- result:
+-28800.0	-28800.00
+-- !result
+select id, eq, g, td, es from t18w where id = 3;
+-- result:
+3	1	NaN	1767294245.123456	5.123456
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select id, eq, g, td, es from t18w where id = 3;
+-- result:
+3	1	NaN	1767294245.123456	5.123456
+-- !result
+desc t18w;
+-- result:
+id	int	YES	false	None	
+eq	boolean	YES	false	None	
+g	varchar	YES	false	None	
+fp	float	YES	false	None	
+td	double	YES	false	None	
+es	decimal(8,6)	YES	false	None	
+rn	int	YES	false	None	
+-- !result
+select x = x, f + 1 from t18v where id = 3;
+-- result:
+0	nan
+-- !result
+drop view t18w;
+-- result:
+-- !result
+drop view t18v;
+-- result:
+-- !result
+drop table t18;
+-- result:
+-- !result

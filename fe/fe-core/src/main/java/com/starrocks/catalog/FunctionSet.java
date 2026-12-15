@@ -494,6 +494,12 @@ public class FunctionSet {
     // Spark dialect batch 16: map()/map_from_arrays with Spark's key checks, and the CAST of an ARRAY/MAP/STRUCT to STRING
     public static final String SPARK_MAP_FROM_ARRAYS = "spark_map_from_arrays";
     public static final String SPARK_COMPLEX_TO_STRING = "spark_complex_to_string";
+    // batch 18 (audit-b18.md): greatest/least with Spark's floating point order, Java's DOUBLE to FLOAT narrowing, the
+    // epoch microseconds of a TIMESTAMP
+    public static final String SPARK_GREATEST = "spark_greatest";
+    public static final String SPARK_LEAST = "spark_least";
+    public static final String SPARK_DOUBLE_TO_FLOAT = "spark_double_to_float";
+    public static final String SPARK_TIMESTAMP_TO_MICROS = "spark_timestamp_to_micros";
     public static final String ARRAY_CONCAT = "array_concat";
     public static final String ARRAY_DIFFERENCE = "array_difference";
     public static final String ARRAY_INTERSECT = "array_intersect";

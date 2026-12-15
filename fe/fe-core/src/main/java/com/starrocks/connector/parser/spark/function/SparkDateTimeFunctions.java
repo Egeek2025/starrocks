@@ -95,6 +95,15 @@ final class SparkDateTimeFunctions {
     // trunc(date, fmt) accepts the units of a date only
     private static final Set<String> TRUNC_DATE_UNITS = Set.of("year", "quarter", "month", "week");
 
+    /**
+     * Batch 18 (S7): Spark's date_part with a second unit (SECOND, S, SEC, SECONDS, SECS; DatePart.parseExtractField)
+     * is SecondWithFraction, a DECIMAL(8, 6) with the fraction of the second ({@code date_part('second', ts)} of
+     * 23:59:59.5 is 59.500000, b18_extract_second_frac), as EXTRACT(SECOND FROM ts) is: both become the analysis
+     * time marker {@link SparkFunctionRewriter#EXTRACT_SECOND_MARKER}. Every other unit keeps the native date_part,
+     * which the analyzer turns into year(), month(), ... (their INT type is SparkResultTypes).
+     */
+    private static final Set<String> SECOND_UNITS = Set.of("second", "s", "sec", "seconds", "secs");
+
     private static final Map<String, String> DAY_OF_WEEK = ImmutableMap.<String, String>builder()
             .put("su", "Su").put("sun", "Sun").put("sunday", "Sunday")
             .put("mo", "Mo").put("mon", "Mon").put("monday", "Monday")
@@ -117,6 +126,21 @@ final class SparkDateTimeFunctions {
         registerTimeZones();
         registerEpoch();
         registerCurrentTime();
+        registerDateParts();
+    }
+
+    // batch 18 (S7): date_part('second', x), see SECOND_UNITS
+    private static void registerDateParts() {
+        register("date_part", c -> {
+            if (c.size() != 2) {
+                return null;
+            }
+            String unit = constStr(c.arg(0));
+            if (unit == null || !SECOND_UNITS.contains(unit.trim().toLowerCase(Locale.ROOT))) {
+                return null;
+            }
+            return sparkFn(SparkFunctionRewriter.EXTRACT_SECOND_MARKER, list(c.arg(1)), c.pos());
+        });
     }
 
     private static IntLiteral intLit(long value) {

@@ -36,7 +36,9 @@ public final class SparkFunctionNames {
     // folded the result to NULL), so the optimizer must not fold the call to NULL with the
     // NULL argument shortcut (measured ansi_an_48/ansi_err_09, 1.0 / 0 and 1.5 / 0)
     public static final ImmutableSet<String> NULL_ARG_NO_FOLD =
-            ImmutableSet.of(FunctionSet.SPARK_DECIMAL_CHECK, FunctionSet.SPARK_DECIMAL_DIV_CHECK);
+            ImmutableSet.of(FunctionSet.SPARK_DECIMAL_CHECK, FunctionSet.SPARK_DECIMAL_DIV_CHECK,
+                    // batch 18 (M2, S4): Spark's greatest/least skip a NULL argument, greatest(NULL, 0.0) is 0.0
+                    FunctionSet.SPARK_GREATEST, FunctionSet.SPARK_LEAST);
 
     // The Spark string functions that may be evaluated on the dictionary of a low cardinality column, like the
     // native upper and lower of FunctionSet#couldApplyDictOptimizationFunctions: a deterministic value to value

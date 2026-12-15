@@ -19,10 +19,12 @@ import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.AnalysisException;
 import com.starrocks.connector.parser.spark.function.SparkAggregatePushDownGuard;
+import com.starrocks.connector.parser.spark.function.SparkFloatingComparisons;
 import com.starrocks.connector.parser.spark.function.SparkFunctionAlignment;
 import com.starrocks.connector.parser.spark.function.SparkFunctionNames;
 import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
 import com.starrocks.connector.parser.spark.function.SparkNativeDecimalAggregates;
+import com.starrocks.connector.parser.spark.function.SparkResultTypes;
 import com.starrocks.connector.parser.spark.plan.SparkConjunctGrouping;
 import com.starrocks.connector.parser.spark.plan.SparkStatisticsEquivalents;
 import com.starrocks.qe.ConnectContext;
@@ -31,7 +33,10 @@ import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.CreateMaterializedViewStatement;
 import com.starrocks.sql.ast.expression.AnalyticExpr;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
+import com.starrocks.sql.ast.expression.BetweenPredicate;
+import com.starrocks.sql.ast.expression.BinaryPredicate;
 import com.starrocks.sql.ast.expression.BoolLiteral;
+import com.starrocks.sql.ast.expression.CaseExpr;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.Expr;
@@ -231,8 +236,30 @@ public final class SparkDialectHooks {
                 if (rewritten != null) {
                     return rewritten;
                 }
+                // batch 18 (M1): NaN finds NaN in a FLOAT/DOUBLE list (SparkFloatingComparisons#rewriteIn)
+                Expr floating = SparkFloatingComparisons.rewriteIn(in, bridge.rewriteContext(semantics));
+                if (floating != null) {
+                    return floating;
+                }
             }
             return expr;
+        }
+        if (expr instanceof BinaryPredicate comparison && SparkSemantics.of(comparison) != null) {
+            // batch 18 (M1): NaN equals NaN and is the greatest FLOAT/DOUBLE value (SparkFloatingComparisons)
+            Expr floating = SparkFloatingComparisons.rewriteComparison(comparison,
+                    bridge.rewriteContext(SparkSemantics.of(comparison)));
+            return floating != null ? floating : expr;
+        }
+        if (expr instanceof BetweenPredicate between && SparkSemantics.of(between) != null) {
+            Expr floating = SparkFloatingComparisons.rewriteBetween(between,
+                    bridge.rewriteContext(SparkSemantics.of(between)));
+            return floating != null ? floating : expr;
+        }
+        if (expr instanceof CaseExpr caseExpr && SparkSemantics.of(caseExpr) != null) {
+            // batch 18 (M1): CASE x WHEN v compares with Spark's EqualTo
+            Expr floating = SparkFloatingComparisons.rewriteSimpleCase(caseExpr,
+                    bridge.rewriteContext(SparkSemantics.of(caseExpr)));
+            return floating != null ? floating : expr;
         }
         if (expr instanceof CollectionElementExpr element) {
             return rewriteStructSubscript(element);
@@ -241,6 +268,13 @@ public final class SparkDialectHooks {
             // Spark's map() raises DUPLICATED_MAP_KEY / NULL_MAP_KEY (batch 16, SparkFunctionRewriter#rewriteSparkMap)
             Expr sparkMap = SparkFunctionRewriter.rewriteSparkMap(map, bridge.rewriteContext(semantics));
             return sparkMap != null ? sparkMap : expr;
+        }
+        if (expr instanceof FunctionCallExpr call && SparkSemantics.of(call) != null) {
+            // batch 18 (S7, S9): year/month/day/hour/minute/second are INT and grouping() is TINYINT in Spark
+            Expr typed = SparkResultTypes.castFunction(call, bridge.rewriteContext(SparkSemantics.of(call)));
+            if (typed != null) {
+                return typed;
+            }
         }
         if (expr instanceof FunctionCallExpr call && call.isSparkDialect()) {
             // the constant fold of abs/negate needs a replacement of the whole node
@@ -266,6 +300,12 @@ public final class SparkDialectHooks {
                     bridge.rewriteContext(analytic.getFnCall().getSparkSemantics()));
             if (nativeWindow != null) {
                 return nativeWindow;
+            }
+            // batch 18 (S8): row_number/rank/dense_rank/ntile are INT in Spark
+            Expr typed = SparkResultTypes.castAnalytic(analytic,
+                    bridge.rewriteContext(analytic.getFnCall().getSparkSemantics()));
+            if (typed != null) {
+                return typed;
             }
         }
         return expr;
