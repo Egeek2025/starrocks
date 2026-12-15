@@ -902,3 +902,469 @@ TEST_F(ZoneMapIndexBuilderIntegrationTest, ZoneMapIndexCreation) {
 }
 
 } // namespace starrocks
+
+// ---------------------------------------------------------------------------------------------------------------
+// NaN in FLOAT/DOUBLE zone maps.
+//
+// ZoneMapIndexWriterImpl::add_values() takes the page min/max from std::minmax_element() and then keeps them with
+// `<` / `>`. Every comparison with NaN is false, so a NaN in the batch can (depending on its position) end up as the
+// recorded min or max, or hide the real max/min of the batch, e.g. libstdc++ gives [0, 1] for {5, NaN, 1, 0}. A NaN
+// recorded as min/max then sticks: no later value compares below/above it, neither in the page nor in the segment.
+// On the read side ColumnPredicate::zone_map_filter() compares with TypeInfo::cmp(), which returns 0 against NaN, so
+// `x > c` drops a page whose max is NaN and `x < c` drops a page whose min is NaN.
+//
+// These tests drive the writer -> serialized ZoneMapPB -> datum_from_string -> zone_map_filter path the way
+// ColumnReader::_zone_map_filter() / segment_zone_map_filter() do, and check the only property a zone map must keep:
+// a page (or segment) that holds a row matching the predicate is never filtered out. Rows are matched with the
+// default comparison semantics, where NaN satisfies no `<`, `>`, `=` predicate.
+// ---------------------------------------------------------------------------------------------------------------
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <sstream>
+
+#include "column/datum_convert.h"
+#include "storage/column_predicate.h"
+#include "storage/type_traits.h"
+#include "storage/types.h"
+#include "storage/zone_map_detail.h"
+#include "types/logical_type.h"
+
+namespace starrocks {
+
+namespace {
+
+// One zone-map predicate on column 0. BETWEEN is the conjunction FE pushes down: GE lo AND LE hi. IN and NOT IN take
+// the two values lo and hi. NaN != v and NaN NOT IN (...) hold (as in SQL on StarRocks), the other comparisons do not.
+struct NaNZoneMapPredSpec {
+    enum Kind { GT, LT, EQ, GE, LE, BETWEEN, NE, IN, NOT_IN };
+    std::string name;
+    Kind kind;
+    std::string lo;
+    std::string hi;
+
+    bool row_matches(double v) const {
+        const double a = std::stod(lo);
+        switch (kind) {
+        case GT:
+            return v > a;
+        case LT:
+            return v < a;
+        case EQ:
+            return v == a;
+        case GE:
+            return v >= a;
+        case LE:
+            return v <= a;
+        case BETWEEN:
+            return v >= a && v <= std::stod(hi);
+        case NE:
+            return v != a;
+        case IN:
+            return v == a || v == std::stod(hi);
+        case NOT_IN:
+            return !(v == a || v == std::stod(hi));
+        }
+        return false;
+    }
+
+    // Returns false when the zone map says no row can match, i.e. the page/segment would be skipped.
+    bool zone_map_keeps(const TypeInfoPtr& type_info, const ZoneMapDetail& detail) const {
+        std::vector<std::unique_ptr<ColumnPredicate>> preds;
+        switch (kind) {
+        case GT:
+            preds.emplace_back(new_column_gt_predicate(type_info, 0, Slice(lo)));
+            break;
+        case LT:
+            preds.emplace_back(new_column_lt_predicate(type_info, 0, Slice(lo)));
+            break;
+        case EQ:
+            preds.emplace_back(new_column_eq_predicate(type_info, 0, Slice(lo)));
+            break;
+        case GE:
+            preds.emplace_back(new_column_ge_predicate(type_info, 0, Slice(lo)));
+            break;
+        case LE:
+            preds.emplace_back(new_column_le_predicate(type_info, 0, Slice(lo)));
+            break;
+        case BETWEEN:
+            preds.emplace_back(new_column_ge_predicate(type_info, 0, Slice(lo)));
+            preds.emplace_back(new_column_le_predicate(type_info, 0, Slice(hi)));
+            break;
+        case NE:
+            preds.emplace_back(new_column_ne_predicate(type_info, 0, Slice(lo)));
+            break;
+        case IN:
+            preds.emplace_back(new_column_in_predicate(type_info, 0, std::vector<std::string>{lo, hi}));
+            break;
+        case NOT_IN:
+            preds.emplace_back(new_column_not_in_predicate(type_info, 0, std::vector<std::string>{lo, hi}));
+            break;
+        }
+        for (const auto& p : preds) {
+            if (!p->zone_map_filter(detail)) {
+                return false;
+            }
+        }
+        return true;
+    }
+};
+
+const std::vector<NaNZoneMapPredSpec>& nan_zone_map_predicates() {
+    static const std::vector<NaNZoneMapPredSpec> kPreds = {
+            {"x > 2", NaNZoneMapPredSpec::GT, "2", ""},
+            {"x < 2", NaNZoneMapPredSpec::LT, "2", ""},
+            {"x = 5", NaNZoneMapPredSpec::EQ, "5", ""},
+            {"x = 1", NaNZoneMapPredSpec::EQ, "1", ""},
+            {"x >= 4", NaNZoneMapPredSpec::GE, "4", ""},
+            {"x <= 0.5", NaNZoneMapPredSpec::LE, "0.5", ""},
+            {"x BETWEEN 4 AND 6", NaNZoneMapPredSpec::BETWEEN, "4", "6"},
+            {"x BETWEEN 0.5 AND 1.5", NaNZoneMapPredSpec::BETWEEN, "0.5", "1.5"},
+            {"x != 7", NaNZoneMapPredSpec::NE, "7", ""},
+            {"x IN (5, 9)", NaNZoneMapPredSpec::IN, "5", "9"},
+            {"x NOT IN (7, 9)", NaNZoneMapPredSpec::NOT_IN, "7", "9"},
+    };
+    return kPreds;
+}
+
+std::string nan_zone_map_to_string(const std::vector<double>& values) {
+    std::stringstream ss;
+    ss << "{";
+    for (size_t i = 0; i < values.size(); ++i) {
+        ss << (i == 0 ? "" : ", ") << values[i];
+    }
+    ss << "}";
+    return ss.str();
+}
+
+} // namespace
+
+class ColumnZoneMapNaNTest : public ColumnZoneMapTest {
+protected:
+    // A page is a list of add_values() batches; one batch per page is what ScalarColumnWriter does for a chunk that
+    // fits in a page, several batches happen when a page is filled by several appends.
+    template <LogicalType LT>
+    using Page = std::vector<std::vector<typename CppTypeTraits<LT>::CppType>>;
+
+    // Writes one segment's zone map, reads it back and returns (page zone maps, segment zone map).
+    template <LogicalType LT>
+    void write_and_load(const std::string& name, const std::vector<Page<LT>>& pages, std::vector<ZoneMapPB>* page_zms,
+                        ZoneMapPB* segment_zm) {
+        std::string filename = kTestDir + "/" + name;
+        TypeInfoPtr type_info = get_type_info(LT);
+        auto writer = ZoneMapIndexWriter::create(type_info.get());
+        for (const auto& page : pages) {
+            for (const auto& batch : page) {
+                writer->add_values(batch.data(), batch.size());
+            }
+            ASSERT_OK(writer->flush());
+        }
+        ColumnIndexMetaPB index_meta;
+        write_file(*writer, index_meta, filename);
+        ZoneMapIndexReader reader;
+        load_zone_map(reader, index_meta, filename);
+        *page_zms = reader.page_zone_maps();
+        *segment_zm = index_meta.zone_map_index().segment_zone_map();
+        ASSERT_EQ(pages.size(), page_zms->size());
+    }
+
+    // Same parsing as ColumnReader::_parse_zone_map().
+    static ZoneMapDetail parse(const TypeInfoPtr& type_info, const ZoneMapPB& zm) {
+        ZoneMapDetail detail;
+        detail.set_has_null(zm.has_null());
+        if (zm.has_not_null()) {
+            EXPECT_OK(datum_from_string(type_info.get(), &detail.min_value(), zm.min(), nullptr));
+            EXPECT_OK(datum_from_string(type_info.get(), &detail.max_value(), zm.max(), nullptr));
+        }
+        return detail;
+    }
+
+    template <LogicalType LT>
+    static std::vector<double> flatten(const std::vector<Page<LT>>& pages) {
+        std::vector<double> out;
+        for (const auto& page : pages) {
+            for (const auto& batch : page) {
+                for (auto v : batch) out.push_back(static_cast<double>(v));
+            }
+        }
+        return out;
+    }
+
+    // For every predicate: if some row of `values` matches, the zone map must keep the page/segment.
+    static void expect_no_false_skip(const TypeInfoPtr& type_info, const ZoneMapPB& zm,
+                                     const std::vector<double>& values, const std::string& where) {
+        ZoneMapDetail detail = parse(type_info, zm);
+        for (const auto& pred : nan_zone_map_predicates()) {
+            bool has_match = std::any_of(values.begin(), values.end(), [&](double v) { return pred.row_matches(v); });
+            if (has_match && !pred.zone_map_keeps(type_info, detail)) {
+                ADD_FAILURE() << where << " rows " << nan_zone_map_to_string(values) << " zone map [min=" << zm.min()
+                              << ", max=" << zm.max() << "] skips it for `" << pred.name
+                              << "` although a row matches";
+            }
+        }
+    }
+
+    // The recorded bounds must be real numbers that enclose every non-NaN value.
+    static void expect_bounds_enclose(const TypeInfoPtr& type_info, const ZoneMapPB& zm,
+                                      const std::vector<double>& values, const std::string& where) {
+        bool any_number = std::any_of(values.begin(), values.end(), [](double v) { return !std::isnan(v); });
+        if (!any_number) {
+            return;
+        }
+        ASSERT_TRUE(zm.has_not_null()) << where;
+        ZoneMapDetail detail = parse(type_info, zm);
+        double mn = type_info->type() == TYPE_FLOAT ? detail.min_value().get_float() : detail.min_value().get_double();
+        double mx = type_info->type() == TYPE_FLOAT ? detail.max_value().get_float() : detail.max_value().get_double();
+        EXPECT_FALSE(std::isnan(mn)) << where << " rows " << nan_zone_map_to_string(values) << " min=" << zm.min();
+        EXPECT_FALSE(std::isnan(mx)) << where << " rows " << nan_zone_map_to_string(values) << " max=" << zm.max();
+        for (double v : values) {
+            if (std::isnan(v)) continue;
+            EXPECT_LE(mn, v) << where << " rows " << nan_zone_map_to_string(values) << " min=" << zm.min();
+            EXPECT_GE(mx, v) << where << " rows " << nan_zone_map_to_string(values) << " max=" << zm.max();
+        }
+    }
+
+    // One segment with one single-batch page per case: NaN at the start, middle, end, negative NaN, all NaN, and a
+    // NaN-free control. Checked at page and segment level.
+    template <LogicalType LT>
+    void run_nan_positions() {
+        using T = typename CppTypeTraits<LT>::CppType;
+        const T N = std::numeric_limits<T>::quiet_NaN();
+        const std::vector<std::pair<std::string, std::vector<T>>> cases = {
+                {"middle", {5, N, 1, 0}},       {"start", {N, 1, 5}},         {"start2", {N, 5, 1, 0}},
+                {"end", {1, 5, N}},             {"end2", {0, 1, 5, N}},       {"negative_nan", {5, -N, 1, 0}},
+                {"all_nan", {N, N, N}},         {"no_nan", {5, 1, 0}},       {"single_number", {7, N}},
+                {"repeated_number", {7, N, 7}},
+        };
+        TypeInfoPtr type_info = get_type_info(LT);
+        for (const auto& [case_name, values] : cases) {
+            std::vector<Page<LT>> pages = {{values}};
+            std::vector<ZoneMapPB> page_zms;
+            ZoneMapPB segment_zm;
+            const std::string name = std::string("nan_positions_") + logical_type_to_string(LT) + "_" + case_name;
+            ASSERT_NO_FATAL_FAILURE(write_and_load<LT>(name, pages, &page_zms, &segment_zm));
+            std::vector<double> rows = flatten<LT>(pages);
+            expect_no_false_skip(type_info, page_zms[0], rows, name + " page");
+            expect_no_false_skip(type_info, segment_zm, rows, name + " segment");
+            expect_bounds_enclose(type_info, page_zms[0], rows, name + " page");
+            expect_bounds_enclose(type_info, segment_zm, rows, name + " segment");
+        }
+    }
+
+    // A NaN-only first page must not decide the segment bounds; NaN in an earlier add_values() batch must not decide
+    // the page bounds.
+    template <LogicalType LT>
+    void run_nan_across_batches_and_pages() {
+        using T = typename CppTypeTraits<LT>::CppType;
+        const T N = std::numeric_limits<T>::quiet_NaN();
+        TypeInfoPtr type_info = get_type_info(LT);
+        const std::string prefix = std::string("nan_spread_") + logical_type_to_string(LT);
+
+        // Segment: page 0 only NaN, then two normal pages.
+        {
+            std::vector<Page<LT>> pages = {{{N, N}}, {{1, 5}}, {{7, 8}}};
+            std::vector<ZoneMapPB> page_zms;
+            ZoneMapPB segment_zm;
+            ASSERT_NO_FATAL_FAILURE(write_and_load<LT>(prefix + "_first_page_nan", pages, &page_zms, &segment_zm));
+            std::vector<double> rows = flatten<LT>(pages);
+            expect_no_false_skip(type_info, segment_zm, rows, prefix + "_first_page_nan segment");
+            expect_bounds_enclose(type_info, segment_zm, rows, prefix + "_first_page_nan segment");
+            for (size_t i = 1; i < pages.size(); ++i) {
+                std::vector<double> page_rows = flatten<LT>({pages[i]});
+                expect_no_false_skip(type_info, page_zms[i], page_rows,
+                                     prefix + "_first_page_nan page " + std::to_string(i));
+            }
+        }
+        // Segment: the NaN ends page 0, a later page holds the segment max.
+        {
+            std::vector<Page<LT>> pages = {{{1, 5, N}}, {{7, 8}}};
+            std::vector<ZoneMapPB> page_zms;
+            ZoneMapPB segment_zm;
+            ASSERT_NO_FATAL_FAILURE(write_and_load<LT>(prefix + "_nan_ends_page0", pages, &page_zms, &segment_zm));
+            std::vector<double> rows = flatten<LT>(pages);
+            expect_no_false_skip(type_info, segment_zm, rows, prefix + "_nan_ends_page0 segment");
+            expect_bounds_enclose(type_info, segment_zm, rows, prefix + "_nan_ends_page0 segment");
+        }
+        // One page filled by several add_values() calls.
+        {
+            std::vector<Page<LT>> pages = {{{N}, {1, 5}}, {{1}, {N}, {5}}};
+            std::vector<ZoneMapPB> page_zms;
+            ZoneMapPB segment_zm;
+            ASSERT_NO_FATAL_FAILURE(write_and_load<LT>(prefix + "_batches", pages, &page_zms, &segment_zm));
+            for (size_t i = 0; i < pages.size(); ++i) {
+                std::vector<double> page_rows = flatten<LT>({pages[i]});
+                expect_no_false_skip(type_info, page_zms[i], page_rows, prefix + "_batches page " + std::to_string(i));
+                expect_bounds_enclose(type_info, page_zms[i], page_rows,
+                                      prefix + "_batches page " + std::to_string(i));
+            }
+            std::vector<double> rows = flatten<LT>(pages);
+            expect_no_false_skip(type_info, segment_zm, rows, prefix + "_batches segment");
+            expect_bounds_enclose(type_info, segment_zm, rows, prefix + "_batches segment");
+        }
+    }
+};
+
+TEST_F(ColumnZoneMapNaNTest, DoubleNaNPositions) {
+    run_nan_positions<TYPE_DOUBLE>();
+}
+
+TEST_F(ColumnZoneMapNaNTest, FloatNaNPositions) {
+    run_nan_positions<TYPE_FLOAT>();
+}
+
+TEST_F(ColumnZoneMapNaNTest, DoubleNaNAcrossBatchesAndPages) {
+    run_nan_across_batches_and_pages<TYPE_DOUBLE>();
+}
+
+TEST_F(ColumnZoneMapNaNTest, FloatNaNAcrossBatchesAndPages) {
+    run_nan_across_batches_and_pages<TYPE_FLOAT>();
+}
+
+} // namespace starrocks
+
+// ---------------------------------------------------------------------------------------------------------------
+// Zone maps written before NaN was kept out of the bounds: a NaN bound must not be used to skip (ColumnReader side).
+// The column file is written by the current writer; the zone maps the old writer could have stored ("nan" as a bound)
+// are put in by hand: the segment zone map in the column meta before the reader is created, page zone maps as
+// ZoneMapPB given to ColumnReader::_parse_zone_map (private; the test binary is built with -fno-access-control).
+// ---------------------------------------------------------------------------------------------------------------
+
+#include "column/fixed_length_column.h"
+#include "column/nullable_column.h"
+#include "storage/rowset/column_reader.h"
+#include "storage/rowset/segment.h"
+#include "storage/tablet_schema.h"
+
+namespace starrocks {
+
+class ColumnZoneMapLegacyNaNTest : public testing::Test {
+protected:
+    const std::string kDir = "/zone_map_legacy_nan_test";
+
+    void SetUp() override {
+        _fs = std::make_shared<MemoryFileSystem>();
+        ASSERT_OK(_fs->create_dir(kDir));
+        TabletSchemaPB schema_pb;
+        auto* c = schema_pb.add_column();
+        c->set_name("k");
+        c->set_type("BIGINT");
+        c->set_is_key(true);
+        c->set_unique_id(0);
+        _schema = TabletSchema::create(schema_pb);
+    }
+
+    // Writes a nullable column {1, 5} (one page) with a zone map, replaces the segment zone map bounds by
+    // seg_min/seg_max and opens a ColumnReader on it.
+    template <LogicalType LT>
+    void open_reader(const std::string& seg_min, const std::string& seg_max) {
+        using T = typename CppTypeTraits<LT>::CppType;
+        const std::string fname = kDir + "/legacy_" + logical_type_to_string(LT) + "_" + seg_min + "_" + seg_max;
+        _reader.reset();
+        _segment = std::make_shared<Segment>(_fs, FileInfo{fname}, 1, _schema, nullptr);
+        _meta.Clear();
+        {
+            ASSIGN_OR_ABORT(auto wfile, _fs->new_writable_file(fname));
+            ColumnWriterOptions writer_opts;
+            writer_opts.page_format = 2;
+            writer_opts.meta = &_meta;
+            writer_opts.meta->set_column_id(0);
+            writer_opts.meta->set_unique_id(0);
+            writer_opts.meta->set_type(LT);
+            writer_opts.meta->set_length(0);
+            writer_opts.meta->set_encoding(DEFAULT_ENCODING);
+            writer_opts.meta->set_compression(starrocks::LZ4_FRAME);
+            writer_opts.meta->set_is_nullable(true);
+            writer_opts.need_zone_map = true;
+
+            TabletColumn column(STORAGE_AGGREGATE_NONE, LT);
+            ASSIGN_OR_ABORT(auto writer, ColumnWriter::create(writer_opts, &column, wfile.get()));
+            ASSERT_OK(writer->init());
+            auto data = FixedLengthColumn<T>::create();
+            data->append(static_cast<T>(1));
+            data->append(static_cast<T>(5));
+            auto nulls = NullColumn::create();
+            nulls->append(0);
+            nulls->append(0);
+            auto src = NullableColumn::create(data, nulls);
+            ASSERT_OK(writer->append(*src));
+            ASSERT_OK(writer->finish());
+            ASSERT_OK(writer->write_data());
+            ASSERT_OK(writer->write_ordinal_index());
+            ASSERT_OK(writer->write_zone_map());
+            ASSERT_OK(wfile->close());
+        }
+        bool replaced = false;
+        for (int i = 0; i < _meta.indexes_size(); ++i) {
+            auto* index = _meta.mutable_indexes(i);
+            if (index->type() == ZONE_MAP_INDEX) {
+                auto* szm = index->mutable_zone_map_index()->mutable_segment_zone_map();
+                ASSERT_TRUE(szm->has_not_null());
+                szm->set_min(seg_min);
+                szm->set_max(seg_max);
+                replaced = true;
+            }
+        }
+        ASSERT_TRUE(replaced);
+        ASSIGN_OR_ABORT(_reader, ColumnReader::create(&_meta, _segment.get(), nullptr));
+    }
+
+    template <LogicalType LT>
+    void run_legacy_nan_bounds() {
+        TypeInfoPtr type_info = get_type_info(LT);
+        std::unique_ptr<ColumnPredicate> gt2(new_column_gt_predicate(type_info, 0, Slice("2")));
+        std::unique_ptr<ColumnPredicate> lt2(new_column_lt_predicate(type_info, 0, Slice("2")));
+        std::unique_ptr<ColumnPredicate> eq5(new_column_eq_predicate(type_info, 0, Slice("5")));
+        std::unique_ptr<ColumnPredicate> gt7(new_column_gt_predicate(type_info, 0, Slice("7")));
+
+        // Old writer on {1, 5, NaN}: [1, NaN]. The rows hold 5, so `x > 2` and `x = 5` must keep the segment.
+        ASSERT_NO_FATAL_FAILURE(open_reader<LT>("1", "nan"));
+        EXPECT_TRUE(_reader->segment_zone_map_filter({gt2.get()})) << "segment [1, nan] skipped for x > 2";
+        EXPECT_TRUE(_reader->segment_zone_map_filter({eq5.get()})) << "segment [1, nan] skipped for x = 5";
+
+        // Old writer on {NaN, 1, 5}: [NaN, 5]. The rows hold 1, so `x < 2` must keep the segment.
+        ASSERT_NO_FATAL_FAILURE(open_reader<LT>("nan", "5"));
+        EXPECT_TRUE(_reader->segment_zone_map_filter({lt2.get()})) << "segment [nan, 5] skipped for x < 2";
+
+        // Old writer on a segment that starts with a page of nothing but NaN: [NaN, NaN] (or "-nan").
+        ASSERT_NO_FATAL_FAILURE(open_reader<LT>("-nan", "nan"));
+        EXPECT_TRUE(_reader->segment_zone_map_filter({gt2.get()})) << "segment [-nan, nan] skipped for x > 2";
+        EXPECT_TRUE(_reader->segment_zone_map_filter({lt2.get()})) << "segment [-nan, nan] skipped for x < 2";
+
+        // Number bounds still prune: the fallback is for NaN bounds only.
+        ASSERT_NO_FATAL_FAILURE(open_reader<LT>("1", "5"));
+        EXPECT_FALSE(_reader->segment_zone_map_filter({gt7.get()})) << "segment [1, 5] kept for x > 7";
+
+        // Page zone maps go through the same parsing.
+        auto page_keeps = [&](const std::string& min, const std::string& max, const ColumnPredicate* pred) {
+            ZoneMapPB zm;
+            zm.set_min(min);
+            zm.set_max(max);
+            zm.set_has_null(false);
+            zm.set_has_not_null(true);
+            ZoneMapDetail detail;
+            EXPECT_OK(_reader->_parse_zone_map(type_info, zm, &detail));
+            return pred->zone_map_filter(detail);
+        };
+        EXPECT_TRUE(page_keeps("1", "nan", gt2.get())) << "page [1, nan] skipped for x > 2";
+        EXPECT_TRUE(page_keeps("nan", "5", lt2.get())) << "page [nan, 5] skipped for x < 2";
+        EXPECT_TRUE(page_keeps("nan", "nan", eq5.get())) << "page [nan, nan] skipped for x = 5";
+        EXPECT_FALSE(page_keeps("1", "5", gt7.get())) << "page [1, 5] kept for x > 7";
+    }
+
+    std::shared_ptr<MemoryFileSystem> _fs;
+    TabletSchemaCSPtr _schema;
+    std::shared_ptr<Segment> _segment;
+    ColumnMetaPB _meta;
+    std::unique_ptr<ColumnReader> _reader;
+};
+
+TEST_F(ColumnZoneMapLegacyNaNTest, DoubleNaNBoundsDoNotSkip) {
+    run_legacy_nan_bounds<TYPE_DOUBLE>();
+}
+
+TEST_F(ColumnZoneMapLegacyNaNTest, FloatNaNBoundsDoNotSkip) {
+    run_legacy_nan_bounds<TYPE_FLOAT>();
+}
+
+} // namespace starrocks

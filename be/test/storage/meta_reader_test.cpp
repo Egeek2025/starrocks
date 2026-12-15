@@ -16,6 +16,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <limits>
 #include <memory>
 
 #include "column/array_column.h"
@@ -736,6 +738,146 @@ TEST_F(SegmentMetaCollecterTest, test_collect_added_column_default_values) {
     EXPECT_EQ(7, default_min->get(0).get_int32());
     EXPECT_EQ(3, default_count->get(0).get_int64());
     EXPECT_EQ(0, default_size->get(0).get_int64());
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// min()/max() of a FLOAT/DOUBLE column answered from the segment zone map (batch 20). The bounds leave NaN out; a NaN
+// bound (zone maps written before the fix) or an infinite one ([-inf, +inf] marks a segment of nothing but NaN) is not
+// taken as the answer: the segment is read instead, and a segment without numbers answers NaN, which the aggregation
+// above the metadata scan skips like max()/min() skip NaN rows.
+// ---------------------------------------------------------------------------------------------------------------
+class SegmentMetaCollecterNaNTest : public ::testing::Test {
+protected:
+    // DUP_KEYS table (c0 INT key, c1 DOUBLE nullable): c1 gets a zone map. Rows are written in the given order.
+    void write_segment(const std::string& name, const std::vector<double>& values) {
+        TabletSchemaPB schema_pb;
+        schema_pb.set_keys_type(KeysType::DUP_KEYS);
+        auto* col0 = schema_pb.add_column();
+        col0->set_name("c0");
+        col0->set_type("INT");
+        col0->set_is_key(true);
+        col0->set_is_nullable(false);
+        col0->set_unique_id(0);
+        auto* col1 = schema_pb.add_column();
+        col1->set_name("c1");
+        col1->set_type("DOUBLE");
+        col1->set_is_key(false);
+        col1->set_is_nullable(true);
+        col1->set_unique_id(1);
+        _tablet_schema = TabletSchema::create(schema_pb);
+
+        _segment_name = name;
+        ASSIGN_OR_ABORT(auto fs, FileSystem::CreateSharedFromString(_segment_name));
+        auto encryption_pair = KeyCache::instance().create_plain_random_encryption_meta_pair().value();
+        WritableFileOptions file_options{.mode = FileSystem::CREATE_OR_OPEN_WITH_TRUNCATE,
+                                         .encryption_info = encryption_pair.info};
+        ASSIGN_OR_ABORT(auto wf, fs->new_writable_file(file_options, _segment_name));
+        SegmentWriter writer(std::move(wf), 0, _tablet_schema, SegmentWriterOptions());
+        ASSERT_OK(writer.init());
+
+        auto int_col = Int32Column::create();
+        auto double_col = DoubleColumn::create();
+        auto null_col = NullColumn::create();
+        for (size_t i = 0; i < values.size(); i++) {
+            int_col->append(static_cast<int32_t>(i));
+            double_col->append(values[i]);
+            null_col->append(0);
+        }
+        auto nullable_double = NullableColumn::create(double_col, null_col);
+        auto chunk = std::make_shared<Chunk>(Columns{int_col, nullable_double},
+                                             std::make_shared<Schema>(_tablet_schema->schema()));
+        ASSERT_OK(writer.append_chunk(*chunk));
+        uint64_t file_size, index_size, footer_pos;
+        ASSERT_OK(writer.finalize(&file_size, &index_size, &footer_pos));
+
+        FileInfo file_info{.path = _segment_name, .encryption_meta = encryption_pair.encryption_meta};
+        ASSIGN_OR_ABORT(_segment, Segment::open(fs, file_info, 0, _tablet_schema));
+    }
+
+    // Puts in the bound the writer before the fix could have stored.
+    void set_segment_zone_map_bound(bool is_max, const std::string& value) {
+        auto* reader = const_cast<ColumnReader*>(_segment->column_with_uid(1));
+        ASSERT_NE(nullptr, reader);
+        auto* zm = const_cast<ZoneMapPB*>(reader->segment_zone_map());
+        ASSERT_NE(nullptr, zm);
+        if (is_max) {
+            zm->set_max(value);
+        } else {
+            zm->set_min(value);
+        }
+    }
+
+    std::string segment_zone_map_bounds() {
+        const auto* zm = _segment->column_with_uid(1)->segment_zone_map();
+        return zm == nullptr ? "<none>" : "[" + zm->min() + ", " + zm->max() + "]";
+    }
+
+    // Collects META_MIN or META_MAX of c1 from the segment.
+    double collect(const std::string& field) {
+        SegmentMetaCollecter collecter(_segment);
+        SegmentMetaCollecterParams params;
+        params.fields.emplace_back(field);
+        params.field_type.emplace_back(TYPE_DOUBLE);
+        params.cids.emplace_back(1);
+        params.read_page.emplace_back(false);
+        params.tablet_schema = _tablet_schema;
+        SegmentMetaCollectOptions options;
+        EXPECT_OK(collecter.init(&params, options));
+        EXPECT_OK(collecter.open());
+        auto col = NullableColumn::create(DoubleColumn::create(), NullColumn::create());
+        std::vector<Column*> columns = {col.get()};
+        Status st = collecter.collect(&columns);
+        EXPECT_OK(st);
+        if (!st.ok() || col->size() != 1 || col->is_null(0)) {
+            ADD_FAILURE() << field << " collected nothing";
+            return 0;
+        }
+        return col->get(0).get_double();
+    }
+
+    void TearDown() override {
+        if (!_segment_name.empty()) {
+            delete_file(_segment_name);
+        }
+    }
+
+    std::string _segment_name;
+    TabletSchemaCSPtr _tablet_schema;
+    SegmentSharedPtr _segment;
+};
+
+TEST_F(SegmentMetaCollecterNaNTest, max_min_skip_nan_in_new_zone_map) {
+    const double N = std::numeric_limits<double>::quiet_NaN();
+    // The writer before the fix stored [0, 1] here (std::minmax_element), so max() answered 1.
+    ASSERT_NO_FATAL_FAILURE(write_segment("meta_collector_nan_middle.dat", {5, N, 1, 0}));
+    EXPECT_EQ(5.0, collect(META_MAX)) << segment_zone_map_bounds();
+    EXPECT_EQ(0.0, collect(META_MIN)) << segment_zone_map_bounds();
+}
+
+TEST_F(SegmentMetaCollecterNaNTest, nan_bound_of_old_zone_map_is_read_from_data) {
+    const double N = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_NO_FATAL_FAILURE(write_segment("meta_collector_nan_old_max.dat", {0, 1, 5, N}));
+    // The writer before the fix stored [0, NaN] for {0, 1, 5, NaN}.
+    ASSERT_NO_FATAL_FAILURE(set_segment_zone_map_bound(true, "nan"));
+    EXPECT_EQ(5.0, collect(META_MAX)) << segment_zone_map_bounds();
+    // ... and [NaN, 5] for {NaN, 1, 5}.
+    ASSERT_NO_FATAL_FAILURE(set_segment_zone_map_bound(false, "nan"));
+    EXPECT_EQ(0.0, collect(META_MIN)) << segment_zone_map_bounds();
+}
+
+TEST_F(SegmentMetaCollecterNaNTest, segment_of_only_nan_answers_nan) {
+    const double N = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_NO_FATAL_FAILURE(write_segment("meta_collector_nan_only.dat", {N, N, N}));
+    EXPECT_TRUE(std::isnan(collect(META_MAX))) << segment_zone_map_bounds();
+    EXPECT_TRUE(std::isnan(collect(META_MIN))) << segment_zone_map_bounds();
+}
+
+TEST_F(SegmentMetaCollecterNaNTest, real_infinity_is_kept) {
+    const double inf = std::numeric_limits<double>::infinity();
+    const double N = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_NO_FATAL_FAILURE(write_segment("meta_collector_nan_inf.dat", {1, inf, N, -inf}));
+    EXPECT_EQ(inf, collect(META_MAX)) << segment_zone_map_bounds();
+    EXPECT_EQ(-inf, collect(META_MIN)) << segment_zone_map_bounds();
 }
 
 } // namespace starrocks

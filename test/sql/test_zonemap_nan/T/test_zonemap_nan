@@ -1,0 +1,76 @@
+-- name: test_zonemap_nan
+-- Batch 20 (batch20-zonemap-nan.md, audit-b20.md): FLOAT/DOUBLE zone maps must not skip pages or segments that hold
+-- matching rows when the column has NaN, and min()/max() answered from segment zone maps (metadata scan) must equal
+-- a normal scan. Native SR, default dialect. NaN is computed as 1e308*10 - 1e308*10 (CAST('nan' AS DOUBLE) is NULL
+-- in the default dialect); FLOAT NaN is a CAST of it. Every table is filled by one INSERT into one bucket, so one
+-- segment with one page holds the rows in id order, the order the zone map writer sees them.
+-- Each predicate is checked twice in one result: row 'filter' counts with the predicate in WHERE (pushed down to the
+-- storage engine, which prunes by zone map), row 'scan' counts with sum(if(...)) and no WHERE (no pruning). The two
+-- rows must be equal, column by column. NaN != 7 and NaN NOT IN (7, 9) hold, the other predicates do not hold on NaN.
+-- min()/max(): the query without WHERE is rewritten to a metadata scan (DUP table, no filter); `WHERE id > 0` and
+-- SET_VAR(enable_rewrite_simple_agg_to_meta_scan=false) read the data. All three rows must be equal.
+set sql_dialect = 'starrocks';
+CREATE DATABASE db_${uuid0};
+USE db_${uuid0};
+CREATE TABLE t_mid (id INT NOT NULL, d DOUBLE NULL, f FLOAT NULL) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE t_start (id INT NOT NULL, d DOUBLE NULL, f FLOAT NULL) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE t_end (id INT NOT NULL, d DOUBLE NULL, f FLOAT NULL) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE t_one (id INT NOT NULL, d DOUBLE NULL, f FLOAT NULL) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE t_only (id INT NOT NULL, d DOUBLE NULL, f FLOAT NULL) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- t_mid: 5, NaN, 1, 0 (before the fix the zone map was [0, 1]).
+INSERT INTO t_mid SELECT 1, CAST(5 AS DOUBLE), CAST(5 AS FLOAT) UNION ALL SELECT 2, CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10, CAST(CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10 AS FLOAT) UNION ALL SELECT 3, CAST(1 AS DOUBLE), CAST(1 AS FLOAT) UNION ALL SELECT 4, CAST(0 AS DOUBLE), CAST(0 AS FLOAT);
+-- t_start: NaN, 1, 5 ([NaN, 5]).
+INSERT INTO t_start SELECT 1, CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10, CAST(CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10 AS FLOAT) UNION ALL SELECT 2, CAST(1 AS DOUBLE), CAST(1 AS FLOAT) UNION ALL SELECT 3, CAST(5 AS DOUBLE), CAST(5 AS FLOAT);
+-- t_end: 1, 5, NaN ([1, NaN]).
+INSERT INTO t_end SELECT 1, CAST(1 AS DOUBLE), CAST(1 AS FLOAT) UNION ALL SELECT 2, CAST(5 AS DOUBLE), CAST(5 AS FLOAT) UNION ALL SELECT 3, CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10, CAST(CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10 AS FLOAT);
+-- t_one: 7, NaN (after the fix the bounds are [7, 7]; NaN != 7 holds).
+INSERT INTO t_one SELECT 1, CAST(7 AS DOUBLE), CAST(7 AS FLOAT) UNION ALL SELECT 2, CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10, CAST(CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10 AS FLOAT);
+-- t_only: NaN, NaN ([NaN, NaN]; after the fix [-inf, +inf]).
+INSERT INTO t_only SELECT 1, CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10, CAST(CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10 AS FLOAT) UNION ALL SELECT 2, CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10, CAST(CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10 AS FLOAT);
+-- Data check: the NaN rows were stored as NaN (shown as nan), not as NULL.
+SELECT id, CAST(d AS STRING), CAST(f AS STRING) FROM t_mid ORDER BY id;
+SELECT id, CAST(d AS STRING), CAST(f AS STRING) FROM t_start ORDER BY id;
+SELECT id, CAST(d AS STRING), CAST(f AS STRING) FROM t_end ORDER BY id;
+SELECT id, CAST(d AS STRING), CAST(f AS STRING) FROM t_one ORDER BY id;
+SELECT id, CAST(d AS STRING), CAST(f AS STRING) FROM t_only ORDER BY id;
+-- t_mid.d: 'filter' and 'scan' must be equal.
+SELECT 'filter' AS how, (SELECT count(*) FROM t_mid WHERE d > 2) AS gt, (SELECT count(*) FROM t_mid WHERE d < 2) AS lt, (SELECT count(*) FROM t_mid WHERE d = 5) AS eq, (SELECT count(*) FROM t_mid WHERE d BETWEEN 4 AND 6) AS btw, (SELECT count(*) FROM t_mid WHERE d IN (5, 9)) AS in_, (SELECT count(*) FROM t_mid WHERE d != 7) AS ne, (SELECT count(*) FROM t_mid WHERE d NOT IN (7, 9)) AS not_in UNION ALL SELECT 'scan', sum(if(d > 2, 1, 0)) AS gt, sum(if(d < 2, 1, 0)) AS lt, sum(if(d = 5, 1, 0)) AS eq, sum(if(d BETWEEN 4 AND 6, 1, 0)) AS btw, sum(if(d IN (5, 9), 1, 0)) AS in_, sum(if(d != 7, 1, 0)) AS ne, sum(if(d NOT IN (7, 9), 1, 0)) AS not_in FROM t_mid ORDER BY how;
+-- t_mid.f: 'filter' and 'scan' must be equal.
+SELECT 'filter' AS how, (SELECT count(*) FROM t_mid WHERE f > 2) AS gt, (SELECT count(*) FROM t_mid WHERE f < 2) AS lt, (SELECT count(*) FROM t_mid WHERE f = 5) AS eq, (SELECT count(*) FROM t_mid WHERE f BETWEEN 4 AND 6) AS btw, (SELECT count(*) FROM t_mid WHERE f IN (5, 9)) AS in_, (SELECT count(*) FROM t_mid WHERE f != 7) AS ne, (SELECT count(*) FROM t_mid WHERE f NOT IN (7, 9)) AS not_in UNION ALL SELECT 'scan', sum(if(f > 2, 1, 0)) AS gt, sum(if(f < 2, 1, 0)) AS lt, sum(if(f = 5, 1, 0)) AS eq, sum(if(f BETWEEN 4 AND 6, 1, 0)) AS btw, sum(if(f IN (5, 9), 1, 0)) AS in_, sum(if(f != 7, 1, 0)) AS ne, sum(if(f NOT IN (7, 9), 1, 0)) AS not_in FROM t_mid ORDER BY how;
+-- t_start.d: 'filter' and 'scan' must be equal.
+SELECT 'filter' AS how, (SELECT count(*) FROM t_start WHERE d > 2) AS gt, (SELECT count(*) FROM t_start WHERE d < 2) AS lt, (SELECT count(*) FROM t_start WHERE d = 5) AS eq, (SELECT count(*) FROM t_start WHERE d BETWEEN 4 AND 6) AS btw, (SELECT count(*) FROM t_start WHERE d IN (5, 9)) AS in_, (SELECT count(*) FROM t_start WHERE d != 7) AS ne, (SELECT count(*) FROM t_start WHERE d NOT IN (7, 9)) AS not_in UNION ALL SELECT 'scan', sum(if(d > 2, 1, 0)) AS gt, sum(if(d < 2, 1, 0)) AS lt, sum(if(d = 5, 1, 0)) AS eq, sum(if(d BETWEEN 4 AND 6, 1, 0)) AS btw, sum(if(d IN (5, 9), 1, 0)) AS in_, sum(if(d != 7, 1, 0)) AS ne, sum(if(d NOT IN (7, 9), 1, 0)) AS not_in FROM t_start ORDER BY how;
+-- t_start.f: 'filter' and 'scan' must be equal.
+SELECT 'filter' AS how, (SELECT count(*) FROM t_start WHERE f > 2) AS gt, (SELECT count(*) FROM t_start WHERE f < 2) AS lt, (SELECT count(*) FROM t_start WHERE f = 5) AS eq, (SELECT count(*) FROM t_start WHERE f BETWEEN 4 AND 6) AS btw, (SELECT count(*) FROM t_start WHERE f IN (5, 9)) AS in_, (SELECT count(*) FROM t_start WHERE f != 7) AS ne, (SELECT count(*) FROM t_start WHERE f NOT IN (7, 9)) AS not_in UNION ALL SELECT 'scan', sum(if(f > 2, 1, 0)) AS gt, sum(if(f < 2, 1, 0)) AS lt, sum(if(f = 5, 1, 0)) AS eq, sum(if(f BETWEEN 4 AND 6, 1, 0)) AS btw, sum(if(f IN (5, 9), 1, 0)) AS in_, sum(if(f != 7, 1, 0)) AS ne, sum(if(f NOT IN (7, 9), 1, 0)) AS not_in FROM t_start ORDER BY how;
+-- t_end.d: 'filter' and 'scan' must be equal.
+SELECT 'filter' AS how, (SELECT count(*) FROM t_end WHERE d > 2) AS gt, (SELECT count(*) FROM t_end WHERE d < 2) AS lt, (SELECT count(*) FROM t_end WHERE d = 5) AS eq, (SELECT count(*) FROM t_end WHERE d BETWEEN 4 AND 6) AS btw, (SELECT count(*) FROM t_end WHERE d IN (5, 9)) AS in_, (SELECT count(*) FROM t_end WHERE d != 7) AS ne, (SELECT count(*) FROM t_end WHERE d NOT IN (7, 9)) AS not_in UNION ALL SELECT 'scan', sum(if(d > 2, 1, 0)) AS gt, sum(if(d < 2, 1, 0)) AS lt, sum(if(d = 5, 1, 0)) AS eq, sum(if(d BETWEEN 4 AND 6, 1, 0)) AS btw, sum(if(d IN (5, 9), 1, 0)) AS in_, sum(if(d != 7, 1, 0)) AS ne, sum(if(d NOT IN (7, 9), 1, 0)) AS not_in FROM t_end ORDER BY how;
+-- t_end.f: 'filter' and 'scan' must be equal.
+SELECT 'filter' AS how, (SELECT count(*) FROM t_end WHERE f > 2) AS gt, (SELECT count(*) FROM t_end WHERE f < 2) AS lt, (SELECT count(*) FROM t_end WHERE f = 5) AS eq, (SELECT count(*) FROM t_end WHERE f BETWEEN 4 AND 6) AS btw, (SELECT count(*) FROM t_end WHERE f IN (5, 9)) AS in_, (SELECT count(*) FROM t_end WHERE f != 7) AS ne, (SELECT count(*) FROM t_end WHERE f NOT IN (7, 9)) AS not_in UNION ALL SELECT 'scan', sum(if(f > 2, 1, 0)) AS gt, sum(if(f < 2, 1, 0)) AS lt, sum(if(f = 5, 1, 0)) AS eq, sum(if(f BETWEEN 4 AND 6, 1, 0)) AS btw, sum(if(f IN (5, 9), 1, 0)) AS in_, sum(if(f != 7, 1, 0)) AS ne, sum(if(f NOT IN (7, 9), 1, 0)) AS not_in FROM t_end ORDER BY how;
+-- t_one.d: 'filter' and 'scan' must be equal.
+SELECT 'filter' AS how, (SELECT count(*) FROM t_one WHERE d > 2) AS gt, (SELECT count(*) FROM t_one WHERE d < 2) AS lt, (SELECT count(*) FROM t_one WHERE d = 5) AS eq, (SELECT count(*) FROM t_one WHERE d BETWEEN 4 AND 6) AS btw, (SELECT count(*) FROM t_one WHERE d IN (5, 9)) AS in_, (SELECT count(*) FROM t_one WHERE d != 7) AS ne, (SELECT count(*) FROM t_one WHERE d NOT IN (7, 9)) AS not_in UNION ALL SELECT 'scan', sum(if(d > 2, 1, 0)) AS gt, sum(if(d < 2, 1, 0)) AS lt, sum(if(d = 5, 1, 0)) AS eq, sum(if(d BETWEEN 4 AND 6, 1, 0)) AS btw, sum(if(d IN (5, 9), 1, 0)) AS in_, sum(if(d != 7, 1, 0)) AS ne, sum(if(d NOT IN (7, 9), 1, 0)) AS not_in FROM t_one ORDER BY how;
+-- t_one.f: 'filter' and 'scan' must be equal.
+SELECT 'filter' AS how, (SELECT count(*) FROM t_one WHERE f > 2) AS gt, (SELECT count(*) FROM t_one WHERE f < 2) AS lt, (SELECT count(*) FROM t_one WHERE f = 5) AS eq, (SELECT count(*) FROM t_one WHERE f BETWEEN 4 AND 6) AS btw, (SELECT count(*) FROM t_one WHERE f IN (5, 9)) AS in_, (SELECT count(*) FROM t_one WHERE f != 7) AS ne, (SELECT count(*) FROM t_one WHERE f NOT IN (7, 9)) AS not_in UNION ALL SELECT 'scan', sum(if(f > 2, 1, 0)) AS gt, sum(if(f < 2, 1, 0)) AS lt, sum(if(f = 5, 1, 0)) AS eq, sum(if(f BETWEEN 4 AND 6, 1, 0)) AS btw, sum(if(f IN (5, 9), 1, 0)) AS in_, sum(if(f != 7, 1, 0)) AS ne, sum(if(f NOT IN (7, 9), 1, 0)) AS not_in FROM t_one ORDER BY how;
+-- t_only.d: 'filter' and 'scan' must be equal.
+SELECT 'filter' AS how, (SELECT count(*) FROM t_only WHERE d > 2) AS gt, (SELECT count(*) FROM t_only WHERE d < 2) AS lt, (SELECT count(*) FROM t_only WHERE d = 5) AS eq, (SELECT count(*) FROM t_only WHERE d BETWEEN 4 AND 6) AS btw, (SELECT count(*) FROM t_only WHERE d IN (5, 9)) AS in_, (SELECT count(*) FROM t_only WHERE d != 7) AS ne, (SELECT count(*) FROM t_only WHERE d NOT IN (7, 9)) AS not_in UNION ALL SELECT 'scan', sum(if(d > 2, 1, 0)) AS gt, sum(if(d < 2, 1, 0)) AS lt, sum(if(d = 5, 1, 0)) AS eq, sum(if(d BETWEEN 4 AND 6, 1, 0)) AS btw, sum(if(d IN (5, 9), 1, 0)) AS in_, sum(if(d != 7, 1, 0)) AS ne, sum(if(d NOT IN (7, 9), 1, 0)) AS not_in FROM t_only ORDER BY how;
+-- t_only.f: 'filter' and 'scan' must be equal.
+SELECT 'filter' AS how, (SELECT count(*) FROM t_only WHERE f > 2) AS gt, (SELECT count(*) FROM t_only WHERE f < 2) AS lt, (SELECT count(*) FROM t_only WHERE f = 5) AS eq, (SELECT count(*) FROM t_only WHERE f BETWEEN 4 AND 6) AS btw, (SELECT count(*) FROM t_only WHERE f IN (5, 9)) AS in_, (SELECT count(*) FROM t_only WHERE f != 7) AS ne, (SELECT count(*) FROM t_only WHERE f NOT IN (7, 9)) AS not_in UNION ALL SELECT 'scan', sum(if(f > 2, 1, 0)) AS gt, sum(if(f < 2, 1, 0)) AS lt, sum(if(f = 5, 1, 0)) AS eq, sum(if(f BETWEEN 4 AND 6, 1, 0)) AS btw, sum(if(f IN (5, 9), 1, 0)) AS in_, sum(if(f != 7, 1, 0)) AS ne, sum(if(f NOT IN (7, 9), 1, 0)) AS not_in FROM t_only ORDER BY how;
+-- t_mid: min()/max() from the metadata scan, from a filtered scan and with the rewrite off must be equal.
+SELECT CAST(max(d) AS STRING), CAST(min(d) AS STRING), CAST(max(f) AS STRING), CAST(min(f) AS STRING) FROM t_mid;
+SELECT CAST(max(d) AS STRING), CAST(min(d) AS STRING), CAST(max(f) AS STRING), CAST(min(f) AS STRING) FROM t_mid WHERE id > 0;
+SELECT /*+SET_VAR(enable_rewrite_simple_agg_to_meta_scan=false)*/ CAST(max(d) AS STRING), CAST(min(d) AS STRING), CAST(max(f) AS STRING), CAST(min(f) AS STRING) FROM t_mid;
+-- t_start: min()/max() from the metadata scan, from a filtered scan and with the rewrite off must be equal.
+SELECT CAST(max(d) AS STRING), CAST(min(d) AS STRING), CAST(max(f) AS STRING), CAST(min(f) AS STRING) FROM t_start;
+SELECT CAST(max(d) AS STRING), CAST(min(d) AS STRING), CAST(max(f) AS STRING), CAST(min(f) AS STRING) FROM t_start WHERE id > 0;
+SELECT /*+SET_VAR(enable_rewrite_simple_agg_to_meta_scan=false)*/ CAST(max(d) AS STRING), CAST(min(d) AS STRING), CAST(max(f) AS STRING), CAST(min(f) AS STRING) FROM t_start;
+-- t_end: min()/max() from the metadata scan, from a filtered scan and with the rewrite off must be equal.
+SELECT CAST(max(d) AS STRING), CAST(min(d) AS STRING), CAST(max(f) AS STRING), CAST(min(f) AS STRING) FROM t_end;
+SELECT CAST(max(d) AS STRING), CAST(min(d) AS STRING), CAST(max(f) AS STRING), CAST(min(f) AS STRING) FROM t_end WHERE id > 0;
+SELECT /*+SET_VAR(enable_rewrite_simple_agg_to_meta_scan=false)*/ CAST(max(d) AS STRING), CAST(min(d) AS STRING), CAST(max(f) AS STRING), CAST(min(f) AS STRING) FROM t_end;
+-- t_one: min()/max() from the metadata scan, from a filtered scan and with the rewrite off must be equal.
+SELECT CAST(max(d) AS STRING), CAST(min(d) AS STRING), CAST(max(f) AS STRING), CAST(min(f) AS STRING) FROM t_one;
+SELECT CAST(max(d) AS STRING), CAST(min(d) AS STRING), CAST(max(f) AS STRING), CAST(min(f) AS STRING) FROM t_one WHERE id > 0;
+SELECT /*+SET_VAR(enable_rewrite_simple_agg_to_meta_scan=false)*/ CAST(max(d) AS STRING), CAST(min(d) AS STRING), CAST(max(f) AS STRING), CAST(min(f) AS STRING) FROM t_one;
+-- t_only: min()/max() from the metadata scan, from a filtered scan and with the rewrite off must be equal.
+SELECT CAST(max(d) AS STRING), CAST(min(d) AS STRING), CAST(max(f) AS STRING), CAST(min(f) AS STRING) FROM t_only;
+SELECT CAST(max(d) AS STRING), CAST(min(d) AS STRING), CAST(max(f) AS STRING), CAST(min(f) AS STRING) FROM t_only WHERE id > 0;
+SELECT /*+SET_VAR(enable_rewrite_simple_agg_to_meta_scan=false)*/ CAST(max(d) AS STRING), CAST(min(d) AS STRING), CAST(max(f) AS STRING), CAST(min(f) AS STRING) FROM t_only;
+DROP DATABASE db_${uuid0};
