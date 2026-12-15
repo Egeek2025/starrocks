@@ -1692,6 +1692,66 @@ TYPED_TEST(MinMaxFilterNaNTest, topn_filter_keeps_infinities_and_nan) {
     EXPECT_EQ((std::vector<uint8_t>{1, 1, 0}), this->evaluate(*agg, {inf, 2, 1}));
 }
 
+// Batch 19 (audit-b19.md 8.1): the two entry points the upstream cases above do not reach. Both stay on the
+// non-template production factories, like the helpers above.
+
+// RuntimeFilterMerger::_send_total_runtime_filter: an empty filter from the first partial, then concat of every
+// partial. A partial whose last build key was NaN used to carry [NaN, NaN], which the merge skipped together with
+// the keys before the NaN.
+TYPED_TEST(MinMaxFilterNaNTest, global_merge_keeps_keys_of_partials_with_nan) {
+    using T = typename TestFixture::T;
+    using Keys = typename TestFixture::Keys;
+    using MinMaxRF = typename TestFixture::MinMaxRF;
+    constexpr LogicalType LT = TestFixture::LT;
+    const T nan = this->kNaN;
+    const T inf = this->kInf;
+    const std::vector<std::vector<Keys>> orders = {
+            {{1, nan}, {7}, {nan}}, {{nan}, {7}, {1, nan}}, {{7}, {nan, 1, nan}}, {{nan, 7}, {1}}};
+    for (const auto& partial_keys : orders) {
+        std::vector<RuntimeFilter*> partials;
+        for (const auto& keys : partial_keys) {
+            RuntimeFilter* partial =
+                    RuntimeFilterHelper::create_runtime_empty_filter(&this->_pool, LT, TJoinDistributionMode::NONE);
+            ColumnPtr column = ColumnTestHelper::build_column<T>(keys);
+            ASSERT_TRUE(RuntimeFilterHelper::fill_runtime_filter(column, LT, partial, 0, false).ok());
+            partials.push_back(partial);
+        }
+        RuntimeFilter* total = partials.front()->create_empty(&this->_pool);
+        for (RuntimeFilter* partial : partials) {
+            total->concat(partial);
+        }
+        const auto& min_max = *down_cast<const MinMaxRF*>(total->get_min_max_filter());
+        this->expect_bounds(min_max, 1, 7);
+        EXPECT_EQ((std::vector<uint8_t>{1, 1, 1, 1, 0, 0}), this->evaluate(min_max, {1, 7, 4, nan, 8, -inf}));
+    }
+}
+
+// RuntimeFilterHelper::fill_runtime_filter with a nullable build key column, as the hash join builder calls it:
+// the bounds must not depend on where the NaN sits, and NULL keys stay out when eq_null is false.
+TYPED_TEST(MinMaxFilterNaNTest, fill_from_nullable_column_ignores_nan_position) {
+    using T = typename TestFixture::T;
+    using MinMaxRF = typename TestFixture::MinMaxRF;
+    constexpr LogicalType LT = TestFixture::LT;
+    const T nan = this->kNaN;
+    const T inf = this->kInf;
+    const T big = std::numeric_limits<T>::max();
+    const T tiny = std::numeric_limits<T>::denorm_min();
+    // diff_edges.c_double without -0.0, then the same keys with the NaN moved to the end.
+    const std::vector<std::pair<std::vector<T>, std::vector<uint8_t>>> columns = {
+            {{0, nan, inf, -inf, 0, big, -big, 0, tiny}, {0, 0, 0, 0, 1, 0, 0, 1, 0}},
+            {{0, inf, -inf, 0, big, -big, 0, tiny, nan}, {0, 0, 0, 1, 0, 0, 1, 0, 0}}};
+    for (const auto& [values, nulls] : columns) {
+        RuntimeFilter* rf =
+                RuntimeFilterHelper::create_runtime_empty_filter(&this->_pool, LT, TJoinDistributionMode::NONE);
+        ColumnPtr column = ColumnTestHelper::build_nullable_column<T>(values, nulls);
+        ASSERT_TRUE(RuntimeFilterHelper::fill_runtime_filter(column, LT, rf, 0, false).ok());
+        EXPECT_FALSE(rf->has_null());
+        const auto& min_max = *down_cast<const MinMaxRF*>(rf->get_min_max_filter());
+        this->expect_bounds(min_max, -inf, inf);
+        EXPECT_EQ((std::vector<uint8_t>{1, 1, 1, 1, 1}), this->evaluate(min_max, {0, big, -inf, inf, nan}));
+    }
+}
+
 INSTANTIATE_TEST_SUITE_P(RuntimeFilterTest, RuntimeFilterTestFixture, ::testing::Values(RF_VERSION_V2, RF_VERSION_V3));
 INSTANTIATE_TEST_SUITE_P(RuntimeFilterTest, RuntimeMembershipFilterTestFixture,
                          ::testing::Values(RF_VERSION_V2, RF_VERSION_V3));

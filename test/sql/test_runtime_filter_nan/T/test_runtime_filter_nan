@@ -1,0 +1,127 @@
+-- name: test_runtime_filter_nan
+-- Batch 19 (batch19-rf-nan.md, audit-b19.md 8.2): a FLOAT/DOUBLE equi-join whose build side holds NaN must not lose
+-- probe rows to the min/max part of the join runtime filter (upstream #86274, backport 2c59f045914). Native SR, default
+-- dialect. Every query runs under three settings and must give the same result in all of them:
+--   A  enable_global_runtime_filter = true (the default);
+--   B  enable_global_runtime_filter = false (local runtime filters only);
+--   C  no join runtime filter at all: /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/.
+-- The expected value of each query is written once, before the query in block A; blocks B and C repeat the queries
+-- in the same order and expect the same values. NaN is computed as 1e308*10 - 1e308*10 (CAST('nan' AS DOUBLE) is
+-- NULL in the default dialect), +inf as 1e308*10; FLOAT holds NaN and finite values only (a CAST of inf to FLOAT is
+-- NULL). The data never holds both 0.0 and -0.0: an equi-join of the two is a separate, known difference
+-- (audit-b19.md section 5) that this case must not record.
+-- Build order: every table is filled by one INSERT into one bucket, so its scan returns the rows in id order and a
+-- broadcast build side inserts its keys in that order. b_nan_last ends with NaN (before the fix its filter was
+-- [NaN, NaN] and every probe row was dropped); b_nan_mid has NaN in the middle (before the fix the filter lost the
+-- keys before the NaN). Results are shown as group_concat(probe id '-' build id) ordered by both ids; an empty join
+-- shows NULL.
+set sql_dialect = 'starrocks';
+CREATE DATABASE db_${uuid0};
+USE db_${uuid0};
+set enable_tablet_internal_parallel = false;
+set pipeline_dop = 4;
+CREATE TABLE b_nan_last (id INT NOT NULL, d DOUBLE NULL, f FLOAT NULL) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE b_nan_mid (id INT NOT NULL, d DOUBLE NULL, f FLOAT NULL) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE b_no_nan (id INT NOT NULL, d DOUBLE NULL, f FLOAT NULL) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE b_only_nan (id INT NOT NULL, d DOUBLE NULL, f FLOAT NULL) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE p_plain (id INT NOT NULL, d DOUBLE NULL, f FLOAT NULL) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE p_nan (id INT NOT NULL, d DOUBLE NULL, f FLOAT NULL) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- b_nan_last: 1 -1, 2 2.5, 3 +inf (f 100), 4 -inf (f -100), 5 NaN.
+INSERT INTO b_nan_last SELECT 1, CAST(-1 AS DOUBLE), CAST(-1 AS FLOAT) UNION ALL SELECT 2, 2.5, 2.5 UNION ALL SELECT 3, CAST(1e308 AS DOUBLE) * 10, 100 UNION ALL SELECT 4, -(CAST(1e308 AS DOUBLE) * 10), -100 UNION ALL SELECT 5, CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10, CAST(CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10 AS FLOAT);
+-- b_nan_mid: 1 -1, 2 NaN, 3 5, 4 +inf (f 100).
+INSERT INTO b_nan_mid SELECT 1, CAST(-1 AS DOUBLE), CAST(-1 AS FLOAT) UNION ALL SELECT 2, CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10, CAST(CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10 AS FLOAT) UNION ALL SELECT 3, 5, 5 UNION ALL SELECT 4, CAST(1e308 AS DOUBLE) * 10, 100;
+-- b_no_nan: 1 -1, 2 2.5, 3 5.
+INSERT INTO b_no_nan SELECT 1, CAST(-1 AS DOUBLE), CAST(-1 AS FLOAT) UNION ALL SELECT 2, 2.5, 2.5 UNION ALL SELECT 3, 5, 5;
+-- b_only_nan: 1 NaN.
+INSERT INTO b_only_nan SELECT 1, CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10, CAST(CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10 AS FLOAT);
+-- p_plain: 11 -1, 12 2.5, 13 5, 14 +inf (f 100), 15 -inf (f -100), 16 9.
+INSERT INTO p_plain SELECT 11, CAST(-1 AS DOUBLE), CAST(-1 AS FLOAT) UNION ALL SELECT 12, 2.5, 2.5 UNION ALL SELECT 13, 5, 5 UNION ALL SELECT 14, CAST(1e308 AS DOUBLE) * 10, 100 UNION ALL SELECT 15, -(CAST(1e308 AS DOUBLE) * 10), -100 UNION ALL SELECT 16, 9, 9;
+-- p_nan: p_plain and 17 NaN.
+INSERT INTO p_nan SELECT id, d, f FROM p_plain UNION ALL SELECT 17, CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10, CAST(CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10 AS FLOAT);
+-- Data check: the NaN and the infinities were stored. Expect
+-- b_nan_last  1 -1 -1 / 2 2.5 2.5 / 3 inf 100 / 4 -inf -100 / 5 nan nan; b_nan_mid row 2 nan nan; b_only_nan 1 nan nan; p_nan row 17 nan nan.
+SELECT id, CAST(d AS STRING), CAST(f AS STRING) FROM b_nan_last ORDER BY id;
+SELECT id, CAST(d AS STRING), CAST(f AS STRING) FROM b_nan_mid WHERE id = 2;
+SELECT id, CAST(d AS STRING), CAST(f AS STRING) FROM b_only_nan;
+SELECT id, CAST(d AS STRING), CAST(f AS STRING) FROM p_nan WHERE id = 17;
+
+-- ===== A: global runtime filter on (default) =====
+set enable_global_runtime_filter = true;
+set runtime_filter_on_exchange_node = false;
+-- 1. NaN last on the build side, local filter (broadcast). Expect 11-1,12-2,14-3,15-4 (DOUBLE) and the same (FLOAT).
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [broadcast] b_nan_last b ON p.d = b.d;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [broadcast] b_nan_last b ON p.f = b.f;
+-- 2. NaN in the middle of the build side. Expect 11-1,13-3,14-4 (DOUBLE) and the same (FLOAT).
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [broadcast] b_nan_mid b ON p.d = b.d;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [broadcast] b_nan_mid b ON p.f = b.f;
+-- 3. Only NaN on the build side. Expect 0 and 0.
+SELECT count(*) FROM p_plain p JOIN [broadcast] b_only_nan b ON p.d = b.d;
+SELECT count(*) FROM p_plain p JOIN [broadcast] b_only_nan b ON p.f = b.f;
+-- 4. NaN only on the probe side. Expect 11-1,12-2,13-3 (DOUBLE) and the same (FLOAT).
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_nan p JOIN [broadcast] b_no_nan b ON p.d = b.d;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_nan p JOIN [broadcast] b_no_nan b ON p.f = b.f;
+-- 5. NaN on both sides: the NaN rows do not match. Expect 11-1,13-3,14-4 (DOUBLE) and the same (FLOAT).
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_nan p JOIN [broadcast] b_nan_mid b ON p.d = b.d;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_nan p JOIN [broadcast] b_nan_mid b ON p.f = b.f;
+-- 6. Shuffle join, partial filters merged into a global one (pipeline_dop 4). Expect 11-1,12-2,14-3,15-4;
+-- the self join 1-1,2-2,3-3,4-4; with the filter also on the exchange node 11-1,12-2,14-3,15-4 again.
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [shuffle] b_nan_last b ON p.d = b.d;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM b_nan_last p JOIN [shuffle] b_nan_last b ON p.d = b.d;
+SELECT /*+SET_VAR(runtime_filter_on_exchange_node=true)*/ group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [shuffle] b_nan_last b ON p.d = b.d;
+-- 7. LEFT SEMI (filtered by the runtime filter) and LEFT ANTI (not filtered, control). Expect 11,12,14,15 and 13,16,17.
+SELECT group_concat(p.id ORDER BY p.id) FROM p_plain p LEFT SEMI JOIN [broadcast] b_nan_last b ON p.d = b.d;
+SELECT group_concat(p.id ORDER BY p.id) FROM p_nan p LEFT ANTI JOIN [broadcast] b_nan_last b ON p.d = b.d;
+-- 8. Infinite keys match (the floating full range is [-inf, +inf]). Expect 14-3,15-4.
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [broadcast] (SELECT * FROM b_nan_last WHERE abs(d) > 1e308) b ON p.d = b.d;
+-- 9. TopN keeps the infinities, with and without the TopN runtime filter. Expect inf,9 / -inf,-1 / inf,9 / -inf,-1.
+SELECT group_concat(CAST(d AS STRING) ORDER BY d DESC) FROM (SELECT d FROM p_plain ORDER BY d DESC LIMIT 2) t;
+SELECT group_concat(CAST(d AS STRING) ORDER BY d) FROM (SELECT d FROM p_plain ORDER BY d LIMIT 2) t;
+SELECT /*+SET_VAR(enable_topn_runtime_filter=false)*/ group_concat(CAST(d AS STRING) ORDER BY d DESC) FROM (SELECT d FROM p_plain ORDER BY d DESC LIMIT 2) t;
+SELECT /*+SET_VAR(enable_topn_runtime_filter=false)*/ group_concat(CAST(d AS STRING) ORDER BY d) FROM (SELECT d FROM p_plain ORDER BY d LIMIT 2) t;
+
+-- ===== B: global runtime filter off (local filters only); every result as in A =====
+set enable_global_runtime_filter = false;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [broadcast] b_nan_last b ON p.d = b.d;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [broadcast] b_nan_last b ON p.f = b.f;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [broadcast] b_nan_mid b ON p.d = b.d;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [broadcast] b_nan_mid b ON p.f = b.f;
+SELECT count(*) FROM p_plain p JOIN [broadcast] b_only_nan b ON p.d = b.d;
+SELECT count(*) FROM p_plain p JOIN [broadcast] b_only_nan b ON p.f = b.f;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_nan p JOIN [broadcast] b_no_nan b ON p.d = b.d;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_nan p JOIN [broadcast] b_no_nan b ON p.f = b.f;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_nan p JOIN [broadcast] b_nan_mid b ON p.d = b.d;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_nan p JOIN [broadcast] b_nan_mid b ON p.f = b.f;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [shuffle] b_nan_last b ON p.d = b.d;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM b_nan_last p JOIN [shuffle] b_nan_last b ON p.d = b.d;
+SELECT /*+SET_VAR(runtime_filter_on_exchange_node=true)*/ group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [shuffle] b_nan_last b ON p.d = b.d;
+SELECT group_concat(p.id ORDER BY p.id) FROM p_plain p LEFT SEMI JOIN [broadcast] b_nan_last b ON p.d = b.d;
+SELECT group_concat(p.id ORDER BY p.id) FROM p_nan p LEFT ANTI JOIN [broadcast] b_nan_last b ON p.d = b.d;
+SELECT group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [broadcast] (SELECT * FROM b_nan_last WHERE abs(d) > 1e308) b ON p.d = b.d;
+SELECT group_concat(CAST(d AS STRING) ORDER BY d DESC) FROM (SELECT d FROM p_plain ORDER BY d DESC LIMIT 2) t;
+SELECT group_concat(CAST(d AS STRING) ORDER BY d) FROM (SELECT d FROM p_plain ORDER BY d LIMIT 2) t;
+SELECT /*+SET_VAR(enable_topn_runtime_filter=false)*/ group_concat(CAST(d AS STRING) ORDER BY d DESC) FROM (SELECT d FROM p_plain ORDER BY d DESC LIMIT 2) t;
+SELECT /*+SET_VAR(enable_topn_runtime_filter=false)*/ group_concat(CAST(d AS STRING) ORDER BY d) FROM (SELECT d FROM p_plain ORDER BY d LIMIT 2) t;
+
+-- ===== C: no join runtime filter (baseline); every result as in A =====
+set enable_global_runtime_filter = true;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [broadcast] b_nan_last b ON p.d = b.d;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [broadcast] b_nan_last b ON p.f = b.f;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [broadcast] b_nan_mid b ON p.d = b.d;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [broadcast] b_nan_mid b ON p.f = b.f;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ count(*) FROM p_plain p JOIN [broadcast] b_only_nan b ON p.d = b.d;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ count(*) FROM p_plain p JOIN [broadcast] b_only_nan b ON p.f = b.f;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_nan p JOIN [broadcast] b_no_nan b ON p.d = b.d;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_nan p JOIN [broadcast] b_no_nan b ON p.f = b.f;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_nan p JOIN [broadcast] b_nan_mid b ON p.d = b.d;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_nan p JOIN [broadcast] b_nan_mid b ON p.f = b.f;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [shuffle] b_nan_last b ON p.d = b.d;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM b_nan_last p JOIN [shuffle] b_nan_last b ON p.d = b.d;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false, runtime_filter_on_exchange_node=true)*/ group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [shuffle] b_nan_last b ON p.d = b.d;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ group_concat(p.id ORDER BY p.id) FROM p_plain p LEFT SEMI JOIN [broadcast] b_nan_last b ON p.d = b.d;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ group_concat(p.id ORDER BY p.id) FROM p_nan p LEFT ANTI JOIN [broadcast] b_nan_last b ON p.d = b.d;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ group_concat(concat(p.id, '-', b.id) ORDER BY p.id, b.id) FROM p_plain p JOIN [broadcast] (SELECT * FROM b_nan_last WHERE abs(d) > 1e308) b ON p.d = b.d;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ group_concat(CAST(d AS STRING) ORDER BY d DESC) FROM (SELECT d FROM p_plain ORDER BY d DESC LIMIT 2) t;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false)*/ group_concat(CAST(d AS STRING) ORDER BY d) FROM (SELECT d FROM p_plain ORDER BY d LIMIT 2) t;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false, enable_topn_runtime_filter=false)*/ group_concat(CAST(d AS STRING) ORDER BY d DESC) FROM (SELECT d FROM p_plain ORDER BY d DESC LIMIT 2) t;
+SELECT /*+SET_VAR(runtime_join_filter_push_down_limit=0, enable_global_runtime_filter=false, enable_topn_runtime_filter=false)*/ group_concat(CAST(d AS STRING) ORDER BY d) FROM (SELECT d FROM p_plain ORDER BY d LIMIT 2) t;
+DROP DATABASE db_${uuid0};
