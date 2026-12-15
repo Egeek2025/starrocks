@@ -117,6 +117,17 @@ public:
     // a value outside the FLOAT range (and for an infinity), so it cannot carry Spark's FLOAT arithmetic, whose
     // result the FE computes in DOUBLE (exact for + - * of two FLOAT values) and narrows with this function.
     DEFINE_VECTORIZED_FN(spark_double_to_float);
+    // Batch 21 (audit-b21.md S1-S3): the keys of Spark's NormalizeFloatingNumbers for a FLOAT/DOUBLE value.
+    // spark_normalize_floating<T>(T) -> T: -0.0 becomes 0.0 and every NaN the canonical NaN (Java's Double.NaN /
+    // Float.NaN); the group by, DISTINCT and set operation keys of the Spark dialect, whose hash tables compare the
+    // bytes of the key. spark_float_key<T>(T) -> BIGINT: the bits of the normalized value widened to DOUBLE, so two
+    // keys are equal exactly when Spark's EqualTo holds (NaN equals NaN, -0.0 equals 0.0); the join, IN subquery and
+    // count(DISTINCT) keys, whose hash tables and sets compare with the IEEE ==. spark_float_naaj_key<T>(T) -> BIGINT:
+    // the bits with only NaN canonical, -0.0 stays apart from 0.0, the key of Spark's single column NOT IN subquery
+    // (the null aware anti join compares the UnsafeRow bytes). NULL stays NULL.
+    DEFINE_VECTORIZED_FN_TEMPLATE(spark_normalize_floating);
+    DEFINE_VECTORIZED_FN_TEMPLATE(spark_float_key);
+    DEFINE_VECTORIZED_FN_TEMPLATE(spark_float_naaj_key);
 };
 
 } // namespace starrocks

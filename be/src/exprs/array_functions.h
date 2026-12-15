@@ -140,6 +140,17 @@ public:
         return ArrayArithmetic::template array_max<type>(context, columns);
     }
 
+    // Batch 21 (audit-b21.md S5): Spark's array_max/array_min of a FLOAT/DOUBLE array, NaN is the greatest value
+    template <LogicalType type>
+    static StatusOr<ColumnPtr> spark_array_max(FunctionContext* context, const Columns& columns) {
+        return ArrayArithmetic::template spark_array_max<type>(context, columns);
+    }
+
+    template <LogicalType type>
+    static StatusOr<ColumnPtr> spark_array_min(FunctionContext* context, const Columns& columns) {
+        return ArrayArithmetic::template spark_array_min<type>(context, columns);
+    }
+
     template <LogicalType type>
     static StatusOr<ColumnPtr> array_generate(FunctionContext* context, const Columns& columns) {
         return ArrayGenerate<type>::process(context, columns);

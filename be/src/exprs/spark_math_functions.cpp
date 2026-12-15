@@ -33,6 +33,7 @@
 #include "common/compiler_util.h"
 #include "common/status.h"
 #include "exprs/spark_decimal_cast.h"
+#include "exprs/spark_dialect_kernels.h"
 #include "exprs/spark_errors.h"
 #include "exprs/spark_rounding.h"
 #include "gutil/casts.h"
@@ -2563,6 +2564,87 @@ StatusOr<ColumnPtr> SparkMathFunctions::spark_double_to_float(FunctionContext* c
     }
     return builder.build(ColumnHelper::is_all_const(columns));
 }
+
+namespace {
+
+// The BIGINT key of a FLOAT/DOUBLE value: the bits of the value widened to DOUBLE (exact, and distinct values stay
+// distinct), with every NaN the canonical NaN and, when NormalizeZero, -0.0 as 0.0.
+template <bool NormalizeZero, typename T>
+int64_t spark_floating_key_bits(T value) {
+    double widened = static_cast<double>(value);
+    if (std::isnan(widened)) {
+        widened = std::numeric_limits<double>::quiet_NaN();
+    } else if (NormalizeZero && widened == 0.0) {
+        widened = 0.0;
+    }
+    int64_t bits;
+    std::memcpy(&bits, &widened, sizeof(bits));
+    return bits;
+}
+
+template <LogicalType Type, LogicalType ResultType, typename Fn>
+StatusOr<ColumnPtr> spark_floating_unary(const Columns& columns, const char* name, Fn fn) {
+    static_assert(Type == TYPE_FLOAT || Type == TYPE_DOUBLE, "a FLOAT or a DOUBLE argument");
+    if (columns.size() != 1) {
+        return Status::InvalidArgument(std::string(name) + " requires 1 argument");
+    }
+    const ColumnPtr& input = columns[0];
+    const size_t num_rows = input->size();
+    if (input->only_null()) {
+        return ColumnHelper::create_const_null_column(num_rows);
+    }
+    if (input->is_constant()) {
+        ColumnViewer<Type> viewer(input);
+        ColumnBuilder<ResultType> builder(1);
+        builder.append(fn(viewer.value(0)));
+        return ConstColumn::create(builder.build(false), num_rows);
+    }
+    // a vectorizable loop over the data column; the null flags of a nullable input are shared, not copied
+    const Column* data = ColumnHelper::get_data_column(input.get());
+    const auto& values = down_cast<const RunTimeColumnType<Type>*>(data)->immutable_data();
+    auto result = RunTimeColumnType<ResultType>::create();
+    result->resize_uninitialized(num_rows);
+    auto* out = result->get_data().data();
+    for (size_t row = 0; row < num_rows; ++row) {
+        out[row] = fn(values[row]);
+    }
+    if (input->is_nullable()) {
+        const auto* nullable = down_cast<const NullableColumn*>(input.get());
+        return ColumnPtr(NullableColumn::create(std::move(result), NullColumn::create(*nullable->null_column())));
+    }
+    return ColumnPtr(std::move(result));
+}
+
+} // namespace
+
+template <LogicalType Type>
+StatusOr<ColumnPtr> SparkMathFunctions::spark_normalize_floating(FunctionContext* context, const Columns& columns) {
+    using CppType = RunTimeCppType<Type>;
+    return spark_floating_unary<Type, Type>(columns, "spark_normalize_floating",
+                                            [](CppType value) { return spark_kernels::normalize_floating(value); });
+}
+
+template <LogicalType Type>
+StatusOr<ColumnPtr> SparkMathFunctions::spark_float_key(FunctionContext* context, const Columns& columns) {
+    using CppType = RunTimeCppType<Type>;
+    return spark_floating_unary<Type, TYPE_BIGINT>(columns, "spark_float_key",
+                                                   [](CppType value) { return spark_floating_key_bits<true>(value); });
+}
+
+template <LogicalType Type>
+StatusOr<ColumnPtr> SparkMathFunctions::spark_float_naaj_key(FunctionContext* context, const Columns& columns) {
+    using CppType = RunTimeCppType<Type>;
+    return spark_floating_unary<Type, TYPE_BIGINT>(columns, "spark_float_naaj_key",
+                                                   [](CppType value) { return spark_floating_key_bits<false>(value); });
+}
+
+template StatusOr<ColumnPtr> SparkMathFunctions::spark_normalize_floating<TYPE_FLOAT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> SparkMathFunctions::spark_normalize_floating<TYPE_DOUBLE>(FunctionContext*,
+                                                                                      const Columns&);
+template StatusOr<ColumnPtr> SparkMathFunctions::spark_float_key<TYPE_FLOAT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> SparkMathFunctions::spark_float_key<TYPE_DOUBLE>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> SparkMathFunctions::spark_float_naaj_key<TYPE_FLOAT>(FunctionContext*, const Columns&);
+template StatusOr<ColumnPtr> SparkMathFunctions::spark_float_naaj_key<TYPE_DOUBLE>(FunctionContext*, const Columns&);
 
 template StatusOr<ColumnPtr> SparkMathFunctions::spark_greatest<TYPE_FLOAT>(FunctionContext*, const Columns&);
 template StatusOr<ColumnPtr> SparkMathFunctions::spark_greatest<TYPE_DOUBLE>(FunctionContext*, const Columns&);

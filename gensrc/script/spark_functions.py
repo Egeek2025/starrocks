@@ -406,4 +406,23 @@ vectorized_functions = [
     [400187, 'spark_double_to_float', True, False, 'FLOAT', ['DOUBLE'], 'SparkMathFunctions::spark_double_to_float'],
     [400188, 'spark_timestamp_to_micros', True, False, 'BIGINT', ['DATETIME'],
      'SparkDateFunctions::timestamp_to_micros'],
+    # Batch 21 (audit-b21.md S1-S5): the keys of Spark's NormalizeFloatingNumbers (-0.0 is 0.0, every NaN one value)
+    # for the group by, DISTINCT, set operation, window partition, join, IN subquery and count(DISTINCT) keys of the
+    # Spark dialect; the NOT IN subquery key with only NaN canonical; array_max/array_min with NaN the greatest value.
+    [400189, 'spark_normalize_floating', True, False, 'FLOAT', ['FLOAT'],
+     'SparkMathFunctions::spark_normalize_floating<TYPE_FLOAT>'],
+    [400190, 'spark_normalize_floating', True, False, 'DOUBLE', ['DOUBLE'],
+     'SparkMathFunctions::spark_normalize_floating<TYPE_DOUBLE>'],
+    [400191, 'spark_float_key', True, False, 'BIGINT', ['FLOAT'], 'SparkMathFunctions::spark_float_key<TYPE_FLOAT>'],
+    [400192, 'spark_float_key', True, False, 'BIGINT', ['DOUBLE'], 'SparkMathFunctions::spark_float_key<TYPE_DOUBLE>'],
+    [400193, 'spark_float_naaj_key', True, False, 'BIGINT', ['FLOAT'],
+     'SparkMathFunctions::spark_float_naaj_key<TYPE_FLOAT>'],
+    [400194, 'spark_float_naaj_key', True, False, 'BIGINT', ['DOUBLE'],
+     'SparkMathFunctions::spark_float_naaj_key<TYPE_DOUBLE>'],
+    [400195, 'spark_array_max', True, False, 'FLOAT', ['ARRAY_FLOAT'], 'ArrayFunctions::spark_array_max<TYPE_FLOAT>'],
+    [400196, 'spark_array_max', True, False, 'DOUBLE', ['ARRAY_DOUBLE'],
+     'ArrayFunctions::spark_array_max<TYPE_DOUBLE>'],
+    [400197, 'spark_array_min', True, False, 'FLOAT', ['ARRAY_FLOAT'], 'ArrayFunctions::spark_array_min<TYPE_FLOAT>'],
+    [400198, 'spark_array_min', True, False, 'DOUBLE', ['ARRAY_DOUBLE'],
+     'ArrayFunctions::spark_array_min<TYPE_DOUBLE>'],
 ]

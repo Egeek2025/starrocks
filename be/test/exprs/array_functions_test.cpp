@@ -6875,4 +6875,47 @@ TEST_F(ArrayFunctionsTest, array_sort_floating_nan_is_the_greatest) {
     EXPECT_TRUE(std::isnan(frow[2].get_float()));
 }
 
+// Batch 21 (audit-b21.md S5): spark_array_max/spark_array_min, Spark's order of FLOAT/DOUBLE: NaN is the greatest
+// value, -0.0 equals 0.0 and a tie keeps the earlier element, NULL elements are skipped, an empty array or an array of
+// NULLs is NULL (Spark: array_max(array(1.0, NaN)) = NaN, array_min(array(NaN, 1.0)) = 1.0).
+// NOLINTNEXTLINE
+TEST_F(ArrayFunctionsTest, spark_array_max_min_floating) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    MutableColumnPtr array = ColumnHelper::create_column(TYPE_ARRAY_DOUBLE, true);
+    array->append_datum(DatumArray{1.0, nan});
+    array->append_datum(DatumArray{nan, 1.0});
+    array->append_datum(DatumArray{-0.0, 0.0});
+    array->append_datum(DatumArray{Datum(), 2.0, Datum()});
+    array->append_datum(DatumArray{});
+    array->append_datum(DatumArray{Datum()});
+    array->append_datum(Datum());
+    array->append_datum(DatumArray{nan, nan});
+    ColumnPtr input = std::move(array);
+    auto max = ArrayFunctions::spark_array_max<TYPE_DOUBLE>(nullptr, {input}).value();
+    auto min = ArrayFunctions::spark_array_min<TYPE_DOUBLE>(nullptr, {input}).value();
+    ASSERT_EQ(8, max->size());
+    EXPECT_TRUE(std::isnan(max->get(0).get_double()));
+    EXPECT_TRUE(std::isnan(max->get(1).get_double()));
+    EXPECT_EQ(1.0, min->get(0).get_double());
+    EXPECT_EQ(1.0, min->get(1).get_double());
+    // the first of the two equal zeros
+    EXPECT_TRUE(std::signbit(max->get(2).get_double()));
+    EXPECT_TRUE(std::signbit(min->get(2).get_double()));
+    EXPECT_EQ(2.0, max->get(3).get_double());
+    EXPECT_EQ(2.0, min->get(3).get_double());
+    for (size_t row : {4, 5, 6}) {
+        EXPECT_TRUE(max->is_null(row)) << row;
+        EXPECT_TRUE(min->is_null(row)) << row;
+    }
+    EXPECT_TRUE(std::isnan(max->get(7).get_double()));
+    EXPECT_TRUE(std::isnan(min->get(7).get_double()));
+
+    const float fnan = std::numeric_limits<float>::quiet_NaN();
+    MutableColumnPtr floats = ColumnHelper::create_column(TYPE_ARRAY_FLOAT, false);
+    floats->append_datum(DatumArray{2.0f, fnan, -2.0f});
+    ColumnPtr finput = std::move(floats);
+    EXPECT_TRUE(std::isnan(ArrayFunctions::spark_array_max<TYPE_FLOAT>(nullptr, {finput}).value()->get(0).get_float()));
+    EXPECT_EQ(-2.0f, ArrayFunctions::spark_array_min<TYPE_FLOAT>(nullptr, {finput}).value()->get(0).get_float());
+}
+
 } // namespace starrocks

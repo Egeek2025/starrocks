@@ -1553,8 +1553,75 @@ public:
     }
 };
 
+// Batch 21 (audit-b21.md S5): Spark's array_max/array_min of a FLOAT/DOUBLE array (ArrayMax/ArrayMin with
+// SQLOrderingUtil): NaN is greater than every other value and equal to every NaN, -0.0 equals 0.0, a NULL element is
+// skipped, a tie keeps the earlier element, an empty array or an array of NULLs is NULL. The native ArrayMinMax
+// compares with <, so a NaN only wins when it comes first.
+template <bool isMin>
+class SparkArrayMinMax {
+public:
+    template <LogicalType ResultType, LogicalType ElementType, bool HasNull>
+    static void process(const Column* elements, const NullColumn* elements_null_col, const UInt32Column* offsets,
+                        Column* result_col, NullColumn* null_cols) {
+        static_assert(lt_is_float<ElementType> && ResultType == ElementType, "spark_array_max/min of FLOAT or DOUBLE");
+        using CppType = RunTimeCppType<ElementType>;
+        const uint8_t* elements_nulls = nullptr;
+        if constexpr (HasNull) {
+            elements_nulls = elements_null_col->immutable_data().data();
+        }
+        const auto& elements_data = GetContainer<ElementType>::get_data(elements);
+        const auto* offsets_ptr = offsets->immutable_data().data();
+        auto* null_ptr = null_cols->get_data().data();
+        const size_t rows = offsets->size() - 1;
+
+        result_col->reserve(rows);
+        auto* result_ptr = down_cast<RunTimeColumnType<ResultType>*>(result_col);
+        for (size_t i = 0; i < rows; i++) {
+            const size_t offset = offsets_ptr[i];
+            const size_t array_size = offsets_ptr[i + 1] - offsets_ptr[i];
+            bool found = false;
+            CppType result{};
+            if (null_ptr[i] == 0) {
+                for (size_t index = 0; index < array_size; index++) {
+                    if constexpr (HasNull) {
+                        if (elements_nulls[offset + index] != 0) {
+                            continue;
+                        }
+                    }
+                    const CppType value = elements_data[offset + index];
+                    if (!found) {
+                        result = value;
+                        found = true;
+                        continue;
+                    }
+                    const int order = SorterComparator<CppType>::compare(value, result);
+                    if (isMin ? order < 0 : order > 0) {
+                        result = value;
+                    }
+                }
+            }
+            if (found) {
+                result_ptr->append(result);
+            } else {
+                result_ptr->append_default();
+                null_ptr[i] = 1;
+            }
+        }
+    }
+};
+
 class ArrayArithmetic {
 public:
+    template <LogicalType ElementType>
+    static StatusOr<ColumnPtr> spark_array_max(FunctionContext* context, const Columns& columns) {
+        return ArrayArithmetic::template process<ElementType, ElementType, SparkArrayMinMax<false>>(context, columns);
+    }
+
+    template <LogicalType ElementType>
+    static StatusOr<ColumnPtr> spark_array_min(FunctionContext* context, const Columns& columns) {
+        return ArrayArithmetic::template process<ElementType, ElementType, SparkArrayMinMax<true>>(context, columns);
+    }
+
     template <LogicalType ElementType>
     static StatusOr<ColumnPtr> array_max(FunctionContext* context, const Columns& columns) {
         return ArrayArithmetic::template process<ElementType, ElementType, ArrayMinMax<false>>(context, columns);

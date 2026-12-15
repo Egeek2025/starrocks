@@ -3824,4 +3824,168 @@ TEST(SparkDoubleToFloatTest, javaNarrowing) {
     EXPECT_EQ(inf, f.value(8));
 }
 
+// Batch 21 (audit-b21.md S1-S3): the keys of Spark's NormalizeFloatingNumbers. spark_float_key: -0.0 and 0.0 one key,
+// every NaN one key (also a NaN whose bits differ, as inf - inf gives on x86), FLOAT keys equal to the DOUBLE key of the
+// same value; spark_float_naaj_key keeps -0.0 apart (Spark's null aware anti join of NOT IN compares the bytes);
+// spark_normalize_floating returns 0.0 and the canonical NaN. NULL stays NULL.
+TEST(SparkFloatKeyTest, zeroNanAndNull) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    double other_nan;
+    const uint64_t other_bits = 0xfff8000000000001ULL;
+    std::memcpy(&other_nan, &other_bits, sizeof(other_nan));
+    ASSERT_TRUE(std::isnan(other_nan));
+    Columns columns;
+    columns.emplace_back(column_of<TYPE_DOUBLE>({0.0, -0.0, nan, other_nan, 1.0, std::nullopt}));
+
+    auto key = SparkMathFunctions::spark_float_key<TYPE_DOUBLE>(nullptr, columns);
+    ASSERT_TRUE(key.ok()) << key.status();
+    ColumnViewer<TYPE_BIGINT> k(key.value());
+    EXPECT_EQ(k.value(0), k.value(1));
+    EXPECT_EQ(k.value(2), k.value(3));
+    EXPECT_NE(k.value(0), k.value(2));
+    EXPECT_NE(k.value(0), k.value(4));
+    EXPECT_FALSE(k.is_null(4));
+    EXPECT_TRUE(k.is_null(5));
+
+    auto naaj = SparkMathFunctions::spark_float_naaj_key<TYPE_DOUBLE>(nullptr, columns);
+    ASSERT_TRUE(naaj.ok()) << naaj.status();
+    ColumnViewer<TYPE_BIGINT> n(naaj.value());
+    EXPECT_NE(n.value(0), n.value(1));
+    EXPECT_EQ(n.value(2), n.value(3));
+    EXPECT_EQ(k.value(0), n.value(0));
+    EXPECT_TRUE(n.is_null(5));
+
+    auto normalized = SparkMathFunctions::spark_normalize_floating<TYPE_DOUBLE>(nullptr, columns);
+    ASSERT_TRUE(normalized.ok()) << normalized.status();
+    ColumnViewer<TYPE_DOUBLE> v(normalized.value());
+    EXPECT_FALSE(std::signbit(v.value(1)));
+    uint64_t bits2;
+    uint64_t bits3;
+    const double v2 = v.value(2);
+    const double v3 = v.value(3);
+    std::memcpy(&bits2, &v2, sizeof(bits2));
+    std::memcpy(&bits3, &v3, sizeof(bits3));
+    EXPECT_EQ(0x7ff8000000000000ULL, bits2);
+    EXPECT_EQ(bits2, bits3);
+    EXPECT_EQ(1.0, v.value(4));
+    EXPECT_TRUE(v.is_null(5));
+
+    // FLOAT: the key of the widened value, so a FLOAT -0.0 and the DOUBLE 0.0 have the same key
+    Columns floats;
+    floats.emplace_back(column_of<TYPE_FLOAT>({-0.0f, std::numeric_limits<float>::quiet_NaN(), 1.5f}));
+    auto fkey = SparkMathFunctions::spark_float_key<TYPE_FLOAT>(nullptr, floats);
+    ASSERT_TRUE(fkey.ok()) << fkey.status();
+    ColumnViewer<TYPE_BIGINT> fk(fkey.value());
+    EXPECT_EQ(k.value(0), fk.value(0));
+    EXPECT_EQ(k.value(2), fk.value(1));
+    auto fnorm = SparkMathFunctions::spark_normalize_floating<TYPE_FLOAT>(nullptr, floats);
+    ASSERT_TRUE(fnorm.ok()) << fnorm.status();
+    EXPECT_FALSE(std::signbit(ColumnViewer<TYPE_FLOAT>(fnorm.value()).value(0)));
+
+    // a constant stays constant, a NULL constant is NULL
+    Columns constant;
+    constant.emplace_back(ColumnHelper::create_const_column<TYPE_DOUBLE>(-0.0, 3));
+    auto ckey = SparkMathFunctions::spark_float_key<TYPE_DOUBLE>(nullptr, constant);
+    ASSERT_TRUE(ckey.ok()) << ckey.status();
+    EXPECT_TRUE(ckey.value()->is_constant());
+    EXPECT_EQ(3, ckey.value()->size());
+    EXPECT_EQ(k.value(0), ColumnViewer<TYPE_BIGINT>(ckey.value()).value(2));
+    Columns only_null;
+    only_null.emplace_back(ColumnHelper::create_const_null_column(2));
+    auto nkey = SparkMathFunctions::spark_float_key<TYPE_DOUBLE>(nullptr, only_null);
+    ASSERT_TRUE(nkey.ok()) << nkey.status();
+    EXPECT_TRUE(nkey.value()->only_null());
+}
+
+namespace {
+
+// spark_max/spark_min over the values in one state, then merged with a second state of the other values
+template <LogicalType Type>
+std::pair<double, double> b21_max_min(const std::vector<RunTimeCppType<Type>>& first,
+                                      const std::vector<RunTimeCppType<Type>>& second) {
+    std::pair<double, double> out;
+    for (const char* name : {"spark_max", "spark_min"}) {
+        const auto* func = get_aggregate_function(name, Type, Type, false);
+        EXPECT_NE(nullptr, func) << name;
+        if (func == nullptr) {
+            return out;
+        }
+        std::unique_ptr<FunctionContext> ctx(FunctionContext::create_test_context({type_of(Type)}, type_of(Type)));
+        auto update = [&](const std::vector<RunTimeCppType<Type>>& values, AggDataPtr state) {
+            auto column = RunTimeColumnType<Type>::create();
+            for (auto value : values) {
+                column->append(value);
+            }
+            const Column* columns[1] = {column.get()};
+            func->update_batch_single_state(ctx.get(), values.size(), columns, state);
+        };
+        auto a = ManagedAggrState::create(ctx.get(), func);
+        auto b = ManagedAggrState::create(ctx.get(), func);
+        update(first, a->state());
+        update(second, b->state());
+        auto serde = RunTimeColumnType<Type>::create();
+        func->serialize_to_column(ctx.get(), b->state(), serde.get());
+        func->merge(ctx.get(), serde.get(), a->state(), 0);
+        auto result = RunTimeColumnType<Type>::create();
+        func->finalize_to_column(ctx.get(), a->state(), result.get());
+        (std::string(name) == "spark_max" ? out.first : out.second) = result->get_data()[0];
+    }
+    return out;
+}
+
+} // namespace
+
+// Batch 21 (audit-b21.md S4): Spark's max/min of FLOAT/DOUBLE (b18_nan_minmax, b18_nan_minmax_small): max is NaN when
+// a value is NaN, min skips NaN unless every value is NaN, -0.0 equals 0.0 and the first one stays; the native max/min
+// return the initial -1.797e308 / 1.797e308 for a group of NaN.
+TEST(SparkMaxMinTest, nanIsTheGreatest) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    auto r = b21_max_min<TYPE_DOUBLE>({0.0, nan}, {-inf});
+    EXPECT_TRUE(std::isnan(r.first));
+    EXPECT_EQ(-inf, r.second);
+    r = b21_max_min<TYPE_DOUBLE>({nan}, {nan});
+    EXPECT_TRUE(std::isnan(r.first));
+    EXPECT_TRUE(std::isnan(r.second));
+    // the NaN of one partial state, the numbers of the other
+    r = b21_max_min<TYPE_DOUBLE>({nan}, {2.0, -3.0});
+    EXPECT_TRUE(std::isnan(r.first));
+    EXPECT_EQ(-3.0, r.second);
+    r = b21_max_min<TYPE_DOUBLE>({-inf}, {-inf});
+    EXPECT_EQ(-inf, r.first);
+    EXPECT_EQ(-inf, r.second);
+    r = b21_max_min<TYPE_DOUBLE>({-0.0, 0.0}, {});
+    EXPECT_TRUE(std::signbit(r.first));
+    EXPECT_TRUE(std::signbit(r.second));
+    const float fnan = std::numeric_limits<float>::quiet_NaN();
+    auto f = b21_max_min<TYPE_FLOAT>({1.0f, fnan, 5.0f}, {std::numeric_limits<float>::max()});
+    EXPECT_TRUE(std::isnan(f.first));
+    EXPECT_EQ(1.0, f.second);
+}
+
+// The window form: the removable frame recomputes when the row that leaves is the current result, NaN included.
+TEST(SparkMaxMinTest, windowFrameWithNan) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const auto* func = get_aggregate_function("spark_max", TYPE_DOUBLE, TYPE_DOUBLE, false);
+    ASSERT_NE(nullptr, func);
+    std::unique_ptr<FunctionContext> ctx(
+            FunctionContext::create_test_context({type_of(TYPE_DOUBLE)}, type_of(TYPE_DOUBLE)));
+    auto column = DoubleColumn::create();
+    for (double value : {nan, 1.0, 2.0}) {
+        column->append(value);
+    }
+    const Column* columns[1] = {column.get()};
+    auto state = ManagedAggrState::create(ctx.get(), func);
+    // frame [0, 1]: NaN
+    func->update_batch_single_state_with_frame(ctx.get(), state->state(), columns, 0, 3, 0, 2);
+    auto out = DoubleColumn::create();
+    func->finalize_to_column(ctx.get(), state->state(), out.get());
+    EXPECT_TRUE(std::isnan(out->get_data()[0]));
+    // slide by one row (rows 1 PRECEDING .. CURRENT ROW at row 2): NaN leaves, the frame [1, 2] is 2
+    func->update_state_removable_cumulatively(ctx.get(), state->state(), columns, 2, 0, 3, -1, 0, false, false,
+                                              false);
+    func->finalize_to_column(ctx.get(), state->state(), out.get());
+    EXPECT_EQ(2.0, out->get_data()[1]);
+}
+
 } // namespace starrocks

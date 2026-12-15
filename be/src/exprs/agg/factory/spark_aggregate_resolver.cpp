@@ -21,6 +21,7 @@
 #include "exprs/agg/factory/aggregate_factory.hpp"
 #include "exprs/agg/factory/aggregate_resolver.hpp"
 #include "exprs/agg/factory/spark_aggregate_factory.hpp"
+#include "exprs/agg/maxmin.h"
 #include "types/logical_type.h"
 #include "types/logical_type_infra.h"
 
@@ -102,7 +103,29 @@ struct SparkIntegerSumDispatcher {
     }
 };
 
+// Batch 21 (audit-b21.md S4): spark_max/spark_min of FLOAT/DOUBLE, NaN is the greatest value (maxmin.h). Aggregate and
+// window forms, like the native max/min.
+struct SparkMaxMinDispatcher {
+    template <LogicalType lt>
+    void operator()(AggregateFuncResolver* resolver) {
+        if constexpr (lt == TYPE_FLOAT || lt == TYPE_DOUBLE) {
+            resolver->add_aggregate_mapping<lt, lt, SparkMaxAggregateData<lt>>(
+                    "spark_max", true,
+                    new MaxMinAggregateFunction<lt, SparkMaxAggregateData<lt>,
+                                                SparkMaxElement<lt, SparkMaxAggregateData<lt>>>());
+            resolver->add_aggregate_mapping<lt, lt, SparkMinAggregateData<lt>>(
+                    "spark_min", true,
+                    new MaxMinAggregateFunction<lt, SparkMinAggregateData<lt>,
+                                                SparkMinElement<lt, SparkMinAggregateData<lt>>>());
+        }
+    }
+};
+
 void AggregateFuncResolver::register_spark() {
+    for (auto type : {TYPE_FLOAT, TYPE_DOUBLE}) {
+        type_dispatch_all(type, SparkMaxMinDispatcher(), this);
+    }
+
     // Spark percentile_approx: an exact Greenwald-Khanna (QuantileSummaries) port. The result type is the
     // argument type, ARRAY<argument type> when the percentage is an array; LARGEINT and DECIMAL256 stay on
     // the native DOUBLE + t-digest path above (the FE keeps those calls on percentile_approx).

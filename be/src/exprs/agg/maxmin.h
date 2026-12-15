@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <limits>
 #include <type_traits>
 
@@ -93,6 +94,56 @@ struct MinAggregateData<LT, StringLTGuard<LT>> {
 private:
     int32_t _size = -1;
     raw::RawVector<uint8_t> _buffer;
+};
+
+// Batch 21 (audit-b21.md S4): Spark's max/min of a FLOAT/DOUBLE (Max/Min with SQLOrderingUtil): NaN is greater than
+// every other value, so max is NaN as soon as one value is NaN and min skips NaN unless every value is NaN; -0.0
+// equals 0.0 and a tie keeps the earlier value. The native max/min compare with < and skip every NaN, and a group of
+// NaN only returns their initial value (-1.797e308 / 1.797e308). No flag is needed: max starts at -Infinity and a NaN
+// stays, min starts at NaN (the value of a group of NaN) and the first number replaces it.
+template <LogicalType LT>
+struct SparkMaxAggregateData {
+    using T = RunTimeCppType<LT>;
+    static_assert(std::is_floating_point_v<T>, "spark_max of FLOAT or DOUBLE");
+    T result = -std::numeric_limits<T>::infinity();
+
+    void reset() { result = -std::numeric_limits<T>::infinity(); }
+};
+
+template <LogicalType LT>
+struct SparkMinAggregateData {
+    using T = RunTimeCppType<LT>;
+    static_assert(std::is_floating_point_v<T>, "spark_min of FLOAT or DOUBLE");
+    T result = std::numeric_limits<T>::quiet_NaN();
+
+    void reset() { result = std::numeric_limits<T>::quiet_NaN(); }
+};
+
+template <LogicalType LT, typename State>
+struct SparkMaxElement {
+    using T = RunTimeCppType<LT>;
+    void operator()(State& state, const T& right) const {
+        if (std::isnan(right) || (!std::isnan(state.result) && right > state.result)) {
+            state.result = right;
+        }
+    }
+    // the removable window frame recomputes the state when the row that leaves it may be the current result
+    static bool equals(const State& state, const T& right) {
+        return state.result == right || (std::isnan(state.result) && std::isnan(right));
+    }
+};
+
+template <LogicalType LT, typename State>
+struct SparkMinElement {
+    using T = RunTimeCppType<LT>;
+    void operator()(State& state, const T& right) const {
+        if ((std::isnan(state.result) && !std::isnan(right)) || right < state.result) {
+            state.result = right;
+        }
+    }
+    static bool equals(const State& state, const T& right) {
+        return state.result == right || (std::isnan(state.result) && std::isnan(right));
+    }
 };
 
 template <LogicalType LT, typename State, typename = guard::Guard>
