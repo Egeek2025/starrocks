@@ -90,11 +90,19 @@ struct SorterComparator<TimestampValue> {
 template <typename T>
 concept FloatingPoint = std::is_floating_point_v<T>;
 
+// A total order of FLOAT/DOUBLE values: NaN is greater than every other value and equal to every NaN, -0.0 equals 0.0
+// (Spark's SQLOrderingUtil, PostgreSQL, Java's Double.compare for NaN). The comparison must be a strict weak order, or
+// the sort algorithms read out of bounds (#30759, which first mapped NaN to 0). Batch 21 (audit-b21.md T1): NaN as 0
+// sorted NaN between -0.0 and the positive values, merged a NaN window partition with the 0 partition when one
+// driver sorted both, and gave NaN a different place in TopN and in the full sort.
 template <FloatingPoint T>
 struct SorterComparator<T> {
     static int compare(T lhs, T rhs) {
-        lhs = std::isnan(lhs) ? 0 : lhs;
-        rhs = std::isnan(rhs) ? 0 : rhs;
+        const bool lhs_nan = std::isnan(lhs);
+        const bool rhs_nan = std::isnan(rhs);
+        if (lhs_nan || rhs_nan) {
+            return lhs_nan == rhs_nan ? 0 : (lhs_nan ? 1 : -1);
+        }
         if (lhs == rhs) {
             return 0;
         } else if (lhs < rhs) {

@@ -21,6 +21,7 @@
 #include "column/json_column.h"
 #include "column/type_traits.h"
 #include "column/vectorized_fwd.h"
+#include "exec/sorting/sort_helper.h"
 #include "exec/sorting/sorting.h"
 #include "exprs/arithmetic_operation.h"
 #include "exprs/function_context.h"
@@ -716,8 +717,17 @@ protected:
     static void _sort_column(std::vector<uint32_t>* sort_index, const Column& src_column, size_t offset, size_t count) {
         const Column* src = &src_column;
         const auto data = GetContainer<LT>::get_data(src);
-        auto less_fn = [&data](uint32_t l, uint32_t r) -> bool { return data[l] < data[r]; };
-        pdqsort(sort_index->begin() + offset, sort_index->begin() + offset + count, less_fn);
+        if constexpr (lt_is_float<LT>) {
+            // Batch 21 (audit-b21.md T2): `<` is not a strict weak order once a NaN is in the array, and pdqsort left
+            // [1, NaN, -1, -0.0, 0.0] unsorted. The order of ORDER BY: NaN is the greatest value, -0.0 equals 0.0.
+            auto less_fn = [&data](uint32_t l, uint32_t r) -> bool {
+                return SorterComparator<RunTimeCppType<LT>>::compare(data[l], data[r]) < 0;
+            };
+            pdqsort(sort_index->begin() + offset, sort_index->begin() + offset + count, less_fn);
+        } else {
+            auto less_fn = [&data](uint32_t l, uint32_t r) -> bool { return data[l] < data[r]; };
+            pdqsort(sort_index->begin() + offset, sort_index->begin() + offset + count, less_fn);
+        }
     }
 
     // For JSON type

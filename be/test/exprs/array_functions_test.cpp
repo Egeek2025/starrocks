@@ -17,6 +17,7 @@
 #include <glog/logging.h>
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <limits>
 #include <unordered_set>
 
@@ -6837,6 +6838,41 @@ TEST_F(ArrayFunctionsTest, array_generate_datetime_with_microsecond_unit) {
 
     ASSERT_TRUE(ArrayGenerate<TYPE_DATETIME>::close(ctx, FunctionContext::FRAGMENT_LOCAL).ok());
     delete ctx;
+}
+
+// Batch 21 (audit-b21.md T2): array_sort of a FLOAT/DOUBLE array with NaN. The comparator was `<`, which is not a
+// strict weak order with NaN, and [1, NaN, -1, -0.0, 0.0] came back unsorted. NaN is the greatest value now, as in
+// ORDER BY; NULL stays first.
+// NOLINTNEXTLINE
+TEST_F(ArrayFunctionsTest, array_sort_floating_nan_is_the_greatest) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    MutableColumnPtr array = ColumnHelper::create_column(TYPE_ARRAY_DOUBLE, true);
+    array->append_datum(DatumArray{1.0, nan, -1.0, -0.0, 0.0});
+    array->append_datum(DatumArray{nan, Datum(), 2.0, nan, -std::numeric_limits<double>::infinity()});
+    auto result = ArrayFunctions::array_sort<TYPE_DOUBLE>(nullptr, {std::move(array)}).value();
+    auto row0 = result->get(0).get_array();
+    ASSERT_EQ(5, row0.size());
+    EXPECT_EQ(-1.0, row0[0].get_double());
+    EXPECT_EQ(0.0, row0[1].get_double());
+    EXPECT_EQ(0.0, row0[2].get_double());
+    EXPECT_EQ(1.0, row0[3].get_double());
+    EXPECT_TRUE(std::isnan(row0[4].get_double()));
+    auto row1 = result->get(1).get_array();
+    ASSERT_EQ(5, row1.size());
+    EXPECT_TRUE(row1[0].is_null());
+    EXPECT_EQ(-std::numeric_limits<double>::infinity(), row1[1].get_double());
+    EXPECT_EQ(2.0, row1[2].get_double());
+    EXPECT_TRUE(std::isnan(row1[3].get_double()));
+    EXPECT_TRUE(std::isnan(row1[4].get_double()));
+
+    const float fnan = std::numeric_limits<float>::quiet_NaN();
+    MutableColumnPtr floats = ColumnHelper::create_column(TYPE_ARRAY_FLOAT, false);
+    floats->append_datum(DatumArray{fnan, 3.0f, -3.0f});
+    auto sorted = ArrayFunctions::array_sort<TYPE_FLOAT>(nullptr, {std::move(floats)}).value();
+    auto frow = sorted->get(0).get_array();
+    EXPECT_EQ(-3.0f, frow[0].get_float());
+    EXPECT_EQ(3.0f, frow[1].get_float());
+    EXPECT_TRUE(std::isnan(frow[2].get_float()));
 }
 
 } // namespace starrocks

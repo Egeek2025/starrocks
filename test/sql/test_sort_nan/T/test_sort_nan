@@ -1,0 +1,57 @@
+-- name: test_sort_nan
+-- Batch 21 (batch21-float-hash-group.md, audit-b21.md T1, T2): the native FLOAT/DOUBLE sort order is total, NaN is
+-- greater than every other value and equal to every NaN, -0.0 equals 0.0. Before, the comparator read NaN as 0 (#30759):
+-- ORDER BY put NaN between the negative and the positive values, TopN and the full sort disagreed on its place, a window
+-- partitioned by a DOUBLE merged the NaN rows with the 0 rows when one driver sorted both, and array_sort compared with
+-- < and left an array with NaN unsorted. Default dialect. NaN is computed as 1e308*10 - 1e308*10 (CAST('nan' AS DOUBLE)
+-- is NULL in the default dialect), +inf as 1e308*10; the FLOAT column holds NaN and finite values (a CAST of inf to
+-- FLOAT is NULL). ASC puts NULL first and DESC last (the native default), NaN is the last non NULL value ascending and
+-- the first descending.
+set sql_dialect = 'starrocks';
+CREATE DATABASE db_${uuid0};
+USE db_${uuid0};
+set pipeline_dop = 4;
+CREATE TABLE tn (id INT NOT NULL, d DOUBLE NULL, f FLOAT NULL) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 3 PROPERTIES ("replication_num" = "1");
+-- tn: 1 0, 2 NaN, 3 -1, 4 +inf (f 100), 5 -inf (f -100), 6 NULL, 7 2.5, 8 NaN, 9 0 (f 0).
+INSERT INTO tn SELECT 1, CAST(0 AS DOUBLE), CAST(0 AS FLOAT) UNION ALL SELECT 2, CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10, CAST(CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10 AS FLOAT) UNION ALL SELECT 3, CAST(-1 AS DOUBLE), CAST(-1 AS FLOAT) UNION ALL SELECT 4, CAST(1e308 AS DOUBLE) * 10, 100 UNION ALL SELECT 5, -(CAST(1e308 AS DOUBLE) * 10), -100 UNION ALL SELECT 6, NULL, NULL UNION ALL SELECT 7, 2.5, 2.5 UNION ALL SELECT 8, CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10, CAST(CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10 AS FLOAT) UNION ALL SELECT 9, CAST(0 AS DOUBLE), CAST(0 AS FLOAT);
+-- Data check: 2 and 8 hold nan in both columns, 4 inf / 100, 5 -inf / -100.
+SELECT id, CAST(d AS STRING), CAST(f AS STRING) FROM tn ORDER BY id;
+-- 1. ORDER BY ASC. Expect 6,5,3,1,9,7,4,2,8 (before: 6,5,3,1,2,8,9,7,4 or another place of the NaN rows among the zeros).
+SELECT group_concat(id ORDER BY d, id) FROM tn;
+-- 2. ORDER BY DESC. Expect 2,8,4,7,1,9,3,5,6.
+SELECT group_concat(id ORDER BY d DESC, id) FROM tn;
+-- 3. The same through the sort operator (not group_concat): ASC then DESC.
+SELECT id FROM tn ORDER BY d, id;
+SELECT id FROM tn ORDER BY d DESC, id;
+-- 4. TopN agrees with the full sort. Expect 6,5,3,1,9 / 2,8,4 / 2,8 / 9,7,4,2,8 (the last five ASC NULLS FIRST).
+SELECT id FROM tn ORDER BY d, id LIMIT 5;
+SELECT id FROM tn ORDER BY d DESC, id LIMIT 3;
+SELECT id FROM tn ORDER BY d DESC NULLS LAST, id LIMIT 2;
+SELECT id FROM tn ORDER BY d, id LIMIT 4, 5;
+-- 5. FLOAT. Expect 6,5,3,1,9,7,4,2,8 and 2,8,4,7,1,9,3,5,6.
+SELECT group_concat(id ORDER BY f, id) FROM tn;
+SELECT group_concat(id ORDER BY f DESC, id) FROM tn;
+-- 6. rank over the order: NaN ranks last among the values. Expect 1 4, 2 8, 3 3, 4 7, 5 2, 6 1, 7 6, 8 8, 9 4.
+SELECT id, rank() OVER (ORDER BY d) FROM tn ORDER BY id;
+-- 7. A window partitioned by d: the NaN rows are one partition, the zero rows another, under any DOP.
+-- Expect 1 2, 2 2, 3 1, 4 1, 5 1, 6 1, 7 1, 8 2, 9 2 for both settings (before, DOP 1 gave 1, 2, 8, 9 a count of 4).
+SELECT id, count(*) OVER (PARTITION BY d) FROM tn ORDER BY id;
+SELECT /*+SET_VAR(pipeline_dop=1)*/ id, count(*) OVER (PARTITION BY d) FROM tn ORDER BY id;
+-- 8. row_number within the partition ordered by id. Expect 1 1, 2 1, 3 1, 4 1, 5 1, 6 1, 7 1, 8 2, 9 2.
+SELECT id, row_number() OVER (PARTITION BY d ORDER BY id) FROM tn ORDER BY id;
+-- 9. array_sort with NaN (T2). Expect [-1,0,1,nan] / [null,-inf,2.5,nan,nan] / [-1,1,nan].
+SELECT array_sort([1, CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10, -1, 0]);
+SELECT array_sort(array_agg(d)) FROM tn WHERE id IN (2, 5, 6, 7, 8);
+SELECT array_sort([CAST(1 AS FLOAT), CAST(CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10 AS FLOAT), CAST(-1 AS FLOAT)]);
+-- 10. A large sort with many NaN, merged from several drivers: no number after a NaN and the numbers in order.
+-- Expect 0 and 3333 (the multiples of 3 up to 10000).
+CREATE TABLE tbig (id INT NOT NULL, d DOUBLE NULL) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 4 PROPERTIES ("replication_num" = "1");
+INSERT INTO tbig SELECT generate_series, IF(generate_series % 3 = 0, CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10, CAST((generate_series * 7919) % 1000 AS DOUBLE) - 500) FROM TABLE(generate_series(1, 10000));
+SELECT count(*) FROM (SELECT d, lag(d) OVER (ORDER BY d, id) p FROM tbig) t WHERE p IS NOT NULL AND ((p != p AND d = d) OR p > d);
+SELECT count(*) FROM (SELECT d FROM tbig ORDER BY d DESC LIMIT 4000) t WHERE d != d;
+-- 11. Comparisons and the other operators keep the IEEE result (the batch changed the sort only): NaN = NaN is false,
+-- the NaN rows do not join, max/min skip NaN. Expect 0, 0, inf, -inf.
+SELECT count(*) FROM tn WHERE d = CAST(1e308 AS DOUBLE) * 10 - CAST(1e308 AS DOUBLE) * 10;
+SELECT count(*) FROM tn a JOIN tn b ON a.d = b.d WHERE a.id IN (2, 8);
+SELECT max(d), min(d) FROM tn;
+DROP DATABASE db_${uuid0};

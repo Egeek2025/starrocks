@@ -16,7 +16,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <string_view>
 
@@ -1527,6 +1530,88 @@ TEST_F(ChunksSorterTest, test_nan) {
     };
     auto greater = [&](auto lhs, auto rhs) { return cmp(lhs, rhs) > 0; };
     ::pdqsort(begin, end, greater);
+}
+
+// Batch 21 (audit-b21.md T1): the FLOAT/DOUBLE sort order is total, NaN is greater than every other value (and equal to
+// every NaN), -0.0 equals 0.0. NaN used to compare as 0, so it sorted between -0.0 and the positive values.
+TEST_F(ChunksSorterTest, floating_compare_nan_is_the_greatest) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    EXPECT_EQ(1, SorterComparator<double>::compare(nan, inf));
+    EXPECT_EQ(-1, SorterComparator<double>::compare(inf, nan));
+    EXPECT_EQ(1, SorterComparator<double>::compare(nan, 0.0));
+    EXPECT_EQ(-1, SorterComparator<double>::compare(0.0, nan));
+    EXPECT_EQ(0, SorterComparator<double>::compare(nan, -nan));
+    EXPECT_EQ(0, SorterComparator<double>::compare(0.0, -0.0));
+    EXPECT_EQ(-1, SorterComparator<double>::compare(-inf, -0.0));
+    const float fnan = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_EQ(1, SorterComparator<float>::compare(fnan, std::numeric_limits<float>::max()));
+    EXPECT_EQ(0, SorterComparator<float>::compare(fnan, fnan));
+    EXPECT_EQ(0, SorterComparator<float>::compare(-0.0f, 0.0f));
+}
+
+static std::vector<double> b21_sorted(const std::vector<double>& values, bool asc) {
+    auto column = DoubleColumn::create();
+    for (double v : values) {
+        column->append(v);
+    }
+    Columns columns{std::move(column)};
+    SmallPermutation perm = create_small_permutation(static_cast<uint32_t>(values.size()));
+    SortDescs desc(std::vector<int>{asc ? 1 : -1}, std::vector<int>{-1});
+    EXPECT_TRUE(stable_sort_and_tie_columns(false, columns, desc, &perm).ok());
+    std::vector<double> out;
+    for (const auto& item : perm) {
+        out.push_back(values[item.index_in_chunk]);
+    }
+    return out;
+}
+
+// The order of diff_edges (audit-b21-survey.md 2.3 row 22): ascending puts NaN last, descending first.
+TEST_F(ChunksSorterTest, floating_sort_puts_nan_last_ascending_first_descending) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    const double max = std::numeric_limits<double>::max();
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    std::vector<double> values{0.0, -0.0, nan, inf, -inf, max, -max, tiny, nan, 1.0};
+
+    std::vector<double> asc = b21_sorted(values, true);
+    ASSERT_EQ(values.size(), asc.size());
+    EXPECT_TRUE(std::isnan(asc[8]) && std::isnan(asc[9]));
+    EXPECT_EQ(-inf, asc[0]);
+    EXPECT_EQ(-max, asc[1]);
+    EXPECT_EQ(0.0, asc[2]);
+    EXPECT_EQ(0.0, asc[3]);
+    EXPECT_EQ(tiny, asc[4]);
+    EXPECT_EQ(inf, asc[7]);
+    // stable: -0.0 and 0.0 are equal and keep their input order
+    EXPECT_FALSE(std::signbit(asc[2]));
+    EXPECT_TRUE(std::signbit(asc[3]));
+
+    std::vector<double> desc = b21_sorted(values, false);
+    EXPECT_TRUE(std::isnan(desc[0]) && std::isnan(desc[1]));
+    EXPECT_EQ(inf, desc[2]);
+    EXPECT_EQ(-inf, desc[9]);
+}
+
+// Many NaN mixed with numbers: the sort must still produce an ordered result (a comparator that is not a strict weak
+// order lets pdqsort leave elements out of place).
+TEST_F(ChunksSorterTest, floating_sort_with_many_nan_is_ordered) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    std::vector<double> values;
+    for (int i = 0; i < 4096; ++i) {
+        values.push_back(i % 3 == 0 ? nan : static_cast<double>((i * 7919) % 1000) - 500.0);
+    }
+    std::vector<double> asc = b21_sorted(values, true);
+    EXPECT_TRUE(std::is_sorted(asc.begin(), asc.end(), [](double l, double r) {
+        return SorterComparator<double>::compare(l, r) < 0;
+    }));
+    size_t first_nan = 0;
+    while (first_nan < asc.size() && !std::isnan(asc[first_nan])) {
+        ++first_nan;
+    }
+    for (size_t i = first_nan; i < asc.size(); ++i) {
+        EXPECT_TRUE(std::isnan(asc[i])) << i;
+    }
 }
 
 } // namespace starrocks
