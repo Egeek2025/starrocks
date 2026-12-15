@@ -1,0 +1,11 @@
+set enable_global_runtime_filter = true;
+select 'self join, global on' k, group_concat(concat(a.id,'-',b.id) order by a.id,b.id) from diff_edges a join diff_edges b on a.c_double = b.c_double;
+set enable_global_runtime_filter = false;
+select 'self join, global off' k, group_concat(concat(a.id,'-',b.id) order by a.id,b.id) from diff_edges a join diff_edges b on a.c_double = b.c_double;
+set enable_global_runtime_filter = true;
+select 'self join, global on, without id 3' k, group_concat(concat(a.id,'-',b.id) order by a.id,b.id) from diff_edges a join diff_edges b on a.c_double = b.c_double where a.id <> 3 and b.id <> 3;
+select /*+SET_VAR(runtime_filter_on_exchange_node=true)*/ 'self join, filter on the exchange node' k, group_concat(concat(a.id,'-',b.id) order by a.id,b.id) from diff_edges a join diff_edges b on a.c_double = b.c_double;
+set enable_global_runtime_filter = false;
+select 'broadcast, NaN built last, global off' k, group_concat(concat(a.id,'-',b.id) order by a.id,b.id) from diff_edges a join [broadcast] (select * from diff_edges order by id=3, id limit 100) b on a.c_double = b.c_double;
+set enable_global_runtime_filter = true;
+select 'FLOAT self join, global on' k, group_concat(concat(a.id,'-',b.id) order by a.id,b.id) from diff_edges a join diff_edges b on a.c_float = b.c_float;

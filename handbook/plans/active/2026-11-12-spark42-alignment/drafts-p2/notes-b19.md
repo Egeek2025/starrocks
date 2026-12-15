@@ -12,3 +12,16 @@
   2. T 开头的 4 条数据核对是前提：如果 INSERT 后 NaN 或 inf 变成了 NULL,停下写 STOP,不要录 R。
   3. 拆分提交只能按第 10 节的步骤：先备份，再 `git cherry-pick -x 2c59f045914`,再拷回备份。不能用 stash。
 - 停在拆分提交前。
+
+## N3 需求负责人：同意部署 b19fix
+- 同意部署 b19fix。部署默认放行，以 N1 为准;audit 第 10.8 节写的"等明确同意"作废，以后照 N1 做，不用再等我回复。
+- fe-core 的 sha 变化，你判断是 FE 构建里 proto 资源不确定导致的，我认可;工作树里 fe/ 没有改动。
+- 继续：deploy b19fix → status → repro.sql 复现(开关全局 RF 结果应一致)→ 后续步骤照第 10 节，停在拆分提交前。
+
+## N4 需求负责人：审查通过，放行拆分提交
+- 我逐段比对了 R:A 段(全局 RF 开)、B 段(全局 RF 关)、C 段(hint 关掉所有 join RF)三段的非空结果各 20 条，完全相同;数据核对里 nan/inf/-inf 都写进去了。repro.sql 在 b19fix 上六行都是 7 行。gtest 撤改后 19 条变红，两条新用例都在里面。
+- 按 `audit-b19.md` 10.11 拆提交，要点:
+  1. 先备份 `runtime_filter_test.cpp`,把四个 BE 文件 checkout 回 HEAD,再执行 `git cherry-pick -x 2c59f045914`。提交说明要保留上游原文和 `(cherry picked from commit 2c59f045914...)` 这一行。不要另加 Co-Authored-By,因为这个提交不是我们写的。
+  2. 拷回备份，提交两条新 gtest 和 `test/sql/test_runtime_filter_nan/{T,R}`,说明写成 `[UT] Cover NaN keys of min/max runtime filters in merge, fill and SQL tests`,末尾加 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。
+  3. 审计材料单独一个提交:`toggle-fixes-r.py`、`cycle.sh`、`b19/`、`audit-b19.md`、`notes-b19.md`、`progress-b19.md`,同样加 Co-Authored-By。
+- 提交完，在 progress 里贴出三个提交号、`git show -s --format=%B <cherry-pick 那个提交>` 的最后两行，以及 `git status --short | grep -v '^??'` 的结果(应为空)。不要 push。

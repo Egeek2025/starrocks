@@ -172,3 +172,139 @@ T 文件只写 SQL,R 文件在 b19fix 构建上录制;录制前先在未修复�
 - cherry-pick 冲突：当前 `git apply --check` 通过;第 18 批若改了 `runtime_filter.h` 或两个测试文件，提交后需重新检查(第 18 批未提交改动列表里没有这几个文件)。
 - test/sql 稳定性：依赖单 tablet 扫描顺序固定构建端插入顺序;若 CI 环境多 BE、多副本，第 1、2 例可能因顺序不同而在修复前"碰巧正确",但修复后各种顺序都正确，R 文件不会抖动。
 - zonemap 问题若属实，会让普通谓词在含 NaN 的数据上错误跳页，比本批更严重，建议尽快另立问题验证。
+
+## 10 实施者清单(第 19 批，构建名 b19fix)
+
+基线 HEAD `d7eea1580ed`(第 18 批已提交)。审计代理已在工作树里放好下列改动(未编译、未提交):
+
+| 文件 | 内容 |
+|---|---|
+| `be/src/exprs/runtime_filter.h`、`be/src/exprs/min_max_predicate.h` | 上游 `2c59f045914` 原样(`git show 2c59f045914 \| git apply`),与该提交的文件内容逐字节相同 |
+| `be/test/exprs/min_max_predicate_test.cpp` | 上游原样 |
+| `be/test/exprs/runtime_filter_test.cpp` | 上游原样，加本批两条 `TYPED_TEST(MinMaxFilterNaNTest, ...)`:`global_merge_keeps_keys_of_partials_with_nan`(merger:`create_empty` 后 `concat` 多个分片，四种分片顺序)、`fill_from_nullable_column_ignores_nan_position`(`fill_runtime_filter` 灌 nullable 列,NaN 在中间与最后两种顺序,`eq_null=false`)。FLOAT、DOUBLE 各一份 |
+| `test/sql/test_runtime_filter_nan/T/test_runtime_filter_nan` | 新用例,9 类 × A/B/C 三种设置，期望值写在 A 段注释里;R 由实施者录 |
+| `$PLAN/plan-audit/toggle-fixes-r.py` | 撤改项 R1 = 上游修复本身(两个 src 文件的全部 9 处改动) |
+| `$PLAN/cycle/cycle.sh` | `revert`、`revert-be` 识别 R 项;同步前缀加 `-r`;全量 revert 链含 `-r.py`;`sql-record` 放行 `sql/test_runtime_filter_nan` |
+| `$PLAN/b19/repro.sql` | 集群上的手工复现(10.2、10.9) |
+
+本机已做:`toggle-fixes-r.py off` → 去掉 REVERTED 注释后与 `HEAD` 版逻辑一致(只多出保留的 `<cmath>/<limits>` 与未使用的
+`MinMaxPredicate::_in_range`)→ `on` → 两个文件 md5 与改前相同、无 REVERTED 残留;重复 off/on 被跳过。无 FE 改动。
+
+命令都在 dev03 上执行，目录 `$PLAN`(`handbook/plans/active/2026-11-12-spark42-alignment/drafts-p2`),只用固定入口。
+任何一步与期望不符，贴原文并 STOP。
+
+### 10.1 sync
+
+```bash
+cd $PLAN
+./cycle/cycle.sh sync
+./cycle/cycle.sh sync --check
+# 期望:SYNC OK。本批在同步前缀内变化的文件:be/src 2、be/test 2、plan-audit 的 toggle-fixes-r.py 1(cycle.sh 与 test/sql 不传)
+# STOP:超过 50MB、sha256 不一致
+```
+
+### 10.2 修复前在现集群上留证据(只读)
+
+`b19/repro.sql` 已备好(施工说明第 1 节的自连接：全局开、关、排除 id 3;exchange 节点上的 RF;broadcast 且 NaN 最后插入;
+FLOAT)。审计代理 2026-12-15 在 b18fix 上已跑过一次，输出:
+
+```
+self join, global on	5-5,8-8
+self join, global off	1-1,2-2,4-4,5-5,7-7,8-8,10-10
+self join, global on, without id 3	1-1,2-2,4-4,5-5,7-7,8-8,10-10
+self join, filter on the exchange node	5-5
+broadcast, NaN built last, global off	NULL
+FLOAT self join, global on	7-7
+```
+
+部署前再跑一次并贴出(`./cycle/cycle.sh query native b19/repro.sql spark_diff`),期望与上面相同。
+
+### 10.3 be-ut(绿)
+
+```bash
+./cycle/cycle.sh be-ut "MinMaxFilterNaN*:MinMaxPredicateTest.*:RuntimeFilterTest*:RuntimeMembershipFilterTest*" b19-be-green
+# 期望:0 FAILED;MinMaxFilterNaNTest 两个类型实例各 10 条(上游 8 + 本批 2)、MinMaxFilterNaNSerdeTest 1 条、
+#   MinMaxPredicateTest 含 float_nan_build_and_probe、double_nan_build_and_probe
+# STOP:编译失败(贴前 30 行，不要自己改代码);任何 FAILED
+```
+
+### 10.4 revert-be(先红)
+
+```bash
+./cycle/cycle.sh revert-be "MinMaxFilterNaN*:MinMaxPredicateTest.*nan*" R1
+# 期望:REVERT-BE OK。贴出 FAILED 列表;至少含 MinMaxFilterNaNTest/0 与 /1 的 insert_skips_nan_in_any_position、
+#   nan_probe_passes、merge_partial_filters_with_nan、global_merge_keeps_keys_of_partials_with_nan、
+#   fill_from_nullable_column_ignores_nan_position,MinMaxFilterNaNSerdeTest.nan_bounds_from_older_peer_filter_nothing,
+#   MinMaxPredicateTest 的两条 nan 用例。finite_bounds_from_a_peer_are_kept 撤改后仍通过属正常
+# STOP:NOT RED;REVERTED 残留;toggle off/on 失败(hpdev 树可能停在撤改状态，立刻报告)
+```
+
+### 10.5 fe-ut
+
+本批没有 FE 改动，跳过。
+
+### 10.6 checkstyle
+
+```bash
+./cycle/cycle.sh checkstyle
+# 期望:rc=0,0 violations(FE 未变，作为基线核对)
+```
+
+### 10.7 构建 b19fix
+
+```bash
+./cycle/cycle.sh build b19fix
+# 期望：三个 sha 前缀;starrocks_be 变了,fe-core 与 b18fix 相同
+```
+
+### 10.8 deploy
+
+只在需求负责人回复"同意部署 b19fix"之后:
+
+```bash
+./cycle/cycle.sh deploy b19fix
+./cycle/cycle.sh status
+# 期望：集群 sha 与 stage/b19fix 一致;BE 进程启动时间晚于制品
+```
+
+### 10.9 集群上手工复现第 1 节
+
+```bash
+./cycle/cycle.sh query native b19/repro.sql spark_diff
+# 期望：六行都是 1-1,2-2,4-4,5-5,7-7,8-8,10-10(仍没有 1-2、2-1,属第 5 节的已知问题)
+# STOP:任何一行不同;尤其全局 RF 开、关两行不一致
+```
+
+### 10.10 test/sql
+
+```bash
+./cycle/cycle.sh sql-record sql/test_runtime_filter_nan
+./cycle/cycle.sh sql sql/test_runtime_filter_nan
+./cycle/cycle.sh sql sql/test_spark_b18_semantics
+./cycle/cycle.sh sql sql/test_spark_b16_leftovers
+# test_runtime_filter_nan:先录 R,再跑一遍 Ran 1,OK。对照 T 里 A 段的注释逐条核对 R;B、C 段每条必须与 A 段对应条相同。
+#   开头四条数据检查必须看到 nan / inf(若 NaN 存成了 NULL,说明 INSERT 时把表达式折叠掉了，STOP,不要改 T)。
+#   不要改 T、不要手改 R
+# b18、b16:Ran 1,OK
+# STOP:BE 进程退出;R 与注释不符;b18/b16 失败
+```
+
+### 10.11 停在拆分提交之前
+
+写 `progress-b19.md`,等需求负责人审查放行。拆分提交建议(上游部分用 `cherry-pick -x` 保留来源):
+
+1. 上游修复，原提交信息与作者:
+   ```bash
+   cp be/test/exprs/runtime_filter_test.cpp "$(mktemp -d)/runtime_filter_test.cpp.b19"   # 记下路径
+   git checkout HEAD -- be/src/exprs/runtime_filter.h be/src/exprs/min_max_predicate.h \
+       be/test/exprs/min_max_predicate_test.cpp be/test/exprs/runtime_filter_test.cpp
+   git cherry-pick -x 2c59f045914
+   cp <上面记下的路径> be/test/exprs/runtime_filter_test.cpp
+   git diff --stat    # 只应剩 be/test/exprs/runtime_filter_test.cpp 一个文件(本批两条 gtest)
+   ```
+   不能用 `git stash` 再 `pop`:本批两条用例紧挨上游新增的用例，三方合并会冲突(已用 `git merge-file` 核对)。
+   提交信息即上游的 `[BugFix] Keep NaN out of the min/max runtime filter bounds (backport #86274) (#86289)` 加
+   `(cherry picked from commit 2c59f0459144c33133a68860f91316390094ec07)`。
+2. `[UT] Cover the global merge and the build entry of the min/max runtime filter with NaN keys`:
+   `be/test/exprs/runtime_filter_test.cpp`、`test/sql/test_runtime_filter_nan/{T,R}`。
+3. 审计材料:`toggle-fixes-r.py`、`cycle.sh`、`b19/repro.sql`、本报告(`progress-b19.md` 由实施者另提)。
