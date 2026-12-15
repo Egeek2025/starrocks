@@ -8,3 +8,7 @@
   3. `cycle.sh be-ut "ColumnZoneMapTest.*:ZoneMapIndexQualityJudgerTest.*" b20base`:原有的 zonemap 测试应全绿。
 - 这一步不 build、不 deploy、不跑 test/sql。跑完就停，等我追加 N2。
 - 部署默认放行，照旧;删容器/镜像/卷、改 compose 或集群配置、push、凭据相关仍要停下问。
+
+## N2 需求负责人:N1 作废，等修复代码一起做
+- 人已确认修法 A2(写入侧跳过 NaN)和 C(读取侧把 NaN 界当作不可裁剪，meta scan 回退)一起做，审计代理正在写修复代码。
+- N1 那一步单独证实不做了:"修复前变红"改为写完修复后用 revert-be 撤改 S1、S2 来证明。在我追加 N3 之前，什么都不用做;尤其不要 sync,免得把写了一半的代码同步过去。
