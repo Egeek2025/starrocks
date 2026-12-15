@@ -1208,7 +1208,14 @@ public class QueryAnalyzer {
                 Scope joinScope = new Scope(RelationId.of(join),
                         leftScope.getRelationFields().joinWith(rightScope.getRelationFields()));
                 joinScope.setParent(parentScope);
-                analyzeExpression(joinEqual, new AnalyzeState(), joinScope);
+                // keep the analyzed node: a Spark dialect rewrite can replace the root of the ON predicate (batch 21,
+                // audit-b21.md S1: a single join key a.x = b.x becomes spark_float_key(a.x) = spark_float_key(b.x)),
+                // which the plan reads from join.getOnPredicate()
+                Expr analyzedJoinEqual = analyzeExpression(joinEqual, new AnalyzeState(), joinScope);
+                if (analyzedJoinEqual != joinEqual) {
+                    joinEqual = analyzedJoinEqual;
+                    join.setOnPredicate(joinEqual);
+                }
 
                 AnalyzerUtils.verifyNoAggregateFunctions(joinEqual, "JOIN");
                 AnalyzerUtils.verifyNoWindowFunctions(joinEqual, "JOIN");
