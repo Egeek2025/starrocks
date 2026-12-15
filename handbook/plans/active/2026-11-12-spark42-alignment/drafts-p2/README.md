@@ -27,7 +27,7 @@
 | 16 ✅ 通过(2026-12-15,需求负责人审查，见 notes-b16 N7、N8;提交 `e4219d1eb02`、`83ab7a630bb`、`05d9ff8f464`、`ae21182c160`,未 push;b16fix2 上 test/sql 与 harness 均通过;浮点乘法保留负零因慢 12.8% 按人定方案退回，只修一元负号;接受的差异：乘积负零、INTERVAL 元素、NaN 键查找、子查询取下标) | 修第 15 批新遗留：算术负零、视图里顶层字面量的类型、map()/map_from_arrays 的重复键与 -0.0、ARRAY/MAP/STRUCT 转 STRING | 15 | `batch16-leftovers.md` |
 | 17 ✅ 完成(2026-12-15,工具批，见 audit-b17.md;提交 `da74eeb3573`、`5674e24d48b`,未 push) | harness 加 `--view-check`、`--strict` 和 1680 条 matrix_edges 探针(需用 --only 显式指定);盘点出视图回读 10 类(V1–V10)、严格比较 7 类、矩阵 M1–M8/S1–S5,待分诊 | — | `batch17-harness.md` |
 | 18 已完成(2026-12-15,提交 914f8f07bdb..23deac2d07a,共 7 个) | 第 17 批盘点的计算语义(M1 NaN 相等、M2 greatest、M4 缺少分析期报错、M5 日期转 DOUBLE、S4–S6 负零)与结果类型(M3/S1 FLOAT、S2、S7–S10),外加工具误报 M7/S11/V10;视图打印器一组排在之后 | 17 | `batch18-semantics-types.md` |
-| 19 写代码中(2026-12-15,人定"单独立项修") | 原生缺陷：含 NaN 的 FLOAT/DOUBLE 等值连接被 min/max runtime filter 错误过滤而丢行;上游已修(branch-4.1 `2c59f045914`),第 18 批提交后 cherry-pick 并补测试 | 18 之后 | `batch19-rf-nan.md`、`audit-b19.md` |
+| 19 已完成(2026-12-15,提交 98422f5a0a8..fe3a016c46d,共 3 个) | 原生缺陷：含 NaN 的 FLOAT/DOUBLE 等值连接被 min/max runtime filter 错误过滤而丢行;上游已修(branch-4.1 `2c59f045914`),第 18 批提交后 cherry-pick 并补测试 | 18 之后 | `batch19-rf-nan.md`、`audit-b19.md` |
 | 20 已排期(2026-12-15 人定"按你的建议排") | 原生疑点:zonemap 用 `std::minmax_element` 遇 NaN 算错页最大值，普通谓词可能错误跳页;先用 gtest 证实，再修 | 19 之后 | 待写 |
 | 21 已排期(同上) | 浮点值在哈希与分组里的处理：等值连接 0.0/-0.0 不匹配、多键连接 NaN 匹配 NaN、GROUP BY 与 count distinct 对 ±0 不一致，以及第 18 批待确认的 GROUP BY/DISTINCT/JOIN/ORDER BY/max/min 里的 NaN 与 -0.0;默认方言是否跟随需人定 | 20 之后 | 待写 |
 

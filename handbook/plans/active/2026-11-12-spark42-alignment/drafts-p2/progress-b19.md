@@ -49,3 +49,16 @@
 - 下一步:等需求负责人审查放行后按 10.11 拆三个提交(先备份 runtime_filter_test.cpp,cherry-pick -x 2c59f045914,再拷回;不能用 stash)
 - 需要决定:无
 - 已读 notes 到:N3
+
+## 2026-12-15 18:50 完成
+- 进度:100%,当前步骤:按 N4 拆成三个提交(未 push)
+- 做了:
+  1. `98422f5a0a8` cherry-pick 上游修复:先备份 `runtime_filter_test.cpp`(md5 de31be29782dd5bc31f3737b1963495e),四个 BE 文件 `git checkout HEAD --` 后 `git cherry-pick -x 2c59f045914`,再拷回备份;`git diff --stat` 只剩 `be/test/exprs/runtime_filter_test.cpp`(+60 行本批两条用例)。提交即上游原文(作者 mergify[bot]),没有加 Co-Authored-By
+  2. `23fbb316773` [UT] Cover NaN keys of min/max runtime filters in merge, fill and SQL tests — **3 个文件**:be/test/exprs/runtime_filter_test.cpp、test/sql/test_runtime_filter_nan/{T,R}
+  3. `fe3a016c46d` [Doc] Record the batch 19 audit material — **6 个文件**:toggle-fixes-r.py、cycle.sh、b19/repro.sql、audit-b19.md、notes-b19.md、progress-b19.md
+  - `git show -s --format=%B 98422f5a0a8 | tail -2`:
+    `(cherry picked from commit 2c59f0459144c33133a68860f91316390094ec07)`(上一行为空行)
+  - 提交后 `git status --short | grep -v '^??'` 无输出(已跟踪文件干净);本条目写在提交之后,progress-b19.md 的这次修改不入提交 3
+- 下一步:等需求负责人审查这三个提交
+- 需要决定:无
+- 已读 notes 到:N4
