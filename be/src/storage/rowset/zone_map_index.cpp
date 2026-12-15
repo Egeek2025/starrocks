@@ -36,6 +36,10 @@
 
 #include <bthread/sys_futex.h>
 
+#include <cmath>
+#include <limits>
+#include <type_traits>
+
 #include "column/column_helper.h"
 #include "column/column_viewer.h"
 #include "common/config.h"
@@ -203,6 +207,10 @@ public:
 private:
     void _truncate_string_minmax_if_needed(ZoneMap<type>* zm);
 
+    // FLOAT/DOUBLE: NaN is kept out of the bounds (batch 20 S1). See _add_floating_values.
+    void _add_floating_values(const void* values, size_t count);
+    bool _flush_floating_page();
+
     void _reset_zone_map(ZoneMap<type>* zone_map) {
         // we should allocate max varchar length and set to max for min value
         zone_map->min_value.reset(_type_info);
@@ -222,6 +230,10 @@ private:
 
     // Whether truncate the string to `string_prefix_zonemap_prefix_len` length
     bool _truncate_string = false;
+
+    // FLOAT/DOUBLE only: whether the current page / the segment has seen a value that is not NaN.
+    bool _page_has_number = false;
+    bool _segment_has_number = false;
 };
 
 template <LogicalType type>
@@ -252,8 +264,80 @@ void ZoneMapIndexWriterImpl<LT>::_truncate_string_minmax_if_needed(ZoneMap<LT>* 
     }
 }
 
+// Every comparison with NaN is false, so std::minmax_element() returns NaN as a bound, or hides the real max/min
+// behind it, depending on where NaN sits, and a NaN bound then sticks; a predicate such as `x > 2` would skip a page
+// that has 5 in it. The bounds of a FLOAT/DOUBLE zone map are therefore taken over the values that are not NaN only.
+// NaN satisfies no `<`, `>`, `=` or IN predicate, so a page skipped by those bounds holds no row they could select;
+// `!=` and NOT IN, which NaN satisfies, do not prune FLOAT/DOUBLE zone maps (ColumnNePredicate, ColumnNotInPredicate).
+// A page (or segment) that has nothing but NaN gets [-inf, +inf]: it bounds nothing and is never skipped.
+template <LogicalType type>
+void ZoneMapIndexWriterImpl<type>::_add_floating_values(const void* values, size_t count) {
+    if constexpr (std::is_floating_point_v<CppType>) {
+        if (count == 0) {
+            return;
+        }
+        const auto* vals = reinterpret_cast<const CppType*>(values);
+        for (size_t i = 0; i < count; ++i) {
+            const CppType v = unaligned_load<CppType>(vals + i);
+            if (std::isnan(v)) {
+                continue;
+            }
+            if (!_page_has_number) {
+                _page_zone_map.min_value.value = v;
+                _page_zone_map.max_value.value = v;
+                _page_has_number = true;
+            } else {
+                if (v < _page_zone_map.min_value.value) {
+                    _page_zone_map.min_value.value = v;
+                }
+                if (v > _page_zone_map.max_value.value) {
+                    _page_zone_map.max_value.value = v;
+                }
+            }
+        }
+        _page_zone_map.has_not_null = true;
+    }
+}
+
+// Merges the page bounds into the segment bounds and returns true for FLOAT/DOUBLE; returns false (nothing done) for
+// the other types. A page with nothing but NaN gets [-inf, +inf] and leaves the segment bounds alone, so that the
+// segment bounds stay the real min/max of its numbers (a metadata scan answers min()/max() from them).
+template <LogicalType type>
+bool ZoneMapIndexWriterImpl<type>::_flush_floating_page() {
+    if constexpr (std::is_floating_point_v<CppType>) {
+        if (_page_has_number) {
+            const CppType page_min = _page_zone_map.min_value.value;
+            const CppType page_max = _page_zone_map.max_value.value;
+            if (!_segment_has_number) {
+                _segment_zone_map.min_value.value = page_min;
+                _segment_zone_map.max_value.value = page_max;
+                _segment_has_number = true;
+            } else {
+                if (page_min < _segment_zone_map.min_value.value) {
+                    _segment_zone_map.min_value.value = page_min;
+                }
+                if (page_max > _segment_zone_map.max_value.value) {
+                    _segment_zone_map.max_value.value = page_max;
+                }
+            }
+        } else {
+            _page_zone_map.min_value.value = -std::numeric_limits<CppType>::infinity();
+            _page_zone_map.max_value.value = std::numeric_limits<CppType>::infinity();
+        }
+        _segment_zone_map.has_not_null = true;
+        _page_has_number = false;
+        return true;
+    } else {
+        return false;
+    }
+}
+
 template <LogicalType type>
 void ZoneMapIndexWriterImpl<type>::add_values(const void* values, size_t count) {
+    if constexpr (std::is_floating_point_v<CppType>) {
+        _add_floating_values(values, count);
+        return;
+    }
     if (count > 0) {
         const auto* vals = reinterpret_cast<const CppType*>(values);
         auto [pmin, pmax] = std::minmax_element(vals, vals + count);
@@ -284,7 +368,7 @@ void ZoneMapIndexWriterImpl<type>::add_values(const void* values, size_t count) 
 template <LogicalType type>
 Status ZoneMapIndexWriterImpl<type>::flush() {
     // Update segment zone map.
-    if (_page_zone_map.has_not_null) {
+    if (_page_zone_map.has_not_null && !_flush_floating_page()) {
         if (_segment_zone_map.has_not_null) {
             if (_page_zone_map.min_value.value < _segment_zone_map.min_value.value) {
                 _segment_zone_map.min_value.resize_container_for_fit(_type_info, &_page_zone_map.min_value.value);
@@ -352,6 +436,13 @@ template <LogicalType type>
 Status ZoneMapIndexWriterImpl<type>::finish(WritableFile* wfile, ColumnIndexMetaPB* index_meta) {
     index_meta->set_type(ZONE_MAP_INDEX);
     ZoneMapIndexPB* meta = index_meta->mutable_zone_map_index();
+    if constexpr (std::is_floating_point_v<CppType>) {
+        // Nothing but NaN in the segment: no bound (see _add_floating_values).
+        if (_segment_zone_map.has_not_null && !_segment_has_number) {
+            _segment_zone_map.min_value.value = -std::numeric_limits<CppType>::infinity();
+            _segment_zone_map.max_value.value = std::numeric_limits<CppType>::infinity();
+        }
+    }
     // store segment zone map
     _segment_zone_map.to_proto(meta->mutable_segment_zone_map(), _type_info);
 

@@ -14,6 +14,9 @@
 
 #include "storage/meta_reader.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <sstream>
 #include <utility>
 #include <vector>
@@ -21,10 +24,12 @@
 #include "column/array_column.h"
 #include "column/chunk.h"
 #include "column/column_helper.h"
+#include "column/column_viewer.h"
 #include "column/datum.h"
 #include "column/datum_convert.h"
 #include "common/status.h"
 #include "runtime/global_dict/config.h"
+#include "storage/chunk_helper.h"
 #include "storage/extends_column_utils.h"
 #include "storage/olap_common.h"
 #include "storage/rowset/column_iterator.h"
@@ -553,6 +558,72 @@ Status SegmentMetaCollecter::_collect_count_for_default_column(ColumnId cid, Col
     return Status::OK();
 }
 
+// The max (or min) of the FLOAT/DOUBLE values of a segment that are not NaN, read from the data; NaN when there is none.
+// NaN is what the aggregation above the metadata scan skips, as max()/min() skip NaN rows in a normal scan.
+template <LogicalType LT, bool is_max>
+static StatusOr<Datum> scan_floating_max_or_min(ColumnReader* col_reader, RandomAccessFile* read_file,
+                                                OlapReaderStatistics* stats) {
+    using CppType = RunTimeCppType<LT>;
+    ASSIGN_OR_RETURN(auto iter, col_reader->new_iterator());
+    ColumnIteratorOptions iter_opts;
+    iter_opts.read_file = read_file;
+    iter_opts.stats = stats;
+    RETURN_IF_ERROR(iter->init(iter_opts));
+    RETURN_IF_ERROR(iter->seek_to_first());
+
+    MutableColumnPtr column = ChunkHelper::column_from_field_type(LT, col_reader->is_nullable());
+    CppType result = std::numeric_limits<CppType>::quiet_NaN();
+    bool found = false;
+    size_t remaining = col_reader->num_rows();
+    while (remaining > 0) {
+        size_t n = std::min<size_t>(remaining, 4096);
+        column->resize(0);
+        RETURN_IF_ERROR(iter->next_batch(&n, column.get()));
+        if (n == 0) {
+            break;
+        }
+        remaining -= n;
+        {
+            ColumnViewer<LT> viewer(column);
+            for (size_t i = 0; i < viewer.size(); ++i) {
+                if (viewer.is_null(i)) {
+                    continue;
+                }
+                const CppType v = viewer.value(i);
+                if (std::isnan(v)) {
+                    continue;
+                }
+                if (!found || (is_max ? v > result : v < result)) {
+                    result = v;
+                    found = true;
+                }
+            }
+        }
+    }
+    return Datum(result);
+}
+
+// A FLOAT/DOUBLE segment zone map bound is the answer only when it is a finite number. NaN comes from a zone map
+// written before NaN was kept out of the bounds (batch 20), and then the other bound may be wrong too; an infinite
+// bound is either a real infinity or the [-inf, +inf] of a segment with nothing but NaN. Those segments are read.
+template <bool is_max>
+static StatusOr<Datum> exact_floating_bound(ColumnReader* col_reader, RandomAccessFile* read_file,
+                                            OlapReaderStatistics* stats, LogicalType type, const Datum& bound) {
+    if (type == TYPE_FLOAT) {
+        if (std::isfinite(bound.get_float())) {
+            return bound;
+        }
+        return scan_floating_max_or_min<TYPE_FLOAT, is_max>(col_reader, read_file, stats);
+    }
+    if (type == TYPE_DOUBLE) {
+        if (std::isfinite(bound.get_double())) {
+            return bound;
+        }
+        return scan_floating_max_or_min<TYPE_DOUBLE, is_max>(col_reader, read_file, stats);
+    }
+    return bound;
+}
+
 template <bool is_max>
 Status SegmentMetaCollecter::__collect_max_or_min(ColumnId cid, Column* column, LogicalType type) {
     ASSIGN_OR_RETURN(const TabletColumn* tablet_column, _get_tablet_column(cid));
@@ -572,6 +643,7 @@ Status SegmentMetaCollecter::__collect_max_or_min(ColumnId cid, Column* column, 
         Datum min;
         if (segment_zone_map_pb->has_not_null()) {
             RETURN_IF_ERROR(datum_from_string(type_info.get(), &min, segment_zone_map_pb->min(), nullptr));
+            ASSIGN_OR_RETURN(min, exact_floating_bound<false>(col_reader, _read_file.get(), &_stats, type, min));
             column->append_datum(min);
         } else {
             column->append_nulls(1);
@@ -580,6 +652,7 @@ Status SegmentMetaCollecter::__collect_max_or_min(ColumnId cid, Column* column, 
         Datum max;
         if (segment_zone_map_pb->has_not_null()) {
             RETURN_IF_ERROR(datum_from_string(type_info.get(), &max, segment_zone_map_pb->max(), nullptr));
+            ASSIGN_OR_RETURN(max, exact_floating_bound<true>(col_reader, _read_file.get(), &_stats, type, max));
             column->append_datum(max);
         } else {
             column->append_nulls(1);

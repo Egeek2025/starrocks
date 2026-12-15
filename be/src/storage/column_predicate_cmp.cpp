@@ -552,6 +552,11 @@ public:
             : Base(PredicateType::kNE, type_info, id, value) {}
 
     bool zone_map_filter(const ZoneMapDetail& detail) const override {
+        // FLOAT/DOUBLE zone map bounds leave NaN out (batch 20) and NaN != v holds, so [v, v] does not mean that
+        // every row is v.
+        if constexpr (field_type == TYPE_FLOAT || field_type == TYPE_DOUBLE) {
+            return true;
+        }
         const auto& min = detail.min_or_null_value();
         const auto& max = detail.max_value();
         const auto type_info = this->type_info();

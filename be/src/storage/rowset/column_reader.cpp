@@ -37,6 +37,8 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -505,6 +507,18 @@ Status ColumnReader::_parse_zone_map(LogicalType type, const ZoneMapPB& zm, Zone
     return _parse_zone_map(type_info, zm, detail);
 }
 
+// A FLOAT/DOUBLE zone map written before NaN was kept out of the bounds (batch 20) may hold NaN as a bound; the writer
+// then also lost the real other bound. Such a zone bounds nothing: [-inf, +inf] lets every predicate through.
+// Zone maps whose bounds are numbers but too narrow (e.g. [0, 1] for {5, NaN, 1, 0}) cannot be told apart here; they
+// are fixed only by rewriting the data (compaction or reload).
+template <typename T>
+static void widen_nan_zone_map_bounds(ZoneMapDetail* detail) {
+    if (std::isnan(detail->min_value().get<T>()) || std::isnan(detail->max_value().get<T>())) {
+        detail->min_value().set<T>(-std::numeric_limits<T>::infinity());
+        detail->max_value().set<T>(std::numeric_limits<T>::infinity());
+    }
+}
+
 Status ColumnReader::_parse_zone_map(const TypeInfoPtr& type_info, const ZoneMapPB& zm, ZoneMapDetail* detail) const {
     detail->set_has_null(zm.has_null());
 
@@ -515,6 +529,11 @@ Status ColumnReader::_parse_zone_map(const TypeInfoPtr& type_info, const ZoneMap
         }
         RETURN_IF_ERROR(datum_from_string(type_info.get(), &(detail->min_value()), zm.min(), nullptr));
         RETURN_IF_ERROR(datum_from_string(type_info.get(), &(detail->max_value()), zm.max(), nullptr));
+        if (type_info->type() == TYPE_FLOAT) {
+            widen_nan_zone_map_bounds<float>(detail);
+        } else if (type_info->type() == TYPE_DOUBLE) {
+            widen_nan_zone_map_bounds<double>(detail);
+        }
     }
     detail->set_num_rows(static_cast<size_t>(num_rows()));
     return Status::OK();
