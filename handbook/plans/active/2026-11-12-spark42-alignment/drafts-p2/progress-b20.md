@@ -59,3 +59,15 @@
 - 下一步:等需求负责人审查放行后按 10.10 拆提交(S1+S3 与 S2 可分开或合并、UT、docs、审计材料)
 - 需要决定:无
 - 已读 notes 到:N3
+
+## 2026-12-15 21:19 完成
+- 进度:100%,当前步骤:按 N4 拆成四个提交(未 push)
+- 做了:
+  1. `cdfd75cf79b` [BugFix] Keep NaN out of float zone map bounds and do not prune on NaN bounds (BE) — **5 个文件**:zone_map_index.cpp、column_reader.cpp、meta_reader.cpp、column_predicate_cmp.cpp、column_not_in_predicate.cpp(S1+S2+S3 同一提交)
+  2. `17a41ba71a1` [UT] Cover NaN in float zone maps and meta scan — **4 个文件**:zone_map_index_test.cpp、meta_reader_test.cpp、test/sql/test_zonemap_nan/{T,R}
+  3. `ffa38d8fdf0` [Doc] Note the zone map bounds of float columns with NaN — **1 个文件**(docs/en/table_design/indexes/indexes.md)
+  4. `b1b4a162473` [Doc] Record the batch 20 audit material — **5 个文件**:toggle-fixes-s.py、cycle.sh、audit-b20.md、notes-b20.md、progress-b20.md
+  - 提交后 `git status --short | grep -v '^??'` 无输出;本条目写在提交之后,progress-b20.md 的这次修改不入提交 4
+- 下一步:等需求负责人审查这四个提交
+- 需要决定:无
+- 已读 notes 到:N4
