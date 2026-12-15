@@ -180,8 +180,7 @@ tag ||| SELECT ...
   maximum, minimum, smallest positive float, empty string) x 14 operations
   (unary minus, `+ - * / %`, abs, CAST to STRING and DOUBLE, `=`, `<`,
   least/greatest, coalesce), each once as a constant and once as a column of
-  `diff_edges` (1680 probes, tags `me_<type>_<boundary>_<op>_<const|col>`). Opt-in: a run without `--only`
-  leaves it out (`OPT_IN_GROUPS` in run.py) until its differences are triaged.
+  `diff_edges` (1680 probes, tags `me_<type>_<boundary>_<op>_<const|col>`). It runs by default since batch 18
 * `sr_only` — queries with no Spark 3.5.2 equivalent (`date_delta`, Oracle
   form of `decode`). They run on StarRocks only and are reported as info.
 

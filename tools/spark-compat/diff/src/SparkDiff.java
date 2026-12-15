@@ -25,7 +25,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Comparator;
+import java.util.GregorianCalendar;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,10 +53,14 @@ import java.util.stream.Stream;
  */
 public final class SparkDiff {
     private static final String TIME_ZONE = "Asia/Shanghai";
+    // uuuu, the proleptic year, not yyyy, the year of the era: the day before 0001-01-01 is the year 0000 of Spark's
+    // proleptic Gregorian calendar (and of StarRocks), which yyyy printed as 0001 of the era BC (batch 18, M7:
+    // me_date_min_sub_* compared 0001-12-31 with the 0000-12-31 of StarRocks). A year with more than four digits is
+    // printed with its sign either way (+10000-01-01).
     private static final DateTimeFormatter TIMESTAMP_OUT =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSSSSS");
+            DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSSSSS");
     private static final DateTimeFormatter DATE_OUT =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd");
+            DateTimeFormatter.ofPattern("uuuu-MM-dd");
 
     private SparkDiff() {}
 
@@ -95,6 +101,22 @@ public final class SparkDiff {
         return Double.toString(d);
     }
 
+    /**
+     * The proleptic local date of a java.sql.Date / Timestamp that Spark returns. Spark rebases a value to the hybrid
+     * Julian calendar keeping the year, month and day fields, so the fields are right, but toLocalDate() reads the year
+     * of the era: the year 0 (1 BC) of Spark's proleptic calendar came out as 0001 (batch 18, M7: me_date_min_sub_*).
+     * The BC era is read back as the proleptic year 1 - year.
+     */
+    private static LocalDate prolepticDate(java.util.Date value) {
+        GregorianCalendar calendar = new GregorianCalendar(TimeZone.getDefault());
+        calendar.setTime(value);
+        int year = calendar.get(Calendar.YEAR);
+        if (calendar.get(Calendar.ERA) == GregorianCalendar.BC) {
+            year = 1 - year;
+        }
+        return LocalDate.of(year, calendar.get(Calendar.MONTH) + 1, calendar.get(Calendar.DAY_OF_MONTH));
+    }
+
     /** Formats one cell.  The second argument drives struct/array recursion. */
     private static String fmt(Object value, DataType type) {
         if (value == null) {
@@ -129,7 +151,8 @@ public final class SparkDiff {
         if (type instanceof TimestampType) {
             LocalDateTime ldt;
             if (value instanceof Timestamp) {
-                ldt = ((Timestamp) value).toLocalDateTime();
+                Timestamp ts = (Timestamp) value;
+                ldt = prolepticDate(ts).atTime(ts.getHours(), ts.getMinutes(), ts.getSeconds(), ts.getNanos());
             } else if (value instanceof LocalDateTime) {
                 ldt = (LocalDateTime) value;
             } else {
@@ -141,7 +164,7 @@ public final class SparkDiff {
         if (type instanceof DateType) {
             LocalDate ld;
             if (value instanceof java.sql.Date) {
-                ld = ((java.sql.Date) value).toLocalDate();
+                ld = prolepticDate((java.sql.Date) value);
             } else if (value instanceof LocalDate) {
                 ld = (LocalDate) value;
             } else if (value instanceof Integer) {

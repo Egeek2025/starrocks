@@ -257,9 +257,13 @@ def last_line(text):
 # Probe discovery
 # ---------------------------------------------------------------------------
 
-# Groups that run only when --only names them: matrix_edges (batch 17) has untriaged differences, so a default run
-# stays comparable with the earlier batches until they are fixed or listed in the allowlist.
-OPT_IN_GROUPS = ("matrix_edges",)
+# Groups that run only when --only names them. matrix_edges (batch 17) was opt-in until batch 18 fixed or listed its
+# differences; it runs by default now.
+OPT_IN_GROUPS = ()
+
+# Seconds one Spark policy run may take: a default run includes matrix_edges (1680 probes) since batch 18, which
+# takes Spark 4.2 past the earlier 900 s.
+SPARK_RUN_TIMEOUT = 2700
 
 
 def discover_probes(only):
@@ -720,7 +724,7 @@ def run_spark(work_dir, results_dir, groups, policies, sequential,
                 p = subprocess.Popen(cmd, stdout=log_handle, stderr=log_handle,
                                      env={**os.environ, **env})
                 processes[policy] = p
-                p.wait(timeout=900)
+                p.wait(timeout=SPARK_RUN_TIMEOUT)
                 outputs[policy] = (p, log_file)
         else:
             log_handle = open(log_file, "w", encoding="utf-8")
@@ -731,7 +735,7 @@ def run_spark(work_dir, results_dir, groups, policies, sequential,
     if not sequential:
         log(f"Spark: running {len(policies)} policies in parallel ...")
         for policy, p in processes.items():
-            p.wait(timeout=900)
+            p.wait(timeout=SPARK_RUN_TIMEOUT)
         for policy, (_, log_file, log_handle) in outputs.items():
             log_handle.close()
     for policy, p in processes.items():
@@ -894,8 +898,13 @@ def rows_key(rows):
     return sorted(rows, key=lambda row: json.dumps(row, ensure_ascii=False))
 
 
-def values_equal_loosely(left_rows, right_rows, fields):
-    """Whether two SR text results are equal once parsed by type (a text-only difference)."""
+def values_equal_loosely(left_rows, right_rows, fields, rel_tol=1e-9):
+    """Whether two SR text results are equal once parsed by type (a text-only difference).
+
+    rel_tol is the relative tolerance of a DOUBLE/FLOAT cell: batch 18 (V10) passes the tolerance of the regular
+    comparison of the probe's group, so a two-phase DOUBLE sum whose order differs between two executions (the last
+    digits of agg_two_phase_dbl) is equal, as it is in the regular comparison.
+    """
     if len(left_rows) != len(right_rows):
         return False
     types = [sr_type_to_spark(field["type"]) for field in fields]
@@ -904,9 +913,14 @@ def values_equal_loosely(left_rows, right_rows, fields):
             return False
         for index, (a, b) in enumerate(zip(left, right)):
             typ = types[index] if index < len(types) else "string"
-            if not same_normalized(normalize_value(a, typ), normalize_value(b, typ), typ, False):
+            if not same_normalized(normalize_value(a, typ), normalize_value(b, typ), typ, False, rel_tol):
                 return False
     return True
+
+
+def view_check_rel_tol(group):
+    """The relative DOUBLE tolerance of a group, the one of the regular comparison (compare_rows)."""
+    return 1e-7 if group in ("aggregates", "window") else 1e-9
 
 
 def classify_view_check(probe, direct, sections, stage, err):
@@ -938,13 +952,18 @@ def classify_view_check(probe, direct, sections, stage, err):
             problems.append({"kind": "value", "direct_error": direct_error,
                              "view_rows": view_rows[:20]})
         elif rows_key(direct_rows) != rows_key(view_rows):
-            problems.append({"kind": "value",
-                             "text_only": values_equal_loosely(direct_rows or [], view_rows,
-                                                               fields),
-                             "direct_rows": (direct_rows or [])[:20],
-                             "view_rows": view_rows[:20],
-                             "direct_rowcount": len(direct_rows or []),
-                             "view_rowcount": len(view_rows)})
+            if values_equal_loosely(direct_rows or [], view_rows, fields,
+                                    view_check_rel_tol(probe["group"])):
+                # batch 18 (V10): the numeric columns are equal by type (a DOUBLE sum in another order, a
+                # different text of the same value); recorded, not a problem
+                item["text_only"] = True
+            else:
+                problems.append({"kind": "value",
+                                 "text_only": False,
+                                 "direct_rows": (direct_rows or [])[:20],
+                                 "view_rows": view_rows[:20],
+                                 "direct_rowcount": len(direct_rows or []),
+                                 "view_rowcount": len(view_rows)})
     elif err is not None and stage in ("desc", "read"):
         if direct_error and stage == "read":
             item.update(status="both_error", direct_error=direct_error, view_error=err)
@@ -1233,6 +1252,21 @@ def spark_type_strict(type_name):
     return (type_name or "").lower().replace(" ", "").replace("`", "")
 
 
+def strict_types_match(spark_type, sr_type):
+    """Whether a Spark column type and the strict StarRocks type agree.
+
+    Batch 18 (S11): StarRocks has no NULL type for a column. A column that Spark types void (nullif(NULL, 1),
+    explode(array())) is typed by StarRocks from the other operand (boolean, int, ...), which DESC shows, so a void
+    anywhere in the Spark type matches any StarRocks type in that place; the value comparison checks the NULLs.
+    """
+    if spark_type == sr_type:
+        return True
+    if spark_type is None or sr_type is None or "void" not in spark_type:
+        return False
+    pattern = "^" + ".+?".join(re.escape(part) for part in spark_type.split("void")) + "$"
+    return re.match(pattern, sr_type) is not None
+
+
 def zero_sign_issues(left, right, path="", limit=5):
     """Cells where both values are a floating zero of different sign (normalize_value output)."""
     issues = []
@@ -1277,7 +1311,7 @@ def strict_findings(probe, spark_record, sr_record, sr_types):
             spark_type = spark_type_strict(fields[index][1]) if index < len(fields) else None
             raw = sr_fields[index]["type"] if index < len(sr_fields) else None
             sr_type = sr_type_strict(raw) if raw is not None else None
-            if spark_type != sr_type:
+            if not strict_types_match(spark_type, sr_type):
                 diffs.append({"column": fields[index][0] if index < len(fields)
                               else sr_fields[index]["name"],
                               "spark": spark_type, "starrocks": sr_type, "starrocks_raw": raw})
