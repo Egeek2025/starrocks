@@ -1,0 +1,2 @@
+# restart-create.sql 的说明(原为文件内注释;cycle.sh query 不接受 -- 注释行)
+-- 第 23 批:重启 FE 前在 spark_diff 建 3 个 Spark 视图(cycle.sh query legacy,库 spark_diff)

@@ -1,0 +1,3 @@
+# restart-read.sql 的说明(原为文件内注释;cycle.sh query 不接受 -- 注释行)
+-- 第 23 批:重启 FE 后用原生方言读(cycle.sh query native,库 spark_diff)
+-- 期望：2;string 9223372036854775804;2 3;EXPLAIN 里有 spark_normalize_floating;SHOW CREATE VIEW 是 Spark 原文

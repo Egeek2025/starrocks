@@ -8,8 +8,8 @@
 #   cycle.sh fe-ut "<类,类,...>" <tag>  在 r5b-ut-branch 里以 app 身份跑 run-fe-ut.sh --test
 #   cycle.sh checkstyle               fe-core 的 checkstyle(mvn validate)
 #   cycle.sh revert "<类,...>" [项]   toggle-fixes.py、-c、-e、-f、-g、-h、-j、-l、-m、-n、-p、-q 与 -r off -> 这些类必须都有失败 -> on -> REVERTED 为空 -> sync --check
-#                                     给了项(如 E2、"F1 F3"、G4、"H1 H3"、J9、"J1 J5"、L2、M3、N2、P1、Q2、R1 或 T6)时只撤 toggle-fixes-e.py / -f.py / -g.py / -h.py / -j.py / -l.py / -m.py / -n.py / -p.py / -q.py / -r.py / -t.py 的这些项,其余轮不动
-#                                     (第 21 批的 T 项只能按项撤:前端 T6-T12;不给项时的全量撤改不含 -t.py)
+#                                     给了项(如 E2、"F1 F3"、G4、"H1 H3"、J9、"J1 J5"、L2、M3、N2、P1、Q2、R1、T6 或 U1)时只撤 toggle-fixes-e.py / -f.py / -g.py / -h.py / -j.py / -l.py / -m.py / -n.py / -p.py / -q.py / -r.py / -t.py / -u.py 的这些项,其余轮不动
+#                                     (第 21 批的 T 项只能按项撤:前端 T6-T13;第 23 批的 U 项同样只能按项撤;不给项时的全量撤改不含 -t.py、-u.py)
 #   cycle.sh be-ut "<gtest_filter>" <tag>  在 r5b-ut-branch 里跑 run-be-ut.sh(Release,-j 48)
 #   cycle.sh revert-be "<gtest_filter>" <F/H/I/L/N/P/Q/R/S/T项>  toggle-fixes-f.py / -h.py / -i.py / -l.py / -n.py / -p.py / -q.py / -r.py / -s.py / -t.py off 这些项(如 F6、H8、I1、L3、N7、P3、Q2、R1、S1、T1 或 "H8 H9";T 的后端项是 T1-T5)-> be-ut 必须有 FAILED -> on -> REVERTED 为空 -> sync --check
 #   cycle.sh build <name>             一次性容器里 build.sh --fe --be --output 到 <树>/output-<name>,再放进 tpcds stage/<name>(带 MANIFEST)
@@ -17,7 +17,7 @@
 #   cycle.sh deploy <name>            只能在需求负责人回复"同意部署 <name>"之后:tpcds/02-swap.sh <name>(docker restart,不删容器)
 #   cycle.sh sql <用例目录或文件>      dev03 上的 sql-tester 对 hpdev 集群跑 test/sql
 #   cycle.sh sql-record <用例目录>      同上,record 模式(run.py -r,并发 1):按 T 生成 R,只用于还没有 R 的方言批次用例(第 15 批起)
-#                                     与第 19 批的 sql/test_runtime_filter_nan、第 20 批的 sql/test_zonemap_nan、第 21 批的 sql/test_sort_nan(原生，不在方言批次命名里)
+#                                     与第 19 批的 sql/test_runtime_filter_nan、第 20 批的 sql/test_zonemap_nan、第 21 批的 sql/test_sort_nan、第 23 批的 sql/test_multi_distinct_const(原生，不在方言批次命名里;第 23 批的 sql/test_spark_b23_views 符合方言批次命名)
 #   cycle.sh query <native|legacy|ansi> <sql 文件> [库]  在 hpdev 集群上执行一个 SQL 文件(EXPLAIN 或实跑),库默认 tpcds_sf100,打印用时
 #   cycle.sh status                   hpdev 上有无构建/测试在跑、集群当前的 sha、od-runtime-collector 插件是否装在集群上
 #
@@ -48,7 +48,7 @@ W=/usr/local/devstack/tpcds-ab; CY=$W/cycle                  # 日志;stage 目�
 C=r5b-ut-branch
 SETTINGS=/m2/repository/.r5b-settings.xml
 LIMIT_MB=50
-PREFIXES='^(fe/|gensrc/|java-extensions/|be/src/|be/test/|contrib/od-runtime-collector/|'"$PLAN"'/plan-audit/toggle-fixes(-[cefghijklmnpqrst])?\.py$)'   # test/sql 与文档在 dev03 上用,不传
+PREFIXES='^(fe/|gensrc/|java-extensions/|be/src/|be/test/|contrib/od-runtime-collector/|'"$PLAN"'/plan-audit/toggle-fixes(-[cefghijklmnpqrstu])?\.py$)'   # test/sql 与文档在 dev03 上用,不传
 PM=contrib/od-runtime-collector; PN=od_runtime_collector     # 插件模块目录、插件名(plugin.properties 的 name)
 # hpdev 树对应的提交(12.P 之前的 HEAD):sync 传它之后改过的文件,所以 HEAD 之上新增的提交(git am 的补丁)也会传过去。
 # 只有在 hpdev 树整体换到另一个提交之后才改它;它不是 HEAD 的祖先就 STOP
@@ -124,7 +124,7 @@ case "$cmd" in
     ;;
   revert)
     classes=${1:?类列表}; items=${2:-}
-    [[ $items =~ ^([EFGHJLMNPQRT][0-9]+( [EFGHJLMNPQRT][0-9]+)*)?$ ]] || stop "项只能是 E1 F2 G3 H4 J5 L1 M1 N1 P1 Q1 R1 T6 这样的名字,多项用空格分开"
+    [[ $items =~ ^([EFGHJLMNPQRTU][0-9]+( [EFGHJLMNPQRTU][0-9]+)*)?$ ]] || stop "项只能是 E1 F2 G3 H4 J5 L1 M1 N1 P1 Q1 R1 T6 U1 这样的名字,多项用空格分开"
     eitems=$(tr ' ' '\n' <<< "$items" | grep '^E' | tr '\n' ' ' | sed 's/ $//')
     fitems=$(tr ' ' '\n' <<< "$items" | grep '^F' | tr '\n' ' ' | sed 's/ $//')
     gitems=$(tr ' ' '\n' <<< "$items" | grep '^G' | tr '\n' ' ' | sed 's/ $//')
@@ -137,6 +137,7 @@ case "$cmd" in
     qitems=$(tr ' ' '\n' <<< "$items" | grep '^Q' | tr '\n' ' ' | sed 's/ $//')
     ritems=$(tr ' ' '\n' <<< "$items" | grep '^R' | tr '\n' ' ' | sed 's/ $//')
     titems=$(tr ' ' '\n' <<< "$items" | grep '^T' | tr '\n' ' ' | sed 's/ $//')
+    uitems=$(tr ' ' '\n' <<< "$items" | grep '^U' | tr '\n' ' ' | sed 's/ $//')
     if [ -n "$items" ]; then
         if [ -n "$eitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-e.py off $eitems" || stop "toggle off 失败"; fi
         if [ -n "$fitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-f.py off $fitems" || stop "toggle off 失败"; fi
@@ -150,11 +151,13 @@ case "$cmd" in
         if [ -n "$qitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-q.py off $qitems" || stop "toggle off 失败"; fi
         if [ -n "$ritems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-r.py off $ritems" || stop "toggle off 失败"; fi
         if [ -n "$titems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-t.py off $titems" || stop "toggle off 失败"; fi
+        if [ -n "$uitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-u.py off $uitems" || stop "toggle off 失败"; fi
     else
         hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes.py off && python3 $PLAN/plan-audit/toggle-fixes-c.py off && python3 $PLAN/plan-audit/toggle-fixes-e.py off && python3 $PLAN/plan-audit/toggle-fixes-f.py off && python3 $PLAN/plan-audit/toggle-fixes-g.py off && python3 $PLAN/plan-audit/toggle-fixes-h.py off && python3 $PLAN/plan-audit/toggle-fixes-j.py off && python3 $PLAN/plan-audit/toggle-fixes-l.py off && python3 $PLAN/plan-audit/toggle-fixes-m.py off && python3 $PLAN/plan-audit/toggle-fixes-n.py off && python3 $PLAN/plan-audit/toggle-fixes-p.py off && python3 $PLAN/plan-audit/toggle-fixes-q.py off && python3 $PLAN/plan-audit/toggle-fixes-r.py off" || stop "toggle off 失败"
     fi
     FE_UT_EXTRA=-Dcheckstyle.skip "$0" fe-ut "$classes" revert   # 撤改状态下 import 未使用会被 checkstyle 拦住，红跑跳过 checkstyle(与 C 轮口径一致)
     if [ -n "$items" ]; then
+        if [ -n "$uitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-u.py on $uitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
         if [ -n "$titems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-t.py on $titems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
         if [ -n "$ritems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-r.py on $ritems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
         if [ -n "$qitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-q.py on $qitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
@@ -444,7 +447,7 @@ zo.close()\" && sha256sum od-runtime-collector-k0.zip | cut -c1-16" || stop "k0 
     ;;
   sql-record)
     t=${1:?用例目录}; t=${t%/}
-    [[ $t =~ ^sql/(test_spark_b[0-9]+_[a-z0-9_]+|test_runtime_filter_nan|test_zonemap_nan|test_sort_nan)$ ]] || stop "只录 sql/test_spark_bNN_xxx 这样的方言批次用例目录(第 19 批另加 sql/test_runtime_filter_nan,第 20 批另加 sql/test_zonemap_nan,第 21 批另加 sql/test_sort_nan): $t"
+    [[ $t =~ ^sql/(test_spark_b[0-9]+_[a-z0-9_]+|test_runtime_filter_nan|test_zonemap_nan|test_sort_nan|test_multi_distinct_const)$ ]] || stop "只录 sql/test_spark_bNN_xxx 这样的方言批次用例目录(第 19 批另加 sql/test_runtime_filter_nan,第 20 批另加 sql/test_zonemap_nan,第 21 批另加 sql/test_sort_nan,第 23 批另加 sql/test_multi_distinct_const): $t"
     [ -f "$REPO/test/$t/T/$(basename "$t")" ] || stop "没有 T 文件: test/$t/T/$(basename "$t")"
     [ ! -e "$REPO/test/$t/R/$(basename "$t")" ] || stop "R 已存在,不覆盖: test/$t/R/$(basename "$t")"
     . "$REPO/$PLAN/wp7-fe/lib-sql.sh"

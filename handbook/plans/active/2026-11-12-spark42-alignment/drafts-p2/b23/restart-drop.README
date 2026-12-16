@@ -1,0 +1,2 @@
+# restart-drop.sql 的说明(原为文件内注释;cycle.sh query 不接受 -- 注释行)
+-- 第 23 批：核对完删除(cycle.sh query native,库 spark_diff)
