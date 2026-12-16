@@ -1,0 +1,131 @@
+-- name: test_spark_b22_array_sets
+-- Phase 2 batch 22 (batch22-array-sets.md, audit-b22.md): the array set functions and element searches of FLOAT/DOUBLE
+-- in the Spark dialect. array_distinct, array_union, array_intersect, array_except and arrays_overlap follow the Spark
+-- version: 3.5 keeps -0.0 apart from 0.0 and writes the values as they are, 4.2 (SPARK-54918) takes -0.0 as 0.0 and
+-- writes the normalized values; every NaN is one element in both. array_contains, array_position, array_remove and
+-- map_contains_key take -0.0 as 0.0 and NaN as NaN in both versions. Every expected value in a comment is the measured
+-- Spark 3.5.2 / 4.2.0 output of the same arrays (audit-b22.md section 2, local spark-sql), written as Spark casts the
+-- array to STRING; a boolean is true/false. t22 holds the values as strings (an INSERT would fold -0.0 and NaN); the
+-- CTE v reads them back in the Spark dialect: z 0.0, nz -0.0, n NaN, n2 Infinity - Infinity (a NaN of another bit
+-- pattern on x86), one 1.0, and the FLOAT fz, fnz, fn. Both versions run with spark_ansi_enabled off, so the data is
+-- read the same way.
+set sql_dialect = 'starrocks';
+CREATE TABLE t22 (id INT, z VARCHAR(16), nz VARCHAR(16), n VARCHAR(16), inf VARCHAR(16)) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+INSERT INTO t22 VALUES (1, '0.0', '-0.0', 'NaN', 'Infinity');
+set sql_dialect = 'spark';
+set spark_ansi_enabled = false;
+set spark_version = '3.5';
+-- data check: 0.0 -0.0 NaN NaN 1.0 0.0 -0.0 NaN
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(z as string), cast(nz as string), cast(n as string), cast(n2 as string), cast(one as string), cast(fz as string), cast(fnz as string), cast(fn as string) from v;
+-- D1 (3.5) array_distinct: -0.0 apart in 3.5, NaN once: [0.0, -0.0, NaN, null, 1.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_distinct(array(z, nz, n, n, null, one, z)) as string) from v;
+-- D2 (3.5) array_distinct keeps the first; 4.2 writes 0.0: [-0.0, 0.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_distinct(array(nz, z, nz)) as string) from v;
+-- D4 (3.5) an array of only -0.0: [-0.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_distinct(array(nz)) as string) from v;
+-- D5 (3.5) two NaN bit patterns (Infinity - Infinity) are one element: [NaN]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_distinct(array(n, n2)) as string) from v;
+-- U1 (3.5) array_union: [0.0, NaN, -0.0, 1.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_union(array(z, n), array(nz, n, one)) as string) from v;
+-- U2 (3.5) array_union of -0.0 and 0.0: [-0.0, 0.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_union(array(nz), array(z)) as string) from v;
+-- U4 (3.5) array_union writes -0.0 normalized in 4.2: [-0.0, 1.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_union(array(nz), array(one)) as string) from v;
+-- I1 (3.5) array_intersect: NaN is found: [NaN]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_intersect(array(z, n, one), array(nz, n)) as string) from v;
+-- I3 (3.5) array_intersect of -0.0 and 0.0: []
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_intersect(array(nz, one), array(z)) as string) from v;
+-- I6 (3.5) array_intersect with NULL on both sides: [0.0, NaN, null]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_intersect(array(nz, z, n, null), array(z, null, n)) as string) from v;
+-- E1 (3.5) array_except: [0.0, NaN, 1.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_except(array(z, nz, n, one), array(nz)) as string) from v;
+-- E2 (3.5) array_except removes every NaN: [0.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_except(array(n, z, n), array(n)) as string) from v;
+-- E3 (3.5) array_except is distinct: [-0.0, 0.0, NaN]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_except(array(nz, z, n, n), array(one)) as string) from v;
+-- E5 (3.5) array_except keeps one NULL when the right has none: [0.0, -0.0, NaN, null]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_except(array(z, nz, z, n, n, null, null), array(one + 4)) as string) from v;
+-- O1 (3.5) arrays_overlap: NaN, -0.0 against 0.0, NULL element without a match, NULL element of the other array: true false NULL NULL
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select arrays_overlap(array(n), array(n)), arrays_overlap(array(z), array(nz)), arrays_overlap(array(nz, null), array(z)), arrays_overlap(array(n, null), array(one)) from v;
+-- F1 (3.5) FLOAT array_distinct: [0.0, -0.0, NaN]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_distinct(array(fz, fnz, fn, fn)) as string) from v;
+-- F2 (3.5) FLOAT array_union: [-0.0, 0.0, NaN]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_union(array(fnz), array(fz, fn)) as string) from v;
+-- C1 (3.5) array_contains: NaN, -0.0 against 0.0 both ways: true true true
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select array_contains(array(n), n), array_contains(array(nz), z), array_contains(array(z), nz) from v;
+-- C4 (3.5) array_contains without a match and a NULL element: NULL
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select array_contains(array(one, null), n) from v;
+-- P1 (3.5) array_position: 2 1 1
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select array_position(array(one, n), n), array_position(array(nz), z), array_position(array(z), nz) from v;
+-- R1 (3.5) array_remove keeps the other elements as they are: [0.0, -0.0, 1.0] [NaN, 1.0] [NaN, 1.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_remove(array(n, z, nz, one), n) as string), cast(array_remove(array(n, z, nz, one), z) as string), cast(array_remove(array(n, z, nz, one), nz) as string) from v;
+-- M1 (3.5) map_contains_key and element_at of a NaN and a 0.0 key: true true 1
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select map_contains_key(map(n, 1), n), map_contains_key(map(z, 1), nz), element_at(map(n, 1), n) from v;
+-- F3 (3.5) FLOAT array_contains and array_position of NaN: true 2
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select array_contains(array(fn), fn), array_position(array(fz, fn), fn) from v;
+-- K1 known difference (not done, batch22-array-sets.md section 4): nested elements. Spark 3.5.2 and 4.2.0 give
+-- [[0.0]] and [{0.0}] (-0.0 and 0.0 are one element); StarRocks keeps both, [[0.0], [-0.0]] and [{0.0}, {-0.0}].
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_distinct(array(array(z), array(nz))) as string), cast(array_distinct(array(named_struct('a', z), named_struct('a', nz))) as string) from v;
+-- K2 array_except and arrays_overlap of another element type stay rejected (UNRESOLVED_ROUTINE, FLOAT and DOUBLE only)
+select arrays_overlap(array(1), array(1));
+select array_except(array(1, 2), array(1));
+-- K3 other element types keep the native functions: [1, 2] [2] true 2
+select cast(array_distinct(array(1, 1, 2)) as string), cast(array_intersect(array(1, 2), array(2)) as string), array_contains(array(1, 2), 2), array_position(array(1, 2), 2);
+set spark_version = '4.2';
+-- D1 (4.2) array_distinct: -0.0 apart in 3.5, NaN once: [0.0, NaN, null, 1.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_distinct(array(z, nz, n, n, null, one, z)) as string) from v;
+-- D2 (4.2) array_distinct keeps the first; 4.2 writes 0.0: [0.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_distinct(array(nz, z, nz)) as string) from v;
+-- D4 (4.2) an array of only -0.0: [0.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_distinct(array(nz)) as string) from v;
+-- D5 (4.2) two NaN bit patterns (Infinity - Infinity) are one element: [NaN]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_distinct(array(n, n2)) as string) from v;
+-- U1 (4.2) array_union: [0.0, NaN, 1.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_union(array(z, n), array(nz, n, one)) as string) from v;
+-- U2 (4.2) array_union of -0.0 and 0.0: [0.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_union(array(nz), array(z)) as string) from v;
+-- U4 (4.2) array_union writes -0.0 normalized in 4.2: [0.0, 1.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_union(array(nz), array(one)) as string) from v;
+-- I1 (4.2) array_intersect: NaN is found: [0.0, NaN]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_intersect(array(z, n, one), array(nz, n)) as string) from v;
+-- I3 (4.2) array_intersect of -0.0 and 0.0: [0.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_intersect(array(nz, one), array(z)) as string) from v;
+-- I6 (4.2) array_intersect with NULL on both sides: [0.0, NaN, null]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_intersect(array(nz, z, n, null), array(z, null, n)) as string) from v;
+-- E1 (4.2) array_except: [NaN, 1.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_except(array(z, nz, n, one), array(nz)) as string) from v;
+-- E2 (4.2) array_except removes every NaN: [0.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_except(array(n, z, n), array(n)) as string) from v;
+-- E3 (4.2) array_except is distinct: [0.0, NaN]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_except(array(nz, z, n, n), array(one)) as string) from v;
+-- E5 (4.2) array_except keeps one NULL when the right has none: [0.0, NaN, null]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_except(array(z, nz, z, n, n, null, null), array(one + 4)) as string) from v;
+-- O1 (4.2) arrays_overlap: NaN, -0.0 against 0.0, NULL element without a match, NULL element of the other array: true true true NULL
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select arrays_overlap(array(n), array(n)), arrays_overlap(array(z), array(nz)), arrays_overlap(array(nz, null), array(z)), arrays_overlap(array(n, null), array(one)) from v;
+-- F1 (4.2) FLOAT array_distinct: [0.0, NaN]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_distinct(array(fz, fnz, fn, fn)) as string) from v;
+-- F2 (4.2) FLOAT array_union: [0.0, NaN]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_union(array(fnz), array(fz, fn)) as string) from v;
+-- C1 (4.2) array_contains: NaN, -0.0 against 0.0 both ways: true true true
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select array_contains(array(n), n), array_contains(array(nz), z), array_contains(array(z), nz) from v;
+-- C4 (4.2) array_contains without a match and a NULL element: NULL
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select array_contains(array(one, null), n) from v;
+-- P1 (4.2) array_position: 2 1 1
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select array_position(array(one, n), n), array_position(array(nz), z), array_position(array(z), nz) from v;
+-- R1 (4.2) array_remove keeps the other elements as they are: [0.0, -0.0, 1.0] [NaN, 1.0] [NaN, 1.0]
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select cast(array_remove(array(n, z, nz, one), n) as string), cast(array_remove(array(n, z, nz, one), z) as string), cast(array_remove(array(n, z, nz, one), nz) as string) from v;
+-- M1 (4.2) map_contains_key and element_at of a NaN and a 0.0 key: true true 1
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select map_contains_key(map(n, 1), n), map_contains_key(map(z, 1), nz), element_at(map(n, 1), n) from v;
+-- F3 (4.2) FLOAT array_contains and array_position of NaN: true 2
+with v as (select cast(z as double) z, cast(nz as double) nz, cast(n as double) n, cast(inf as double) - cast(inf as double) n2, cast(z as double) + 1 one, cast(z as float) fz, cast(nz as float) fnz, cast(n as float) fn from t22) select array_contains(array(fn), fn), array_position(array(fz, fn), fn) from v;
+-- The default dialect keeps the native functions (batch 22 does not change them, audit-b22.md 4.1): array_distinct keeps
+-- the first of -0.0 and 0.0 and every NaN, array_contains does not find a NaN. Expect [-0, nan, nan] 0
+-- The default dialect casts the string 'NaN' to NULL, so t22d stores the DOUBLE values through a Spark-dialect INSERT.
+set sql_dialect = 'starrocks';
+CREATE TABLE t22d (id INT, z DOUBLE, nz DOUBLE, n DOUBLE) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+set sql_dialect = 'spark';
+INSERT INTO t22d SELECT id, cast(z as double), cast(nz as double), cast(n as double) FROM t22;
+set sql_dialect = 'starrocks';
+select array_distinct([nz, z, n, n]), array_contains([n], n) from t22d;
+drop table t22d;
+drop table t22;
