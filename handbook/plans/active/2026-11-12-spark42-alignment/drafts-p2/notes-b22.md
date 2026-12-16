@@ -8,3 +8,6 @@
   3. test/sql 先 sql-record 新用例 `test_spark_b22_array_sets`,再回放 b21、b18、b23 这三组;把 R 和 T 注释逐条对照，对不上的贴出来。
   4. harness 跑 b22_array_sets 和 collections 两组(各在 3.5、4.2 下跑),差异贴出来，allowlist 由我改。`b22_nested` 是已知差异，结果不一致是预期内的。
 - 部署默认放行，不用等我同意。停在拆分提交前。
+
+## N2 需求负责人：更正 N1 第 4 条的组名
+- harness 里没有叫 collections 的组。改成跑 `--only b22_array_sets,collect,p0_functions,p1_functions`(3.5、4.2 各一次)。p0 和 p1 里有数组、map 函数的探针。
