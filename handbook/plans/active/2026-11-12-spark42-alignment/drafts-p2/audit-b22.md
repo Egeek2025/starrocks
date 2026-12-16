@@ -255,6 +255,185 @@ map 构造与 map_from_arrays 的重复键(第 15、16 批已处理)抽查：两
 - 附带观察(与本批无关，没深挖):Spark 3.5 的 `size(map(z+NaN,1,z+NaN,2))` 报 DUPLICATED_MAP_KEY,而 `size(map(z,1,z,2))` 得 2;SR 两者都得 2。
   第 16 批记的"size(map(...)) 按构造器元素个数、不建 map"在 NaN 键上似乎不成立，建议第 16 批的负责人复核。
 
+## 10 实施者清单(第 22 批，构建名 b22fix)
+
+基线 HEAD `3c2fe4a0335`,改动见第 11 节,`size(map(...))` 的复核见第 12 节。下面的命令都在 dev03 上执行，目录为 `$PLAN`,只用固定入口。任何一步与期望不符，贴出原文并 STOP。
+
+### 10.1 sync
+
+```bash
+./cycle/cycle.sh sync
+./cycle/cycle.sh sync --check
+# 期望:SYNC OK。同步前缀内变化的文件:be/src 2 个(array_functions.h、array_functions.tpp)、be/test 1 个、
+# fe/ 6 个(main 5 个:FunctionSet、SparkCollectionFunctions、SparkFunctionAlignment、SparkFunctionCatalog、
+# SparkFunctionRewriter;新测试 SparkB22ArraySetsTest)、gensrc 1 个、toggle-fixes-v.py 1 个
+```
+
+### 10.2 be-ut(绿)
+
+```bash
+./cycle/cycle.sh be-ut "ArrayFunctionsTest.*" b22-be-green
+# 期望:0 FAILED,新增 4 条都跑到
+# STOP:编译失败(贴前 30 行，不要自己改代码);任何 FAILED
+```
+
+### 10.3 revert-be(先红)
+
+```bash
+./cycle/cycle.sh revert-be "ArrayFunctionsTest.spark_array*" V1
+./cycle/cycle.sh revert-be "ArrayFunctionsTest.spark_array_distinct_floating_by_version:ArrayFunctionsTest.spark_array_intersect_except_floating_by_version" V2
+./cycle/cycle.sh revert-be "ArrayFunctionsTest.spark_arrays_overlap_floating_by_version" V3
+# 期望：每条都有 FAILED
+# STOP:NOT RED;REVERTED 残留;toggle 失败
+```
+
+### 10.4 fe-ut(绿)
+
+```bash
+./cycle/cycle.sh fe-ut "SparkB22ArraySetsTest,SparkFunctionSemanticsTest,SparkFunctionDispositionTest,SparkFunctionAlignmentTest,SparkFunctionAlignmentGuardTest,SparkVersionAlignmentTest,SparkFunctionTest,SparkB21FloatKeysTest,SparkB16LeftoversTest,SparkP0FunctionsTest" b22-fe-green
+# 期望：全部通过。不存在的类名从列表里去掉，不要替换
+```
+
+### 10.5 revert(先红，前端)
+
+```bash
+./cycle/cycle.sh revert SparkB22ArraySetsTest V4
+./cycle/cycle.sh revert SparkB22ArraySetsTest V5
+./cycle/cycle.sh revert SparkB22ArraySetsTest V6
+# 期望：每条都是 RED
+```
+
+### 10.6 checkstyle
+
+```bash
+./cycle/cycle.sh checkstyle
+# 期望:rc=0,0 violations
+```
+
+### 10.7 构建与部署
+
+```bash
+./cycle/cycle.sh build b22fix
+# 期望：三个 sha 前缀;starrocks_be 和 fe-core 都有变化
+./cycle/cycle.sh deploy b22fix
+./cycle/cycle.sh status
+# 期望：集群 sha 与 stage/b22fix 一致，进程启动时间晚于制品时间
+```
+
+### 10.8 test/sql 与 harness
+
+```bash
+./cycle/cycle.sh sql-record sql/test_spark_b22_array_sets
+./cycle/cycle.sh sql sql/test_spark_b22_array_sets
+./cycle/cycle.sh sql sql/test_spark_b21_float_keys
+./cycle/cycle.sh sql sql/test_spark_b16_leftovers
+./cycle/cycle.sh sql sql/test_spark_b15_leftovers
+./cycle/cycle.sh sql sql/test_spark_b18_semantics
+```
+
+核对要求:
+- 新用例：逐条把 R 和 T 注释里的期望值对照(SR 的布尔显示 1/0,Spark 的 true/false 视为相同)。不一致的条目不要改 T,也不要改 R,贴出来 STOP。
+  - K1(嵌套元素)的 R 应是 `[[0.0], [-0.0]]` 和 `[{0.0}, {-0.0}]`(已知差异)。
+  - K2 两条应报 `[UNRESOLVED_ROUTINE]`,原因含 `FLOAT and DOUBLE`。
+  - 末尾原生对照应为 `[-0,nan,nan]` 与 `0`。
+- 其余用例应通过。
+- harness:按第 21 批的做法跑 `b22_array_sets.sql` 与 `strings.sql`,两个版本、legacy/ansi 都要跑。`b22_nested` 预期不一致(已知差异),
+  按 allowlist 规范加一行;其余 `b22_*` 应全部一致。
+
+### 10.9 停在拆分提交之前
+
+写 `progress-b22.md`,等需求负责人审查放行。拆分提交建议:
+
+1. `[Enhancement] Add Spark array set and search functions for FLOAT/DOUBLE (BE)`:`array_functions.tpp/.h`、gensrc、gtest。
+2. `[BugFix] Spark dialect: array set functions and searches of FLOAT/DOUBLE follow Spark (FE)`:FunctionSet、SparkFunctionRewriter、
+   SparkCollectionFunctions、SparkFunctionAlignment、SparkFunctionCatalog、`gen_function_catalog.py`、`function_status.csv`、SparkB22ArraySetsTest。
+3. `[UT] SQL test and harness probes for Spark array set functions`:`test/sql/test_spark_b22_array_sets`、`b22_array_sets.sql`、allowlist 行。
+4. `[Doc] Spark dialect: array set functions of FLOAT/DOUBLE`。
+5. 审计材料:`toggle-fixes-v.py`、`cycle.sh`、本报告。
+
+## 11 第 2 步：实现(2026-12-16,人定见 batch22-array-sets.md 第 4 节)
+
+审计代理按方案 B 改了工作树，基线 HEAD `3c2fe4a0335`。没有编译，没有提交，没有碰 hpdev,集群只读查询。
+
+### 11.1 改动清单
+
+| 文件 | 项 | 内容 |
+|---|---|---|
+| `be/src/exprs/array_functions.tpp` | V1–V3 | 新类 `SparkFloatArraySet<LT>`(只 FLOAT/DOUBLE):`key()` 取位,NaN 一律取规范 NaN 的位,`normalize_zero` 时 -0.0 取 0.0 的位(V1);`output()` 在 4.2 写 `normalize_floating`(V2);`distinct`、`intersect_or_except<bool>`、`overlap`(Spark 的三值规则,V3)、`search<bool>`(contains/position)、`remove`。集合用 `phmap::flat_hash_set<uint64_t, FloatingBitsHash>`,直接读列数据与偏移，不走 Datum。加 `#include "exprs/spark_dialect_kernels.h"`,复用 `floating_bits`、`normalize_floating`、`FloatingBitsHash` |
+| `be/src/exprs/array_functions.h` | — | `ArrayFunctions::spark_array_distinct/intersect/except/arrays_overlap/contains/position/remove<type>` 包装 |
+| `be/test/exprs/array_functions_test.cpp` | — | 4 条 gtest(见 11.2) |
+| `gensrc/script/spark_functions.py` | — | fn id 400199–400212(各 FLOAT、DOUBLE 两个,14 个)。核对过：本分支 `functions.py` 合并后 1176 个 id 无重复;所有本地分支的 `spark_functions.py` 最大 id 是 400198 |
+| `FunctionSet.java` | — | 7 个常量 `SPARK_ARRAY_DISTINCT` 等 |
+| `SparkFunctionRewriter.java` | V4、V5 | `REWRITTEN_NAMES` 加 7 个名字;`rewriteFloatingArraySet`(array_distinct、array_intersect 两参数、array_except、arrays_overlap,末尾参数 `BoolLiteral(isV42)`;非浮点时前两个回原生，后两个抛 `[UNRESOLVED_ROUTINE]`,原因文本保留 NULL 语义说明);`rewriteFloatingArraySearch`(array_contains、array_position、array_remove);`floatingElementType`(公共元素类型：有 DOUBLE/DECIMAL/LARGEINT 取 DOUBLE,否则 FLOAT;不是数字数组则不改写)。参数按需 CAST 到 `ARRAY<FLOAT/DOUBLE>` |
+| `SparkCollectionFunctions.java` | V6 | array_union 里的 array_distinct、array_contains 的 NULL 规则里那一层、array_position、map_contains_key 的 array_contains 改为 `sparkFn`(带 Spark 标记),分析期改写才能看到它们 |
+| `SparkFunctionCatalog.java` | — | 删掉 array_except、arrays_overlap 两条(生成器看到改写器里的 `case "array_except"`/`case "arrays_overlap"` 也会去掉，与重新生成的结果一致) |
+| `tools/spark-compat/gen_function_catalog.py` | — | EXTRA 里删掉 arrays_overlap,留注释 |
+| `SparkFunctionAlignment.java` | — | `PROVEN_EQUIVALENT` 去掉 array_distinct、array_intersect、array_remove(改为"改写"一类，分类测试要求每个名字只属一类) |
+| `tools/spark-compat/golden/function_status.csv` | — | array_contains 行改为 fe+be、22(保留 CRLF)。其余几个函数不在该表 |
+| `fe/.../SparkB22ArraySetsTest.java`(新) | — | 5 条(见 11.2) |
+| `test/sql/test_spark_b22_array_sets/T`(新) | — | 3.5、4.2 两段各 23 条，另有已知差异、非浮点、原生对照;R 由实施者录 |
+| `tools/spark-compat/diff/probes/b22_array_sets.sql`(新) | — | 19 条 `b22_*`,数组都 `CAST AS STRING` 比较 |
+| `docs/en/sql-reference/Spark_sql_dialect.md` | — | 拒绝清单改为"非 FLOAT/DOUBLE 的 arrays_overlap、array_except";"NaN, signed zero, and result types"加两条(集合函数按版本、查找类两版相同;嵌套元素与原生常量折叠写成已知差异) |
+| `plan-audit/toggle-fixes-v.py`(新)、`cycle/cycle.sh` | — | V1–V6;`revert` 认 V(只能按项撤，全量撤改不含 -v.py),`revert-be` 认 V,同步前缀加 `v` |
+
+本机核对:
+- `toggle-fixes-v.py off` 再 `on` 全量往返一次、每项各往返一次，前后 `git diff` 的 sha256 相同;重复 off/on 跳过，无 REVERTED 残留。
+- `bash -n cycle.sh` 通过。
+- T 文件与探针里的每条 Spark 查询，在本机 Spark 3.5.2 与 4.2.0(t22、diff_edges 用临时视图造同样的值)上跑过，输出与 T 注释、第 2 节一致。
+
+### 11.2 测试
+
+| 层 | 用例 | 覆盖 |
+|---|---|---|
+| BE gtest | `ArrayFunctionsTest.spark_array_distinct_floating_by_version` | 3.5/4.2、另一种位型的 NaN(3.5 输出保留原位、4.2 输出规范 NaN)、NULL 行、空数组、FLOAT 常量数组 |
+| BE gtest | `ArrayFunctionsTest.spark_array_intersect_except_floating_by_version` | 第 2 节 I1、I6、E1、E3、E5、I3/E4,常量右数组 |
+| BE gtest | `ArrayFunctionsTest.spark_arrays_overlap_floating_by_version` | O1–O4、空数组为 false、NULL 行 |
+| BE gtest | `ArrayFunctionsTest.spark_array_contains_position_remove_floating` | C1、C4、P1、R1,NULL 查找值、NULL 行,FLOAT 常量查找值 |
+| FE | `SparkB22ArraySetsTest` 5 条 | 两版本的版本常量、混合类型、非浮点回原生或拒绝、查找类与 map_contains_key、原生方言不变 |
+| test/sql | `test_spark_b22_array_sets` | 端到端，期望值是本机 Spark 实测 |
+| harness | `b22_array_sets.sql` | 两版本 |
+
+已有测试受影响的地方(读代码判断，未跑):
+- `SparkFunctionSemanticsTest.testFunctionsRejectedForASilentDifference`:`arrays_overlap(c2, c2)`(`ARRAY<INT>`)现在在分析期被拒，消息仍含 `NULL`,应通过。
+- `SparkFunctionDispositionTest`:arrays_overlap 从"拒绝"移到"改写",array_distinct/array_intersect/array_remove 从"等价"移到"改写",每个名字仍只属一类，应通过。
+- `SparkVersionAlignmentTest`(`size(array_distinct(array(1)))`)、`strings.sql` 的 `size_contains`:整型/字符串，不改写。
+
+### 11.3 已知差异(人定不做)
+
+1. 嵌套元素：数组套数组、结构体数组里的浮点不规范化。`array_distinct(array(array(0.0), array(-0.0)))` Spark 两版都是 `[[0.0]]`,SR 是 `[[0.0], [-0.0]]`(`array_distinct_any_type` 按 fnv 字节哈希)。T 的 K1、探针 `b22_nested` 记录现状，文档已写。
+2. 原生方言的 FE 常量折叠:`FoldConstantsRule` 对常量数组的 array_contains/array_position/array_remove 用 `Double.equals` 按位比较，`array_contains([0.0], -0.0)` 常量折叠为 false,列值走 BE 是 true。Spark 方言改走 `spark_array_*` 后不经过这三个折叠。文档已写。
+3. 非浮点元素的 array_except、arrays_overlap 仍报不支持(另列)。
+
+## 12 第 16 批 `size(map(...))` 复核(本机 Spark 3.5.2、4.2.0,ansi 关)
+
+结论：第 16 批的说法只对了一部分。Spark 不是"对构造器一律取元素个数",而是 `ConstantFolding` 里的一条规则(3.5.2 与 4.2.0
+源码相同,`optimizer/expressions.scala`):
+
+```scala
+case Size(c: CreateMap, _) if c.children.forall(hasNoSideEffect) => Literal(c.children.length / 2)
+// hasNoSideEffect:Attribute、Literal、非 ANSI 下的 Cast(子节点也满足)、确定性的 NoThrow 表达式(子节点也满足)
+```
+
+`size(array(...))` 同理。键或值里只要有一个是会抛错的计算表达式(如 `d + 0`,`Add` 不是 `NoThrow`),就不折叠，照常建 map,
+重复键报 `DUPLICATED_MAP_KEY`。实测(两版结果相同;`pq` 是 parquet 表,d 为 0.0、-0.0、NaN 三行):
+
+| 查询 | Spark 3.5.2 | Spark 4.2.0 | SR Spark 方言 |
+|---|---|---|---|
+| `size(map(d, 1, d, 2))`(d = 0.0) | 2(计划里已是常量 `2`) | 2 | 2 |
+| `size(map(d, 1, d, 2))`(d = NaN) | 2 | 2 | 2 |
+| `size(map(s, 1, s, 2))`(字符串列) | 2 | 2 | — |
+| `size(map(d, 1, 0.0D, 2))` | 2 | 2 | — |
+| `size(map(d + 0, 1, d + 0, 2))`(d = 0.0) | **DUPLICATED_MAP_KEY 0.0**(计划里仍是 `size(map(...))`) | 同左 | 2 |
+| `size(map(z + double('NaN'), 1, z + double('NaN'), 2))` | **DUPLICATED_MAP_KEY NaN** | 同左 | 2(`n + 0` 形式实测) |
+
+另:对 `VALUES` 临时视图(LocalRelation)查询时，`ConvertToLocalRelation` 在优化期按解释执行求值,`size(map(d,1,d,2))` 也会报错;
+真实表(harness 的 diff_t、上表的 parquet)不会。本报告第 9 节最后一条把它归因到 NaN,不对;与键是否 NaN 无关，看键值是不是
+"无副作用"表达式。
+
+与第 16 批的差别:SR 的 `SparkCollectionFunctions.constructorSize` 对任何构造器都返回元素个数，键值是计算表达式时 Spark 报错、
+SR 返回个数。第 16 批的探针 `b16_size_constructor` 只用了列(`f`、`g`)和常量，所以没测到。本批按人定不改代码，报需求负责人。
+可选修法(未做):`constructorSize` 只在每个键值都是列引用、常量或非 ANSI 的 CAST 时折叠，其余走 `spark_map_from_arrays` 后取 size。
+
 ## 附录 A 探针要点
 
 Spark 非常量形态模板:`select <expr> from (select cast(id as double) z from range(1))`,其中 0 = `z`,-0 = `-z`,NaN = `z+double('NaN')`,
