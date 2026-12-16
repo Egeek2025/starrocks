@@ -37,3 +37,23 @@
 
 不编译、不提交、不碰 hpdev;只读查询集群(可建视图前先问需求负责人，本阶段不建对象);可跑本机 Spark 3.5.2/4.2.0 探针。
 除第 4 项小修和 `audit-b23.md` 外不改工作树里的文件。汇报与文件一律用中文。
+
+## 4 人定(2026-12-16)
+
+- 总体思路选 **B**(人原话:"B"):视图保存 Spark 原文与冻结的方言设置、建视图时的 catalog/库，回读时按 Spark 方言
+  重新分析。调查与对比见 `audit-b23.md`。
+- 旧视图:**不迁移**,照旧按原生读;发布说明提示重建。
+- SHOW CREATE VIEW:**不加**方言注释，仍只显示原文。
+- 自动别名的永久视图:**与 Spark 对齐拒绝**(报 `CREATE_PERMANENT_VIEW_WITHOUT_ALIAS`),只在 Spark 方言建视图时生效;
+  V8 的反引号转义照修(原生打印器同样受益)。
+- 并入本批:**报错列名**(约 41 处改成 Spark 的打印形式)、**ROLLUP/CUBE/GROUPING SETS 丢改写**(`SelectAnalyzer` 第 742
+  行)、**原生多 DISTINCT 缺陷**(全常量输入时 `count(DISTINCT x), sum(DISTINCT x)` 返回 3、4;人选并入，先查清根因与上游
+  现状，修在原生规划器，默认方言同样生效)。
+- 小修 U1(集合运算 ORDER BY)已写好，随本批一起实施。
+
+## 5 第 2 步：实现
+
+代码、测试(FE 单测;test/sql `test_spark_b23_views`,在 Spark 方言建视图、回读、视图套视图、跨方言读、降级字段缺失的旧视图;
+原生多 DISTINCT 另建 `test_multi_distinct_const`)、撤改脚本 `toggle-fixes-u.py`(U2…)、cycle.sh、harness(`--view-check`
+全组 3.5/4.2 应不再有 V1–V8)、docs/en、`audit-b23.md` 第 10 节实施者清单(构建名 b23fix)。元数据新字段要写明 GSON 序列化
+字段名与日志回放;实施清单里要包含"重启 FE 后视图仍按 Spark 方言读"的核对。
