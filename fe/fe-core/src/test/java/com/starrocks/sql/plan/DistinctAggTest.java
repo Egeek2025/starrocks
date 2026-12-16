@@ -149,8 +149,12 @@ public class DistinctAggTest extends PlanTestBase {
         String sql = "select array_agg(distinct aaa), array_agg(distinct bbb) as equip_type " +
                 "from (select 'xxxx' as aaa, 'xxx' as bbb) t";
         String plan = getFragmentPlan(sql);
-        assertContains(plan, "output: array_agg(DISTINCT 'xxxx'), array_agg(DISTINCT 'xxx')");
-        assertNotContains(plan, "array_agg_distinct");
+        // Batch 23 (audit-b23.md 9.8): the un-split node has two DISTINCT calls, which the backend would not
+        // deduplicate; PlanFragmentBuilder#rewriteEveryDistinctCall turns both into array_agg_distinct, as upstream
+        // #86958 does (its version of this test asserts the same output). Upstream #70605 added the case for an
+        // optimizer timeout in MultiDistinctByMultiFuncRewriter, which runs before and is not changed here.
+        assertContains(plan, "output: array_agg_distinct('xxxx'), array_agg_distinct('xxx')");
+        assertNotContains(plan, "array_agg(DISTINCT");
     }
 
     @Test

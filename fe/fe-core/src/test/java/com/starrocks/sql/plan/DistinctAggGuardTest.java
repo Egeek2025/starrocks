@@ -16,7 +16,6 @@ package com.starrocks.sql.plan;
 
 import com.starrocks.connector.parser.spark.SparkTestBase;
 import com.starrocks.qe.SessionVariableConstants.AggregationStage;
-import com.starrocks.sql.common.StarRocksPlannerException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -26,6 +25,7 @@ import org.junit.jupiter.api.Test;
  * DISTINCT marker is rejected (decided 2026-11-11: Spark dialect only, an error). Over a constant UNION input,
  * count(DISTINCT x), sum(DISTINCT x) is a single phase aggregate whose backend ignores the marker: StarRocks
  * returned 3 / 4 where Spark 3.5.2 returns 2 / 3. The check reads the dialect of the call, never the session.
+ * Batch 23 fixed that shape in the execution plan build for both dialects (audit-b23.md); the check stays.
  */
 public class DistinctAggGuardTest extends SparkTestBase {
     private static final String UNREWRITTEN = "select count(distinct x), sum(distinct x) "
@@ -37,22 +37,32 @@ public class DistinctAggGuardTest extends SparkTestBase {
     }
 
     @Test
-    public void testSparkDialectRejectsAnUnrewrittenDistinctAggregate() {
-        StarRocksPlannerException e = Assertions.assertThrows(StarRocksPlannerException.class,
-                () -> getFragmentPlan(UNREWRITTEN));
-        Assertions.assertTrue(e.getMessage().contains("DISTINCT aggregate") && e.getMessage().contains(
-                "was not rewritten"), e.getMessage());
+    public void testSparkDialectDeduplicatesSeveralDistinctCallsOfTheSinglePhase() throws Exception {
+        // batch 23: the execution plan build rewrites every DISTINCT count/sum of the un-split aggregate, so the
+        // constant UNION shape is deduplicated (Spark 2 / 3) instead of being rejected
+        String plan = getFragmentPlan(UNREWRITTEN);
+        assertDeduplicated(plan);
     }
 
     @Test
-    public void testDefaultDialectKeepsThePlan() throws Exception {
+    public void testDefaultDialectDeduplicatesSeveralDistinctCallsOfTheSinglePhase() throws Exception {
         connectContext.getSessionVariable().setSqlDialect("StarRocks");
         try {
-            String plan = getFragmentPlan(UNREWRITTEN);
-            Assertions.assertTrue(plan.contains("count"), plan);
+            assertDeduplicated(getFragmentPlan(UNREWRITTEN));
+            // a non distinct aggregate next to them, and a grouped shape
+            assertDeduplicated(getFragmentPlan("select count(distinct x), sum(distinct x), count(x) "
+                    + "from (select 1 x union all select 1 union all select 2) t"));
+            assertDeduplicated(getFragmentPlan("select y, count(distinct x), sum(distinct x) "
+                    + "from (select 1 x, 1 y union all select 1, 1 union all select 2, 1) t group by y"));
         } finally {
             connectContext.getSessionVariable().setSqlDialect("spark");
         }
+    }
+
+    private static void assertDeduplicated(String plan) {
+        Assertions.assertTrue(plan.contains("multi_distinct_count("), plan);
+        Assertions.assertTrue(plan.contains("multi_distinct_sum("), plan);
+        Assertions.assertFalse(plan.contains("count(DISTINCT") || plan.contains("sum(DISTINCT"), plan);
     }
 
     @Test

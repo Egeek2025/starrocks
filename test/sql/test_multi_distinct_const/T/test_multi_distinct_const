@@ -1,0 +1,43 @@
+-- name: test_multi_distinct_const
+-- Phase 2 batch 23 (audit-b23.md, multi DISTINCT): several DISTINCT count/sum/array_agg calls of one un-split aggregate
+-- are deduplicated. Before the fix the execution plan build rewrote a single DISTINCT call only, so over a UNION of
+-- constants (a single phase "update finalize" aggregate) count(DISTINCT x), sum(DISTINCT x) returned 3 4 instead of
+-- 2 3. Native dialect; the same rows from a table were already right. Expected rows are written "a b; c d" in query
+-- order (upstream StarRocks issue #85319, fixed on main by #86958).
+set sql_dialect = 'starrocks';
+CREATE TABLE tmd (id INT, x INT, y INT) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 3 PROPERTIES("replication_num"="1");
+INSERT INTO tmd VALUES (1, 1, 1), (2, 1, 1), (3, 2, 1), (4, 3, 2), (5, 3, 2), (6, NULL, 2);
+-- C1 constants: 2 3
+SELECT count(DISTINCT x), sum(DISTINCT x) FROM (SELECT 1 x UNION ALL SELECT 1 UNION ALL SELECT 2) t;
+-- C2 with a non distinct aggregate: 2 3 3 4
+SELECT count(DISTINCT x), sum(DISTINCT x), count(x), sum(x) FROM (SELECT 1 x UNION ALL SELECT 1 UNION ALL SELECT 2) t;
+-- C3 grouped constants: 1 2 3; 2 1 5
+SELECT y, count(DISTINCT x), sum(DISTINCT x) FROM (SELECT 1 x, 1 y UNION ALL SELECT 1, 1 UNION ALL SELECT 2, 1 UNION ALL SELECT 5, 2 UNION ALL SELECT 5, 2) t GROUP BY y ORDER BY y;
+-- C4 array_agg next to count: [1,2] 2
+SELECT array_sort(array_agg(DISTINCT x)), count(DISTINCT x) FROM (SELECT 1 x UNION ALL SELECT 1 UNION ALL SELECT 2) t;
+-- C5 VALUES: 2 3
+SELECT count(DISTINCT x), sum(DISTINCT x) FROM (VALUES (1), (1), (2)) t(x);
+-- C6 a DECIMAL sum: 2 3.50
+SELECT count(DISTINCT x), sum(DISTINCT x) FROM (SELECT CAST(1.25 AS DECIMAL(10, 2)) x UNION ALL SELECT CAST(1.25 AS DECIMAL(10, 2)) UNION ALL SELECT CAST(2.25 AS DECIMAL(10, 2))) t;
+-- C7 NULL is not counted: 2 3
+SELECT count(DISTINCT x), sum(DISTINCT x) FROM (SELECT 1 x UNION ALL SELECT NULL UNION ALL SELECT 2 UNION ALL SELECT 2) t;
+-- T1 the table (already right): 3 6
+SELECT count(DISTINCT x), sum(DISTINCT x) FROM tmd;
+-- T2 the table, grouped: 1 2 3; 2 1 3
+SELECT y, count(DISTINCT x), sum(DISTINCT x) FROM tmd GROUP BY y ORDER BY y;
+-- S1..S5 every aggregation stage, constants: 2 3 each
+set new_planner_agg_stage = 1;
+SELECT count(DISTINCT x), sum(DISTINCT x) FROM (SELECT 1 x UNION ALL SELECT 1 UNION ALL SELECT 2) t;
+set new_planner_agg_stage = 2;
+SELECT count(DISTINCT x), sum(DISTINCT x) FROM (SELECT 1 x UNION ALL SELECT 1 UNION ALL SELECT 2) t;
+set new_planner_agg_stage = 3;
+SELECT count(DISTINCT x), sum(DISTINCT x) FROM (SELECT 1 x UNION ALL SELECT 1 UNION ALL SELECT 2) t;
+set new_planner_agg_stage = 4;
+SELECT count(DISTINCT x), sum(DISTINCT x) FROM (SELECT 1 x UNION ALL SELECT 1 UNION ALL SELECT 2) t;
+set new_planner_agg_stage = 0;
+SELECT count(DISTINCT x), sum(DISTINCT x) FROM (SELECT 1 x UNION ALL SELECT 1 UNION ALL SELECT 2) t;
+-- V1 a view keeps the fix: 2 3
+CREATE VIEW vmd AS SELECT count(DISTINCT x) c, sum(DISTINCT x) s FROM (SELECT 1 x UNION ALL SELECT 1 UNION ALL SELECT 2) t;
+SELECT * FROM vmd;
+DROP VIEW vmd;
+DROP TABLE tmd;

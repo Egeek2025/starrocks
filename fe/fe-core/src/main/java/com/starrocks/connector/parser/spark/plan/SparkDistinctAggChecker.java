@@ -36,18 +36,18 @@ import java.util.Set;
  * physical plan because two later layers remove it:
  *
  * <ul>
- *   <li>the execution plan build ({@code PlanFragmentBuilder.rewriteAggDistinctFirstStageFunction}) replaces a
- *       <b>single</b> DISTINCT {@code count}, {@code sum} or {@code array_agg} of an aggregate by
- *       {@code multi_distinct_count}, {@code multi_distinct_sum} or {@code array_agg_distinct}; with more than
- *       one DISTINCT call in the same aggregate it does nothing, and the backend aggregate then ignores the
- *       marker, silently aggregating the duplicates (over a constant UNION input, count(DISTINCT x),
- *       sum(DISTINCT x) returns 3/4 where Spark returns 2/3);</li>
+ *   <li>the execution plan build ({@code PlanFragmentBuilder.rewriteAggDistinctFirstStageFunction}) replaces the
+ *       DISTINCT {@code count}, {@code sum} or {@code array_agg} of an un-split aggregate by
+ *       {@code multi_distinct_count}, {@code multi_distinct_sum} or {@code array_agg_distinct}; until batch 23 it
+ *       did so for a single DISTINCT call only, and over a constant UNION input count(DISTINCT x), sum(DISTINCT x)
+ *       returned 3/4 where Spark returns 2/3 (the default dialect as well); now several calls are rewritten when
+ *       every one of them is such a call or deduplicates in the backend;</li>
  *   <li>the backend itself deduplicates {@code array_agg}, {@code group_concat}, {@code spark_collect_list} and
  *       {@code spark_collect_set} when the marker reaches them (see {@link #BACKEND_DEDUPLICATES}).</li>
  * </ul>
  *
- * <p>So the check accepts an aggregate whose DISTINCT calls are all backend deduplicated, and a single DISTINCT
- * {@code count} / {@code sum} / {@code array_agg}, and rejects everything else. The decision is made by the call,
+ * <p>So the check accepts an aggregate whose DISTINCT calls are all backend or execution deduplicated, and rejects
+ * everything else. The decision is made by the call,
  * which carries the dialect it was written in ({@link CallOperator#isSparkDialect()}), never by the session: a
  * view created in another dialect is re-parsed as StarRocks SQL and keeps running in a Spark session. A plan of
  * the default dialect is never rejected.
@@ -120,15 +120,24 @@ public class SparkDistinctAggChecker implements PlanValidator.Checker {
 
         /**
          * The execution plan build ({@code PlanFragmentBuilder.rewriteAggDistinctFirstStageFunction}) replaces the
-         * DISTINCT functions of an aggregate only when there is exactly one of them and it is count, sum or
-         * array_agg. Otherwise the marker survives into the backend, which ignores it for every other aggregate.
+         * DISTINCT count, sum and array_agg of an un-split aggregate by their deduplicating functions: a single call
+         * always, several calls (batch 23) when every DISTINCT call is one of those with one argument or
+         * deduplicates in the backend. Otherwise the marker survives into the backend, which ignores it for every
+         * other aggregate.
          */
         private static boolean executionDeduplicatesTheOnlyCall(List<CallOperator> distinctCalls) {
-            if (distinctCalls.size() != 1) {
-                return false;
+            if (distinctCalls.size() == 1) {
+                return EXECUTION_DEDUPLICATES.contains(
+                        distinctCalls.get(0).getFnName().toLowerCase(Locale.ROOT));
             }
-            return EXECUTION_DEDUPLICATES.contains(
-                    distinctCalls.get(0).getFnName().toLowerCase(Locale.ROOT));
+            for (CallOperator call : distinctCalls) {
+                String name = call.getFnName().toLowerCase(Locale.ROOT);
+                boolean execution = EXECUTION_DEDUPLICATES.contains(name) && call.getChildren().size() == 1;
+                if (!execution && !BACKEND_DEDUPLICATES.contains(name)) {
+                    return false;
+                }
+            }
+            return true;
         }
     }
 }

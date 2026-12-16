@@ -2635,6 +2635,9 @@ public class PlanFragmentBuilder {
         }
 
         public void rewriteAggDistinctFirstStageFunction(List<FunctionCallExpr> aggregateExprList) {
+            if (rewriteEveryDistinctCall(aggregateExprList)) {
+                return;
+            }
             int singleDistinctCount = 0;
             int singleDistinctIndex = 0;
             FunctionCallExpr functionCallExpr = null;
@@ -2682,6 +2685,86 @@ public class PlanFragmentBuilder {
                 Preconditions.checkState(replaceExpr != null, functionName + " does not support distinct");
                 aggregateExprList.set(singleDistinctIndex, replaceExpr);
             }
+        }
+
+        /**
+         * Batch 23 (audit-b23.md, multi DISTINCT): an un-split one-phase aggregate with more than one DISTINCT call.
+         * The optimizer keeps such a node when the calls share their DISTINCT column and the split rules could run
+         * (RewriteMultiDistinctRule leaves them to the split), and the cost picks the un-split node anyway for a small
+         * input such as a UNION of constants. The single call path above handles one call only, so the backend got
+         * count/sum with an ignored DISTINCT marker: count(DISTINCT x), sum(DISTINCT x) over 1, 1, 2 returned 3 / 4.
+         * Here every DISTINCT count / sum / array_agg of one argument becomes its deduplicating function, as the single
+         * call path does, when every DISTINCT call of the node is one of those or deduplicates in the backend
+         * (group_concat, spark_collect_list, spark_collect_set); otherwise nothing changes. Upstream StarRocks fixed
+         * the same defect on main with a final physical rewrite (#86958, issue #85319, not in branch-4.1).
+         *
+         * @return whether the node had more than one DISTINCT call and they were rewritten
+         */
+        private boolean rewriteEveryDistinctCall(List<FunctionCallExpr> aggregateExprList) {
+            List<Integer> distinctIndexes = Lists.newArrayList();
+            for (int i = 0; i < aggregateExprList.size(); ++i) {
+                FunctionCallExpr call = aggregateExprList.get(i);
+                if (!call.isDistinct()) {
+                    continue;
+                }
+                String name = call.getFunctionName();
+                boolean deduplicated = FunctionSet.COUNT.equalsIgnoreCase(name) || FunctionSet.SUM.equalsIgnoreCase(name)
+                        || FunctionSet.ARRAY_AGG.equalsIgnoreCase(name);
+                boolean backend = FunctionSet.GROUP_CONCAT.equalsIgnoreCase(name)
+                        || FunctionSet.SPARK_COLLECT_LIST.equalsIgnoreCase(name)
+                        || FunctionSet.SPARK_COLLECT_SET.equalsIgnoreCase(name);
+                if (!(deduplicated && call.getChildren().size() == 1) && !backend) {
+                    return false;
+                }
+                if (deduplicated) {
+                    distinctIndexes.add(i);
+                }
+            }
+            long distinctCalls = aggregateExprList.stream().filter(FunctionCallExpr::isDistinct).count();
+            if (distinctCalls < 2) {
+                return false;
+            }
+            List<FunctionCallExpr> replacements = Lists.newArrayList();
+            for (int index : distinctIndexes) {
+                FunctionCallExpr call = aggregateExprList.get(index);
+                String name = call.getFunctionName();
+                FunctionCallExpr replaceExpr;
+                if (FunctionSet.COUNT.equalsIgnoreCase(name)) {
+                    replaceExpr = new FunctionCallExpr(FunctionSet.MULTI_DISTINCT_COUNT, call.getParams());
+                    replaceExpr.setFn(ExprUtils.getBuiltinFunction(FunctionSet.MULTI_DISTINCT_COUNT,
+                            call.getFn().getArgs(), IS_NONSTRICT_SUPERTYPE_OF));
+                } else if (FunctionSet.SUM.equalsIgnoreCase(name)) {
+                    replaceExpr = new FunctionCallExpr(FunctionSet.MULTI_DISTINCT_SUM, call.getParams());
+                    replaceExpr.setFn(DecimalV3FunctionAnalyzer.convertSumToMultiDistinctSum(
+                            call.getFn(), call.getChild(0).getType()));
+                } else {
+                    AggregateFunction fn = (AggregateFunction) ExprUtils.getArrayAggDistinctFunction(
+                            call.getFn().getArgs());
+                    if (fn == null) {
+                        // array_agg2 deduplicates in the backend when the marker reaches it
+                        replacements.add(null);
+                        continue;
+                    }
+                    replaceExpr = new FunctionCallExpr(FunctionSet.ARRAY_AGG_DISTINCT, call.getParams());
+                    replaceExpr.setFn(DecimalV3FunctionAnalyzer.rectifyAggregationFunction(
+                            fn, call.getFn().getArgs()[0], call.getFn().getReturnType()));
+                }
+                if (replaceExpr.getFn() == null) {
+                    return false;
+                }
+                replacements.add(replaceExpr);
+            }
+            for (int i = 0; i < distinctIndexes.size(); i++) {
+                FunctionCallExpr replaceExpr = replacements.get(i);
+                if (replaceExpr == null) {
+                    continue;
+                }
+                FunctionCallExpr call = aggregateExprList.get(distinctIndexes.get(i));
+                replaceExpr.getParams().setIsDistinct(false);
+                replaceExpr.setType(call.getType());
+                aggregateExprList.set(distinctIndexes.get(i), replaceExpr);
+            }
+            return true;
         }
 
         // For SQL: select count(id_int) as a, sum(DISTINCT id_bigint) as b from test_basic group by id_int;
