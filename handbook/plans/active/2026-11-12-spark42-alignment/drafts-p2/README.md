@@ -29,7 +29,7 @@
 | 18 已完成(2026-12-15,提交 914f8f07bdb..23deac2d07a,共 7 个) | 第 17 批盘点的计算语义(M1 NaN 相等、M2 greatest、M4 缺少分析期报错、M5 日期转 DOUBLE、S4–S6 负零)与结果类型(M3/S1 FLOAT、S2、S7–S10),外加工具误报 M7/S11/V10;视图打印器一组排在之后 | 17 | `batch18-semantics-types.md` |
 | 19 已完成(2026-12-15,提交 98422f5a0a8..fe3a016c46d,共 3 个) | 原生缺陷：含 NaN 的 FLOAT/DOUBLE 等值连接被 min/max runtime filter 错误过滤而丢行;上游已修(branch-4.1 `2c59f045914`),第 18 批提交后 cherry-pick 并补测试 | 18 之后 | `batch19-rf-nan.md`、`audit-b19.md` |
 | 20 已完成(2026-12-15,提交 cdfd75cf79b..b1b4a162473,共 4 个;人定修法 A2+C"一起做") | 原生疑点:zonemap 用 `std::minmax_element` 遇 NaN 算错页最大值，普通谓词可能错误跳页;先用 gtest 证实，再修 | 19 之后 | 待写 |
-| 23 写代码中(2026-12-16 人定方案 B:保存 Spark 原文按方言回读;并入报错列名、ROLLUP、原生多 DISTINCT) | 视图回读 V1–V9、第 21 批在视图里丢失的浮点键规范化、报错列名带库表名;顺带修 QueryAnalyzer 第 1572 行附近丢弃分析返回值 | 21 | `batch23-views.md` |
+| 23 已完成(2026-12-16,提交 59aee94386a..9d3733cc1f1,共 4 个;方案 B:Spark 视图按 Spark 原文回读;并入报错列名、ROLLUP、原生多 DISTINCT、集合运算 ORDER BY) | 视图回读 V1–V9、第 21 批在视图里丢失的浮点键规范化、报错列名带库表名;顺带修 QueryAnalyzer 第 1572 行附近丢弃分析返回值 | 21 | `batch23-views.md` |
 | 22 已排期(2026-12-15 人定"另开一批") | 数组集合函数(array_distinct/union/except/contains 等)遇 NaN 与 -0 的处理，按 Spark 3.5/4.2 分别对齐 | 21 之后 | 待写 |
 | 21 已完成(2026-12-16,提交 254af5c8f2a..e1405b0a2a1,共 6 个;人定"先做1,2",原生哈希统一暂缓) | 浮点值在哈希与分组里的处理：等值连接 0.0/-0.0 不匹配、多键连接 NaN 匹配 NaN、GROUP BY 与 count distinct 对 ±0 不一致，以及第 18 批待确认的 GROUP BY/DISTINCT/JOIN/ORDER BY/max/min 里的 NaN 与 -0.0;默认方言是否跟随需人定 | 20 之后 | 待写 |
 
