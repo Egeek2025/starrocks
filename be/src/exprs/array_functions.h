@@ -151,6 +151,44 @@ public:
         return ArrayArithmetic::template spark_array_min<type>(context, columns);
     }
 
+    // Batch 22 (audit-b22.md): Spark's array set functions and element searches over a FLOAT/DOUBLE array. The last
+    // argument of the set functions is the BOOLEAN constant "Spark 4.2" (-0.0 is 0.0 and the output is normalized);
+    // the searches compare -0.0 equal to 0.0 and NaN equal to NaN in both versions. See SparkFloatArraySet.
+    template <LogicalType type>
+    static StatusOr<ColumnPtr> spark_array_distinct(FunctionContext* context, const Columns& columns) {
+        return SparkFloatArraySet<type>::distinct(context, columns);
+    }
+
+    template <LogicalType type>
+    static StatusOr<ColumnPtr> spark_array_intersect(FunctionContext* context, const Columns& columns) {
+        return SparkFloatArraySet<type>::template intersect_or_except<true>(context, columns);
+    }
+
+    template <LogicalType type>
+    static StatusOr<ColumnPtr> spark_array_except(FunctionContext* context, const Columns& columns) {
+        return SparkFloatArraySet<type>::template intersect_or_except<false>(context, columns);
+    }
+
+    template <LogicalType type>
+    static StatusOr<ColumnPtr> spark_arrays_overlap(FunctionContext* context, const Columns& columns) {
+        return SparkFloatArraySet<type>::overlap(context, columns);
+    }
+
+    template <LogicalType type>
+    static StatusOr<ColumnPtr> spark_array_contains(FunctionContext* context, const Columns& columns) {
+        return SparkFloatArraySet<type>::template search<false>(context, columns);
+    }
+
+    template <LogicalType type>
+    static StatusOr<ColumnPtr> spark_array_position(FunctionContext* context, const Columns& columns) {
+        return SparkFloatArraySet<type>::template search<true>(context, columns);
+    }
+
+    template <LogicalType type>
+    static StatusOr<ColumnPtr> spark_array_remove(FunctionContext* context, const Columns& columns) {
+        return SparkFloatArraySet<type>::remove(context, columns);
+    }
+
     template <LogicalType type>
     static StatusOr<ColumnPtr> array_generate(FunctionContext* context, const Columns& columns) {
         return ArrayGenerate<type>::process(context, columns);

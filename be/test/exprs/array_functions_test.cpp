@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <unordered_set>
 
@@ -6916,6 +6917,228 @@ TEST_F(ArrayFunctionsTest, spark_array_max_min_floating) {
     ColumnPtr finput = std::move(floats);
     EXPECT_TRUE(std::isnan(ArrayFunctions::spark_array_max<TYPE_FLOAT>(nullptr, {finput}).value()->get(0).get_float()));
     EXPECT_EQ(-2.0f, ArrayFunctions::spark_array_min<TYPE_FLOAT>(nullptr, {finput}).value()->get(0).get_float());
+}
+
+// Batch 22 (audit-b22.md section 2): the array set functions and element searches of FLOAT/DOUBLE in the Spark
+// dialect. A row is rendered "[0,-0,nan,null,1]" (NULL for a NULL row); every expected value is the measured Spark
+// 3.5.2 / 4.2.0 output of the same arrays (audit-b22.md section 2).
+namespace {
+
+std::string render_floating_array(const ColumnPtr& column, size_t row, bool is_float = false) {
+    if (column->is_null(row)) {
+        return "NULL";
+    }
+    std::string out = "[";
+    const auto items = column->get(row).get_array();
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (i > 0) {
+            out += ",";
+        }
+        if (items[i].is_null()) {
+            out += "null";
+            continue;
+        }
+        const double value = is_float ? items[i].get_float() : items[i].get_double();
+        if (std::isnan(value)) {
+            out += "nan";
+        } else if (value == 0) {
+            out += std::signbit(value) ? "-0" : "0";
+        } else {
+            out += std::to_string(static_cast<int64_t>(value));
+        }
+    }
+    return out + "]";
+}
+
+// a BOOLEAN as 0/1, or the INT of array_position
+std::string render_value(const ColumnPtr& column, size_t row, bool is_int = false) {
+    if (column->is_null(row)) {
+        return "NULL";
+    }
+    const Datum datum = column->get(row);
+    return is_int ? std::to_string(datum.get_int32()) : std::to_string(datum.get_uint8());
+}
+
+ColumnPtr version_column(bool v42, size_t rows) {
+    return ColumnHelper::create_const_column<TYPE_BOOLEAN>(v42, rows);
+}
+
+uint64_t double_bits(double value) {
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return bits;
+}
+
+} // namespace
+
+// NOLINTNEXTLINE
+TEST_F(ArrayFunctionsTest, spark_array_distinct_floating_by_version) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    uint64_t other_bits = 0xfff8000000000001ULL;
+    double other_nan;
+    memcpy(&other_nan, &other_bits, sizeof(other_nan));
+    MutableColumnPtr array = ColumnHelper::create_column(TYPE_ARRAY_DOUBLE, true);
+    array->append_datum(DatumArray{0.0, -0.0, nan, nan, Datum(), 1.0, 0.0});
+    array->append_datum(DatumArray{-0.0, 0.0, -0.0});
+    array->append_datum(DatumArray{-0.0});
+    array->append_datum(DatumArray{other_nan, nan, -other_nan});
+    array->append_datum(Datum());
+    array->append_datum(DatumArray{});
+    ColumnPtr input = std::move(array);
+    const size_t rows = input->size();
+
+    // Spark 3.5: -0.0 and 0.0 are two elements, one NaN of any bit pattern, the values as they are
+    auto v35 = ArrayFunctions::spark_array_distinct<TYPE_DOUBLE>(nullptr, {input, version_column(false, rows)}).value();
+    std::vector<std::string> expected35 = {"[0,-0,nan,null,1]", "[-0,0]", "[-0]", "[nan]", "NULL", "[]"};
+    for (size_t row = 0; row < rows; ++row) {
+        EXPECT_EQ(expected35[row], render_floating_array(v35, row)) << row;
+    }
+    // the first NaN is written as it is
+    EXPECT_EQ(other_bits, double_bits(v35->get(3).get_array()[0].get_double()));
+
+    // Spark 4.2: -0.0 is 0.0 and the output normalized (an array of only -0.0 gives [0.0]), the canonical NaN
+    auto v42 = ArrayFunctions::spark_array_distinct<TYPE_DOUBLE>(nullptr, {input, version_column(true, rows)}).value();
+    std::vector<std::string> expected42 = {"[0,nan,null,1]", "[0]", "[0]", "[nan]", "NULL", "[]"};
+    for (size_t row = 0; row < rows; ++row) {
+        EXPECT_EQ(expected42[row], render_floating_array(v42, row)) << row;
+    }
+    EXPECT_EQ(double_bits(nan), double_bits(v42->get(3).get_array()[0].get_double()));
+
+    // FLOAT, and a constant array
+    const float fnan = std::numeric_limits<float>::quiet_NaN();
+    MutableColumnPtr floats = ColumnHelper::create_column(TYPE_ARRAY_FLOAT, false);
+    floats->append_datum(DatumArray{0.0f, -0.0f, fnan, fnan});
+    ColumnPtr constant = ConstColumn::create(std::move(floats), 2);
+    auto f35 = ArrayFunctions::spark_array_distinct<TYPE_FLOAT>(nullptr, {constant, version_column(false, 2)}).value();
+    auto f42 = ArrayFunctions::spark_array_distinct<TYPE_FLOAT>(nullptr, {constant, version_column(true, 2)}).value();
+    for (size_t row = 0; row < 2; ++row) {
+        EXPECT_EQ("[0,-0,nan]", render_floating_array(f35, row, true)) << row;
+        EXPECT_EQ("[0,nan]", render_floating_array(f42, row, true)) << row;
+    }
+}
+
+// NOLINTNEXTLINE
+TEST_F(ArrayFunctionsTest, spark_array_intersect_except_floating_by_version) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    MutableColumnPtr left = ColumnHelper::create_column(TYPE_ARRAY_DOUBLE, true);
+    MutableColumnPtr right = ColumnHelper::create_column(TYPE_ARRAY_DOUBLE, true);
+    left->append_datum(DatumArray{0.0, nan, 1.0});
+    right->append_datum(DatumArray{-0.0, nan});
+    left->append_datum(DatumArray{-0.0, 0.0, nan, Datum()});
+    right->append_datum(DatumArray{0.0, Datum(), nan});
+    left->append_datum(DatumArray{0.0, -0.0, 0.0, nan, nan, Datum(), Datum()});
+    right->append_datum(DatumArray{5.0});
+    left->append_datum(Datum());
+    right->append_datum(DatumArray{1.0});
+    left->append_datum(DatumArray{-0.0, 1.0});
+    right->append_datum(DatumArray{0.0});
+    ColumnPtr a = std::move(left);
+    ColumnPtr b = std::move(right);
+    const size_t rows = a->size();
+
+    auto i35 = ArrayFunctions::spark_array_intersect<TYPE_DOUBLE>(nullptr, {a, b, version_column(false, rows)}).value();
+    auto i42 = ArrayFunctions::spark_array_intersect<TYPE_DOUBLE>(nullptr, {a, b, version_column(true, rows)}).value();
+    auto e35 = ArrayFunctions::spark_array_except<TYPE_DOUBLE>(nullptr, {a, b, version_column(false, rows)}).value();
+    auto e42 = ArrayFunctions::spark_array_except<TYPE_DOUBLE>(nullptr, {a, b, version_column(true, rows)}).value();
+    std::vector<std::string> intersect35 = {"[nan]", "[0,nan,null]", "[]", "NULL", "[]"};
+    std::vector<std::string> intersect42 = {"[0,nan]", "[0,nan,null]", "[]", "NULL", "[0]"};
+    std::vector<std::string> except35 = {"[0,1]", "[-0]", "[0,-0,nan,null]", "NULL", "[-0,1]"};
+    std::vector<std::string> except42 = {"[1]", "[]", "[0,nan,null]", "NULL", "[1]"};
+    for (size_t row = 0; row < rows; ++row) {
+        EXPECT_EQ(intersect35[row], render_floating_array(i35, row)) << row;
+        EXPECT_EQ(intersect42[row], render_floating_array(i42, row)) << row;
+        EXPECT_EQ(except35[row], render_floating_array(e35, row)) << row;
+        EXPECT_EQ(except42[row], render_floating_array(e42, row)) << row;
+    }
+
+    // a constant right array: array_except([-0.0, 1.0], [1.0]) is [-0.0] in 3.5 and [0.0] in 4.2
+    MutableColumnPtr one = ColumnHelper::create_column(TYPE_ARRAY_DOUBLE, false);
+    one->append_datum(DatumArray{1.0});
+    ColumnPtr constant = ConstColumn::create(std::move(one), rows);
+    MutableColumnPtr zeros = ColumnHelper::create_column(TYPE_ARRAY_DOUBLE, false);
+    for (size_t row = 0; row < rows; ++row) {
+        zeros->append_datum(DatumArray{-0.0, 1.0});
+    }
+    ColumnPtr z = std::move(zeros);
+    auto c35 = ArrayFunctions::spark_array_except<TYPE_DOUBLE>(nullptr, {z, constant, version_column(false, rows)});
+    auto c42 = ArrayFunctions::spark_array_except<TYPE_DOUBLE>(nullptr, {z, constant, version_column(true, rows)});
+    EXPECT_EQ("[-0]", render_floating_array(c35.value(), rows - 1));
+    EXPECT_EQ("[0]", render_floating_array(c42.value(), rows - 1));
+}
+
+// NOLINTNEXTLINE
+TEST_F(ArrayFunctionsTest, spark_arrays_overlap_floating_by_version) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    MutableColumnPtr left = ColumnHelper::create_column(TYPE_ARRAY_DOUBLE, true);
+    MutableColumnPtr right = ColumnHelper::create_column(TYPE_ARRAY_DOUBLE, true);
+    left->append_datum(DatumArray{nan});
+    right->append_datum(DatumArray{nan});
+    left->append_datum(DatumArray{0.0});
+    right->append_datum(DatumArray{-0.0});
+    left->append_datum(DatumArray{-0.0, Datum()});
+    right->append_datum(DatumArray{0.0});
+    left->append_datum(DatumArray{nan, Datum()});
+    right->append_datum(DatumArray{1.0});
+    left->append_datum(DatumArray{});
+    right->append_datum(DatumArray{Datum()});
+    left->append_datum(Datum());
+    right->append_datum(DatumArray{1.0});
+    ColumnPtr a = std::move(left);
+    ColumnPtr b = std::move(right);
+    const size_t rows = a->size();
+    auto o35 = ArrayFunctions::spark_arrays_overlap<TYPE_DOUBLE>(nullptr, {a, b, version_column(false, rows)}).value();
+    auto o42 = ArrayFunctions::spark_arrays_overlap<TYPE_DOUBLE>(nullptr, {a, b, version_column(true, rows)}).value();
+    // true; -0.0 against 0.0; no common element with a NULL element; an empty array is false, not NULL
+    std::vector<std::string> expected35 = {"1", "0", "NULL", "NULL", "0", "NULL"};
+    std::vector<std::string> expected42 = {"1", "1", "1", "NULL", "0", "NULL"};
+    for (size_t row = 0; row < rows; ++row) {
+        EXPECT_EQ(expected35[row], render_value(o35, row)) << row;
+        EXPECT_EQ(expected42[row], render_value(o42, row)) << row;
+    }
+}
+
+// NOLINTNEXTLINE
+TEST_F(ArrayFunctionsTest, spark_array_contains_position_remove_floating) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    MutableColumnPtr array = ColumnHelper::create_column(TYPE_ARRAY_DOUBLE, true);
+    MutableColumnPtr target = ColumnHelper::create_column(TypeDescriptor(TYPE_DOUBLE), true);
+    array->append_datum(DatumArray{1.0, nan});
+    target->append_datum(nan);
+    array->append_datum(DatumArray{-0.0});
+    target->append_datum(0.0);
+    array->append_datum(DatumArray{0.0, -0.0});
+    target->append_datum(-0.0);
+    array->append_datum(DatumArray{1.0, Datum()});
+    target->append_datum(nan);
+    array->append_datum(DatumArray{1.0});
+    target->append_datum(Datum());
+    array->append_datum(Datum());
+    target->append_datum(1.0);
+    array->append_datum(DatumArray{nan, 0.0, -0.0, 1.0});
+    target->append_datum(nan);
+    ColumnPtr a = std::move(array);
+    ColumnPtr v = std::move(target);
+    const size_t rows = a->size();
+    auto contains = ArrayFunctions::spark_array_contains<TYPE_DOUBLE>(nullptr, {a, v}).value();
+    auto position = ArrayFunctions::spark_array_position<TYPE_DOUBLE>(nullptr, {a, v}).value();
+    auto removed = ArrayFunctions::spark_array_remove<TYPE_DOUBLE>(nullptr, {a, v}).value();
+    std::vector<std::string> expected_contains = {"1", "1", "1", "0", "NULL", "NULL", "1"};
+    std::vector<std::string> expected_position = {"2", "1", "1", "0", "NULL", "NULL", "1"};
+    std::vector<std::string> expected_removed = {"[1]", "[]", "[]", "[1,null]", "NULL", "NULL", "[0,-0,1]"};
+    for (size_t row = 0; row < rows; ++row) {
+        EXPECT_EQ(expected_contains[row], render_value(contains, row)) << row;
+        EXPECT_EQ(expected_position[row], render_value(position, row, true)) << row;
+        EXPECT_EQ(expected_removed[row], render_floating_array(removed, row)) << row;
+    }
+
+    // FLOAT with a constant search value
+    const float fnan = std::numeric_limits<float>::quiet_NaN();
+    MutableColumnPtr floats = ColumnHelper::create_column(TYPE_ARRAY_FLOAT, false);
+    floats->append_datum(DatumArray{1.0f, fnan});
+    ColumnPtr f = std::move(floats);
+    ColumnPtr fv = ColumnHelper::create_const_column<TYPE_FLOAT>(fnan, 1);
+    EXPECT_EQ("1", render_value(ArrayFunctions::spark_array_contains<TYPE_FLOAT>(nullptr, {f, fv}).value(), 0));
+    EXPECT_EQ("2", render_value(ArrayFunctions::spark_array_position<TYPE_FLOAT>(nullptr, {f, fv}).value(), 0, true));
 }
 
 } // namespace starrocks

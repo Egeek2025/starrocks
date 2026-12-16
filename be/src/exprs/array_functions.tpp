@@ -26,6 +26,7 @@
 #include "exprs/arithmetic_operation.h"
 #include "exprs/function_context.h"
 #include "exprs/function_helper.h"
+#include "exprs/spark_dialect_kernels.h"
 #include "runtime/current_thread.h"
 #include "runtime/runtime_state.h"
 #include "types/logical_type.h"
@@ -1608,6 +1609,363 @@ public:
             }
         }
     }
+};
+
+// Batch 22 (audit-b22.md section 5): Spark's array set functions and element searches over a FLOAT/DOUBLE array.
+// The elements are compared by a key, the bits of the value:
+//   * the set functions (array_distinct, array_intersect, array_except, arrays_overlap; array_union is
+//     array_distinct of the concatenation) follow the Spark version. Spark 3.5.2 hashes the boxed value
+//     (OpenHashSet, Double.equals), so -0.0 and 0.0 are two elements, and SQLOpenHashSet keeps one NaN of any bit
+//     pattern; the output is the value as it is. Spark 4.2.0 (SPARK-54918) normalizes the input first, so -0.0 is
+//     0.0, every NaN one element, and the output is the normalized value (an array of only -0.0 gives [0.0]).
+//   * array_contains, array_position and array_remove compare with Spark's ordering (SQLOrderingUtil) in both
+//     versions: -0.0 equals 0.0 and NaN equals NaN; array_remove keeps the other elements as they are.
+// The native functions compare with std::hash and ==, so -0.0 was 0.0 in both versions and a NaN never matched.
+// NULL: a NULL array (or a NULL search value) is NULL; a NULL element is one element of the sets and is never
+// equal to a search value. Measured on Spark 3.5.2 and 4.2.0, audit-b22.md section 2.
+template <LogicalType LT>
+class SparkFloatArraySet {
+public:
+    static_assert(lt_is_float<LT>, "spark array set functions of FLOAT or DOUBLE");
+    using CppType = RunTimeCppType<LT>;
+    using ElementColumn = RunTimeColumnType<LT>;
+    using KeySet = phmap::flat_hash_set<uint64_t, spark_kernels::FloatingBitsHash>;
+
+    // The key of a set element: every NaN one key; -0.0 is 0.0 when `normalize_zero` (Spark 4.2 sets and the
+    // element searches of both versions), its own key otherwise (Spark 3.5 sets).
+    static uint64_t key(CppType value, bool normalize_zero) {
+        if (std::isnan(value)) {
+            return spark_kernels::floating_bits(std::numeric_limits<CppType>::quiet_NaN());
+        }
+        if (normalize_zero && value == CppType(0)) {
+            return spark_kernels::floating_bits(CppType(0));
+        }
+        return spark_kernels::floating_bits(value);
+    }
+
+    // The element a Spark 4.2 set function writes: the normalized value (-0.0 as 0.0, the canonical NaN).
+    static CppType output(CppType value, bool v42) { return v42 ? spark_kernels::normalize_floating(value) : value; }
+
+    static StatusOr<ColumnPtr> distinct(FunctionContext* ctx, const Columns& columns) {
+        DCHECK_EQ(columns.size(), 2);
+        const size_t rows = columns[0]->size();
+        if (columns[0]->only_null()) {
+            return ColumnHelper::create_const_null_column(rows);
+        }
+        const bool v42 = version_is_42(columns[1]);
+        ArrayArg a(columns[0], rows);
+        ArrayBuilder out(rows);
+        KeySet seen;
+        for (size_t row = 0; row < rows; ++row) {
+            if (a.is_null(row)) {
+                out.append_null_row();
+                continue;
+            }
+            seen.clear();
+            bool null_written = false;
+            for (uint32_t i = a.begin(row); i < a.end(row); ++i) {
+                if (a.element_is_null(i)) {
+                    if (!null_written) {
+                        out.append_null_element();
+                        null_written = true;
+                    }
+                    continue;
+                }
+                const CppType value = a.value(i);
+                if (seen.insert(key(value, v42)).second) {
+                    out.append_element(output(value, v42));
+                }
+            }
+            out.finish_row();
+        }
+        return out.build();
+    }
+
+    // intersect = true: the distinct elements of the first array found in the second, in the order of the first;
+    // a NULL element when both arrays have one. intersect = false (array_except): those not found; a NULL element
+    // when only the first array has one.
+    template <bool intersect>
+    static StatusOr<ColumnPtr> intersect_or_except(FunctionContext* ctx, const Columns& columns) {
+        DCHECK_EQ(columns.size(), 3);
+        const size_t rows = columns[0]->size();
+        if (columns[0]->only_null() || columns[1]->only_null()) {
+            return ColumnHelper::create_const_null_column(rows);
+        }
+        const bool v42 = version_is_42(columns[2]);
+        ArrayArg a(columns[0], rows);
+        ArrayArg b(columns[1], rows);
+        ArrayBuilder out(rows);
+        KeySet right;
+        KeySet written;
+        for (size_t row = 0; row < rows; ++row) {
+            if (a.is_null(row) || b.is_null(row)) {
+                out.append_null_row();
+                continue;
+            }
+            right.clear();
+            written.clear();
+            bool right_has_null = false;
+            for (uint32_t i = b.begin(row); i < b.end(row); ++i) {
+                if (b.element_is_null(i)) {
+                    right_has_null = true;
+                } else {
+                    right.insert(key(b.value(i), v42));
+                }
+            }
+            bool null_written = false;
+            for (uint32_t i = a.begin(row); i < a.end(row); ++i) {
+                if (a.element_is_null(i)) {
+                    if (!null_written && right_has_null == intersect) {
+                        out.append_null_element();
+                        null_written = true;
+                    }
+                    continue;
+                }
+                const CppType value = a.value(i);
+                const uint64_t k = key(value, v42);
+                if (right.contains(k) == intersect && written.insert(k).second) {
+                    out.append_element(output(value, v42));
+                }
+            }
+            out.finish_row();
+        }
+        return out.build();
+    }
+
+    // Spark's ArraysOverlap: true when a non-NULL element is in both arrays; otherwise NULL when both arrays are not
+    // empty and one of them has a NULL element; otherwise false.
+    static StatusOr<ColumnPtr> overlap(FunctionContext* ctx, const Columns& columns) {
+        DCHECK_EQ(columns.size(), 3);
+        const size_t rows = columns[0]->size();
+        if (columns[0]->only_null() || columns[1]->only_null()) {
+            return ColumnHelper::create_const_null_column(rows);
+        }
+        const bool v42 = version_is_42(columns[2]);
+        ArrayArg a(columns[0], rows);
+        ArrayArg b(columns[1], rows);
+        auto result = BooleanColumn::create(rows, 0);
+        auto nulls = NullColumn::create(rows, 0);
+        auto* result_data = result->get_data().data();
+        auto* null_data = nulls->get_data().data();
+        KeySet left;
+        for (size_t row = 0; row < rows; ++row) {
+            if (a.is_null(row) || b.is_null(row)) {
+                null_data[row] = 1;
+                continue;
+            }
+            left.clear();
+            bool has_null = false;
+            for (uint32_t i = a.begin(row); i < a.end(row); ++i) {
+                if (a.element_is_null(i)) {
+                    has_null = true;
+                } else {
+                    left.insert(key(a.value(i), v42));
+                }
+            }
+            bool found = false;
+            for (uint32_t i = b.begin(row); i < b.end(row) && !found; ++i) {
+                if (b.element_is_null(i)) {
+                    has_null = true;
+                } else {
+                    found = left.contains(key(b.value(i), v42));
+                }
+            }
+            if (found) {
+                result_data[row] = 1;
+            } else if (has_null && a.end(row) > a.begin(row) && b.end(row) > b.begin(row)) {
+                null_data[row] = 1;
+            }
+        }
+        return NullableColumn::create(std::move(result), std::move(nulls));
+    }
+
+    // array_contains (position = false, BOOLEAN) and array_position (position = true, INT, 0 when not found). A NULL
+    // element never matches; the NULL-element rule of Spark's array_contains is the CASE of the frontend around it.
+    template <bool position>
+    static StatusOr<ColumnPtr> search(FunctionContext* ctx, const Columns& columns) {
+        DCHECK_EQ(columns.size(), 2);
+        const size_t rows = columns[0]->size();
+        if (columns[0]->only_null() || columns[1]->only_null()) {
+            return ColumnHelper::create_const_null_column(rows);
+        }
+        ArrayArg a(columns[0], rows);
+        ValueArg target(columns[1], rows);
+        using ResultColumn = std::conditional_t<position, Int32Column, BooleanColumn>;
+        auto result = ResultColumn::create(rows, 0);
+        auto nulls = NullColumn::create(rows, 0);
+        auto* result_data = result->get_data().data();
+        auto* null_data = nulls->get_data().data();
+        for (size_t row = 0; row < rows; ++row) {
+            if (a.is_null(row) || target.is_null(row)) {
+                null_data[row] = 1;
+                continue;
+            }
+            const uint64_t wanted = key(target.value(row), true);
+            for (uint32_t i = a.begin(row); i < a.end(row); ++i) {
+                if (!a.element_is_null(i) && key(a.value(i), true) == wanted) {
+                    if constexpr (position) {
+                        result_data[row] = static_cast<int32_t>(i - a.begin(row) + 1);
+                    } else {
+                        result_data[row] = 1;
+                    }
+                    break;
+                }
+            }
+        }
+        return NullableColumn::create(std::move(result), std::move(nulls));
+    }
+
+    // array_remove: the elements that are not equal to the value, NULL elements kept, in order and unchanged.
+    static StatusOr<ColumnPtr> remove(FunctionContext* ctx, const Columns& columns) {
+        DCHECK_EQ(columns.size(), 2);
+        const size_t rows = columns[0]->size();
+        if (columns[0]->only_null() || columns[1]->only_null()) {
+            return ColumnHelper::create_const_null_column(rows);
+        }
+        ArrayArg a(columns[0], rows);
+        ValueArg target(columns[1], rows);
+        ArrayBuilder out(rows);
+        for (size_t row = 0; row < rows; ++row) {
+            if (a.is_null(row) || target.is_null(row)) {
+                out.append_null_row();
+                continue;
+            }
+            const uint64_t removed = key(target.value(row), true);
+            for (uint32_t i = a.begin(row); i < a.end(row); ++i) {
+                if (a.element_is_null(i)) {
+                    out.append_null_element();
+                } else if (key(a.value(i), true) != removed) {
+                    out.append_element(a.value(i));
+                }
+            }
+            out.finish_row();
+        }
+        return out.build();
+    }
+
+private:
+    // The version argument is a BOOLEAN constant that the frontend writes: true for Spark 4.2.
+    static bool version_is_42(const ColumnPtr& column) {
+        if (column->only_null() || column->empty()) {
+            return false;
+        }
+        ColumnViewer<TYPE_BOOLEAN> viewer(column);
+        return !viewer.is_null(0) && viewer.value(0);
+    }
+
+    // A FLOAT/DOUBLE array argument, a constant expanded to the rows; `holder` keeps the column alive.
+    class ArrayArg {
+    public:
+        ArrayArg(const ColumnPtr& column, size_t rows)
+                : _holder(ColumnHelper::unpack_and_duplicate_const_column(rows, column)) {
+            const Column* data = _holder.get();
+            if (data->is_nullable()) {
+                const auto* nullable = down_cast<const NullableColumn*>(data);
+                _row_nulls = nullable->immutable_null_column_data().data();
+                data = nullable->data_column().get();
+            }
+            const auto* array = down_cast<const ArrayColumn*>(data);
+            _offsets = array->offsets().immutable_data().data();
+            const Column* elements = array->elements_column().get();
+            if (elements->is_nullable()) {
+                const auto* nullable = down_cast<const NullableColumn*>(elements);
+                if (nullable->has_null()) {
+                    _element_nulls = nullable->immutable_null_column_data().data();
+                }
+                elements = nullable->data_column().get();
+            }
+            _values = down_cast<const ElementColumn*>(elements)->immutable_data().data();
+        }
+
+        bool is_null(size_t row) const { return _row_nulls != nullptr && _row_nulls[row] != 0; }
+        uint32_t begin(size_t row) const { return _offsets[row]; }
+        uint32_t end(size_t row) const { return _offsets[row + 1]; }
+        bool element_is_null(uint32_t i) const { return _element_nulls != nullptr && _element_nulls[i] != 0; }
+        CppType value(uint32_t i) const { return _values[i]; }
+
+    private:
+        ColumnPtr _holder;
+        const uint8_t* _row_nulls = nullptr;
+        const uint32_t* _offsets = nullptr;
+        const uint8_t* _element_nulls = nullptr;
+        const CppType* _values = nullptr;
+    };
+
+    // A FLOAT/DOUBLE search value, a constant expanded to the rows.
+    class ValueArg {
+    public:
+        ValueArg(const ColumnPtr& column, size_t rows)
+                : _holder(ColumnHelper::unpack_and_duplicate_const_column(rows, column)) {
+            const Column* data = _holder.get();
+            if (data->is_nullable()) {
+                const auto* nullable = down_cast<const NullableColumn*>(data);
+                _nulls = nullable->immutable_null_column_data().data();
+                data = nullable->data_column().get();
+            }
+            _values = down_cast<const ElementColumn*>(data)->immutable_data().data();
+        }
+
+        bool is_null(size_t row) const { return _nulls != nullptr && _nulls[row] != 0; }
+        CppType value(size_t row) const { return _values[row]; }
+
+    private:
+        ColumnPtr _holder;
+        const uint8_t* _nulls = nullptr;
+        const CppType* _values = nullptr;
+    };
+
+    // The nullable ARRAY<FLOAT/DOUBLE> result, row by row.
+    class ArrayBuilder {
+    public:
+        explicit ArrayBuilder(size_t rows)
+                : _values(ElementColumn::create()),
+                  _element_nulls(NullColumn::create()),
+                  _offsets(UInt32Column::create()),
+                  _row_nulls(NullColumn::create()) {
+            _offsets->reserve(rows + 1);
+            _offsets->append(0);
+            _row_nulls->reserve(rows);
+        }
+
+        void append_element(CppType value) {
+            _values->append(value);
+            _element_nulls->append(0);
+        }
+
+        void append_null_element() {
+            _values->append_default();
+            _element_nulls->append(1);
+            _has_null_element = true;
+        }
+
+        void finish_row() {
+            _offsets->append(static_cast<uint32_t>(_values->size()));
+            _row_nulls->append(0);
+        }
+
+        void append_null_row() {
+            _offsets->append(static_cast<uint32_t>(_values->size()));
+            _row_nulls->append(1);
+            _has_null_row = true;
+        }
+
+        ColumnPtr build() {
+            auto elements = NullableColumn::create(std::move(_values), std::move(_element_nulls));
+            elements->set_has_null(_has_null_element);
+            auto array = ArrayColumn::create(std::move(elements), std::move(_offsets));
+            auto result = NullableColumn::create(std::move(array), std::move(_row_nulls));
+            result->set_has_null(_has_null_row);
+            return ColumnPtr(std::move(result));
+        }
+
+    private:
+        typename ElementColumn::MutablePtr _values;
+        NullColumn::MutablePtr _element_nulls;
+        UInt32Column::MutablePtr _offsets;
+        NullColumn::MutablePtr _row_nulls;
+        bool _has_null_element = false;
+        bool _has_null_row = false;
+    };
 };
 
 class ArrayArithmetic {
