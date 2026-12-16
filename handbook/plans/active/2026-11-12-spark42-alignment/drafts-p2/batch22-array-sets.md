@@ -24,3 +24,20 @@ array_join 无关可略;map 键(map_from_arrays、map_contains_key、element_at(
 ## 3 约束
 
 不编译、不提交、不碰 hpdev;集群只读;不改工作树里已有文件，只新建 `audit-b22.md`。报告与回报一律用中文。
+
+## 4 人定(2026-12-16)
+
+调查见 `audit-b22.md`。修法采用审计的方案 B:新增 BE 函数 `spark_array_*`(只处理 FLOAT/DOUBLE 元素，版本作常量参数),
+复用第 21 批的规范化工具;FE 在 Spark 方言下改写，原生不动。人对四项待定都选了推荐:
+- 3.5 的 -0.0≠0.0:**按版本跟**(3.5 -0≠0、输出原值;4.2 -0=0、输出规范化值);contains/position/remove 两版都 -0=0、NaN=NaN。
+- array_except、arrays_overlap:**只放开浮点元素**;其他元素类型另列。
+- 嵌套元素(数组套数组、struct):**不做**,记已知差异。
+- 原生 FE 常量折叠 array_contains/position/remove 按位比较:**记为已知问题**,本批不改。
+- 附带:第 16 批 `size(map(...))` 在 3.5 下 NaN 重复键报 DUPLICATED_MAP_KEY 的结论待复核(audit-b22 没把握最后一条),本批顺带
+  在本机 Spark 上核实并写进 audit,不改代码，若与第 16 批结论不符再报需求负责人。
+
+## 5 第 2 步：实现
+
+代码、gtest、FE 单测、test/sql `test_spark_b22_array_sets`(T 里按 3.5/4.2 分别写期望)、撤改脚本
+`plan-audit/toggle-fixes-v.py`(V1…)、cycle.sh 支持、harness 探针 `b22_array_sets.sql`、docs/en、`audit-b22.md` 第 10 节
+实施者清单(构建名 b22fix,停在拆分提交前)。函数 id 从 400199 起，先核对未被占用。汇报与文件一律用中文。
