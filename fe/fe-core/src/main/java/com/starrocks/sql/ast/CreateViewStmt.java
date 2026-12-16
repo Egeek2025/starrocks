@@ -17,6 +17,7 @@ package com.starrocks.sql.ast;
 import com.google.common.base.Strings;
 import com.google.common.collect.Maps;
 import com.starrocks.catalog.Column;
+import com.starrocks.connector.parser.spark.SparkViewDefinition;
 import com.starrocks.sql.parser.NodePosition;
 
 import java.util.List;
@@ -35,6 +36,8 @@ public class CreateViewStmt extends DdlStmt {
     protected List<Column> columns;
     private String inlineViewDef;
     private String originalViewDefineSql;
+    // Spark dialect: the settings from the parser, the text and names from ViewAnalyzer (batch 23)
+    private SparkViewDefinition sparkViewDefinition;
     private int queryStartIndex = -1;
     private int queryStopIndex = -1;
     private Map<String, String> properties;
@@ -144,6 +147,15 @@ public class CreateViewStmt extends DdlStmt {
 
     public void setOriginalViewDefineSql(String originalViewDefineSql) {
         this.originalViewDefineSql = originalViewDefineSql;
+    }
+
+    /** Batch 23: the Spark definition of a view created in the Spark dialect, null otherwise (SparkViewDefinition). */
+    public SparkViewDefinition getSparkViewDefinition() {
+        return sparkViewDefinition;
+    }
+
+    public void setSparkViewDefinition(SparkViewDefinition sparkViewDefinition) {
+        this.sparkViewDefinition = sparkViewDefinition;
     }
 
     public int getQueryStartIndex() {

@@ -1,0 +1,278 @@
+-- name: test_spark_b23_views
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+CREATE TABLE t23 (id INT, ds VARCHAR(32) NULL) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO t23 VALUES (1, '0.0'), (2, '-0.0'), (3, 'NaN'), (4, '1.5'), (5, null), (6, 'NaN');
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+CREATE VIEW v23_typeof AS SELECT typeof(nvl('a', 1)) t, typeof(1L) u, typeof(id) w FROM t23 WHERE id = 1;
+-- result:
+-- !result
+SELECT * FROM v23_typeof;
+-- result:
+string	bigint	int
+-- !result
+CREATE VIEW v23_shift AS SELECT shiftrightunsigned(-8L, 1) s, shiftleft(1L, 63) m;
+-- result:
+-- !result
+SELECT * FROM v23_shift;
+-- result:
+9223372036854775804	-9223372036854775808
+-- !result
+CREATE VIEW v23_dist AS SELECT count(DISTINCT x) c, sum(DISTINCT x) s FROM (SELECT 1 x UNION ALL SELECT 1 UNION ALL SELECT 2) t;
+-- result:
+-- !result
+SELECT * FROM v23_dist;
+-- result:
+2	3
+-- !result
+CREATE VIEW v23_explode AS SELECT explode(sequence(1, 3)) g;
+-- result:
+-- !result
+SELECT * FROM v23_explode ORDER BY g;
+-- result:
+1
+2
+3
+-- !result
+CREATE VIEW v23_mod AS SELECT id % 3 k, count(*) n FROM t23 GROUP BY id % 3;
+-- result:
+-- !result
+SELECT * FROM v23_mod ORDER BY k;
+-- result:
+0	2
+1	2
+2	2
+-- !result
+CREATE VIEW v23_bin AS SELECT hex(x'4142') h, cast(x'4142' as string) s;
+-- result:
+-- !result
+SELECT * FROM v23_bin;
+-- result:
+4142	AB
+-- !result
+CREATE VIEW v23_group AS SELECT x, count(*) n FROM (SELECT cast(ds as double) x FROM t23) t GROUP BY x;
+-- result:
+-- !result
+SELECT cast(x as string), n FROM v23_group ORDER BY x;
+-- result:
+None	1
+0.0	2
+1.5	1
+NaN	2
+-- !result
+CREATE VIEW v23_distinct AS SELECT DISTINCT cast(ds as double) x FROM t23;
+-- result:
+-- !result
+SELECT cast(x as string) FROM v23_distinct ORDER BY x;
+-- result:
+None
+0.0
+1.5
+NaN
+-- !result
+CREATE VIEW v23_union AS SELECT cast(ds as double) x FROM t23 WHERE id IN (1, 3) UNION SELECT cast(ds as double) x FROM t23 WHERE id IN (2, 6);
+-- result:
+-- !result
+SELECT cast(x as string) FROM v23_union ORDER BY x;
+-- result:
+0.0
+NaN
+-- !result
+CREATE VIEW v23_in AS SELECT id FROM t23 WHERE cast(ds as double) IN (SELECT cast(ds as double) FROM t23 WHERE id IN (2, 6));
+-- result:
+-- !result
+SELECT * FROM v23_in ORDER BY id;
+-- result:
+1
+2
+3
+6
+-- !result
+CREATE VIEW v23_outer AS SELECT * FROM v23_group;
+-- result:
+-- !result
+SELECT cast(x as string), n FROM v23_outer ORDER BY x;
+-- result:
+None	1
+0.0	2
+1.5	1
+NaN	2
+-- !result
+CREATE VIEW v23_bad AS SELECT id + 1 FROM t23;
+-- result:
+[REGEX].*\[CREATE_PERMANENT_VIEW_WITHOUT_ALIAS\].*`spark_catalog`\.`[^`]+`\.`v23_bad`.*"\(id \+ 1\)".*
+-- !result
+set spark_allow_auto_generated_alias_for_view = true;
+-- result:
+-- !result
+CREATE VIEW v23_auto AS SELECT id + 1 FROM t23 WHERE id = 1;
+-- result:
+-- !result
+SELECT * FROM v23_auto;
+-- result:
+2
+-- !result
+set spark_allow_auto_generated_alias_for_view = false;
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+CREATE VIEW v23_ansi AS SELECT cast(ds as int) c FROM t23 WHERE id = 3;
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+SELECT * FROM v23_ansi;
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'NaN\' of the type "STRING" cannot be cast to "INT" because it is malformed: BE:11001')
+-- !result
+SELECT cast(ds as int) c FROM t23 WHERE id = 3;
+-- result:
+None
+-- !result
+SELECT b + 1 FROM (SELECT true b) t;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve "(b + 1)" due to data type mismatch: the left and right operands of the binary operator have incompatible types ("BOOLEAN" and "INT")..')
+-- !result
+SELECT true / true;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve "(true / true)" due to data type mismatch: the binary operator requires the input type ("DOUBLE" or "DECIMAL"), not "BOOLEAN"..')
+-- !result
+SELECT x FROM (SELECT 3 x UNION SELECT 1) ORDER BY x / 2;
+-- result:
+1
+3
+-- !result
+SELECT 3 AS x UNION SELECT 1 ORDER BY x / 2;
+-- result:
+1
+3
+-- !result
+SELECT x / 2 k, count(*) n FROM (SELECT 1 x UNION ALL SELECT 3) t GROUP BY ROLLUP(x / 2) ORDER BY k;
+-- result:
+None	2
+0.5	1
+1.5	1
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+SELECT * FROM v23_typeof;
+-- result:
+string	bigint	int
+-- !result
+SELECT * FROM v23_shift;
+-- result:
+9223372036854775804	-9223372036854775808
+-- !result
+SELECT * FROM v23_dist;
+-- result:
+2	3
+-- !result
+SELECT cast(x as string), n FROM v23_outer ORDER BY x;
+-- result:
+None	1
+0	2
+1.5	1
+nan	2
+-- !result
+SELECT * FROM v23_in ORDER BY id;
+-- result:
+1
+2
+3
+6
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+SELECT * FROM v23_typeof;
+-- result:
+string	bigint	int
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+CREATE VIEW v23_old AS SELECT count(*) n FROM t23 WHERE ds = 'NaN';
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+SELECT * FROM v23_old;
+-- result:
+2
+-- !result
+SHOW CREATE VIEW v23_mod;
+-- result:
+v23_mod	CREATE VIEW `v23_mod` (`k`, `n`) SECURITY NONE AS SELECT id % 3 k, count(*) n FROM t23 GROUP BY id % 3;	utf8	utf8_general_ci
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+DROP VIEW v23_old;
+-- result:
+-- !result
+DROP VIEW v23_ansi;
+-- result:
+-- !result
+DROP VIEW v23_auto;
+-- result:
+-- !result
+DROP VIEW v23_outer;
+-- result:
+-- !result
+DROP VIEW v23_in;
+-- result:
+-- !result
+DROP VIEW v23_union;
+-- result:
+-- !result
+DROP VIEW v23_distinct;
+-- result:
+-- !result
+DROP VIEW v23_group;
+-- result:
+-- !result
+DROP VIEW v23_bin;
+-- result:
+-- !result
+DROP VIEW v23_mod;
+-- result:
+-- !result
+DROP VIEW v23_explode;
+-- result:
+-- !result
+DROP VIEW v23_dist;
+-- result:
+-- !result
+DROP VIEW v23_shift;
+-- result:
+-- !result
+DROP VIEW v23_typeof;
+-- result:
+-- !result
+DROP TABLE t23;
+-- result:
+-- !result

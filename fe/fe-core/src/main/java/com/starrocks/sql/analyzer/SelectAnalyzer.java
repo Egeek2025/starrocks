@@ -739,7 +739,9 @@ public class SelectAnalyzer {
             RewriteAliasVisitor visitor =
                     new RewriteAliasVisitor(sourceScope, outputScope, outputExpressions, session);
             Expr rewrite = e.accept(visitor, null);
-            analyzeExpression(rewrite, analyzeState, sourceScope);
+            // keep the analyzed node: a Spark dialect rewrite can replace the root of a ROLLUP/CUBE/GROUPING SETS key
+            // (batch 23, audit-b23.md 1.4: x / 2 becomes spark_divide), and the select list holds the replacement
+            rewrite = analyzeExpression(rewrite, analyzeState, sourceScope);
             // Same checks as a plain GROUP BY key; without them an aggregate inside ROLLUP/CUBE/GROUPING SETS
             // reaches the planner and fails with an internal error instead of a semantic one.
             if (analyzeState.getColumnReferences().get(rewrite) == null) {

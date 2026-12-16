@@ -1106,7 +1106,8 @@ public class AlterJobExecutor implements AstVisitorExtendInterface<Void, Connect
                 alterViewClause.getColumns(),
                 ctx.getSessionVariable().getSqlMode(),
                 alterViewClause.getComment(),
-                alterViewClause.getOriginalViewDefineSql());
+                alterViewClause.getOriginalViewDefineSql(),
+                alterViewClause.getSparkViewDefinition());
 
         GlobalStateMgr.getCurrentState().getAlterJobMgr().alterView(alterViewInfo);
         return null;

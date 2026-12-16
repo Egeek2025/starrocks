@@ -21,6 +21,7 @@ import com.google.common.collect.Lists;
 import com.google.gson.annotations.SerializedName;
 import com.starrocks.catalog.Column;
 import com.starrocks.common.io.Writable;
+import com.starrocks.connector.parser.spark.SparkViewDefinition;
 
 import java.util.List;
 import java.util.Objects;
@@ -42,6 +43,10 @@ public class AlterViewInfo implements Writable {
     private boolean security;
     @SerializedName(value = "originalViewDef")
     private String originalViewDef;
+    // Batch 23: the Spark definition of a view altered or replaced in the Spark dialect; null clears it (the view is
+    // then read from inlineViewDef). An older frontend ignores the key.
+    @SerializedName(value = "sparkView")
+    private SparkViewDefinition sparkViewDefinition;
 
     public AlterViewInfo() {
         // for persist
@@ -58,6 +63,12 @@ public class AlterViewInfo implements Writable {
         this.sqlMode = sqlMode;
         this.comment = comment;
         this.originalViewDef = originalViewDef;
+    }
+
+    public AlterViewInfo(long dbId, long tableId, String inlineViewDef, List<Column> newFullSchema, long sqlMode,
+                         String comment, String originalViewDef, SparkViewDefinition sparkViewDefinition) {
+        this(dbId, tableId, inlineViewDef, newFullSchema, sqlMode, comment, originalViewDef);
+        this.sparkViewDefinition = sparkViewDefinition;
     }
 
     public AlterViewInfo(long dbId, long tableId, boolean security) {
@@ -98,6 +109,10 @@ public class AlterViewInfo implements Writable {
         return originalViewDef;
     }
 
+    public SparkViewDefinition getSparkViewDefinition() {
+        return sparkViewDefinition;
+    }
+
     @Override
     public int hashCode() {
         return Objects.hash(dbId, tableId, inlineViewDef, sqlMode, newFullSchema);
@@ -122,6 +137,7 @@ public class AlterViewInfo implements Writable {
         }
         return dbId == otherInfo.getDbId() && tableId == otherInfo.getTableId() &&
                 inlineViewDef.equalsIgnoreCase(otherInfo.getInlineViewDef()) && sqlMode == otherInfo.getSqlMode() &&
-                newFullSchema.equals(otherInfo.getNewFullSchema()) && commentEqual;
+                newFullSchema.equals(otherInfo.getNewFullSchema()) && commentEqual
+                && Objects.equals(sparkViewDefinition, otherInfo.getSparkViewDefinition());
     }
 }

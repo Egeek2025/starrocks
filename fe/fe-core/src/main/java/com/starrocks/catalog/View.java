@@ -39,6 +39,7 @@ import com.google.common.collect.Lists;
 import com.google.gson.annotations.SerializedName;
 import com.starrocks.common.StarRocksException;
 import com.starrocks.common.util.SqlCredentialRedactor;
+import com.starrocks.connector.parser.spark.SparkViewDefinition;
 import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.analyzer.AnalyzerUtils;
 import com.starrocks.sql.analyzer.AstToSQLBuilder;
@@ -90,6 +91,12 @@ public class View extends Table {
     @SerializedName(value = "s")
     private boolean security = false;
 
+    // Batch 23: a view created in the Spark dialect keeps its Spark text and frozen settings and is read back with the
+    // Spark parser (SparkViewDefinition); null for every other view, which reads inlineViewDef as before. An older
+    // frontend ignores the key and reads inlineViewDef.
+    @SerializedName(value = "sv")
+    private SparkViewDefinition sparkViewDefinition;
+
     // cache used table names
     private List<TableName> tableRefsCache = Lists.newArrayList();
 
@@ -107,6 +114,9 @@ public class View extends Table {
     }
 
     public QueryStatement getQueryStatement() throws StarRocksPlannerException {
+        if (sparkViewDefinition != null) {   // Spark dialect, see SparkViewDefinition
+            return sparkViewDefinition.parse(name);
+        }
         Preconditions.checkNotNull(inlineViewDef);
         ParseNode node;
         try {
@@ -134,6 +144,24 @@ public class View extends Table {
 
     public String getInlineViewDef() {
         return inlineViewDef;
+    }
+
+    public SparkViewDefinition getSparkViewDefinition() {
+        return sparkViewDefinition;
+    }
+
+    /** Set with the definition by CREATE VIEW and ALTER VIEW and their replay; null for a view of another dialect. */
+    public void setSparkViewDefinition(SparkViewDefinition sparkViewDefinition) {
+        this.sparkViewDefinition = sparkViewDefinition;
+    }
+
+    /**
+     * Everything the body of the view is parsed from, for the checks that a body captured earlier is still current
+     * (PreResolvedViewBodies, PlannerMetaLocker): the definition, the SQL mode and the Spark definition.
+     */
+    public String getDefinitionKey() {
+        return inlineViewDef + "\u0000" + sqlMode + (sparkViewDefinition == null ? "" : "\u0000"
+                + sparkViewDefinition.key());
     }
 
     public void setOriginalViewDef(String originalViewDef) {

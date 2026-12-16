@@ -26,6 +26,7 @@ import com.starrocks.common.Pair;
 import com.starrocks.common.util.concurrent.lock.LockType;
 import com.starrocks.common.util.concurrent.lock.Locker;
 import com.starrocks.connector.parser.spark.SparkCaseInsensitiveNames;
+import com.starrocks.connector.parser.spark.SparkViewDefinition;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.server.CatalogMgr;
 import com.starrocks.server.GlobalStateMgr;
@@ -116,7 +117,8 @@ public class PlannerMetaLocker implements AutoCloseable {
     private final Deque<List<Map.Entry<Long, Set<Long>>>> heldStack = new ArrayDeque<>();
 
     /** A view whose body was walked for the lock set, as it was when walked. */
-    private record WalkedView(TableName name, View view, String inlineViewDef, long sqlMode) {
+    // definitionKey: View#getDefinitionKey, the definition, the SQL mode and the Spark definition (batch 23)
+    private record WalkedView(TableName name, View view, String definitionKey) {
     }
 
     /** A [_SYNC_MV_] relation, with the ids of the tables its index name resolved to for the lock set. */
@@ -185,8 +187,8 @@ public class PlannerMetaLocker implements AutoCloseable {
         for (WalkedView walked : walkedViews) {
             Pair<Database, Table> current = resolveTable(session, walked.name());
             View view = walked.view();
-            if (current == null || current.second != view || view.getSqlMode() != walked.sqlMode()
-                    || !Objects.equals(view.getInlineViewDef(), walked.inlineViewDef())) {
+            if (current == null || current.second != view
+                    || !Objects.equals(view.getDefinitionKey(), walked.definitionKey())) {
                 unlock();
                 throw new StarRocksPlannerException(String.format("View %s was changed while the statement was "
                         + "being planned, please retry", walked.name()), ErrorType.INTERNAL_ERROR);
@@ -731,7 +733,7 @@ public class PlannerMetaLocker implements AutoCloseable {
                         dbAndTable.first.getFullName(), dbAndTable.second.getName()), dbAndTable.second);
             }
             if (dbAndTable.second instanceof View view) {
-                walkedViews.add(new WalkedView(node.getName(), view, view.getInlineViewDef(), view.getSqlMode()));
+                walkedViews.add(new WalkedView(node.getName(), view, view.getDefinitionKey()));
                 visitViewBody(view, rewrittenByPolicy);
             }
             return null;
@@ -746,9 +748,20 @@ public class PlannerMetaLocker implements AutoCloseable {
                 return;
             }
             // The name scope and resolvedDepth are visitOutsideTheStatement's.
+            // Spark dialect (batch 23): the body of a Spark view resolves database and table names as the analyzer
+            // will (QueryAnalyzer#visitView), case-insensitively unless spark_case_sensitive was on
+            SparkViewDefinition sparkView = view.getSparkViewDefinition();
+            boolean bindNames = session != null && sparkView != null && !sparkView.isCaseSensitive();
+            boolean previousNames = bindNames && session.isMetadataNameCaseInsensitive();
+            if (bindNames) {
+                session.setMetadataNameCaseInsensitive(true);
+            }
             try {
                 visitOutsideTheStatement(rewrittenByPolicy, () -> visit(view.getQueryStatement()));
             } finally {
+                if (bindNames) {
+                    session.setMetadataNameCaseInsensitive(previousNames);
+                }
                 expandingViews.remove(view.getId());
             }
         }

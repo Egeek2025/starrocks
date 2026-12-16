@@ -15,6 +15,7 @@
 package com.starrocks.sql.ast;
 
 import com.starrocks.catalog.Column;
+import com.starrocks.connector.parser.spark.SparkViewDefinition;
 import com.starrocks.sql.parser.NodePosition;
 
 import java.util.List;
@@ -26,6 +27,8 @@ public class AlterViewClause extends AlterClause {
     protected List<Column> columns;
     protected String inlineViewDef;
     protected String originalViewDefineSql;
+    // Spark dialect (batch 23), null otherwise
+    protected SparkViewDefinition sparkViewDefinition;
     protected String comment;
     protected int queryStartIndex = -1;
     protected int queryStopIndex = -1;
@@ -74,6 +77,15 @@ public class AlterViewClause extends AlterClause {
 
     public void setOriginalViewDefineSql(String originalViewDefineSql) {
         this.originalViewDefineSql = originalViewDefineSql;
+    }
+
+    /** Batch 23: the Spark definition of a view created in the Spark dialect, null otherwise (SparkViewDefinition). */
+    public SparkViewDefinition getSparkViewDefinition() {
+        return sparkViewDefinition;
+    }
+
+    public void setSparkViewDefinition(SparkViewDefinition sparkViewDefinition) {
+        this.sparkViewDefinition = sparkViewDefinition;
     }
 
     public int getQueryStartIndex() {

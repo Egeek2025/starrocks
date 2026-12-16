@@ -25,7 +25,6 @@ import com.starrocks.sql.ast.expression.BinaryType;
 import com.starrocks.sql.ast.expression.CaseExpr;
 import com.starrocks.sql.ast.expression.CompoundPredicate;
 import com.starrocks.sql.ast.expression.Expr;
-import com.starrocks.sql.ast.expression.ExprToSql;
 import com.starrocks.sql.ast.expression.ExprUtils;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.InPredicate;
@@ -451,19 +450,19 @@ public final class SparkExpressionAnalysis {
     private static SemanticException sparkBinaryOpDiffTypes(Expr node, Type left, Type right) {
         return new SemanticException("[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"%s\" due to "
                 + "data type mismatch: the left and right operands of the binary operator have incompatible "
-                + "types (\"%s\" and \"%s\").", ExprToSql.toSql(node), sparkTypeName(left), sparkTypeName(right));
+                + "types (\"%s\" and \"%s\").", SparkErrorText.sql(node), sparkTypeName(left), sparkTypeName(right));
     }
 
     private static SemanticException sparkBinaryOpWrongType(Expr node, String required, String actual) {
         return new SemanticException("[DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve \"%s\" due to "
                 + "data type mismatch: the binary operator requires the input type %s, not \"%s\".",
-                ExprToSql.toSql(node), required, actual);
+                SparkErrorText.sql(node), required, actual);
     }
 
     /** The error of the functions whose arguments have no common type (measured: greatest(1,'2')). */
     private static SemanticException sparkDataDiffTypes(Expr node, List<Type> types) {
         return new SemanticException("[DATATYPE_MISMATCH.DATA_DIFF_TYPES] Cannot resolve \"%s\" due to data "
-                + "type mismatch: the input types (%s) have no common type.", ExprToSql.toSql(node),
+                + "type mismatch: the input types (%s) have no common type.", SparkErrorText.sql(node),
                 types.stream().map(SparkExpressionAnalysis::sparkTypeName).collect(Collectors.joining(", ")));
     }
 }

@@ -5048,16 +5048,30 @@ public class LocalMetastore implements ConnectorMetadata, MVRepairHandler, Memor
             List<Column> columns = stmt.getColumns();
             long tableId = getNextId();
             View view = new View(tableId, tableName, columns);
-            try {
-                view.checkInlineViewDef(stmt.getInlineViewDef(), ConnectContext.get().getSessionVariable().getSqlMode());
-            } catch (StarRocksException e) {
-                throw new DdlException("failed to check inline view def", e);
+            if (stmt.getSparkViewDefinition() == null) {
+                try {
+                    view.checkInlineViewDef(stmt.getInlineViewDef(),
+                            ConnectContext.get().getSessionVariable().getSqlMode());
+                } catch (StarRocksException e) {
+                    throw new DdlException("failed to check inline view def", e);
+                }
+            } else {
+                // Spark dialect (batch 23): the view is read back from its Spark text, which must parse again; the
+                // StarRocks text is only what an older frontend reads, and some Spark queries have no StarRocks
+                // text that parses (spark_sum(DISTINCT ..), a generator without FROM: audit-b23.md V3, V4)
+                try {
+                    stmt.getSparkViewDefinition().parse(tableName);
+                } catch (RuntimeException e) {
+                    throw new DdlException("failed to check the Spark definition of the view: " + e.getMessage(), e);
+                }
             }
 
             view.setComment(stmt.getComment());
             view.setInlineViewDefWithSqlMode(stmt.getInlineViewDef(),
                     ConnectContext.get().getSessionVariable().getSqlMode());
             view.setOriginalViewDef(stmt.getOriginalViewDefineSql());
+            // Spark dialect (batch 23): the definition the view is read back with
+            view.setSparkViewDefinition(stmt.getSparkViewDefinition());
 
             if (stmt.isSecurity()) {
                 view.setSecurity(stmt.isSecurity());

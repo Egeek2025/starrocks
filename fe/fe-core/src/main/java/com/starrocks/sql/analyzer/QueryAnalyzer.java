@@ -48,6 +48,7 @@ import com.starrocks.connector.parser.spark.SparkCaseInsensitiveNames;
 import com.starrocks.connector.parser.spark.SparkDialectHooks;
 import com.starrocks.connector.parser.spark.SparkGenerators;
 import com.starrocks.connector.parser.spark.SparkTemporalClause;
+import com.starrocks.connector.parser.spark.SparkViewDefinition;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.server.CatalogMgr;
 import com.starrocks.server.GlobalStateMgr;
@@ -1569,7 +1570,10 @@ public class QueryAnalyzer {
                     expression = new FieldReference((int) ordinal - 1, null);
                 }
 
-                analyzeExpression(expression, new AnalyzeState(), scope);
+                // keep the analyzed node: a Spark dialect rewrite can replace the root of the ORDER BY item of a set
+                // operation or a parenthesized query (batch 23 item 4, audit-b23.md: x / 2 becomes spark_divide,
+                // d + 1 days_add); the replaced root was never visited and has no type
+                expression = analyzeExpression(expression, new AnalyzeState(), scope);
 
                 if (!expression.getType().canOrderBy()) {
                     throw new SemanticException(Type.NOT_SUPPORT_ORDER_ERROR_MSG);
@@ -1592,10 +1596,19 @@ public class QueryAnalyzer {
             ConnectContext aliasContext = ConnectContext.get();
             boolean isRelationAliasCaseInSensitive = false;
             Boolean aliasModeOutsideConnectorView = null;
+            // Spark dialect (batch 23): the body of a view created in the Spark dialect binds names as its Spark
+            // statement did (SparkCaseInsensitiveNames): relation aliases, and database and table names unless
+            // spark_case_sensitive was on, are case-insensitive, whatever the statement that reads the view
+            SparkViewDefinition sparkView = node.getView().getSparkViewDefinition();
+            boolean metadataNamesCaseInsensitive = false;
             if (aliasContext != null) {
                 isRelationAliasCaseInSensitive = aliasContext.isRelationAliasCaseInsensitive();
                 aliasModeOutsideConnectorView = aliasContext.getRelationAliasCaseInsensitiveOutsideConnectorView();
-                if (node.getView().isConnectorView()) {
+                metadataNamesCaseInsensitive = aliasContext.isMetadataNameCaseInsensitive();
+                if (sparkView != null && !sparkView.isCaseSensitive()) {
+                    aliasContext.setMetadataNameCaseInsensitive(true);
+                }
+                if (node.getView().isConnectorView() || sparkView != null) {
                     // Views defined by external engines (Hive, Spark, Trino) resolve relation aliases
                     // case-insensitively
                     if (aliasModeOutsideConnectorView == null) {
@@ -1623,6 +1636,7 @@ public class QueryAnalyzer {
                 if (aliasContext != null) {
                     aliasContext.setRelationAliasCaseInSensitive(isRelationAliasCaseInSensitive);
                     aliasContext.setRelationAliasCaseInsensitiveOutsideConnectorView(aliasModeOutsideConnectorView);
+                    aliasContext.setMetadataNameCaseInsensitive(metadataNamesCaseInsensitive);
                 }
             }
 

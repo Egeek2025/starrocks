@@ -151,7 +151,7 @@ select b + b from t18v;
 -- !result
 select true / true;
 -- result:
-E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve "TRUE / TRUE" due to data type mismatch: the binary operator requires the input type ("DOUBLE" or "DECIMAL"), not "BOOLEAN"..')
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve "(true / true)" due to data type mismatch: the binary operator requires the input type ("DOUBLE" or "DECIMAL"), not "BOOLEAN"..')
 -- !result
 select b + null from t18v;
 -- result:

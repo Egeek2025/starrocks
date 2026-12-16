@@ -45,14 +45,15 @@ import java.util.Objects;
  * statement has two.
  */
 public class PreResolvedViewBodies {
-    private record Entry(String inlineViewDef, long sqlMode, QueryStatement body) {
+    // definitionKey: View#getDefinitionKey, the definition, the SQL mode and the Spark definition (batch 23)
+    private record Entry(String definitionKey, QueryStatement body) {
     }
 
     private final Map<Long, Deque<Entry>> byViewId = Maps.newHashMap();
 
     public void put(View view, QueryStatement body) {
         byViewId.computeIfAbsent(view.getId(), id -> new ArrayDeque<>())
-                .addLast(new Entry(view.getInlineViewDef(), view.getSqlMode(), body));
+                .addLast(new Entry(view.getDefinitionKey(), body));
     }
 
     /**
@@ -64,8 +65,7 @@ public class PreResolvedViewBodies {
             return null;
         }
         Entry entry = entries.peekFirst();
-        if (entry.sqlMode() != view.getSqlMode()
-                || !Objects.equals(entry.inlineViewDef(), view.getInlineViewDef())) {
+        if (!Objects.equals(entry.definitionKey(), view.getDefinitionKey())) {
             // Redefined between the pre-pass and now. Drop everything captured for this view: every entry
             // carries the same stale definition.
             byViewId.remove(view.getId());
@@ -85,8 +85,7 @@ public class PreResolvedViewBodies {
             return List.of();
         }
         Entry entry = entries.peekFirst();
-        if (entry.sqlMode() != view.getSqlMode()
-                || !Objects.equals(entry.inlineViewDef(), view.getInlineViewDef())) {
+        if (!Objects.equals(entry.definitionKey(), view.getDefinitionKey())) {
             return List.of();
         }
         return entries.stream().map(Entry::body).toList();

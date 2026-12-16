@@ -41,6 +41,9 @@ public class SelectListItem implements ParseNode {
     // the rendered operands of a top level + or - (left, right) as the dialect would name them in a function call;
     // set by the Spark dialect parser, used when the analysis turns the operator into date_add/date_sub
     private String[] outputNameOperands;
+    // Spark dialect (batch 23): Spark names this unaliased item with an alias it marks as generated
+    // (ResolveAliases), which a permanent view rejects (CREATE_PERMANENT_VIEW_WITHOUT_ALIAS)
+    private boolean sparkGeneratedAlias;
 
     public SelectListItem(Expr expr, String alias) {
         this(expr, alias, NodePosition.ZERO);
@@ -86,6 +89,7 @@ public class SelectListItem implements ParseNode {
         alias = other.alias;
         outputName = other.outputName;
         outputNameOperands = other.outputNameOperands;
+        sparkGeneratedAlias = other.sparkGeneratedAlias;
         this.excludedColumns = new ArrayList<>(other.excludedColumns);
     }
 
@@ -129,6 +133,14 @@ public class SelectListItem implements ParseNode {
 
     public void setOutputNameOperands(String[] outputNameOperands) {
         this.outputNameOperands = outputNameOperands;
+    }
+
+    public boolean isSparkGeneratedAlias() {
+        return sparkGeneratedAlias;
+    }
+
+    public void setSparkGeneratedAlias(boolean sparkGeneratedAlias) {
+        this.sparkGeneratedAlias = sparkGeneratedAlias;
     }
 
     public void setAlias(String alias) {

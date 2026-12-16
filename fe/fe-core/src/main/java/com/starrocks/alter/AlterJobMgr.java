@@ -66,6 +66,7 @@ import com.starrocks.common.MetaNotFoundException;
 import com.starrocks.common.StarRocksException;
 import com.starrocks.common.util.concurrent.lock.LockType;
 import com.starrocks.common.util.concurrent.lock.Locker;
+import com.starrocks.connector.parser.spark.SparkViewDefinition;
 import com.starrocks.persist.AlterMaterializedViewBaseTableInfosLog;
 import com.starrocks.persist.AlterMaterializedViewStatusLog;
 import com.starrocks.persist.AlterViewInfo;
@@ -787,6 +788,7 @@ public class AlterJobMgr {
         String inlineViewDef = alterViewInfo.getInlineViewDef();
         long sqlMode = alterViewInfo.getSqlMode();
         String originalViewDef = alterViewInfo.getOriginalViewDef();
+        SparkViewDefinition sparkViewDefinition = alterViewInfo.getSparkViewDefinition();
 
         Locker locker = new Locker();
         locker.lockTablesWithIntensiveDbLock(db.getId(), Lists.newArrayList(view.getId()), LockType.WRITE);
@@ -797,13 +799,19 @@ public class AlterJobMgr {
                 throw new AlterJobException("view " + view.getName() + " was dropped concurrently");
             }
             try {
-                view.checkInlineViewDef(inlineViewDef, sqlMode);
-            } catch (StarRocksException e) {
+                if (sparkViewDefinition == null) {
+                    view.checkInlineViewDef(inlineViewDef, sqlMode);
+                } else {
+                    // batch 23: the Spark text must parse again, see LocalMetastore#createView
+                    sparkViewDefinition.parse(view.getName());
+                }
+            } catch (StarRocksException | RuntimeException e) {
                 throw new AlterJobException("failed to check inline view def", e);
             }
             GlobalStateMgr.getCurrentState().getEditLog().logModifyViewDef(alterViewInfo, wal -> {
                 view.setInlineViewDefWithSqlMode(inlineViewDef, sqlMode);
                 view.setOriginalViewDef(originalViewDef);
+                view.setSparkViewDefinition(sparkViewDefinition);
                 view.setNewFullSchema(alterViewInfo.getNewFullSchema());
                 view.setComment(alterViewInfo.getComment());
             });
@@ -832,6 +840,7 @@ public class AlterJobMgr {
         try {
             view.setInlineViewDefWithSqlMode(alterViewInfo.getInlineViewDef(), alterViewInfo.getSqlMode());
             view.setOriginalViewDef(alterViewInfo.getOriginalViewDef());
+            view.setSparkViewDefinition(alterViewInfo.getSparkViewDefinition());
             view.setNewFullSchema(alterViewInfo.getNewFullSchema());
             view.setComment(alterViewInfo.getComment());
             AlterMVJobExecutor.inactiveRelatedMaterializedViewsRecursive(view,

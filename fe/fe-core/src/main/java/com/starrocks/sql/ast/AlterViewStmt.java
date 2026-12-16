@@ -48,6 +48,7 @@ public class AlterViewStmt extends DdlStmt {
                 stmt.getColWithComments(), stmt.getQueryStatement(), NodePosition.ZERO);
         alterViewClause.setInlineViewDef(stmt.getInlineViewDef());
         alterViewClause.setOriginalViewDefineSql(stmt.getOriginalViewDefineSql());
+        alterViewClause.setSparkViewDefinition(stmt.getSparkViewDefinition());
         alterViewClause.setColumns(stmt.getColumns());
         alterViewClause.setComment(stmt.getComment());
         return new AlterViewStmt(stmt.getTableRef(), stmt.isSecurity(), AlterDialectType.NONE, Maps.newHashMap(),

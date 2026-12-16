@@ -598,10 +598,13 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
         CreateViewStmt stmt = new CreateViewStmt(ctx.IF() != null, ctx.REPLACE() != null,
                 tableRef(ctx.identifierReference()), columns, comment(ctx.commentSpec()), false, query,
                 pos(ctx), new HashMap<>());
-        // ViewAnalyzer cuts the query text out of the statement text with these indexes. The text is Spark SQL;
-        // the definition that is stored and replayed is generated from the analyzed AST, it is StarRocks SQL.
+        // ViewAnalyzer cuts the query text out of the statement text with these indexes. The text is Spark SQL and is
+        // what the view reads back (batch 23, SparkViewDefinition); inlineViewDef, generated from the analyzed AST in
+        // StarRocks SQL, stays as the definition an older frontend reads.
         stmt.setQueryStartIndex(ctx.query().start.getStartIndex());
         stmt.setQueryStopIndex(ctx.query().stop.getStopIndex() + 1);
+        // the settings of this statement, frozen into the view (the snapshot of the parse is the current one here)
+        stmt.setSparkViewDefinition(SparkViewDefinition.ofStatement(SparkSemantics.current(), catalogs.defaultCatalog()));
         return stmt;
     }
 

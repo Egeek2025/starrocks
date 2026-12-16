@@ -17,6 +17,7 @@ package com.starrocks.connector.parser.spark.function;
 import com.google.common.collect.Lists;
 import com.google.common.collect.MapMaker;
 import com.starrocks.catalog.FunctionSet;
+import com.starrocks.connector.parser.spark.SparkErrorText;
 import com.starrocks.connector.parser.spark.SparkEvalMode;
 import com.starrocks.connector.parser.spark.SparkRaisingFunctions;
 import com.starrocks.connector.parser.spark.SparkSemantics;
@@ -35,7 +36,6 @@ import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.CompoundPredicate;
 import com.starrocks.sql.ast.expression.DecimalLiteral;
 import com.starrocks.sql.ast.expression.Expr;
-import com.starrocks.sql.ast.expression.ExprToSql;
 import com.starrocks.sql.ast.expression.FloatLiteral;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.InPredicate;
@@ -2364,8 +2364,10 @@ public final class SparkFunctionRewriter {
         return casted;
     }
 
+    // batch 23 (notes-b18 N6): the expression as Spark prints it in an analysis error (bare column names, binary
+    // operators in parentheses), see SparkErrorText
     private static String sqlOf(Expr expr) {
-        return ExprToSql.toSql(expr);
+        return SparkErrorText.sql(expr);
     }
 
     /** The type name as Spark prints it in a data type mismatch. */

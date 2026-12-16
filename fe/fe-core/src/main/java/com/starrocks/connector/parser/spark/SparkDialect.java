@@ -99,6 +99,25 @@ public class SparkDialect implements SqlDialect {
         return sparkError;
     }
 
+    /**
+     * Batch 23: the body of a view created in the Spark dialect ({@link SparkViewDefinition#parse}), parsed under the
+     * settings the view froze. Never falls back to the StarRocks parser: the text was a Spark query when the view was
+     * created, and reading it with another grammar would change its meaning.
+     *
+     * @return the single statement of the text
+     */
+    static StatementBase parseViewBody(String sql, SessionVariable sessionVariable) {
+        SparkSemantics semantics = SparkSemantics.of(sessionVariable);
+        try (SparkSemantics.Scope ignored = SparkSemantics.enter(semantics)) {
+            List<StatementBase> statements = INSTANCE.parseWithSemantics(sql, sessionVariable);
+            if (statements.size() != 1) {
+                throw new SparkUnsupportedException("A view definition must be one query, got " + statements.size()
+                        + " statements");
+            }
+            return statements.get(0);
+        }
+    }
+
     private List<StatementBase> parseWithSemantics(String sql, SessionVariable sessionVariable) {
         List<SparkSqlBaseParser.SingleStatementContext> contexts =
                 new SparkParser(sessionVariable).parseStatements(sql);
