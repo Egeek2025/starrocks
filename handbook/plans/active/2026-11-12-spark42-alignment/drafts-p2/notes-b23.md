@@ -8,3 +8,7 @@
   3. "重启 FE 后 Spark 视图仍按 Spark 方言读"的核对，用 `b23/restart-*.sql`。重启 FE 是常设放行的;删容器、改配置等仍要问。
   4. harness:`--view-check` 全组 3.5/4.2,以及 b18_semantics、errors 组，差异贴出来，allowlist 由我改。
 - 停在拆分提交前。部署默认放行。
+
+## N2 需求负责人：会话变量已确认
+- 人已确认保留会话变量 `spark_allow_auto_generated_alias_for_view`(默认关),harness 建视图前打开它。照 N1 继续，不用改什么。
+- 你记的基线 `acc7e6385fa` 比实际 HEAD `303a4c7de15` 早两个提交，差的只是 notes 文档，不影响代码;拆分提交时以实际 HEAD 为准。
