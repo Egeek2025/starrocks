@@ -117,3 +117,18 @@
 - 下一步:等需求负责人审查放行后按 10.12 拆提交
 - 需要决定:无
 - 已读 notes 到:N3
+
+## 2026-12-16 07:33 完成
+- 进度:100%,当前步骤:按 N4 拆成六个提交(未 push)
+- 做了:
+  1. `254af5c8f2a` [BugFix] Order floating point values totally with NaN last in sorting and array_sort (BE) — **6 个文件**:sort_helper.h、array_functions.tpp 的 T2 两处、chunks_sorter_test.cpp、array_functions_test.cpp 的 T2 部分、test/sql/test_sort_nan/{T,R}
+  2. `ee30e9dc293` [Enhancement] Add Spark floating key normalization, max/min and array_max/min functions (BE) — **9 个文件**:spark_math_functions.{h,cpp}、agg/maxmin.h、spark_aggregate_resolver.cpp、array_functions.{h,tpp} 的 T5 部分、array_functions_test.cpp 的 T5 部分、spark_ansi_functions_test.cpp、gensrc/script/spark_functions.py
+  3. `dd2921ed190` [BugFix] Keep the analyzed root of a join ON predicate (FE analyzer) — **1 个文件**:QueryAnalyzer.java
+  4. `5d8d868d089` [BugFix] Normalize floating keys of joins, grouping, set operations and windows in the Spark dialect (FE) — **23 个文件**:FE main 14(含新 SparkFloatingKeys)、FE test 2(含新 SparkB21FloatKeysTest)、test/sql 的 b21 T/R 与 b18 T/R、function_status.csv、probes/b21_float_keys.sql、allowlist.csv
+  5. `70b5cc083ef` [Doc] Document the batch 21 floating keys of the Spark dialect — **1 个文件**
+  6. `e1405b0a2a1` [Doc] Record the batch 21 audit material — **9 个文件**:toggle-fixes-t.py、cycle.sh、b21/ 四个、audit-b21.md、notes-b21.md、progress-b21.md
+  - T2/T5 同文件的分块:用 `git apply --cached` 把 array_functions.tpp 的前两个 hunk(T2)和 array_functions_test.cpp 的 T2 测试段单独入索引,提交 1 后再整文件入库到提交 2,没有合并两个提交
+  - 提交后 `git status --short | grep -v '^??'` 无输出;`audit-b21-survey.md` 不在 N4 清单里,留在未跟踪;与此无关的未跟踪文件照旧未带
+- 下一步:等需求负责人审查这六个提交
+- 需要决定:无
+- 已读 notes 到:N4

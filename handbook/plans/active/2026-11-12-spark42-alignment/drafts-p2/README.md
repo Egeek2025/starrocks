@@ -30,7 +30,7 @@
 | 19 已完成(2026-12-15,提交 98422f5a0a8..fe3a016c46d,共 3 个) | 原生缺陷：含 NaN 的 FLOAT/DOUBLE 等值连接被 min/max runtime filter 错误过滤而丢行;上游已修(branch-4.1 `2c59f045914`),第 18 批提交后 cherry-pick 并补测试 | 18 之后 | `batch19-rf-nan.md`、`audit-b19.md` |
 | 20 已完成(2026-12-15,提交 cdfd75cf79b..b1b4a162473,共 4 个;人定修法 A2+C"一起做") | 原生疑点:zonemap 用 `std::minmax_element` 遇 NaN 算错页最大值，普通谓词可能错误跳页;先用 gtest 证实，再修 | 19 之后 | 待写 |
 | 22 已排期(2026-12-15 人定"另开一批") | 数组集合函数(array_distinct/union/except/contains 等)遇 NaN 与 -0 的处理，按 Spark 3.5/4.2 分别对齐 | 21 之后 | 待写 |
-| 21 写代码中(2026-12-15,人定"先做1,2":Spark 方言规范化 + 原生排序比较器;稳定优先，原生哈希暂缓) | 浮点值在哈希与分组里的处理：等值连接 0.0/-0.0 不匹配、多键连接 NaN 匹配 NaN、GROUP BY 与 count distinct 对 ±0 不一致，以及第 18 批待确认的 GROUP BY/DISTINCT/JOIN/ORDER BY/max/min 里的 NaN 与 -0.0;默认方言是否跟随需人定 | 20 之后 | 待写 |
+| 21 已完成(2026-12-16,提交 254af5c8f2a..e1405b0a2a1,共 6 个;人定"先做1,2",原生哈希统一暂缓) | 浮点值在哈希与分组里的处理：等值连接 0.0/-0.0 不匹配、多键连接 NaN 匹配 NaN、GROUP BY 与 count distinct 对 ±0 不一致，以及第 18 批待确认的 GROUP BY/DISTINCT/JOIN/ORDER BY/max/min 里的 NaN 与 -0.0;默认方言是否跟随需人定 | 20 之后 | 待写 |
 
 **T1 从第 1 批挪到第 3 批**。规格把 T1 排在 T3 之前，但删掉 `applyAnsiSqlMode` 之后、BE 报错变体就位之前,`SET spark.sql.ansi.enabled=true` 下的 `1/0` 会从报错退化成 NULL。T1 与 T3 同批交付就没有这段退化。
 

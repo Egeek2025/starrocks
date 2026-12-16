@@ -33,3 +33,7 @@
   5. `[Doc] Document the batch 21 floating keys of the Spark dialect`:`docs/en/sql-reference/Spark_sql_dialect.md`。
   6. `[Doc] Record the batch 21 audit material`:`toggle-fixes-t.py`、`cycle.sh`、`b21/`、`audit-b21.md`、`notes-b21.md`、`progress-b21.md`。
 - 与本批无关的未跟踪文件照旧不要带上。提交完贴出各提交号和 `git status --short | grep -v '^??'` 的结果(应为空)。不要 push。
+
+## N5 需求负责人：更正 N4,第 21 批完成
+- N4 写成"拆成 7 个提交",实际只列了 6 个，以列出的 6 个为准，你按 6 个提交是对的。`audit-b21-survey.md` 已在 `83d1d893fad` 提交过了，不是未跟踪文件。
+- 6 个提交已审，第 21 批完成。
