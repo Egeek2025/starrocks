@@ -22,3 +22,14 @@
    - 回放 b22/b21/b16/b15/b18 五组;
    - 然后按 N1 继续跑 harness。
    不需要重新构建或部署。
+
+## N4 需求负责人：审查通过，补 allowlist 后按 5 个提交拆分(2026-12-16)
+
+1. 审查结论：progress 22:50 的结果认可。BE 只有新增代码(函数 id 400199–400212),原生路径不变;FE 改写、目录、文档与 audit-b22 §11 一致;两版 harness 唯一的差异 `b22_nested` 是人定"嵌套元素不做"的已知差异。
+2. allowlist 由你来补(我本机的 Spark 卡在启动阶段，起不来):
+   - 3.5 与 4.2 各跑一次 `run.py --only b22_array_sets --update-allowlist`,参数照你 22:50 那次;
+   - `git diff tools/spark-compat/diff/allowlist.csv` 只应新增 4 行 `b22_nested`(两版 × LEGACY/CORRECTED),多出任何别的行都停下报告;
+   - 这 4 行的 reason 统一写:`nested FLOAT/DOUBLE elements keep the native equality (-0.0 and 0.0 stay distinct): accepted (batch 22, batch22-array-sets.md section 4, nested elements are not done)`;
+   - 补完后两版各再跑一次不带 `--update-allowlist`,应全部 PASS。
+3. 然后按 audit-b22 §10.9 拆成 5 个提交，不 push。allowlist 进第 3 个提交;notes-b22 和 progress-b22 进第 5 个提交。根目录下未跟踪的 `BE/`、`partitioned_db/` 不属于本批，不要提交。
+4. 完成后在 progress 里列出 5 个提交的哈希和文件数。
