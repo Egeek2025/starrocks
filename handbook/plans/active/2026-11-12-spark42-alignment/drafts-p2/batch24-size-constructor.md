@@ -43,3 +43,11 @@ case Size(c: CreateArray | CreateMap, _) if c.children.forall(hasNoSideEffect) =
 ## 5 约束
 
 不编译、不提交、不碰 hpdev;集群只读(临时库除外，用完删);报告与回报一律用中文。
+
+## 6 人定(2026-12-17)
+
+审计代理的第一版(解析期判定，见 `audit-b24.md`)在"拿不准"时不折叠，会让 ANSI 下列旁边有其他类型常量、多段列名、
+`current_date()`/`coalesce` 等情况在键重复或为 NULL 时报错(Spark 返回个数),b16 两个探针随之不一致。人在三个方案里选了
+**"分析期按真实类型精确判断"**:判定挪到分析期，拿到列的真实类型、已解析的列引用与函数后再按 Spark 的 hasNoSideEffect、
+NullPropagation 与常量折叠顺序判断，目标是消掉 D1–D4、D6、D7;D5(子查询列被 CollapseProject 并入)若仍做不到，单列为已知
+差异。现有 b16 探针必须保持一致，不加 allowlist。`golden/function_status.csv` 的 size 行说明同步更新(需求负责人定)。
