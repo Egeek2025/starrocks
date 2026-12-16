@@ -52,8 +52,8 @@ EXTRA = {
     "monotonically_increasing_id": "monotonically_increasing_id is not supported",
     "initcap": "initcap capitalizes only the first letter of a whitespace separated word in Spark, while StarRocks "
                "also capitalizes after '-' and '_'",
-    "arrays_overlap": "arrays_overlap returns NULL in Spark when there is no common element and either array "
-                      "contains NULL, StarRocks returns false",
+    # arrays_overlap left this list in batch 22: the analyzer rewrite runs spark_arrays_overlap for FLOAT/DOUBLE
+    # elements and rejects the other element types (SparkFunctionRewriter, case "arrays_overlap")
     "arrays_zip": "arrays_zip names the struct fields 0, 1, ... in Spark and col1, col2, ... in StarRocks",
 }
 

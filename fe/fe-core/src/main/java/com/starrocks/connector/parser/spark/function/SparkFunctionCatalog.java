@@ -63,13 +63,8 @@ public final class SparkFunctionCatalog {
                 "no StarRocks equivalent yet (skip)");
         put(map, "approx_top_k_estimate",
                 "no StarRocks equivalent yet (skip)");
-        put(map, "array_except",
-                "no StarRocks equivalent yet (rewrite array_filter(a, x -> !array_contains(b,x)) + distinct)");
         put(map, "array_insert",
                 "no StarRocks equivalent yet (rewrite w/ array_concat+array_slice)");
-        put(map, "arrays_overlap",
-                "arrays_overlap returns NULL in Spark when there is no common element and either array contains NULL, "
-                        + "StarRocks returns false");
         put(map, "arrays_zip",
                 "arrays_zip names the struct fields 0, 1, ... in Spark and col1, col2, ... in StarRocks");
         put(map, "bit_and",

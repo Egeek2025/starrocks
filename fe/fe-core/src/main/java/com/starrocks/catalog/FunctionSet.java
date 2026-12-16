@@ -509,6 +509,15 @@ public class FunctionSet {
     public static final String SPARK_MIN = "spark_min";
     public static final String SPARK_ARRAY_MAX = "spark_array_max";
     public static final String SPARK_ARRAY_MIN = "spark_array_min";
+    // batch 22 (audit-b22.md): the array set functions and element searches of a FLOAT/DOUBLE array with Spark's
+    // element equality (the set functions per Spark version)
+    public static final String SPARK_ARRAY_DISTINCT = "spark_array_distinct";
+    public static final String SPARK_ARRAY_INTERSECT = "spark_array_intersect";
+    public static final String SPARK_ARRAY_EXCEPT = "spark_array_except";
+    public static final String SPARK_ARRAYS_OVERLAP = "spark_arrays_overlap";
+    public static final String SPARK_ARRAY_CONTAINS = "spark_array_contains";
+    public static final String SPARK_ARRAY_POSITION = "spark_array_position";
+    public static final String SPARK_ARRAY_REMOVE = "spark_array_remove";
     public static final String ARRAY_CONCAT = "array_concat";
     public static final String ARRAY_DIFFERENCE = "array_difference";
     public static final String ARRAY_INTERSECT = "array_intersect";

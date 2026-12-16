@@ -110,7 +110,7 @@ hour,builtin,421,no,aligned,none,-,measured,pass-through
 first_value,builtin,325,no,aligned,none,-,code,rewrite rule exists
 date_diff,builtin,299,no,aligned,none,-,code,rewrite rule exists
 rand,builtin,280,no,aligned,none,-,code,rewrite rule exists
-array_contains,builtin,239,no,aligned,none,-,code,rewrite rule exists
+array_contains,builtin,239,no,aligned,fe+be,22,code,"rewrite rule exists; FLOAT/DOUBLE: Spark dialect -> spark_array_contains, NaN equals NaN and -0.0 equals 0.0 (batch 22)"
 crc32,builtin,176,no,aligned,none,-,measured,pass-through
 ln,builtin,126,no,aligned,none,-,measured,pass-through
 gl_now,udf,91,no,external_contract,none,-,measured,business UDF; deployment contract only

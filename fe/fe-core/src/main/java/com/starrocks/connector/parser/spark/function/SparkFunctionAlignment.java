@@ -71,8 +71,8 @@ public final class SparkFunctionAlignment {
      * resolved by the analyzer), so they are outside a FunctionSet enumeration.
      */
     public static final Set<String> PROVEN_EQUIVALENT = names(
-            "array_append", "array_distinct", "array_intersect", "array_join",
-            "array_remove", "array_repeat", "ascii", "assert_true", "bin", "bool_or",
+            "array_append", "array_join",
+            "array_repeat", "ascii", "assert_true", "bin", "bool_or",
             "character_length", "char_length", "coalesce", "corr", "count_if",
             "covar_pop", "covar_samp", "crc32", "cume_dist", "curdate", "current_date", "current_timezone",
             "dayofweek", "dayofyear", "degrees", "e",
@@ -87,7 +87,9 @@ public final class SparkFunctionAlignment {
     // Batch 18 (audit-b18.md): year, month, day, dayofmonth, hour, minute, second, row_number, rank, dense_rank, ntile
     // and grouping left this set for the result type casts of SparkResultTypes, negative and positive for the type
     // checks of SparkFunctionRewriter; max, min, array_max and array_min for ACCEPT_DOCUMENTED (NaN), and batch 21
-    // moved those four to the rewrite of SparkFunctionRewriter.
+    // moved those four to the rewrite of SparkFunctionRewriter. Batch 22 (audit-b22.md) moved array_distinct,
+    // array_intersect and array_remove to that rewrite too: their FLOAT/DOUBLE elements compare as Spark does
+    // (spark_array_distinct, spark_array_intersect, spark_array_remove); other element types keep the native function.
 
     /**
      * Measured differences that the plan accepts and records instead of rewriting: D1 (NaN and Infinity become

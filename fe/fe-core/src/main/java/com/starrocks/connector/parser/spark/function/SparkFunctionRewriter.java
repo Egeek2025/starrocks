@@ -162,7 +162,11 @@ public final class SparkFunctionRewriter {
             "negative", "positive", EXTRACT_SECOND_MARKER,
             // batch 21: max/min and array_max/array_min of FLOAT/DOUBLE (NaN is the greatest value), the key of
             // count(DISTINCT FLOAT/DOUBLE)
-            "max", "min", "array_max", "array_min", "count")));
+            "max", "min", "array_max", "array_min", "count",
+            // batch 22: the array set functions and element searches of FLOAT/DOUBLE elements (array_union and
+            // map_contains_key reach them as array_distinct and array_contains)
+            "array_distinct", "array_intersect", "array_except", "arrays_overlap", "array_contains",
+            "array_position", "array_remove")));
 
     /**
      * The names with an analysis time rewrite: the switch of {@link #rewriteInPlace} and the result type casts of
@@ -310,6 +314,22 @@ public final class SparkFunctionRewriter {
                         : FunctionSet.SPARK_ARRAY_MIN);
             case "count":
                 return rewriteCountDistinctFloating(node, args, ctx);
+            case "array_distinct":
+                return rewriteFloatingArraySet(node, name, args, ctx, FunctionSet.SPARK_ARRAY_DISTINCT, 1, null);
+            case "array_intersect":
+                return rewriteFloatingArraySet(node, name, args, ctx, FunctionSet.SPARK_ARRAY_INTERSECT, 2, null);
+            case "array_except":
+                return rewriteFloatingArraySet(node, name, args, ctx, FunctionSet.SPARK_ARRAY_EXCEPT, 2,
+                        ARRAY_EXCEPT_REASON);
+            case "arrays_overlap":
+                return rewriteFloatingArraySet(node, name, args, ctx, FunctionSet.SPARK_ARRAYS_OVERLAP, 2,
+                        ARRAYS_OVERLAP_REASON);
+            case "array_contains":
+                return rewriteFloatingArraySearch(node, args, ctx, FunctionSet.SPARK_ARRAY_CONTAINS);
+            case "array_position":
+                return rewriteFloatingArraySearch(node, args, ctx, FunctionSet.SPARK_ARRAY_POSITION);
+            case "array_remove":
+                return rewriteFloatingArraySearch(node, args, ctx, FunctionSet.SPARK_ARRAY_REMOVE);
             default:
                 return false;
         }
@@ -365,6 +385,108 @@ public final class SparkFunctionRewriter {
             }
         }
         return changed && replace(node, FunctionSet.COUNT, keys);
+    }
+
+    /** Batch 22: array_except of another element type has no StarRocks function with Spark's semantics. */
+    private static final String ARRAY_EXCEPT_REASON = "array_except is supported for FLOAT and DOUBLE elements only "
+            + "(spark_array_except); no StarRocks equivalent yet for other element types (rewrite "
+            + "array_filter(a, x -> !array_contains(b,x)) + distinct)";
+
+    /** Batch 22: arrays_overlap of another element type would run the native function, false instead of NULL. */
+    private static final String ARRAYS_OVERLAP_REASON = "arrays_overlap is supported for FLOAT and DOUBLE elements "
+            + "only (spark_arrays_overlap); for other element types it returns NULL in Spark when there is no common "
+            + "element and either array contains NULL, StarRocks returns false";
+
+    /**
+     * Batch 22 (audit-b22.md section 5): array_distinct (array_union reaches it as the distinct elements of the
+     * concatenation), array_intersect, array_except and arrays_overlap of FLOAT/DOUBLE elements. Spark 3.5.2 keeps
+     * -0.0 and 0.0 apart (OpenHashSet compares the boxed value) and writes the elements as they are; Spark 4.2.0
+     * normalizes the input (SPARK-54918), so -0.0 is 0.0 and the output is normalized; both keep one NaN. The
+     * native functions compare with std::hash and ==: -0.0 is 0.0 in both versions and a NaN is never found
+     * (array_distinct([NaN, NaN]) kept two). The last argument of the spark_ function is the version, a constant, so
+     * a view keeps the version of the session that created it. The arrays are cast to the common element type
+     * (Spark's wider type: FLOAT with integers, DOUBLE with a DOUBLE or a DECIMAL). Another element type keeps the
+     * native function, or is rejected with {@code rejectReason} (array_except, arrays_overlap).
+     */
+    private static boolean rewriteFloatingArraySet(FunctionCallExpr node, String name, List<Expr> args, Context ctx,
+                                                   String target, int arity, String rejectReason) {
+        Type element = args.size() == arity ? floatingElementType(args, null) : null;
+        if (element == null) {
+            if (rejectReason != null) {
+                throw new SemanticException("[UNRESOLVED_ROUTINE] Function %s is not supported in the Spark dialect: %s",
+                        name, rejectReason);
+            }
+            return false;
+        }
+        List<Expr> newArgs = new ArrayList<>();
+        for (Expr arg : args) {
+            newArgs.add(castTo(new ArrayType(element), arg, ctx));
+        }
+        newArgs.add(new BoolLiteral(ctx.semantics().isV42()));
+        return replace(node, target, newArgs);
+    }
+
+    /**
+     * Batch 22: array_contains (the inner call of the NULL rule of SparkCollectionFunctions, also of map_contains_key),
+     * array_position and array_remove with a FLOAT/DOUBLE element or value compare -0.0 equal to 0.0 and NaN equal
+     * to NaN in both versions (Spark's ordering); the native functions compare with ==, so a NaN was never found.
+     */
+    private static boolean rewriteFloatingArraySearch(FunctionCallExpr node, List<Expr> args, Context ctx,
+                                                      String target) {
+        if (args.size() != 2) {
+            return false;
+        }
+        Type element = floatingElementType(args.subList(0, 1), args.get(1));
+        if (element == null) {
+            return false;
+        }
+        return replace(node, target, Lists.newArrayList(castTo(new ArrayType(element), args.get(0), ctx),
+                castTo(element, args.get(1), ctx)));
+    }
+
+    /**
+     * The common FLOAT/DOUBLE element type of the arrays (and of the search value), or null when there is none: an
+     * argument is not an array of numbers, or no element type is FLOAT or DOUBLE. A NULL array or element type is
+     * skipped. DOUBLE when a type is DOUBLE, DECIMAL or LARGEINT, else FLOAT (Spark widens an integer and a FLOAT to
+     * FLOAT).
+     */
+    private static Type floatingElementType(List<Expr> arrays, Expr value) {
+        List<Type> types = new ArrayList<>();
+        for (Expr array : arrays) {
+            Type type = array.getType();
+            if (type == null) {
+                return null;
+            }
+            if (type.isNull()) {
+                continue;
+            }
+            if (!(type instanceof ArrayType)) {
+                return null;
+            }
+            types.add(((ArrayType) type).getItemType());
+        }
+        if (value != null) {
+            types.add(value.getType());
+        }
+        boolean floating = false;
+        boolean isDouble = false;
+        for (Type type : types) {
+            if (type == null) {
+                return null;
+            }
+            if (type.isNull()) {
+                continue;
+            }
+            if (!type.isNumericType()) {
+                return null;
+            }
+            floating |= type.isFloatingPointType();
+            isDouble |= type.isDouble() || type.isDecimalOfAnyVersion() || type.isLargeIntType();
+        }
+        if (!floating) {
+            return null;
+        }
+        return isDouble ? FloatType.DOUBLE : FloatType.FLOAT;
     }
 
     private static boolean isFloatingPoint(Type type) {

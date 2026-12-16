@@ -14,6 +14,7 @@
 
 package com.starrocks.connector.parser.spark.function;
 
+import com.google.common.collect.Lists;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.BinaryType;
@@ -163,7 +164,11 @@ final class SparkCollectionFunctions {
         // keys repeat, size(map(cast(null as int), 1)) is 1 (3.5.2 and 4.2.0, audit-b16.md 4.3); any other size runs
         // the analysis rewrite of size
         register("size", SparkCollectionFunctions::constructorSize);
-        register("array_union", c -> c.size() == 2 ? fn("array_distinct", fn("array_concat", c.arg(0), c.arg(1))) : null);
+        // batch 22 (audit-b22.md): array_union is the distinct elements of the concatenation in both versions; the
+        // array_distinct is a Spark call, so a FLOAT/DOUBLE array runs spark_array_distinct (SparkFunctionRewriter)
+        register("array_union", c -> c.size() == 2
+                ? sparkFn("array_distinct", Lists.newArrayList(fn("array_concat", c.arg(0), c.arg(1))), c.pos())
+                : null);
         // trap 19: Spark returns NULL when the value is not found and the array has a NULL element, StarRocks
         // returns false; a NULL array or NULL search value is NULL in both
         register("array_contains", c -> {
@@ -171,19 +176,21 @@ final class SparkCollectionFunctions {
                 return null;
             }
             Expr anyNull = or(isNull(c.copy(0)), isNull(c.copy(1)));
-            Expr found = fn("array_contains", c.copy(0), c.copy(1));
+            // batch 22: a Spark call, so a FLOAT/DOUBLE element runs spark_array_contains (NaN equals NaN)
+            Expr found = sparkFn("array_contains", Lists.newArrayList(c.copy(0), c.copy(1)), c.pos());
             Expr hasNull = cmp(BinaryType.GT, fn("array_length", nulls(c.copy(0))), lit(0));
             return caseWhen(anyNull, nul(), caseWhen(found, bool(true), caseWhen(hasNull, nul(), bool(false))));
         });
         // the position of a NULL search value is NULL in Spark, the position of a NULL element in StarRocks
         register("array_position", c -> c.size() == 2
-                ? iff(isNull(c.arg(1)), nul(), fn("array_position", c.arg(0), c.copy(1))) : null);
+                ? iff(isNull(c.arg(1)), nul(), sparkFn("array_position", Lists.newArrayList(c.arg(0), c.copy(1)),
+                        c.pos())) : null);
         register("array_compact", c -> c.size() == 1
                 ? fn("array_filter", c.arg(0), lambda(LAMBDA_ARG, v -> isNotNull(v))) : null);
         register("array_prepend", c -> c.size() == 2
                 ? fn("array_concat", new ArrayExpr(null, SparkExprs.list(c.arg(1))), c.arg(0)) : null);
         register("map_contains_key", c -> c.size() == 2
-                ? fn("array_contains", fn("map_keys", c.arg(0)), c.arg(1)) : null);
+                ? sparkFn("array_contains", Lists.newArrayList(fn("map_keys", c.arg(0)), c.arg(1)), c.pos()) : null);
         // slice(arr, start, length): a negative start counts from the end
         register("slice", c -> {
             if (c.size() != 3) {
