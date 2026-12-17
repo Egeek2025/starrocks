@@ -10,3 +10,8 @@
   5. harness:`--only known_diffs,b28_replay_defects`,3.5、4.2 × ansi 关/开。`nz_nan_mul_zero` 是已知差异(Spark NaN、SR 0.0),用 `--update-allowlist` 补，diff 只应新增该探针的行，reason 写:`NaN * 0 and inf * 0 are 0.0 in StarRocks (the native multiplication returns 0 for a zero operand), NaN in Spark: accepted, documented in Known differences (release milestone, audit-b25.md section 6)`;`b28_replay_defects` 应全部一致，不加 allowlist。补完各再跑一次应全 PASS。
   6. 拆分：按 audit-b28 第 6 节，但提交 1、2 拆不开就合并为一个(不能用 `git add -p`);另加一个提交 `[Doc] Spark dialect: known differences and the Chinese page`:docs/en、docs/zh 两个文件与 `probes/known_diffs.sql`、allowlist.csv。全部用显式路径 `git add`。
 - 停在拆分提交前，等我审查。
+
+## N2 需求负责人：progress 18:07 的 STOP 处理(2026-12-17)
+1. 定性:(1) 测试写法问题——Spark 方言不支持 `cast(... as largeint)`,查询在到达 B0d 检查前就报错;(2) 既有缺口——不带 OVER 的 `any_value(x)` 在 b28 之前就不支持(语法 `#any_value` 备选没有 visitor)。
+2. 已改(审计代理，见 audit-b28 第 2.9 节):B0d 的测试改用本类 `@BeforeAll` 建的 `tb28_wide`(LARGEINT、DECIMAL(50,10) 列);新增 **B8** `visitAny_value`(聚合用原生 any_value),新测试 `testAnyValueAggregateIsParsed`;`IGNORE NULLS` 聚合形式仍报 window only,列已知差异。撤改项现为 B0a–B0d、B1–B8。
+3. 请从 sync 重跑 audit-b28 第 5 节全流程(撤改循环含 B8),其余同 N1。
