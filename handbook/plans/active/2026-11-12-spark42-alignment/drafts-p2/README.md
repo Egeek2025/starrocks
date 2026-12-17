@@ -31,8 +31,8 @@
 | 20 已完成(2026-12-15,提交 cdfd75cf79b..b1b4a162473,共 4 个;人定修法 A2+C"一起做") | 原生疑点:zonemap 用 `std::minmax_element` 遇 NaN 算错页最大值，普通谓词可能错误跳页;先用 gtest 证实，再修 | 19 之后 | 待写 |
 | 23 已完成(2026-12-16,提交 59aee94386a..9d3733cc1f1,共 4 个;方案 B:Spark 视图按 Spark 原文回读;并入报错列名、ROLLUP、原生多 DISTINCT、集合运算 ORDER BY) | 视图回读 V1–V9、第 21 批在视图里丢失的浮点键规范化、报错列名带库表名;顺带修 QueryAnalyzer 第 1572 行附近丢弃分析返回值 | 21 | `batch23-views.md` |
 | 22 已完成(2026-12-16,提交 6c1fa03f287..7cdee33933c,共 5 个;方案 B:新增 spark_array_* 按 3.5/4.2 分别对齐，只放开浮点元素;嵌套元素是已知差异 b22_nested) | 数组集合函数(array_distinct/union/except/contains 等)遇 NaN 与 -0 的处理，按 Spark 3.5/4.2 分别对齐 | 23 之后 | `batch22-array-sets.md` |
-| 24 写代码中(2026-12-17 人定"做第16批遗留的") | size(array/map 构造器) 只在键值都无副作用时折叠(Spark ConstantFolding 的 hasNoSideEffect),否则照常构造，重复键按 Spark 报错 | 22 之后 | `batch24-size-constructor.md` |
-| 25 调查中(2026-12-17 人定发布里程碑第 2 条) | ColumnExprPredicate 的 zonemap 过滤用 min/max 端点求表达式，含 NaN 的页可能被误跳(原生方言);先证实，再修 | 20 之后 | `batch25-expr-predicate-nan.md` |
+| 24 已完成(2026-12-17,提交 4744b7ec7c9..139e19eb362,共 4 个;分析期按真实类型判定，人定剩余差异接受) | size(array/map 构造器) 只在键值都无副作用时折叠(Spark ConstantFolding 的 hasNoSideEffect),否则照常构造，重复键按 Spark 报错 | 22 之后 | `batch24-size-constructor.md` |
+| 25 已完成(2026-12-17,证实不存在问题，不改代码，见 audit-b25.md:浮点列条件不生成 ColumnExprPredicate) | ColumnExprPredicate 的 zonemap 过滤用 min/max 端点求表达式，含 NaN 的页可能被误跳(原生方言);先证实，再修 | 20 之后 | `batch25-expr-predicate-nan.md` |
 | 21 已完成(2026-12-16,提交 254af5c8f2a..e1405b0a2a1,共 6 个;人定"先做1,2",原生哈希统一暂缓) | 浮点值在哈希与分组里的处理：等值连接 0.0/-0.0 不匹配、多键连接 NaN 匹配 NaN、GROUP BY 与 count distinct 对 ±0 不一致，以及第 18 批待确认的 GROUP BY/DISTINCT/JOIN/ORDER BY/max/min 里的 NaN 与 -0.0;默认方言是否跟随需人定 | 20 之后 | 待写 |
 
 **T1 从第 1 批挪到第 3 批**。规格把 T1 排在 T3 之前，但删掉 `applyAnsiSqlMode` 之后、BE 报错变体就位之前,`SET spark.sql.ansi.enabled=true` 下的 `1/0` 会从报错退化成 NULL。T1 与 T3 同批交付就没有这段退化。

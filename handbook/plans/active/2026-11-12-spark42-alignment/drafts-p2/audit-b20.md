@@ -353,3 +353,6 @@ set enable_rewrite_simple_agg_to_meta_scan = false; select max(d) from zm_nan;  
 5. `IMinMaxStatsMgr` 里修复前收集的错值，要等缓存失效后才会纠正;建议在发布说明中提醒，或部署后刷新统计。
 6. 修复前写下的偏窄数字界无法识别，只能按第 9 节重写数据。
 7. Spark 方言下 NaN 的比较语义(NaN 大于一切)仍是另一个问题。如果以后改成按 Spark 语义比较,`>`、`>=` 需要对含 NaN 的页放行，到时还得在 zonemap 里加"含 NaN"标记。
+
+
+> 2026-12-17 补记(第 25 批 `audit-b25.md`):原生存储里 FLOAT/DOUBLE 列上的普通 WHERE 条件既不下推为普通谓词，也不生成 ColumnExprPredicate,所以不经 zonemap 裁剪;本批修复对 meta scan 的 min/max、删除条件、运行时过滤器、flat JSON 浮点子列与 gtest 仍然有效,`test_zonemap_nan` 里 filter 行与 scan 行相等不能单独证明修复。
