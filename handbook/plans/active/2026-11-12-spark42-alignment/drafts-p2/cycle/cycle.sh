@@ -9,7 +9,7 @@
 #   cycle.sh checkstyle               fe-core 的 checkstyle(mvn validate)
 #   cycle.sh revert "<类,...>" [项]   toggle-fixes.py、-c、-e、-f、-g、-h、-j、-l、-m、-n、-p、-q 与 -r off -> 这些类必须都有失败 -> on -> REVERTED 为空 -> sync --check
 #                                     给了项(如 E2、"F1 F3"、G4、"H1 H3"、J9、"J1 J5"、L2、M3、N2、P1、Q2、R1、T6、U1、V4 或 W1)时只撤 toggle-fixes-e.py / -f.py / -g.py / -h.py / -j.py / -l.py / -m.py / -n.py / -p.py / -q.py / -r.py / -t.py / -u.py / -v.py / -w.py 的这些项,其余轮不动
-#                                     (第 21 批的 T 项只能按项撤:前端 T6-T13;第 23 批的 U 项、第 22 批的 V 项(前端 V4-V6)、第 24 批的 W 项(W1-W10,只有前端)同样只能按项撤;不给项时的全量撤改不含 -t.py、-u.py、-v.py、-w.py)
+#                                     (第 21 批的 T 项只能按项撤:前端 T6-T13;第 23 批的 U 项、第 22 批的 V 项(前端 V4-V6)、第 24 批的 W 项(W1-W10,只有前端)、第 26 批的 Y 项(Y1-Y2,只有前端)同样只能按项撤;不给项时的全量撤改不含 -t.py、-u.py、-v.py、-w.py、-y.py)
 #   cycle.sh be-ut "<gtest_filter>" <tag>  在 r5b-ut-branch 里跑 run-be-ut.sh(Release,-j 48)
 #   cycle.sh revert-be "<gtest_filter>" <F/H/I/L/N/P/Q/R/S/T/V项>  toggle-fixes-f.py / -h.py / -i.py / -l.py / -n.py / -p.py / -q.py / -r.py / -s.py / -t.py / -v.py off 这些项(如 F6、H8、I1、L3、N7、P3、Q2、R1、S1、T1、V1 或 "H8 H9";T 的后端项是 T1-T5,V 的后端项是 V1-V3)-> be-ut 必须有 FAILED -> on -> REVERTED 为空 -> sync --check
 #   cycle.sh build <name>             一次性容器里 build.sh --fe --be --output 到 <树>/output-<name>,再放进 tpcds stage/<name>(带 MANIFEST)
@@ -48,7 +48,7 @@ W=/usr/local/devstack/tpcds-ab; CY=$W/cycle                  # 日志;stage 目�
 C=r5b-ut-branch
 SETTINGS=/m2/repository/.r5b-settings.xml
 LIMIT_MB=50
-PREFIXES='^(fe/|gensrc/|java-extensions/|be/src/|be/test/|contrib/od-runtime-collector/|'"$PLAN"'/plan-audit/toggle-fixes(-[cefghijklmnpqrstuvw])?\.py$)'   # test/sql 与文档在 dev03 上用,不传
+PREFIXES='^(fe/|gensrc/|java-extensions/|be/src/|be/test/|contrib/od-runtime-collector/|'"$PLAN"'/plan-audit/toggle-fixes(-[cefghijklmnpqrstuvwy])?\.py$)'   # test/sql 与文档在 dev03 上用,不传
 PM=contrib/od-runtime-collector; PN=od_runtime_collector     # 插件模块目录、插件名(plugin.properties 的 name)
 # hpdev 树对应的提交(12.P 之前的 HEAD):sync 传它之后改过的文件,所以 HEAD 之上新增的提交(git am 的补丁)也会传过去。
 # 只有在 hpdev 树整体换到另一个提交之后才改它;它不是 HEAD 的祖先就 STOP
@@ -124,7 +124,7 @@ case "$cmd" in
     ;;
   revert)
     classes=${1:?类列表}; items=${2:-}
-    [[ $items =~ ^([EFGHJLMNPQRTUVW][0-9]+( [EFGHJLMNPQRTUVW][0-9]+)*)?$ ]] || stop "项只能是 E1 F2 G3 H4 J5 L1 M1 N1 P1 Q1 R1 T6 U1 V4 W1 这样的名字,多项用空格分开"
+    [[ $items =~ ^([EFGHJLMNPQRTUVWY][0-9]+( [EFGHJLMNPQRTUVWY][0-9]+)*)?$ ]] || stop "项只能是 E1 F2 G3 H4 J5 L1 M1 N1 P1 Q1 R1 T6 U1 V4 W1 Y1 这样的名字,多项用空格分开"
     eitems=$(tr ' ' '\n' <<< "$items" | grep '^E' | tr '\n' ' ' | sed 's/ $//')
     fitems=$(tr ' ' '\n' <<< "$items" | grep '^F' | tr '\n' ' ' | sed 's/ $//')
     gitems=$(tr ' ' '\n' <<< "$items" | grep '^G' | tr '\n' ' ' | sed 's/ $//')
@@ -140,6 +140,7 @@ case "$cmd" in
     uitems=$(tr ' ' '\n' <<< "$items" | grep '^U' | tr '\n' ' ' | sed 's/ $//')
     vitems=$(tr ' ' '\n' <<< "$items" | grep '^V' | tr '\n' ' ' | sed 's/ $//')
     witems=$(tr ' ' '\n' <<< "$items" | grep '^W' | tr '\n' ' ' | sed 's/ $//')
+    yitems=$(tr ' ' '\n' <<< "$items" | grep '^Y' | tr '\n' ' ' | sed 's/ $//')
     if [ -n "$items" ]; then
         if [ -n "$eitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-e.py off $eitems" || stop "toggle off 失败"; fi
         if [ -n "$fitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-f.py off $fitems" || stop "toggle off 失败"; fi
@@ -156,12 +157,14 @@ case "$cmd" in
         if [ -n "$uitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-u.py off $uitems" || stop "toggle off 失败"; fi
         if [ -n "$vitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-v.py off $vitems" || stop "toggle off 失败"; fi
         if [ -n "$witems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-w.py off $witems" || stop "toggle off 失败"; fi
+        if [ -n "$yitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-y.py off $yitems" || stop "toggle off 失败"; fi
     else
         hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes.py off && python3 $PLAN/plan-audit/toggle-fixes-c.py off && python3 $PLAN/plan-audit/toggle-fixes-e.py off && python3 $PLAN/plan-audit/toggle-fixes-f.py off && python3 $PLAN/plan-audit/toggle-fixes-g.py off && python3 $PLAN/plan-audit/toggle-fixes-h.py off && python3 $PLAN/plan-audit/toggle-fixes-j.py off && python3 $PLAN/plan-audit/toggle-fixes-l.py off && python3 $PLAN/plan-audit/toggle-fixes-m.py off && python3 $PLAN/plan-audit/toggle-fixes-n.py off && python3 $PLAN/plan-audit/toggle-fixes-p.py off && python3 $PLAN/plan-audit/toggle-fixes-q.py off && python3 $PLAN/plan-audit/toggle-fixes-r.py off" || stop "toggle off 失败"
     fi
     FE_UT_EXTRA=-Dcheckstyle.skip "$0" fe-ut "$classes" revert   # 撤改状态下 import 未使用会被 checkstyle 拦住，红跑跳过 checkstyle(与 C 轮口径一致)
     if [ -n "$items" ]; then
         if [ -n "$witems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-w.py on $witems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
+        if [ -n "$yitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-y.py on $yitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
         if [ -n "$vitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-v.py on $vitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
         if [ -n "$uitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-u.py on $uitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
         if [ -n "$titems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-t.py on $titems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi

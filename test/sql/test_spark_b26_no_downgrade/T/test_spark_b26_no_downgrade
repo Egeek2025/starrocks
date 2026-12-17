@@ -1,0 +1,74 @@
+-- name: test_spark_b26_no_downgrade
+-- Phase 2 batch 26 (batch26-paging-downgrade-vars.md section 2, audit-b26.md section 2): with enable_dialect_downgrade
+-- on (the default) a query, a write, a CTAS, a view or an EXPLAIN that the Spark parser cannot read fails with the Spark
+-- parser error and is never run by the StarRocks parser (sr-dialect-downgrade, SparkDowngradeScope); a session or
+-- management statement without an expression still falls back. Before that rule `limit 0, 100` or a SET_VAR hint
+-- turned length() into bytes, '||' into OR and [1] into a 1-based subscript without any notice. Every "error X" is
+-- the class Spark 3.5.2 and 4.2.0 give for the same text (audit-b26.md section 2.2, local spark-sql); the rows are
+-- the Spark results. t26 holds 5 rows; length(s) > 4 holds for 2 of them in characters, for 3 in bytes.
+set sql_dialect = 'starrocks';
+CREATE TABLE t26 (id INT, s VARCHAR(32)) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 2 PROPERTIES("replication_num"="1");
+INSERT INTO t26 VALUES (1, '中文ab1'), (2, 'abcdefghij'), (3, 'x'), (4, '中文中文'), (5, 'abc');
+set sql_dialect = 'spark';
+-- the default: true
+show variables like 'enable_dialect_downgrade';
+-- the Spark semantics: 2 y ab 2.5
+select length('中文'), split('x,y,z', ',')[1], 'a' || 'b', 5 / 2;
+-- the paging Spark reads: 1 2 (characters)
+select id from t26 where length(s) > 4 order by id limit 100 offset 0;
+-- queries: error PARSE_SYNTAX_ERROR at ',' (the StarRocks paging gave 1 2 4, bytes)
+select id from t26 where length(s) > 4 order by id limit 0, 100;
+-- the StarRocks hint: error PARSE_SYNTAX_ERROR at '='
+select /*+ SET_VAR(query_timeout=300) */ id from t26 where length(s) > 4 order by id;
+-- the probes of sr-dialect-downgrade behind a trigger (StarRocks gave 6 x NULL 2.5): error PARSE_SYNTAX_ERROR at ','
+select length('中文'), split('x,y,z', ',')[1], 'a' || 'b', 5 / 2 from t26 limit 0, 1;
+-- the StarRocks join hint: error PARSE_SYNTAX_ERROR at '['
+select a.id from t26 a join [broadcast] t26 b on a.id = b.id;
+-- an array literal: error PARSE_SYNTAX_ERROR at '['
+select [10, 20, 30][1];
+-- the Trino paging: error PARSE_SYNTAX_ERROR at 'limit'
+select id from t26 order by id offset 3 limit 1;
+-- in a WITH query: error PARSE_SYNTAX_ERROR at '['
+with c as (select [1, 2][1] a) select a from c;
+-- neither parser reads it: the Spark error only, error PARSE_SYNTAX_ERROR at '='
+select 1 from t26 where id = =;
+-- writes: error PARSE_SYNTAX_ERROR at ',', ',', '[', '/*+'; nothing is written
+insert into t26 select id + 10, s from t26 limit 0, 10;
+insert overwrite t26 select id, s from t26 limit 0, 10;
+delete from t26 where id = [1, 2][1];
+insert /*+ SET_VAR(query_timeout=300) */ into t26 select id + 20, s from t26;
+-- still the 5 rows: 5 15
+select count(*), sum(id) from t26;
+-- CTAS with the StarRocks PROPERTIES and with the StarRocks paging: error PARSE_SYNTAX_ERROR at 'properties', at ','
+create table c26 properties('replication_num'='1') as select length(s) l from t26;
+create table c26b as select id from t26 limit 0, 10;
+-- no table was created (SHOW falls back): empty
+show tables like 'c26%';
+-- views: error PARSE_SYNTAX_ERROR at ',', at '['; no view was created
+create view v26 as select id from t26 limit 0, 10;
+create view v26b as select [1, 2][1] a;
+show tables like 'v26%';
+-- EXPLAIN of a query the Spark parser cannot read: error PARSE_SYNTAX_ERROR at ','
+explain select id from t26 limit 0, 10;
+-- a definition in the StarRocks syntax: the Spark error with the hint to SET sql_dialect = 'starrocks'
+create table d26 (k int) duplicate key(k) distributed by hash(k) buckets 1 properties('replication_num'='1');
+-- a SET to an expression: not supported, with the same hint
+set query_timeout = 60 * 10;
+set @v26 = 'a' || 'b';
+-- a SET to a literal and the read of a variable fall back: ab, spark
+set @v26 = 'ab';
+select @v26;
+select @@sql_dialect;
+-- anything beyond the read of a variable is a query: error PARSE_SYNTAX_ERROR at '@'
+select @v26 || 'c';
+-- SET of a system variable and SHOW: 600
+set query_timeout = 600;
+show variables like 'query_timeout';
+-- with enable_dialect_downgrade off nothing falls back: SHOW VARIABLES LIKE fails (PARSE_SYNTAX_ERROR, missing
+-- 'FUNCTIONS'), the query fails as with it on (PARSE_SYNTAX_ERROR at ',')
+set enable_dialect_downgrade = false;
+show variables like 'sql_dialect';
+select id from t26 order by id limit 0, 10;
+set enable_dialect_downgrade = true;
+show variables like 'enable_dialect_downgrade';
+set sql_dialect = 'starrocks';

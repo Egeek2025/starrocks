@@ -1,0 +1,159 @@
+-- name: test_spark_b26_no_downgrade
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+CREATE TABLE t26 (id INT, s VARCHAR(32)) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 2 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO t26 VALUES (1, '中文ab1'), (2, 'abcdefghij'), (3, 'x'), (4, '中文中文'), (5, 'abc');
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+show variables like 'enable_dialect_downgrade';
+-- result:
+enable_dialect_downgrade	true
+-- !result
+select length('中文'), split('x,y,z', ',')[1], 'a' || 'b', 5 / 2;
+-- result:
+2	y	ab	2.5
+-- !result
+select id from t26 where length(s) > 4 order by id limit 100 offset 0;
+-- result:
+1
+2
+-- !result
+select id from t26 where length(s) > 4 order by id limit 0, 100;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 58. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near ',' (mismatched input ',' expecting {<EOF>, ';'}).")
+-- !result
+select /*+ SET_VAR(query_timeout=300) */ id from t26 where length(s) > 4 order by id;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 32. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near '=' (mismatched input '=' expecting {')', ','}).")
+-- !result
+select length('中文'), split('x,y,z', ',')[1], 'a' || 'b', 5 / 2 from t26 limit 0, 1;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 79. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near ',' (mismatched input ',' expecting {<EOF>, ';'}).")
+-- !result
+select a.id from t26 a join [broadcast] t26 b on a.id = b.id;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 28. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near '[' (no viable alternative at input '[').")
+-- !result
+select [10, 20, 30][1];
+-- result:
+E: (1064, "Getting syntax error at line 1, column 7. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near '[' (no viable alternative at input 'select [').")
+-- !result
+select id from t26 order by id offset 3 limit 1;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 40. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near 'limit' (mismatched input 'limit' expecting {<EOF>, ';'}).")
+-- !result
+with c as (select [1, 2][1] a) select a from c;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 18. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near '[' (no viable alternative at input 'with c as (select [').")
+-- !result
+select 1 from t26 where id = =;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 29. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near '=' (no viable alternative at input '=').")
+-- !result
+insert into t26 select id + 10, s from t26 limit 0, 10;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 50. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near ',' (mismatched input ',' expecting {<EOF>, ';'}).")
+-- !result
+insert overwrite t26 select id, s from t26 limit 0, 10;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 50. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near ',' (mismatched input ',' expecting {<EOF>, ';'}).")
+-- !result
+delete from t26 where id = [1, 2][1];
+-- result:
+E: (1064, "Getting syntax error at line 1, column 27. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near '[' (no viable alternative at input '[').")
+-- !result
+insert /*+ SET_VAR(query_timeout=300) */ into t26 select id + 20, s from t26;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 7. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near '/*+' (no viable alternative at input 'insert /*+').")
+-- !result
+select count(*), sum(id) from t26;
+-- result:
+5	15
+-- !result
+create table c26 properties('replication_num'='1') as select length(s) l from t26;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 17. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near 'properties' (mismatched input 'properties' expecting {<EOF>, ';'}).")
+-- !result
+create table c26b as select id from t26 limit 0, 10;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 47. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near ',' (mismatched input ',' expecting {<EOF>, ';'}).")
+-- !result
+show tables like 'c26%';
+-- result:
+-- !result
+create view v26 as select id from t26 limit 0, 10;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 45. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near ',' (mismatched input ',' expecting {<EOF>, ';'}).")
+-- !result
+create view v26b as select [1, 2][1] a;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 27. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near '[' (no viable alternative at input 'select [').")
+-- !result
+show tables like 'v26%';
+-- result:
+-- !result
+explain select id from t26 limit 0, 10;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 34. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near ',' (mismatched input ',' expecting {<EOF>, ';'}).")
+-- !result
+create table d26 (k int) duplicate key(k) distributed by hash(k) buckets 1 properties('replication_num'='1');
+-- result:
+E: (1064, "Getting syntax error at line 1, column 25. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near 'duplicate' (mismatched input 'duplicate' expecting {<EOF>, ';'}). The StarRocks parser can read this statement: to run it, execute SET sql_dialect = 'starrocks' first; it then runs with the StarRocks semantics.")
+-- !result
+set query_timeout = 60 * 10;
+-- result:
+E: (1064, "Spark SQL syntax is not supported yet: SET query_timeout = 60 * 10 The StarRocks parser can read this statement: to run it, execute SET sql_dialect = 'starrocks' first; it then runs with the StarRocks semantics.")
+-- !result
+set @v26 = 'a' || 'b';
+-- result:
+E: (1064, "Spark SQL syntax is not supported yet: SET @v26 = 'a' || 'b' The StarRocks parser can read this statement: to run it, execute SET sql_dialect = 'starrocks' first; it then runs with the StarRocks semantics.")
+-- !result
+set @v26 = 'ab';
+-- result:
+-- !result
+select @v26;
+-- result:
+ab
+-- !result
+select @@sql_dialect;
+-- result:
+spark
+-- !result
+select @v26 || 'c';
+-- result:
+E: (1064, "Getting syntax error at line 1, column 7. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near '@' (no viable alternative at input 'select @').")
+-- !result
+set query_timeout = 600;
+-- result:
+-- !result
+show variables like 'query_timeout';
+-- result:
+query_timeout	600
+-- !result
+set enable_dialect_downgrade = false;
+-- result:
+-- !result
+show variables like 'sql_dialect';
+-- result:
+E: (1064, "Getting syntax error at line 1, column 15. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near 'like' (missing 'FUNCTIONS' at 'like').")
+-- !result
+select id from t26 order by id limit 0, 10;
+-- result:
+E: (1064, "Getting syntax error at line 1, column 38. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near ',' (mismatched input ',' expecting {<EOF>, ';'}).")
+-- !result
+set enable_dialect_downgrade = true;
+-- result:
+-- !result
+show variables like 'enable_dialect_downgrade';
+-- result:
+enable_dialect_downgrade	true
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result

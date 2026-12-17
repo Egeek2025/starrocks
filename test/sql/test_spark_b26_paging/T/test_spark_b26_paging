@@ -1,0 +1,158 @@
+-- name: test_spark_b26_paging
+-- Phase 2 batch 26 (batch26-paging-downgrade-vars.md section 1, audit-b26.md section 1): LIMIT n OFFSET m pages a
+-- total order. t26p holds 60000 rows in 16 buckets, loaded in three INSERTs, so the TOP-N of each instance keeps
+-- offset + limit rows and the MERGING-EXCHANGE merges the sorted runs and skips the offset. id is unique; k repeats
+-- (997 values) and is NULL on every 101st row, so each order ends with id. Every expected value in a comment is the
+-- measured Spark 3.5.2 / 4.2.0 output of the same query on a parquet table with the same rows (audit-b26.md section 1.2,
+-- local spark-sql, legacy and ANSI); "error X" is the error class. The checks run twice: Spark 3.5 legacy with the
+-- default parallelism, Spark 4.2 ANSI with four instances of eight drivers.
+set sql_dialect = 'starrocks';
+CREATE TABLE t26p (id BIGINT, k INT, g INT, s VARCHAR(32)) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 16 PROPERTIES("replication_num"="1");
+CREATE TABLE t26q (id BIGINT, w INT) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 8 PROPERTIES("replication_num"="1");
+INSERT INTO t26p SELECT x, if(x % 101 = 0, NULL, (x * 7919) % 997), x % 13, concat('s', lpad(cast((x * 31) % 5003 AS VARCHAR), 5, '0')) FROM TABLE(generate_series(1, 20000)) g(x);
+INSERT INTO t26p SELECT x, if(x % 101 = 0, NULL, (x * 7919) % 997), x % 13, concat('s', lpad(cast((x * 31) % 5003 AS VARCHAR), 5, '0')) FROM TABLE(generate_series(20001, 40000)) g(x);
+INSERT INTO t26p SELECT x, if(x % 101 = 0, NULL, (x * 7919) % 997), x % 13, concat('s', lpad(cast((x * 31) % 5003 AS VARCHAR), 5, '0')) FROM TABLE(generate_series(40001, 60000)) g(x);
+INSERT INTO t26q SELECT x, x * 2 FROM TABLE(generate_series(1, 60000, 3)) g(x);
+-- the native dialect is unchanged: LIMIT m, n and LIMIT n OFFSET m page alike: 35586 36583 37580, twice
+select id from t26p order by k nulls first, id limit 30000, 3;
+select id from t26p order by k nulls first, id limit 3 offset 30000;
+set sql_dialect = 'spark';
+-- Spark 3.5, spark.sql.ansi.enabled=false, the default parallelism
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+-- 60000 rows, 594 NULL keys, 997 keys: 60000 60000 59406 997
+select count(*), count(distinct id), count(k), count(distinct k) from t26p;
+-- the pages of k nulls first, id (7000 rows a page) put together: every row once, on its page: 60000 60000 0
+select count(*), count(distinct p.id), sum(if(p.pg = floor((r.rn - 1) / 7000), 0, 1)) from ((select id, 0 pg from t26p order by k nulls first, id limit 7000 offset 0) union all (select id, 1 pg from t26p order by k nulls first, id limit 7000 offset 7000) union all (select id, 2 pg from t26p order by k nulls first, id limit 7000 offset 14000) union all (select id, 3 pg from t26p order by k nulls first, id limit 7000 offset 21000) union all (select id, 4 pg from t26p order by k nulls first, id limit 7000 offset 28000) union all (select id, 5 pg from t26p order by k nulls first, id limit 7000 offset 35000) union all (select id, 6 pg from t26p order by k nulls first, id limit 7000 offset 42000) union all (select id, 7 pg from t26p order by k nulls first, id limit 7000 offset 49000) union all (select id, 8 pg from t26p order by k nulls first, id limit 7000 offset 56000)) p join (select id, row_number() over (order by k nulls first, id) rn from t26p) r on p.id = r.id;
+-- the pages of k desc nulls last, id desc (13000 rows a page): 60000 60000 0
+select count(*), count(distinct p.id), sum(if(p.pg = floor((r.rn - 1) / 13000), 0, 1)) from ((select id, 0 pg from t26p order by k desc nulls last, id desc limit 13000 offset 0) union all (select id, 1 pg from t26p order by k desc nulls last, id desc limit 13000 offset 13000) union all (select id, 2 pg from t26p order by k desc nulls last, id desc limit 13000 offset 26000) union all (select id, 3 pg from t26p order by k desc nulls last, id desc limit 13000 offset 39000) union all (select id, 4 pg from t26p order by k desc nulls last, id desc limit 13000 offset 52000)) p join (select id, row_number() over (order by k desc nulls last, id desc) rn from t26p) r on p.id = r.id;
+-- b26_first: 101 202 303 404 505
+select id from t26p order by k nulls first, id limit 5 offset 0;
+-- b26_mid: 35586 36583 37580 38577 39574
+select id from t26p order by k nulls first, id limit 5 offset 30000;
+-- b26_at_rows, b26_past_rows, b26_limit0, b26_limit0_offset: 0 0 0 0
+select (select count(*) from (select id from t26p order by k nulls first, id limit 5 offset 60000) a), (select count(*) from (select id from t26p order by k nulls first, id limit 5 offset 60005) b), (select count(*) from (select id from t26p order by k nulls first, id limit 0) c), (select count(*) from (select id from t26p order by k nulls first, id limit 0 offset 5) d);
+-- b26_tail: the last partial page 57861 58858 59855
+select id from t26p order by k nulls first, id limit 5 offset 59997;
+-- b26_offset_only (Spark 3.4 and later): 56864 57861 58858 59855
+select id from t26p order by k nulls first, id offset 59996;
+-- b26_limit_all: 57861 58858 59855
+select id from t26p order by k nulls first, id limit all offset 59997;
+-- b26_big_limit: 50000 rows after the first 9999: 50000 9999 59998 (count, min and max of the 0-based row numbers)
+select count(*), min(rn), max(rn) from (select id from t26p order by k nulls first, id limit 50000 offset 9999) x join (select id, row_number() over (order by k nulls first, id) - 1 rn from t26p) r on x.id = r.id;
+-- b26_nulls_last: 58858 996, 59855 996, 101 NULL, 202 NULL
+select id, k from t26p order by k nulls last, id limit 4 offset 59404;
+-- b26_desc_default (DESC is NULLS LAST): 58823 0, 59820 0, 101 NULL, 202 NULL
+select id, k from t26p order by k desc, id limit 4 offset 59404;
+-- b26_asc_default (ASC is NULLS FIRST): 59893 NULL, 59994 NULL, 997 0
+select id, k from t26p order by k, id limit 3 offset 592;
+-- b26_sub_agg: 50 59951 60000
+select count(*), min(id), max(id) from (select id from t26p order by id limit 100 offset 59950) x;
+-- b26_sub_no_order: an OFFSET without an order keeps the count: 10
+select count(*) from (select id from t26p offset 59990) x;
+-- b26_join_after: 13 26, 16 32
+select a.id, b.w from (select id from t26p order by id limit 6 offset 10) a join t26q b on a.id = b.id order by a.id;
+-- b26_union_order: 59992 59991 10 9 8
+select id from (select id from t26p where id <= 10 union all select id from t26p where id > 59990) u order by id desc limit 5 offset 8;
+-- b26_union_pages: 3 4 5 59998 59999
+select id from ((select id from t26p order by id limit 3 offset 2) union all (select id from t26p order by id desc limit 2 offset 1)) u order by id;
+-- b26_group: 994 61, 995 60, 996 60
+select k, count(*) c from t26p group by k order by k nulls first limit 4 offset 995;
+-- b26_distinct: 10 11 12
+select g from (select distinct g from t26p) x order by g limit 5 offset 10;
+-- b26_window_rn: 57861 59998, 58858 59999, 59855 60000
+select id, rn from (select id, row_number() over (order by k nulls first, id) rn from t26p) x order by rn limit 3 offset 59997;
+-- b26_window_part: 101 138454615, 102 138459230, 103 138463845
+select id, s from (select id, sum(id) over (partition by g) s from t26p) x order by id limit 3 offset 100;
+-- b26_cte: 6 7 8 9 10
+select id from (with c as (select id from t26p order by id limit 5 offset 5) select id from c) x order by id;
+-- b26_nested: 11 12 13, then 18 19 20
+select id from (select id from (select id from t26p order by id offset 10) x order by id limit 3) y order by id;
+select id from (select id from (select id from t26p order by id limit 20) x order by id offset 17) y order by id;
+-- b26_err_limit_comma: error PARSE_SYNTAX_ERROR at ','
+select id from t26p order by id limit 10, 5;
+-- b26_err_offset_limit: error PARSE_SYNTAX_ERROR at 'limit'
+select id from t26p order by id offset 5 limit 10;
+-- b26_err_neg_offset: error INVALID_LIMIT_LIKE_EXPRESSION.IS_NEGATIVE (offset); "Unknown error" before batch 26
+select id from t26p order by id limit 5 offset -1;
+-- b26_err_neg_limit: error INVALID_LIMIT_LIKE_EXPRESSION.IS_NEGATIVE (limit); every row before batch 26
+select id from t26p order by id limit -1;
+-- b26_err_limit_bigint: error INVALID_LIMIT_LIKE_EXPRESSION.DATA_TYPE, BIGINT; every row before batch 26
+select id from t26p order by id limit 2147483648;
+-- b26_err_offset_bigint: error INVALID_LIMIT_LIKE_EXPRESSION.DATA_TYPE, BIGINT; no row before batch 26
+select id from t26p order by id limit 1 offset 2147483648;
+-- b26_err_sum: error SUM_OF_LIMIT_AND_OFFSET_EXCEEDS_MAX_INT; 5 rows before batch 26
+select id from t26p order by k nulls first, id limit 2147483647 offset 59995;
+-- known difference: Spark folds the offset 2 + 3 (6 7 8), the dialect asks for an integer literal (not supported)
+select id from t26p order by id limit 3 offset 2 + 3;
+-- Spark 4.2, spark.sql.ansi.enabled=true, four instances of eight drivers: the same results
+set spark_version = '4.2';
+set spark_ansi_enabled = true;
+set parallel_fragment_exec_instance_num = 4;
+set pipeline_dop = 8;
+-- the pages of k nulls first, id (7000 rows a page) put together: every row once, on its page: 60000 60000 0
+select count(*), count(distinct p.id), sum(if(p.pg = floor((r.rn - 1) / 7000), 0, 1)) from ((select id, 0 pg from t26p order by k nulls first, id limit 7000 offset 0) union all (select id, 1 pg from t26p order by k nulls first, id limit 7000 offset 7000) union all (select id, 2 pg from t26p order by k nulls first, id limit 7000 offset 14000) union all (select id, 3 pg from t26p order by k nulls first, id limit 7000 offset 21000) union all (select id, 4 pg from t26p order by k nulls first, id limit 7000 offset 28000) union all (select id, 5 pg from t26p order by k nulls first, id limit 7000 offset 35000) union all (select id, 6 pg from t26p order by k nulls first, id limit 7000 offset 42000) union all (select id, 7 pg from t26p order by k nulls first, id limit 7000 offset 49000) union all (select id, 8 pg from t26p order by k nulls first, id limit 7000 offset 56000)) p join (select id, row_number() over (order by k nulls first, id) rn from t26p) r on p.id = r.id;
+-- the pages of k desc nulls last, id desc (13000 rows a page): 60000 60000 0
+select count(*), count(distinct p.id), sum(if(p.pg = floor((r.rn - 1) / 13000), 0, 1)) from ((select id, 0 pg from t26p order by k desc nulls last, id desc limit 13000 offset 0) union all (select id, 1 pg from t26p order by k desc nulls last, id desc limit 13000 offset 13000) union all (select id, 2 pg from t26p order by k desc nulls last, id desc limit 13000 offset 26000) union all (select id, 3 pg from t26p order by k desc nulls last, id desc limit 13000 offset 39000) union all (select id, 4 pg from t26p order by k desc nulls last, id desc limit 13000 offset 52000)) p join (select id, row_number() over (order by k desc nulls last, id desc) rn from t26p) r on p.id = r.id;
+-- b26_first: 101 202 303 404 505
+select id from t26p order by k nulls first, id limit 5 offset 0;
+-- b26_mid: 35586 36583 37580 38577 39574
+select id from t26p order by k nulls first, id limit 5 offset 30000;
+-- b26_at_rows, b26_past_rows, b26_limit0, b26_limit0_offset: 0 0 0 0
+select (select count(*) from (select id from t26p order by k nulls first, id limit 5 offset 60000) a), (select count(*) from (select id from t26p order by k nulls first, id limit 5 offset 60005) b), (select count(*) from (select id from t26p order by k nulls first, id limit 0) c), (select count(*) from (select id from t26p order by k nulls first, id limit 0 offset 5) d);
+-- b26_tail: the last partial page 57861 58858 59855
+select id from t26p order by k nulls first, id limit 5 offset 59997;
+-- b26_offset_only (Spark 3.4 and later): 56864 57861 58858 59855
+select id from t26p order by k nulls first, id offset 59996;
+-- b26_limit_all: 57861 58858 59855
+select id from t26p order by k nulls first, id limit all offset 59997;
+-- b26_big_limit: 50000 rows after the first 9999: 50000 9999 59998 (count, min and max of the 0-based row numbers)
+select count(*), min(rn), max(rn) from (select id from t26p order by k nulls first, id limit 50000 offset 9999) x join (select id, row_number() over (order by k nulls first, id) - 1 rn from t26p) r on x.id = r.id;
+-- b26_nulls_last: 58858 996, 59855 996, 101 NULL, 202 NULL
+select id, k from t26p order by k nulls last, id limit 4 offset 59404;
+-- b26_desc_default (DESC is NULLS LAST): 58823 0, 59820 0, 101 NULL, 202 NULL
+select id, k from t26p order by k desc, id limit 4 offset 59404;
+-- b26_asc_default (ASC is NULLS FIRST): 59893 NULL, 59994 NULL, 997 0
+select id, k from t26p order by k, id limit 3 offset 592;
+-- b26_sub_agg: 50 59951 60000
+select count(*), min(id), max(id) from (select id from t26p order by id limit 100 offset 59950) x;
+-- b26_sub_no_order: an OFFSET without an order keeps the count: 10
+select count(*) from (select id from t26p offset 59990) x;
+-- b26_join_after: 13 26, 16 32
+select a.id, b.w from (select id from t26p order by id limit 6 offset 10) a join t26q b on a.id = b.id order by a.id;
+-- b26_union_order: 59992 59991 10 9 8
+select id from (select id from t26p where id <= 10 union all select id from t26p where id > 59990) u order by id desc limit 5 offset 8;
+-- b26_union_pages: 3 4 5 59998 59999
+select id from ((select id from t26p order by id limit 3 offset 2) union all (select id from t26p order by id desc limit 2 offset 1)) u order by id;
+-- b26_group: 994 61, 995 60, 996 60
+select k, count(*) c from t26p group by k order by k nulls first limit 4 offset 995;
+-- b26_distinct: 10 11 12
+select g from (select distinct g from t26p) x order by g limit 5 offset 10;
+-- b26_window_rn: 57861 59998, 58858 59999, 59855 60000
+select id, rn from (select id, row_number() over (order by k nulls first, id) rn from t26p) x order by rn limit 3 offset 59997;
+-- b26_window_part: 101 138454615, 102 138459230, 103 138463845
+select id, s from (select id, sum(id) over (partition by g) s from t26p) x order by id limit 3 offset 100;
+-- b26_cte: 6 7 8 9 10
+select id from (with c as (select id from t26p order by id limit 5 offset 5) select id from c) x order by id;
+-- b26_nested: 11 12 13, then 18 19 20
+select id from (select id from (select id from t26p order by id offset 10) x order by id limit 3) y order by id;
+select id from (select id from (select id from t26p order by id limit 20) x order by id offset 17) y order by id;
+-- b26_err_limit_comma: error PARSE_SYNTAX_ERROR at ','
+select id from t26p order by id limit 10, 5;
+-- b26_err_offset_limit: error PARSE_SYNTAX_ERROR at 'limit'
+select id from t26p order by id offset 5 limit 10;
+-- b26_err_neg_offset: error INVALID_LIMIT_LIKE_EXPRESSION.IS_NEGATIVE (offset); "Unknown error" before batch 26
+select id from t26p order by id limit 5 offset -1;
+-- b26_err_neg_limit: error INVALID_LIMIT_LIKE_EXPRESSION.IS_NEGATIVE (limit); every row before batch 26
+select id from t26p order by id limit -1;
+-- b26_err_limit_bigint: error INVALID_LIMIT_LIKE_EXPRESSION.DATA_TYPE, BIGINT; every row before batch 26
+select id from t26p order by id limit 2147483648;
+-- b26_err_offset_bigint: error INVALID_LIMIT_LIKE_EXPRESSION.DATA_TYPE, BIGINT; no row before batch 26
+select id from t26p order by id limit 1 offset 2147483648;
+-- b26_err_sum: error SUM_OF_LIMIT_AND_OFFSET_EXCEEDS_MAX_INT; 5 rows before batch 26
+select id from t26p order by k nulls first, id limit 2147483647 offset 59995;
+-- known difference: Spark folds the offset 2 + 3 (6 7 8), the dialect asks for an integer literal (not supported)
+select id from t26p order by id limit 3 offset 2 + 3;
+set pipeline_dop = 0;
+set parallel_fragment_exec_instance_num = 1;
+set sql_dialect = 'starrocks';
