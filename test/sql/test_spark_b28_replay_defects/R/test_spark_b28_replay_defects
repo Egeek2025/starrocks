@@ -1,0 +1,159 @@
+-- name: test_spark_b28_replay_defects
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+CREATE TABLE t28 (id INT, k INT, v BOOLEAN, i INT, s VARCHAR(16)) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO t28 VALUES (1, 1, false, 123, 'abc'), (2, 1, true, -123, ''), (3, 2, true, NULL, NULL), (4, 3, NULL, NULL, NULL), (5, 3, false, NULL, NULL), (6, 4, NULL, NULL, NULL), (7, 4, NULL, NULL, NULL), (8, 5, NULL, NULL, NULL), (9, 5, true, NULL, NULL), (10, 5, false, NULL, NULL);
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select every(v), some(v), any(v), bool_and(v), bool_or(v) from t28 where k = 4;
+-- result:
+None	None	None	None	None
+-- !result
+select k, every(v), some(v), any(v), bool_and(v), bool_or(v) from t28 group by k order by k;
+-- result:
+1	0	1	1	0	1
+2	1	1	1	1	1
+3	0	0	0	0	0
+4	None	None	None	None	None
+5	0	1	1	0	1
+-- !result
+select k, v, some(v) over (partition by k order by v), every(v) over (partition by k order by v) from t28 order by k, v;
+-- result:
+1	0	0	0
+1	1	1	0
+2	1	1	1
+3	None	None	None
+3	0	0	0
+4	None	None	None
+4	None	None	None
+5	None	None	None
+5	0	0	0
+5	1	1	0
+-- !result
+select bool_or(v) filter (where k = 4), every(v) filter (where k = 4) from t28;
+-- result:
+None	None
+-- !result
+select every(1);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "every(1)" due to data type mismatch: Parameter 1 requires the "BOOLEAN" type, however "1" has the type "INT"..')
+-- !result
+select hex(cast(123 as binary)), hex(cast(-123L as binary)), hex(cast(cast(123 as tinyint) as binary)), hex(cast(123S as binary));
+-- result:
+0000007B	FFFFFFFFFFFFFF85	7B	007B
+-- !result
+select id, hex(cast(i as binary)), hex(cast(cast(i as bigint) as binary)) from t28 where id <= 2 order by id;
+-- result:
+1	0000007B	000000000000007B
+2	FFFFFF85	FFFFFFFFFFFFFF85
+-- !result
+select contains(true, 'ru'), contains(123, '2'), contains(1.5, '.');
+-- result:
+1	1	1
+-- !result
+select contains(s, ''), startswith(true, 't'), endswith(123, '3') from t28 where id = 1;
+-- result:
+1	1	1
+-- !result
+select split('', ''), split('', '', -1), split('abc', ''), size(split('', ''));
+-- result:
+[""]	[""]	["a","b","c"]	1
+-- !result
+select id, split(s, ''), size(split(s, '')) from t28 where id <= 2 order by id;
+-- result:
+1	["a","b","c"]	3
+2	[""]	1
+-- !result
+select mod(7, 0);
+-- result:
+None
+-- !result
+select count() from t28;
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 13. Detail message: [WRONG_NUM_ARGS.WITH_SUGGESTION] The `count` requires  >= 1 parameters but the actual number is 0. If you have to call this function with 0 parameters, set the legacy configuration "spark.sql.legacy.allowParameterlessCount" to "true"..')
+-- !result
+select k, v, any_value(v) over (partition by k order by v rows between unbounded preceding and unbounded following) from t28 order by k, v;
+-- result:
+1	0	0
+1	1	0
+2	1	1
+3	None	None
+3	0	None
+4	None	None
+4	None	None
+5	None	None
+5	0	None
+5	1	None
+-- !result
+select percentile_cont(pi() / 2) within group (order by id) from t28;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(id, (pi() / 2))" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = 1.5707963267948966D)..')
+-- !result
+select percentile_cont(pi() / 4) within group (order by id) from t28;
+-- result:
+8.068583470577035
+-- !result
+select percentile(id, 1.5) from t28;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(id, 1.5)" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = 1.5D)..')
+-- !result
+select percentile_cont(sqrt(0.25)) within group (order by id) from t28;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: Spark SQL syntax is not supported yet: percentile_cont with a percentage that is a constant expression the Spark dialect cannot fold at analysis time (SQRT(0.25)); write its value as a literal.')
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select every('true');
+-- result:
+1
+-- !result
+select every(v), some(v), any(v), bool_and(v), bool_or(v) from t28 where k = 4;
+-- result:
+None	None	None	None	None
+-- !result
+select hex(cast(123 as binary));
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.CAST_WITH_CONF_SUGGESTION] Cannot resolve "CAST(123 AS BINARY)" due to data type mismatch: cannot cast "INT" to "BINARY" with ANSI mode on. If you have to cast "INT" to "BINARY", you can set "spark.sql.ansi.enabled" as \'false\'..')
+-- !result
+select mod(7, 0);
+-- result:
+E: (1064, '[REMAINDER_BY_ZERO] Remainder by zero: BE:11001')
+-- !result
+select id, mod(i, 0) from t28 where id <= 2 order by id;
+-- result:
+E: (1064, '[REMAINDER_BY_ZERO] Remainder by zero: BE:11001')
+-- !result
+select contains(true, 'ru');
+-- result:
+1
+-- !result
+select split('', '');
+-- result:
+[""]
+-- !result
+select percentile(id, pi() / 2) from t28;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE] Cannot resolve "percentile_cont(id, spark_divide(pi(), CAST(2 AS DOUBLE), 1))" due to data type mismatch: The percentage must be between [0.0, 1.0] (current value = 1.5707963267948966D)..')
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+drop table t28;
+-- result:
+-- !result

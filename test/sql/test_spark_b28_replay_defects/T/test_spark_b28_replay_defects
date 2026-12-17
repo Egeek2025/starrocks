@@ -1,0 +1,69 @@
+-- name: test_spark_b28_replay_defects
+-- Phase 2 batch 28 (batch28-replay-defects.md, audit-b28.md): the defects the replay of Spark's own SQLQueryTestSuite
+-- found (audit-b27.md 2.5). Every expected value in a comment is the measured Spark 3.5.2 (ansi=false) / 4.2.0
+-- (ansi=true) output of the same query on parquet tables with the same rows (audit-b28.md section 2, local spark-sql,
+-- spark.sql.session.timeZone=UTC); "error X" is the error class. t28 holds the boolean groups of Spark's group-by.sql.
+set sql_dialect = 'starrocks';
+CREATE TABLE t28 (id INT, k INT, v BOOLEAN, i INT, s VARCHAR(16)) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+INSERT INTO t28 VALUES (1, 1, false, 123, 'abc'), (2, 1, true, -123, ''), (3, 2, true, NULL, NULL), (4, 3, NULL, NULL, NULL), (5, 3, false, NULL, NULL), (6, 4, NULL, NULL, NULL), (7, 4, NULL, NULL, NULL), (8, 5, NULL, NULL, NULL), (9, 5, true, NULL, NULL), (10, 5, false, NULL, NULL);
+set sql_dialect = 'spark';
+-- Spark 3.5, spark.sql.ansi.enabled=false
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+-- B1: an all NULL group is NULL for all five (group k = 4): NULL NULL NULL NULL NULL
+select every(v), some(v), any(v), bool_and(v), bool_or(v) from t28 where k = 4;
+-- B1: per group: 1 false true true false true / 2 true true true true true / 3 false false false false false / 4 NULL x5 / 5 false true true false true
+select k, every(v), some(v), any(v), bool_and(v), bool_or(v) from t28 group by k order by k;
+-- B1: the window form (every could not take OVER before): 1 false false false / 1 true true false / 2 true true true / 3 NULL NULL NULL / 3 false false false / 4 NULL NULL NULL / 4 NULL NULL NULL / 5 NULL NULL NULL / 5 false false false / 5 true true false
+select k, v, some(v) over (partition by k order by v), every(v) over (partition by k order by v) from t28 order by k, v;
+-- B1: FILTER of an all NULL group: NULL NULL
+select bool_or(v) filter (where k = 4), every(v) filter (where k = 4) from t28;
+-- B1: error DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE, Cannot resolve "every(1)" ... Parameter 1 requires the "BOOLEAN" type, however "1" has the type "INT".
+select every(1);
+-- B2: big-endian bytes: 0000007B FFFFFFFFFFFFFF85 7B 007B
+select hex(cast(123 as binary)), hex(cast(-123L as binary)), hex(cast(cast(123 as tinyint) as binary)), hex(cast(123S as binary));
+-- B2: a column (the native cast raised "Not support cast INT to VARBINARY"): 1 0000007B 000000000000007B / 2 FFFFFF85 FFFFFFFFFFFFFF85
+select id, hex(cast(i as binary)), hex(cast(cast(i as bigint) as binary)) from t28 where id <= 2 order by id;
+-- B3: true true true
+select contains(true, 'ru'), contains(123, '2'), contains(1.5, '.');
+-- B3: true true true
+select contains(s, ''), startswith(true, 't'), endswith(123, '3') from t28 where id = 1;
+-- B4: [""] [""] ["a","b","c"] 1
+select split('', ''), split('', '', -1), split('abc', ''), size(split('', ''));
+-- B4: 1 ["a","b","c"] 3 / 2 [""] 1
+select id, split(s, ''), size(split(s, '')) from t28 where id <= 2 order by id;
+-- B5: NULL (non ANSI)
+select mod(7, 0);
+-- B6: error WRONG_NUM_ARGS.WITH_SUGGESTION, The `count` requires  >= 1 parameters but the actual number is 0.
+select count() from t28;
+-- B7: any_value OVER is first_value: 1 false false / 1 true false / 2 true true / 3 NULL NULL / 3 false NULL / 4 NULL NULL / 4 NULL NULL / 5 NULL NULL / 5 false NULL / 5 true NULL
+select k, v, any_value(v) over (partition by k order by v rows between unbounded preceding and unbounded following) from t28 order by k, v;
+-- B0: error DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE, The percentage must be between [0.0, 1.0] (current value = 1.5707963267948966D).
+select percentile_cont(pi() / 2) within group (order by id) from t28;
+-- B0: 8.068583470577035 (pi() / 4 of the ids 1..10; computed, not measured on this table)
+select percentile_cont(pi() / 4) within group (order by id) from t28;
+-- B0: error DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE (current value = 1.5D)
+select percentile(id, 1.5) from t28;
+-- B0: known difference: Spark folds sqrt(0.25) (5.5), the dialect rejects a percentage it cannot fold (not supported)
+select percentile_cont(sqrt(0.25)) within group (order by id) from t28;
+-- Spark 4.2, spark.sql.ansi.enabled=true
+set spark_version = '4.2';
+set spark_ansi_enabled = true;
+-- B1: ANSI casts a STRING: true
+select every('true');
+-- B1: NULL NULL NULL NULL NULL
+select every(v), some(v), any(v), bool_and(v), bool_or(v) from t28 where k = 4;
+-- B2: error DATATYPE_MISMATCH.CAST_WITH_CONF_SUGGESTION, cannot cast "INT" to "BINARY" with ANSI mode on.
+select hex(cast(123 as binary));
+-- B5: error REMAINDER_BY_ZERO
+select mod(7, 0);
+-- B5: error REMAINDER_BY_ZERO
+select id, mod(i, 0) from t28 where id <= 2 order by id;
+-- B3: true
+select contains(true, 'ru');
+-- B4: [""]
+select split('', '');
+-- B0: error DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE (current value = 1.5707963267948966D)
+select percentile(id, pi() / 2) from t28;
+set sql_dialect = 'starrocks';
+drop table t28;
