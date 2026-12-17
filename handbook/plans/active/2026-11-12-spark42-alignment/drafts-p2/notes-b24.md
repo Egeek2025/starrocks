@@ -32,3 +32,15 @@
 
 - 用新名字 **b24fix2** 构建并部署(`build b24fix2`、`deploy b24fix2`,status 核对),之后的步骤照 13.9。旧的 stage/b24fix 不删，保留作对照。
 - 撤改 W1–W10 与 checkstyle 若已通过，不用重跑。
+
+## N6 需求负责人：progress 11:32 的 STOP 定性与处理(2026-12-17)
+
+1. 定性：6 条都不是本批回归，是第 16 批探针在 ANSI 开时的既有差异(第 16 批门禁只跑了 ansi=false,ANSI 下从没跑过 b16_leftovers)。本批只改 size/cardinality/array_size 的路径，这 6 条都不经过它们。
+   - b16_nz_mul、b16_nz_mul_pos、b16_nz_float、b16_cs_interval、b16_mget_subquery:allowlist 里已有 ansi=false 的 4 行，原因相同(负零乘法为性能接受、INTERVAL 不支持、子查询列的 map 下标)。
+   - b16_cs_decimal_text:ansi=false 一致，ANSI 下 DECIMAL 文本是 `0E-8`,属既有的 ANSI 差异，记为遗留，本批不修。
+2. 请补 allowlist(3.5、4.2 各跑一次 `run.py --only b16_leftovers --ansi true --update-allowlist`,参数照你 11:32 那次):
+   - `git diff allowlist.csv` 只应新增这 6 个探针 × 两版 × LEGACY/CORRECTED,共 24 行，多出别的行就 STOP;
+   - 前 5 个探针的 reason 照抄各自 ansi=false 行的 reason;
+   - b16_cs_decimal_text 的 reason 写:`in ANSI mode StarRocks prints a zero DECIMAL in an array or struct cast to STRING as 0E-8, Spark as 0.00000000: a pre-existing ANSI difference found in batch 24, not fixed there (follow-up)`;
+   - 补完后两版 ansi=true 各再跑一次不带 `--update-allowlist`,应全部 PASS。
+3. allowlist 进拆分提交的第 2 个提交(`[UT] ...`)。然后停在拆分提交前，等我审查。
