@@ -51,3 +51,6 @@ case Size(c: CreateArray | CreateMap, _) if c.children.forall(hasNoSideEffect) =
 **"分析期按真实类型精确判断"**:判定挪到分析期，拿到列的真实类型、已解析的列引用与函数后再按 Spark 的 hasNoSideEffect、
 NullPropagation 与常量折叠顺序判断，目标是消掉 D1–D4、D6、D7;D5(子查询列被 CollapseProject 并入)若仍做不到，单列为已知
 差异。现有 b16 探针必须保持一致，不加 allowlist。`golden/function_status.csv` 的 size 行说明同步更新(需求负责人定)。
+
+人再定(2026-12-17,返工后):剩余差异**都接受为已知差异**,即 `audit-b24.md` 13.5 的 D5(子查询/视图计算列被 CollapseProject
+并入)与第 2 条的小差异(列旁边可常量折叠的函数、ANSI 下字符串常量的 CAST、lambda 里的 size、解析后被复制的 size 调用)。
