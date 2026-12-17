@@ -72,13 +72,13 @@ public final class SparkFunctionAlignment {
      */
     public static final Set<String> PROVEN_EQUIVALENT = names(
             "array_append", "array_join",
-            "array_repeat", "ascii", "assert_true", "bin", "bool_or",
+            "array_repeat", "ascii", "assert_true", "bin",
             "character_length", "char_length", "coalesce", "corr", "count_if",
             "covar_pop", "covar_samp", "crc32", "cume_dist", "curdate", "current_date", "current_timezone",
             "dayofweek", "dayofyear", "degrees", "e",
-            "find_in_set", "grouping_id", "hex", "ifnull", "instr", "last_day",
+            "find_in_set", "grouping_id", "hex", "ifnull", "last_day",
             "left", "like", "map_concat", "map_filter", "map_keys",
-            "map_values", "md5", "mod", "named_struct",
+            "map_values", "md5", "named_struct",
             "percent_rank", "pi", "quarter", "radians", "raise_error",
             "regexp_count", "repeat", "reverse", "right", "sha2",
             "space", "stddev_pop", "stddev_samp",
@@ -110,7 +110,7 @@ public final class SparkFunctionAlignment {
         accepted.put("ln", "D1: measured aligned; NaN/Infinity propagate, non-positive is NULL");
         accepted.put("log10", "D1: measured aligned; NaN/Infinity propagate, non-positive is NULL");
         // catalog 2.4 #24: measured pending, no difference in the value observed so far.
-        accepted.put("any_value", "2.4 #24: ignoreNulls pending");
+        // any_value left this map in batch 28 (B7): it is a rewrite now (first_value with OVER)
         accepted.put("max_by", "2.4 #24: ties and NULL pending");
         accepted.put("min_by", "2.4 #24: ties and NULL pending");
         accepted.put("map_entries", "2.4 #24: the struct field names pending");

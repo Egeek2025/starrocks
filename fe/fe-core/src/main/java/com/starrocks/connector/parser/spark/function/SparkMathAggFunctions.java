@@ -44,7 +44,6 @@ import static com.starrocks.connector.parser.spark.function.SparkExprs.fn;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.iff;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.isNotNull;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.lit;
-import static com.starrocks.connector.parser.spark.function.SparkExprs.not;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.nul;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.str;
 
@@ -76,8 +75,13 @@ final class SparkMathAggFunctions {
         // name only has to reach it (the sparkTryForm flag tells it apart from the raising call).
         register("try_sum", c -> tryAggregate(c, "sum"));
         register("try_avg", c -> tryAggregate(c, "avg"));
-        alias("any", "bool_or");
-        alias("some", "bool_or");
+        // batch 28 (B1, audit-b28.md): bool_or/some/any and bool_and/every keep their Spark name until analysis, where
+        // the argument type is known (SparkFunctionRewriter#rewriteBooleanAggregate): the native bool_or returned
+        // false for a group without a non-NULL value, Spark returns NULL, and a non BOOLEAN argument is a Spark error.
+        // The call stays a FunctionCallExpr, so the window form (OVER) is built like any other aggregate.
+        for (String name : new String[] {"bool_or", "any", "some", "bool_and", "every"}) {
+            register(name, Call::same);
+        }
         alias("approx_percentile", "percentile_approx");
         // typeof is the StarRocks function of the same name; the analyzer folds it to a constant, and its name
         // comes from SparkTypeNames for a Spark dialect node
@@ -152,6 +156,9 @@ final class SparkMathAggFunctions {
         register("try_add", c -> c.size() == 2 ? tryArith(ArithmeticExpr.Operator.ADD, c) : null);
         register("try_subtract", c -> c.size() == 2 ? tryArith(ArithmeticExpr.Operator.SUBTRACT, c) : null);
         register("try_multiply", c -> c.size() == 2 ? tryArith(ArithmeticExpr.Operator.MULTIPLY, c) : null);
+        // batch 28 (B5, audit-b28.md): mod(a, b) is Spark's Remainder, the % operator (operators.sql 56): the native
+        // mod returned NULL for a zero divisor where Spark 4.2 ANSI raises REMAINDER_BY_ZERO, and kept the native types
+        register("mod", c -> c.size() == 2 ? arith(ArithmeticExpr.Operator.MOD, c.arg(0), c.arg(1)) : null);
         // try_mod is a Spark 4.2 function; in 3.5 the name must not resolve through an alias of mod
         register("try_mod", c -> c.size() == 2 && SparkSemantics.current().isV42()
                 ? tryArith(ArithmeticExpr.Operator.MOD, c) : null);
@@ -238,14 +245,16 @@ final class SparkMathAggFunctions {
         // accuracy argument must reach analysis, so no parse time rule drops it.
         register("percentile", c -> {
             if (c.size() == 2 && !(c.arg(1) instanceof ArrayExpr)) {
-                return fn("percentile_cont", c.arg(0), c.arg(1));
+                // batch 28 (B0, audit-b28.md section 0): Spark's Percentile folds the percentage at analysis time and
+                // checks its range there (VALUE_OUT_OF_RANGE); PercentileCont is Percentile itself. The call takes the
+                // analysis of percentile_cont WITHIN GROUP, so a constant expression is folded and a percentage that
+                // cannot be folded never reaches the native aggregate as a computed column (BE SIGSEGV on
+                // percentile(x, pi() / 2)); the native call used to receive the expression as it was.
+                return SparkP1Functions.percentileContWithinGroup(c.arg(0), c.arg(1), false, null, null, c.pos());
             }
             return c.unsupported("percentile with a frequency or an array of percentages is not supported");
         });
         register("median", c -> c.size() == 1 ? fn("percentile_cont", c.arg(0), new FloatLiteral(0.5D)) : null);
-        // bool_and / every: NULL when there is no non-null value, else no row is false
-        register("bool_and", SparkMathAggFunctions::boolAnd);
-        register("every", SparkMathAggFunctions::boolAnd);
         register("regr_count", c -> c.size() == 2 ? fn("count", iff(
                 SparkExprs.and(isNotNull(c.arg(0)), isNotNull(c.arg(1))), lit(1), nul())) : null);
         register("regr_avgx", c -> c.size() == 2 ? fn("avg", iff(
@@ -259,7 +268,8 @@ final class SparkMathAggFunctions {
 
         // first/last/first_value/last_value: an aggregate or a window function, which the call does not say until
         // the analyzer sees the OVER clause. The ignore-nulls argument becomes the flag the window function uses.
-        for (String name : new String[] {"first", "last", "first_value", "last_value"}) {
+        // batch 28 (B7): any_value is Spark's First (AnyValue is RuntimeReplaceable by First(child, ignoreNulls))
+        for (String name : new String[] {"first", "last", "first_value", "last_value", "any_value"}) {
             register(name, c -> {
                 if (c.size() == 2) {
                     if (!(c.arg(1) instanceof BoolLiteral)) {
@@ -302,15 +312,6 @@ final class SparkMathAggFunctions {
         FunctionCallExpr call = fn(c.name().equals("lag") ? "lead" : "lag", args);
         call.setIgnoreNulls(c.raw().getIgnoreNulls());
         return call;
-    }
-
-    private static Expr boolAnd(Call c) {
-        if (c.size() != 1) {
-            return null;
-        }
-        Expr noRow = cmp(BinaryType.EQ, fn("count", c.arg(0)), lit(0));
-        Expr allTrue = cmp(BinaryType.EQ, fn("count_if", not(c.copy(0))), lit(0));
-        return caseWhen(noRow, nul(), allTrue);
     }
 
     private static void registerCollectingAggregates() {

@@ -166,7 +166,11 @@ public final class SparkFunctionRewriter {
             // batch 22: the array set functions and element searches of FLOAT/DOUBLE elements (array_union and
             // map_contains_key reach them as array_distinct and array_contains)
             "array_distinct", "array_intersect", "array_except", "arrays_overlap", "array_contains",
-            "array_position", "array_remove")));
+            "array_position", "array_remove",
+            // batch 28 (audit-b28.md): the BOOLEAN aggregates (B1), the string operands of the string predicates (B3)
+            "bool_or", "any", "some", "bool_and", "every", "instr", "starts_with", "ends_with",
+            // and any_value as a window function (B7), the literal parameter of a native percentile aggregate (B0d)
+            "any_value", FunctionSet.PERCENTILE_APPROX_WEIGHTED)));
 
     /**
      * The names with an analysis time rewrite: the switch of {@link #rewriteInPlace} and the result type casts of
@@ -330,9 +334,82 @@ public final class SparkFunctionRewriter {
                 return rewriteFloatingArraySearch(node, args, ctx, FunctionSet.SPARK_ARRAY_POSITION);
             case "array_remove":
                 return rewriteFloatingArraySearch(node, args, ctx, FunctionSet.SPARK_ARRAY_REMOVE);
+            case "bool_or":
+            case "any":
+            case "some":
+                return rewriteBooleanAggregate(node, name, args, ctx, FunctionSet.MAX);
+            case "bool_and":
+            case "every":
+                return rewriteBooleanAggregate(node, name, args, ctx, FunctionSet.MIN);
+            case "any_value":
+                return rewriteAnyValue(node);
+            case FunctionSet.PERCENTILE_APPROX_WEIGHTED:
+                // not a Spark function: the native aggregate runs; its percentage must reach it as a literal (B0d)
+                for (int i = 2; i < args.size(); i++) {
+                    requireLiteralParameter(name, args.get(i));
+                }
+                return false;
+            case "instr":
+            case "starts_with":
+            case "ends_with":
+                return rewriteStringOperands(node, name, args, ctx);
             default:
                 return false;
         }
+    }
+
+    /**
+     * Batch 28 (B1, audit-b28.md section 2): Spark's bool_or/some/any (BoolOr) and bool_and/every (BoolAnd) are the max
+     * and the min of a BOOLEAN (false &lt; true; a NULL input is skipped), so a group or a window frame without a
+     * non-NULL value is NULL. The native bool_or returned false there (group-by.sql 39, 41, 53, 54, 56), and every /
+     * bool_and were a CASE over count/count_if, which could not take OVER. The input type is BOOLEAN
+     * (ImplicitCastInputTypes): a NULL is cast, a STRING is cast with ANSI only (AnsiTypeCoercion; Spark 4.2
+     * {@code every('true')} is true), and anything else is DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE, measured on 3.5.2
+     * and 4.2.0: {@code Cannot resolve "some(1)" due to data type mismatch: Parameter 1 requires the "BOOLEAN" type,
+     * however "1" has the type "SMALLINT".} (4.2: "The first parameter").
+     */
+    private static boolean rewriteBooleanAggregate(FunctionCallExpr node, String name, List<Expr> args, Context ctx,
+                                                   String target) {
+        if (args.size() != 1) {
+            throw new SemanticException(SparkP1Functions.wrongNumArgsMessage(name, 1, args.size()));
+        }
+        Expr arg = args.get(0);
+        Type type = arg.getType();
+        boolean ansi = ctx.semantics().ansi();
+        if (type.isNull() || (ansi && type.isStringType())) {
+            Expr converted = SparkTypeCoercion.castTo(arg, BooleanType.BOOLEAN, ansi);
+            if (converted == arg) {
+                converted = cast(BooleanType.BOOLEAN, arg);
+            }
+            ctx.analyze(converted);
+            arg = converted;
+        } else if (!type.isBoolean()) {
+            throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"%s(%s)\" due to "
+                    + "data type mismatch: %s requires the \"BOOLEAN\" type, however \"%s\" has the type \"%s\".",
+                    name, sqlOf(arg), parameterLabel(1, ctx.semantics().isV42()), sqlOf(arg), sparkTypeName(type));
+        }
+        return replace(node, target, Lists.newArrayList(arg));
+    }
+
+    /**
+     * Batch 28 (B3, audit-b28.md section 2): Spark's instr, contains (built on instr), startswith and endswith take two
+     * STRING operands (ImplicitCastInputTypes), so a BOOLEAN is "true"/"false" and a FLOAT/DOUBLE Java's text, where
+     * the native implicit cast wrote 1/0: {@code contains(true, 'ru')} is true in Spark 3.5.2 and 4.2.0
+     * (string-functions.sql 119), false here before. The operands go through the Spark string form of concat
+     * (spark_bool_to_string and the FLOAT/DOUBLE renderers); every other type keeps the native cast.
+     */
+    private static boolean rewriteStringOperands(FunctionCallExpr node, String name, List<Expr> args, Context ctx) {
+        if (args.size() != 2) {
+            return false;
+        }
+        List<Expr> rendered = new ArrayList<>(args.size());
+        boolean changed = false;
+        for (Expr arg : args) {
+            Expr spark = sparkString(arg, ctx);
+            changed |= spark != arg;
+            rendered.add(spark);
+        }
+        return changed && replace(node, name, rendered);
     }
 
     /**
@@ -775,6 +852,10 @@ public final class SparkFunctionRewriter {
             return null;
         }
         Type target = node.getTargetTypeDef().getType();
+        Expr binary = integralToBinary(node, target, ctx);
+        if (binary != null) {
+            return binary;
+        }
         if (target != null && target.isDecimalV3()) {
             Expr converted = decimalCastFunction(node.getChild(0), target, ctx);
             if (converted != null) {
@@ -800,6 +881,50 @@ public final class SparkFunctionRewriter {
         }
         ctx.analyze(converted);
         return converted;
+    }
+
+    /**
+     * Batch 28 (B2, audit-b28.md section 2): Spark's CAST of a TINYINT/SMALLINT/INT/BIGINT to BINARY is the big-endian
+     * two's complement bytes of the value at its own width (Cast.castToBinary: Ints.toByteArray and the like), measured
+     * on 3.5.2: {@code hex(CAST(123 AS BINARY))} is 0000007B, {@code hex(CAST(-123L AS BINARY))} FFFFFFFFFFFFFF85,
+     * {@code hex(CAST(CAST(123 AS TINYINT) AS BINARY))} 7B (cast.sql 29-36). The native cast wrote the decimal text
+     * (313233). With ANSI the cast is not allowed (Cast.canAnsiCast has no integral to BINARY rule, 3.5.2 and 4.2.0):
+     * DATATYPE_MISMATCH.CAST_WITH_CONF_SUGGESTION, measured on 4.2.0. The bytes are built from native functions:
+     * {@code to_binary(lpad(hex(bitand(x, mask)), width, '0'), 'hex')}; hex of a BIGINT prints the 64 bit two's
+     * complement, so a BIGINT needs no mask. The value is read once. TRY_CAST keeps the native cast (not measured).
+     */
+    private static Expr integralToBinary(CastExpr node, Type target, Context ctx) {
+        Expr source = node.getChild(0);
+        Type type = source.getType();
+        if (target == null || !target.isBinaryType() || type == null || !isIntegral(type)) {
+            return null;
+        }
+        String sourceName = sparkTypeName(type);
+        if (ctx.semantics().ansi()) {
+            throw new SemanticException("[DATATYPE_MISMATCH.CAST_WITH_CONF_SUGGESTION] Cannot resolve \"CAST(%s AS "
+                    + "BINARY)\" due to data type mismatch: cannot cast \"%s\" to \"BINARY\" with ANSI mode on. If you "
+                    + "have to cast \"%s\" to \"BINARY\", you can set \"spark.sql.ansi.enabled\" as 'false'.",
+                    sqlOf(source), sourceName, sourceName);
+        }
+        int width;
+        long mask;
+        if (type.isTinyint()) {
+            width = 2;
+            mask = 0xFFL;
+        } else if (type.isSmallint()) {
+            width = 4;
+            mask = 0xFFFFL;
+        } else if (type.isInt()) {
+            width = 8;
+            mask = 0xFFFFFFFFL;
+        } else {
+            width = 16;
+            mask = 0;
+        }
+        Expr bits = mask == 0 ? source : analyzedCall("bitand", Lists.newArrayList(source, lit(mask)), ctx);
+        Expr hex = analyzedCall("hex", Lists.newArrayList(bits), ctx);
+        Expr padded = analyzedCall("lpad", Lists.newArrayList(hex, lit(width), new StringLiteral("0")), ctx);
+        return analyzedCall("to_binary", Lists.newArrayList(padded, new StringLiteral("hex")), ctx);
     }
 
     /**
@@ -1293,8 +1418,18 @@ public final class SparkFunctionRewriter {
             }
             rate = storedTypedCastTo(FloatType.DOUBLE, new FloatLiteral(ascending, FloatType.DOUBLE), ctx);
         } else {
-            // a constant this analysis does not evaluate (another function): the backend checks the range when it
-            // reads the value, and a NaN fails that check (be/src/exprs/agg/percentile_cont.h, batch 15 B1)
+            if (!SparkConstantDouble.evaluable(percentage)) {
+                // batch 28 (B0, audit-b28.md section 0): a constant this analysis does not evaluate (another
+                // function) reached the native aggregate as a computed column, which the backend read as a ConstColumn
+                // (SIGSEGV on percentile_cont(pi() / 2)). Spark folds it at analysis time; it is rejected here until
+                // the value can be folded as Spark does. pi() and e() are folded by SparkConstantDouble.
+                throw new SemanticException("Spark SQL syntax is not supported yet: percentile_cont with a percentage "
+                        + "that is a constant expression the Spark dialect cannot fold at analysis time (%s); write "
+                        + "its value as a literal", percentageSql);
+            }
+            // a constant whose value raises (an invalid string or a division by zero in ANSI mode): the backend
+            // raises when it computes the value, before the aggregate reads it; a NaN fails the range check there
+            // (be/src/exprs/agg/percentile_cont.h, batch 15 B1)
             Expr asDouble = percentageType.isStringType() ? toDouble(percentage, ctx)
                     : storedCastTo(FloatType.DOUBLE, percentage, ctx);
             if (descending) {
@@ -3662,6 +3797,7 @@ public final class SparkFunctionRewriter {
         }
         Type childType = args.get(0).getType();
         if (childType.isLargeint() || childType.isDecimalV2() || childType.isDecimal256()) {
+            requireLiteralParameter(FunctionSet.PERCENTILE_APPROX, args.get(1));
             // the name stays, so the call is not revisited: the accuracy is dropped here because the native
             // function has no counterpart for it
             if (args.size() == 3) {
@@ -3845,6 +3981,45 @@ public final class SparkFunctionRewriter {
             throw new SemanticException("%s(..., ignoreNulls = true) is supported as a window function only", name);
         }
         return replace(node, "any_value", node.getChildren());
+    }
+
+    /**
+     * Batch 28 (B0d, audit-b28.md section 0): a native percentile aggregate that a Spark statement reaches
+     * (percentile_approx of a LARGEINT/DECIMALV2/DECIMAL256 child, percentile_approx_weighted, which is not a Spark
+     * function) reads its constant parameter in the backend as a ConstColumn. A constant expression of the Spark dialect
+     * (spark_divide(pi(), 2) for pi() / 2) is computed into a plain column there, which crashed the backend for
+     * percentile_cont; so the parameter has to be a literal (or the cast of one) here.
+     */
+    private static void requireLiteralParameter(String function, Expr parameter) {
+        if (!isLiteralValue(parameter)) {
+            throw new SemanticException("Spark SQL syntax is not supported yet: %s with a parameter that is not a "
+                    + "literal (%s) in the Spark dialect; write its value as a literal", function, sqlOf(parameter));
+        }
+    }
+
+    /** A literal, the cast of one, or an array constructor of such values (a percentage array). */
+    private static boolean isLiteralValue(Expr expr) {
+        Expr value = expr instanceof CastExpr ? expr.getChild(0) : expr;
+        if (value instanceof ArrayExpr) {
+            return value.getChildren().stream().allMatch(SparkFunctionRewriter::isLiteralValue);
+        }
+        return value instanceof LiteralExpr;
+    }
+
+    /**
+     * Batch 28 (B7, audit-b28.md section 2): Spark's any_value(x[, ignoreNulls]) is First(x, ignoreNulls), so with OVER
+     * it is first_value(x) of the frame (window.sql 26, 30, 33-43, measured b28 I2); the native any_value is not a
+     * window function ("not supported with OVER clause"). The aggregate keeps the native any_value, which already stood
+     * for Spark's first; any_value(x, true) as an aggregate stays rejected like first(x, true).
+     */
+    private static boolean rewriteAnyValue(FunctionCallExpr node) {
+        if (node.isAnalyticFnCall()) {
+            return replace(node, "first_value", node.getChildren());
+        }
+        if (node.getIgnoreNulls()) {
+            throw new SemanticException("any_value(..., ignoreNulls = true) is supported as a window function only");
+        }
+        return false;
     }
 
     // sequence(start, stop[, step]) of integers; the default step is -1 when start > stop

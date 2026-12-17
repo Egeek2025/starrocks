@@ -14,6 +14,7 @@
 
 package com.starrocks.connector.parser.spark.function;
 
+import com.google.common.collect.Lists;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.Call;
@@ -186,8 +187,10 @@ final class SparkStringFunctions {
         register("btrim", c -> c.size() == 1 || c.size() == 2 ? fn("trim", c.args()) : null);
         register("replace", c -> c.size() == 2 ? fn("replace", c.arg(0), c.arg(1), str("")) : null);
         register("position", c -> c.size() == 3 ? locateWithStart(c) : (c.size() == 2 ? fn("locate", c.args()) : null));
+        // batch 28 (B3): the instr call keeps the Spark marker, so its BOOLEAN/FLOAT/DOUBLE operands are cast to STRING
+        // as Spark does (SparkFunctionRewriter#rewriteStringOperands): contains(true, 'ru') is true in Spark
         register("contains", c -> c.size() == 2
-                ? cmp(BinaryType.GT, fn("instr", c.arg(0), c.arg(1)), lit(0)) : null);
+                ? cmp(BinaryType.GT, SparkExprs.sparkFn("instr", c.args(), c.pos()), lit(0)) : null);
         // elt(n, a, b, ...) is the n-th of the remaining arguments, NULL when out of range; an out of range index
         // raises in ANSI mode and returns NULL in LEGACY mode (contract section 6)
         register("elt", c -> {
@@ -410,6 +413,13 @@ final class SparkStringFunctions {
             }
             boolean hasLimit = limit != null && limit > 0;
             String pattern = constStr(c.arg(1));
+            if (!hasLimit && pattern != null && pattern.isEmpty()) {
+                // batch 28 (B4): Spark splits '' into [""] whatever the pattern (string-functions.sql 16, also with the
+                // limit -1 or 0), regexp_split of '' by '' is []; a non-empty string is split into its characters by
+                // both (the regexp_split of the other patterns below). The string is read twice.
+                return iff(cmp(BinaryType.EQ, c.copy(0), str("")), new ArrayExpr(null, Lists.newArrayList(str(""))),
+                        fn("regexp_split", c.arg(0), c.arg(1)));
+            }
             if (!hasLimit && pattern != null && SparkRegexSupport.isPlainLiteral(pattern)) {
                 return fn("split", c.arg(0), c.arg(1));
             }

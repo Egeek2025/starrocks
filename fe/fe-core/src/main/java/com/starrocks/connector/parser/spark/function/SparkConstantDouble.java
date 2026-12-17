@@ -34,6 +34,7 @@ import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Batch 15 (batch15-leftovers.md 1.2): the DOUBLE value Spark folds a constant expression to, for the analysis time
@@ -57,6 +58,13 @@ final class SparkConstantDouble {
     /** The value of an expression this class cannot evaluate. */
     static final SparkConstantDouble UNKNOWN = new SparkConstantDouble(null, null, 0.0, null);
     private static final SparkConstantDouble NULL = new SparkConstantDouble(Kind.NULL, null, 0.0, null);
+
+    /** The names of {@link #call}, kept in sync with its switch. */
+    private static final Set<String> EVALUATED_CALLS = Set.of(FunctionSet.SPARK_STRING_TO_DOUBLE,
+            "spark_string_to_float", "pi", "e", FunctionSet.SPARK_DECIMAL_CHECK, FunctionSet.SPARK_DECIMAL_DIV_CHECK,
+            FunctionSet.SPARK_ADD, FunctionSet.SPARK_SUBTRACT, FunctionSet.SPARK_MULTIPLY, FunctionSet.SPARK_DIVIDE,
+            FunctionSet.SPARK_DECIMAL_ADD, FunctionSet.SPARK_DECIMAL_SUBTRACT, FunctionSet.SPARK_DECIMAL_MULTIPLY,
+            FunctionSet.SPARK_DECIMAL_DIVIDE);
 
     private final Kind kind;
     private final BigDecimal exact;
@@ -171,6 +179,11 @@ final class SparkConstantDouble {
                 }
                 return stringToDouble(source.string, raises);
             }
+            case "pi":
+                // batch 28 (B0): Spark's Pi() and EulerNumber() are DOUBLE constants (math.Pi, math.E)
+                return call.getChildren().isEmpty() ? ofDouble(Math.PI) : UNKNOWN;
+            case "e":
+                return call.getChildren().isEmpty() ? ofDouble(Math.E) : UNKNOWN;
             case FunctionSet.SPARK_DECIMAL_CHECK:
             case FunctionSet.SPARK_DECIMAL_DIV_CHECK:
                 // the check wraps the native DECIMAL result; a constant that fits is the result itself
@@ -194,6 +207,31 @@ final class SparkConstantDouble {
             default:
                 return UNKNOWN;
         }
+    }
+
+    /**
+     * Batch 28 (B0, audit-b28.md section 0): whether every node of the expression is one {@link #eval} walks (literals,
+     * casts, the four arithmetic operators and the calls of {@link #call}). A value that is UNKNOWN although the
+     * expression is evaluable is one that raises when the backend computes it (an invalid string or a division by
+     * zero in ANSI mode), so the query fails before the aggregate reads it. Any other constant (another function) is
+     * computed by the backend into a column that need not be a ConstColumn, which the native percentile aggregates
+     * read as one (BE SIGSEGV on percentile_cont(pi() / 2), before the B0 backend fix).
+     */
+    static boolean evaluable(Expr expr) {
+        if (expr instanceof NullLiteral || expr instanceof StringLiteral || expr instanceof IntLiteral
+                || expr instanceof LargeIntLiteral || expr instanceof DecimalLiteral || expr instanceof FloatLiteral) {
+            return true;
+        }
+        if (expr instanceof CastExpr || (expr instanceof ArithmeticExpr && expr.getChildren().size() == 2)) {
+            return expr.getChildren().stream().allMatch(SparkConstantDouble::evaluable);
+        }
+        if (expr instanceof FunctionCallExpr) {
+            FunctionCallExpr call = (FunctionCallExpr) expr;
+            String name = call.getFunctionName() == null ? "" : call.getFunctionName().toLowerCase(Locale.ROOT);
+            return EVALUATED_CALLS.contains(name)
+                    && call.getChildren().stream().allMatch(SparkConstantDouble::evaluable);
+        }
+        return false;
     }
 
     private static SparkConstantDouble decimalCall(ArithmeticExpr.Operator op, FunctionCallExpr call, boolean ansi) {

@@ -121,8 +121,9 @@ import static com.starrocks.connector.parser.spark.SparkParserUtils.pos;
  * chain of {@link TimestampArithmeticExpr}, one per unit. TRY_CAST is a CAST: StarRocks returns NULL when a cast
  * fails.
  *
- * <p>Not covered yet (they throw {@link SparkUnsupportedException}): other uses of INTERVAL, first/last/any_value/
- * overlay/percentile/timestampadd/timestampdiff forms, parameters markers.
+ * <p>Not covered yet (they throw {@link SparkUnsupportedException}): other uses of INTERVAL, the first/last forms
+ * (#first, #last; #any_value is covered since batch 28), overlay/percentile/timestampadd/timestampdiff forms,
+ * parameters markers.
  */
 public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
     private static final Set<String> EXTRACT_FIELDS = Set.of("year", "quarter", "month", "week", "day", "dayofmonth",
@@ -140,7 +141,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
     private static final Set<String> FILTER_AS_CASE_AGGREGATES = Set.of(
             "avg", "mean", "sum", "try_sum", "try_avg", "count", "min", "max",
             "stddev", "std", "stddev_samp", "stddev_pop", "variance", "var_samp", "var_pop",
-            "bool_or", "any", "some", "percentile_approx");
+            "bool_or", "any", "some", "bool_and", "every", "percentile_approx");
     // The aggregates whose FILTER (WHERE cond) becomes CASE WHEN cond THEN ordering END around the second argument
     private static final Set<String> MAX_MIN_BY = Set.of("max_by", "min_by");
     // Spark: lag/lead are window functions whatever the offset (error class WINDOW_FUNCTION_WITHOUT_OVER_CLAUSE)
@@ -154,6 +155,10 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
     private static final String FUNCTION_WITH_UNSUPPORTED_SYNTAX =
             "[INVALID_SQL_SYNTAX.FUNCTION_WITH_UNSUPPORTED_SYNTAX] Invalid SQL syntax: The function `%s` does not "
                     + "support %s.";
+    // Spark 3.5.2 and 4.2.0 (count.sql 16, measured b28 J1)
+    private static final String COUNT_WITHOUT_ARGUMENTS = "[WRONG_NUM_ARGS.WITH_SUGGESTION] The `count` requires  >= 1 "
+            + "parameters but the actual number is 0. If you have to call this function with 0 parameters, set the "
+            + "legacy configuration \"spark.sql.legacy.allowParameterlessCount\" to \"true\".";
     private static final String CANNOT_SPECIFY_WINDOW_FRAME = "Cannot specify window frame for %s function.";
     private static final String WINDOW_FUNCTION_AND_FRAME_MISMATCH = "[WINDOW_FUNCTION_AND_FRAME_MISMATCH] %s "
             + "function can only be evaluated in an ordered row-based window frame with a single offset.";
@@ -1273,6 +1278,23 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         return new GroupingFunctionCallExpr(name, args, pos);
     }
 
+    /**
+     * Batch 28 (B8, audit-b28.md section 2.9): {@code any_value(x [IGNORE NULLS])} without OVER, which the grammar
+     * parses as its own alternative (#any_value) before the function call, so it was SparkUnsupportedException (the
+     * class javadoc listed it as not covered). Spark's AnyValue is First(x, ignoreNulls): the call goes through the
+     * function adapter like any_value(x) written with OVER or a second argument (functionCall), so the aggregate is the
+     * native any_value and IGNORE NULLS stays rejected for the aggregate (SparkFunctionRewriter#rewriteAnyValue).
+     */
+    @Override
+    public ParseNode visitAny_value(SparkSqlBaseParser.Any_valueContext ctx) {
+        FunctionCallExpr call = new FunctionCallExpr("any_value",
+                new FunctionParams(false, Lists.newArrayList(expr(ctx.expression()))), pos(ctx));
+        if (ctx.IGNORE() != null) {
+            call.setIgnoreNulls(true);
+        }
+        return functionTranslator.translate(call);
+    }
+
     @Override
     public ParseNode visitFunctionCall(SparkSqlBaseParser.FunctionCallContext ctx) {
         String name = functionName(ctx.functionName());
@@ -1316,6 +1338,11 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             return groupingCall(name, args, pos);
         }
 
+        if (name.equals(FunctionSet.COUNT) && !star && args.isEmpty()) {
+            // batch 28 (B6): Spark's count() is WRONG_NUM_ARGS (spark.sql.legacy.allowParameterlessCount is false);
+            // StarRocks read it as count(*)
+            throw new SemanticException(COUNT_WITHOUT_ARGUMENTS, pos);
+        }
         FunctionCallExpr call;
         if (ctx.where != null) {
             if (distinct) {
