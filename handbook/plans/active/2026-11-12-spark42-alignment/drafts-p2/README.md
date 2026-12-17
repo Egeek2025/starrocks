@@ -34,6 +34,7 @@
 | 24 已完成(2026-12-17,提交 4744b7ec7c9..139e19eb362,共 4 个;分析期按真实类型判定，人定剩余差异接受) | size(array/map 构造器) 只在键值都无副作用时折叠(Spark ConstantFolding 的 hasNoSideEffect),否则照常构造，重复键按 Spark 报错 | 22 之后 | `batch24-size-constructor.md` |
 | 25 已完成(2026-12-17,证实不存在问题，不改代码，见 audit-b25.md:浮点列条件不生成 ColumnExprPredicate) | ColumnExprPredicate 的 zonemap 过滤用 min/max 端点求表达式，含 NaN 的页可能被误跳(原生方言);先证实，再修 | 20 之后 | `batch25-expr-predicate-nan.md` |
 | 26 已完成(2026-12-17,提交 5e30919cfc6..38a71808d08,共 3 个;分页结果准确，修 LIMIT/OFFSET 取值检查;补不降级端到端用例;参数写进 en/zh 文档) | 分页 LIMIT/OFFSET 结果准确性的端到端验证、Spark 方言不降级的端到端测试、方言对齐以来全部参数写进英文与中文文档(日文不更新) | 25 之后 | `batch26-paging-downgrade-vars.md` |
+| 27 调查中(2026-12-17 人定"先做子句参数盘点再跑门禁") | 子句参数(TABLESAMPLE、窗口帧、分桶、提示参数等)的静态盘点与非法值实测;移植 Spark 自带的 SQLQueryTestSuite 输入与期望;语法覆盖度缺口 | 26 之后 | `batch27-clause-params-coverage.md` |
 | 21 已完成(2026-12-16,提交 254af5c8f2a..e1405b0a2a1,共 6 个;人定"先做1,2",原生哈希统一暂缓) | 浮点值在哈希与分组里的处理：等值连接 0.0/-0.0 不匹配、多键连接 NaN 匹配 NaN、GROUP BY 与 count distinct 对 ±0 不一致，以及第 18 批待确认的 GROUP BY/DISTINCT/JOIN/ORDER BY/max/min 里的 NaN 与 -0.0;默认方言是否跟随需人定 | 20 之后 | 待写 |
 
 **T1 从第 1 批挪到第 3 批**。规格把 T1 排在 T3 之前，但删掉 `applyAnsiSqlMode` 之后、BE 报错变体就位之前,`SET spark.sql.ansi.enabled=true` 下的 `1/0` 会从报错退化成 NULL。T1 与 T3 同批交付就没有这段退化。
@@ -46,7 +47,7 @@
 3. 其余遗留都接受为已知差异，写进 docs/en:第 21 批暂缓的第 3 层(原生哈希/序列化/exchange 统一、全 NaN 时 max/min 初值)、
    原生 FE 常量折叠 array_contains/position/remove 按位比较、ANSI 下 DECIMAL 零的文本 `0E-8`、第 14 批 R1/R2、
    自动别名两处偏差、UDF 库名、外部目录视图;同时修正文档第 201 行 abs(INT_MIN) 的过时说法。
-4. 第 27 批(原第 26 批，因人新增第 26 批顺延):最终代码上的全量门禁一次——原生方言全量回归(按差异比对基线，做法同第 5b 批)、harness 四组全量
+4. 第 28 批(原第 26 批，因人新增第 26、27 批顺延):最终代码上的全量门禁一次——原生方言全量回归(按差异比对基线，做法同第 5b 批)、harness 四组全量
    (3.5/4.2 × ANSI 关/开)、全部 Spark test/sql、TPC-DS A/B。
 5. 中文、日文文档补齐。
 6. 不计入工期、由人定:push、sr-deploy 方案 A/B/C、第 12 批是否纳入本次发布。
