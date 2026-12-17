@@ -9,3 +9,10 @@
   4. harness:先跑 `test_allowlist.py` 单测;按 10.4 先跑四组全量只看结果(LEGACY 结果必须与 b28fix 相同),再 `--prune-allowlist --update-allowlist` 重整，**删掉的键数、新增行、漂移条目全部贴出来停下等我**,不要自己写 reason。
   5. 回放子集一致条数不得低于 b28fix(3.5 1065、4.2 1233);日期相关文件若下降，贴差异 STOP。
 - 停在拆分提交前，等我审查。
+
+## N2 需求负责人：progress 20:17 的 STOP 处理(2026-12-17)
+1. 定性:
+   - 第 1 处是 **BE 缺陷**,T 期望正确(本机 Spark 3.5.2 实测这一行 6 个表达式为 `NULL NULL NULL 2024-12-31 NULL 1970-03-01`)。Spark 在 EXCEPTION 下用不宽松的 SimpleDateFormat 复核，会核对时字段;BE 的 `resolve_civil_fields` 不核对 `HH` 与 `a`/`h`/`K` 是否一致，复核过宽(LEGACY 策略本身也因此把这类输入返回 10:00)。新引擎另有同类一处:`'10 11'` 配 `HH hh`。
+   - 第 2 处是测试框架行为：sql-tester 不记录以 `select unix_timestamp` 开头的语句结果。
+2. 已改(审计代理，见 audit-b29 第 11 节):BE `resolve_civil_fields` 核对时字段(撤改项 **DT7**)、新引擎 `h`/`K` 与时一致(**DT8**),gtest 新增与补充断言;T 三条 `unix_timestamp` 改为 `select cast(unix_timestamp(...) as bigint)`,并加时字段一致性用例;探针加 `b29_hour_conflict`、`b29_hour_agree`。FE 未改。
+3. 请按 audit-b29 §11.4 重跑:sync → be-ut → revert-be DT7、DT8(各应 RED)→ **构建名改用 b29fix2**(b29fix 已存在)build/deploy/status → 重录并对照 test_spark_b29_datetime_patterns → 回放 b28、b27、b26、b24 → 回放子集 → 按 §10.4 跑 harness。FE 单测与 DT1、DT5、DT6 不用重跑。其余同 N1。
