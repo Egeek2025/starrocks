@@ -44,3 +44,15 @@
    - b16_cs_decimal_text 的 reason 写:`in ANSI mode StarRocks prints a zero DECIMAL in an array or struct cast to STRING as 0E-8, Spark as 0.00000000: a pre-existing ANSI difference found in batch 24, not fixed there (follow-up)`;
    - 补完后两版 ansi=true 各再跑一次不带 `--update-allowlist`,应全部 PASS。
 3. allowlist 进拆分提交的第 2 个提交(`[UT] ...`)。然后停在拆分提交前，等我审查。
+
+## N7 需求负责人：审查通过，按 4 个提交拆分(2026-12-17)
+
+1. 审查结论：progress 11:37 的结果认可。allowlist 只新增 24 行(6 探针 × 两版 × LEGACY/CORRECTED,ansi=true),无删除;W1–W10 全部变红;b24fix2 上 test/sql、harness 两版 × ANSI 关/开全过。
+2. **注意**:第 25 批的审计代理正在同一工作树里改 BE 存储层文件(可能还会往 cycle.sh 追加 X 项、改 docs/en)。所以每个提交都用**显式路径** `git add <文件>`,不要 `git add -A`/`-u`;提交前 `git diff --cached --stat` 核对只有下表文件。若 cycle.sh 或 docs/en 的 diff 里出现 X 项或与 size/cardinality/array_size 无关的内容，STOP 报告，不要提交。
+3. 按 `audit-b24.md` 13.10 拆，13.14 新增的文件并入第 1 个提交:
+   1. `[BugFix] Spark dialect: size of an array/map constructor folds only when Spark folds it (FE)`:SparkConstructorSize.java、SparkCollectionFunctions.java、SparkDialectHooks.java、SparkFunctionRewriter.java、SparkMathAggFunctions.java、SparkB24SizeConstructorTest.java、golden/function_status.csv
+   2. `[UT] SQL test and harness probes for the size of a Spark constructor`:test/sql/test_spark_b24_size_constructor(T 与 R)、probes/b24_size_constructor.sql、diff/allowlist.csv
+   3. `[Doc] Spark dialect: when the size of a constructor is folded`:docs/en/sql-reference/Spark_sql_dialect.md
+   4. `[Doc] Record the batch 24 audit material`:toggle-fixes-w.py、cycle.sh、audit-b24.md、progress-b24.md
+   提交说明末尾署名写 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。不 push。
+4. 完成后在 progress 里列出 4 个提交的哈希和文件数。
