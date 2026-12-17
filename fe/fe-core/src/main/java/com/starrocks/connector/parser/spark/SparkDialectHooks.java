@@ -702,6 +702,18 @@ public final class SparkDialectHooks {
     }
 
     /**
+     * Batch 27 Z10/Z11: the DISTRIBUTE BY, subquery SORT BY / CLUSTER BY and repartition hint columns of a Spark query
+     * block are analyzed and discarded (SparkDroppedClauses). Called by QueryAnalyzer after the SelectAnalyzer; a
+     * block of the StarRocks parser has no dialect context and returns at once.
+     */
+    public static void analyzeDroppedClauses(com.starrocks.sql.ast.SelectRelation relation, Scope orderScope,
+                                             ConnectContext session) {
+        if (relation.getDialectContext() instanceof SparkSemantics) {
+            SparkDroppedClauses.analyze(relation, orderScope, session);
+        }
+    }
+
+    /**
      * spark_collect_set(value, dedup_nan): the second argument is a constant BOOLEAN that is not collected
      * (SparkFunctionRewriter#rewriteCollectSet). Former Visitor#isCollectSetWithDedupNan; the name test fails first
      * for every native aggregate.

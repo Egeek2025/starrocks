@@ -585,6 +585,7 @@ public class QueryAnalyzer {
                         selectRelation.getWhereClause(),
                         selectRelation.getOrderBy(),
                         selectRelation.getLimit());
+                SparkDialectHooks.analyzeDroppedClauses(selectRelation, analyzeState.getOrderScope(), session); // Spark
 
                 selectRelation.fillResolvedAST(analyzeState);
                 GeneratedColumnExprMappingCollector collector = new GeneratedColumnExprMappingCollector();

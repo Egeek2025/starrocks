@@ -105,7 +105,10 @@ public class SparkParserBasicTest extends SparkTestBase {
         assertPlanContains("select cast(ta as binary) from tall", "VARBINARY");
         assertPlanContains("select cast(v1 as decimal(10, 2)) from t0", "DECIMAL");
         assertPlanContains("select cast(v1 as decimal) from t0", "DECIMAL");
-        assertPlanContains("select cast(ta as varchar(10)), cast(ta as char(3)) from tall", "CAST");
+        // batch 27 Z5: Spark reads CHAR(n)/VARCHAR(n) in a CAST as STRING (no truncation), so a cast of a string column
+        // keeps the column; an INT to CHAR(3) is a cast to VARCHAR(65533), not to CHAR(3)
+        assertPlanNotContains("select cast(ta as varchar(10)), cast(ta as char(3)) from tall", "CHAR(3)", "VARCHAR(10)");
+        assertPlanContains("select cast(v1 as char(3)) from t0", "VARCHAR(65533)");
         assertPlanContains("select cast(ta as date), cast(v1 as boolean) from tall, t0", "CAST");
     }
 

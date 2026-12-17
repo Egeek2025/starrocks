@@ -107,6 +107,8 @@ import static com.starrocks.connector.parser.spark.SparkParserUtils.pos;
  * the StarRocks result set shape, not the column names of Spark.
  */
 public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
+    // spark.sql.sources.bucketing.maxBuckets, whose default the dialect cannot change
+    private static final int MAX_BUCKETS = 100000;
     // file formats a Hive or Iceberg catalog can create
     private static final Set<String> FILE_FORMATS = Set.of("parquet", "orc", "avro", "textfile");
     // providers a native table accepts and ignores: its storage is always the StarRocks one
@@ -1154,7 +1156,22 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
             throw unsupported("CLUSTERED BY ... SORTED BY");
         }
         List<String> columns = SparkParserUtils.identifierSeq(ctx.identifierList());
-        return new HashDistributionDesc(Integer.parseInt(ctx.INTEGER_VALUE().getText()), columns, pos(ctx));
+        return new HashDistributionDesc(bucketCount(ctx), columns, pos(ctx));
+    }
+
+    /**
+     * INTO n BUCKETS: Spark's BucketSpec requires 0 < n <= spark.sql.sources.bucketing.maxBuckets (3.5.2 and 4.2.0).
+     * StarRocks took 0 as "choose the bucket count" and any count up to its own limit (batch 27 Z7). A count beyond
+     * the int range raises NumberFormatException with Spark's text, as Spark does.
+     */
+    private static int bucketCount(SparkSqlBaseParser.BucketSpecContext ctx) {
+        int buckets = Integer.parseInt(ctx.INTEGER_VALUE().getText());
+        if (buckets <= 0 || buckets > MAX_BUCKETS) {
+            throw new SemanticException((SparkSemantics.current().isV42() ? "[INVALID_BUCKET_COUNT] " : "")
+                    + "Number of buckets should be greater than 0 but less than or equal to bucketing.maxBuckets (`"
+                    + MAX_BUCKETS + "`). Got `" + buckets + "`.", pos(ctx));
+        }
+        return buckets;
     }
 
     private static String identityTransform(SparkSqlBaseParser.PartitionTransformContext ctx) {

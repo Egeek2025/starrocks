@@ -144,6 +144,11 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
     // The aggregates whose FILTER (WHERE cond) becomes CASE WHEN cond THEN ordering END around the second argument
     private static final Set<String> MAX_MIN_BY = Set.of("max_by", "min_by");
     // Spark: lag/lead are window functions whatever the offset (error class WINDOW_FUNCTION_WITHOUT_OVER_CLAUSE)
+    // Spark's WindowFunction implementations (windowExpressions.scala), which need an ordered window
+    private static final Set<String> ORDERED_WINDOW_FUNCTIONS = Set.of("row_number", "rank", "dense_rank",
+            "percent_rank", "cume_dist", "ntile", "lead", "lag", "nth_value");
+    // the ones Spark 4.2 prints in upper case (their sql is the pretty name in upper case)
+    private static final Set<String> UPPER_CASE_WINDOW_FUNCTIONS = Set.of("rank", "dense_rank", "percent_rank");
     private static final String WINDOW_FUNCTION_WITHOUT_OVER =
             "[WINDOW_FUNCTION_WITHOUT_OVER_CLAUSE] Window function \"%s\" requires an OVER clause.";
     private static final String FUNCTION_WITH_UNSUPPORTED_SYNTAX =
@@ -724,6 +729,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             throw unsupported("INTERVAL value " + text + " for " + from + " TO " + to);
         }
         boolean negative = "-".equals(matcher.group(1)) != (ctx.value.MINUS() != null);
+        checkIntervalFields(matcher, units, first, last, text, errorCtx);
         List<IntervalPart> parts = new ArrayList<>();
         for (int i = first; i <= last; i++) {
             long amount = Long.parseLong(matcher.group(i - first + 2));
@@ -739,6 +745,33 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             parts.add(intervalPart("MICROSECOND", negative ? -nanos / 1000 : nanos / 1000, errorCtx));
         }
         return parts;
+    }
+
+    /**
+     * Every field after the first of INTERVAL 'value' from TO to has a range in Spark (IntervalUtils.toYMInterval and
+     * castDayTimeStringToInterval, 3.5.2 and 4.2.0): month 0-11, hour 0-23, minute and second 0-59. StarRocks would
+     * carry the excess into the next unit, so INTERVAL '1-13' YEAR TO MONTH added 2 years 1 month (batch 27 Z4).
+     */
+    private static void checkIntervalFields(Matcher matcher, List<String> units, int first, int last, String text,
+                                            ParserRuleContext errorCtx) {
+        for (int i = first + 1; i <= last; i++) {
+            String unit = units.get(i);
+            long value = Long.parseLong(matcher.group(i - first + 2));
+            long max = unit.equals("MONTH") ? 11 : unit.equals("HOUR") ? 23 : 59;
+            if (value > max) {
+                String reason = "requirement failed: " + unit.toLowerCase(Locale.ROOT) + " " + value
+                        + " outside range [0, " + max + "]";
+                if (!unit.equals("MONTH")) {
+                    throw new ParsingException(reason + ".", pos(errorCtx));
+                }
+                throw new ParsingException(SparkSemantics.current().isV42()
+                        ? "[INVALID_INTERVAL_FORMAT.INTERVAL_PARSING] Error parsing '" + text + "' to interval. Please "
+                        + "ensure that the value provided is in a valid format for defining an interval. You can "
+                        + "reference the documentation for the correct format. Error parsing interval year-month "
+                        + "string."
+                        : "Error parsing interval year-month string: " + reason + ".", pos(errorCtx));
+            }
+        }
     }
 
     // -------------------------------------- primary expressions ------------------------------------------------
@@ -885,8 +918,39 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
 
     @Override
     public ParseNode visitCast(SparkSqlBaseParser.CastContext ctx) {
-        return castOf(ctx, toType(ctx.dataType()), expr(ctx.expression()),
+        return castOf(ctx, castTargetType(ctx.dataType()), expr(ctx.expression()),
                 ctx.name.getType() == SparkSqlBaseLexer.TRY_CAST);
+    }
+
+    /**
+     * The target type of CAST, TRY_CAST and {@code ::}: Spark casts to CHAR(n) and VARCHAR(n) as to STRING, also
+     * inside ARRAY, MAP and STRUCT (AstBuilder.visitCast, CharVarcharUtils.replaceCharVarcharWithStringForCast;
+     * 3.5.2 and 4.2.0 without spark.sql.preserveCharVarcharTypeInfo). Batch 27 Z5: CAST('abcdef' AS CHAR(3)) was
+     * 'abc' and CAST('a' AS CHAR(0)) the empty string, Spark keeps 'abcdef' and 'a'.
+     */
+    private Type castTargetType(SparkSqlBaseParser.DataTypeContext ctx) {
+        return charVarcharAsString(toType(ctx));
+    }
+
+    private static Type charVarcharAsString(Type type) {
+        if (type.isArrayType()) {
+            return new ArrayType(charVarcharAsString(((ArrayType) type).getItemType()));
+        }
+        if (type.isMapType()) {
+            MapType map = (MapType) type;
+            return new MapType(charVarcharAsString(map.getKeyType()), charVarcharAsString(map.getValueType()));
+        }
+        if (type.isStructType()) {
+            ArrayList<StructField> fields = new ArrayList<>();
+            for (StructField field : ((StructType) type).getFields()) {
+                fields.add(new StructField(field.getName(), charVarcharAsString(field.getType())));
+            }
+            return new StructType(fields);
+        }
+        if (type.isChar() || type.isVarchar()) {
+            return TypeFactory.createVarcharType(StringType.DEFAULT_STRING_LENGTH);
+        }
+        return type;
     }
 
     /**
@@ -898,7 +962,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         if (!SparkSemantics.current().isV42()) {
             throw syntaxErrorOfSpark35(ctx.DOUBLE_COLON().getSymbol());
         }
-        return castOf(ctx, toType(ctx.dataType()), expr(ctx.primaryExpression()), false);
+        return castOf(ctx, castTargetType(ctx.dataType()), expr(ctx.primaryExpression()), false);
     }
 
     private ParseNode castOf(ParserRuleContext ctx, Type targetType, Expr value, boolean tryCast) {
@@ -1318,6 +1382,9 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             }
             return currentRowValue(name, args.get(0), ctx.windowSpec(), pos);
         }
+        if (ctx.windowSpec() != null && ORDERED_WINDOW_FUNCTIONS.contains(name)) {
+            checkWindowOrdered(ctx, name, pos);
+        }
         Expr translated = functionTranslator.translate(call);
         if (ctx.windowSpec() == null) {
             return translated;
@@ -1360,6 +1427,49 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         return SparkP1Functions.percentileContWithinGroup(value, percentage, descending,
                 SparkOutputNaming.renderExpression(item.expression()),
                 SparkOutputNaming.renderExpression(ctx.percentage), pos);
+    }
+
+    /**
+     * The window functions of Spark (WindowFunction: the rank-like functions, ntile, lead, lag and nth_value) need an
+     * ordered window; ResolveWindowOrder raises without ORDER BY (3.5.2 _LEGACY_ERROR_TEMP_1037, 4.2.0
+     * WINDOW_FUNCTION_FRAME_NOT_ORDERED). StarRocks runs them on an unordered window (batch 27 Z12). The function in
+     * the message is Spark's text for a call without a column; a column is printed as written (Spark prints its
+     * expression id or the qualified name). A window CLUSTER BY is rejected by buildOver.
+     */
+    private void checkWindowOrdered(SparkSqlBaseParser.FunctionCallContext ctx, String name, NodePosition pos) {
+        SparkSqlBaseParser.WindowDefContext def = resolveWindow(ctx.windowSpec(), new HashSet<>());
+        if (!def.sortItem().isEmpty() || def.CLUSTER() != null) {
+            return;
+        }
+        boolean v42 = SparkSemantics.current().isV42();
+        List<String> args = new ArrayList<>();
+        for (SparkSqlBaseParser.FunctionArgumentContext arg : ctx.argument) {
+            String rendered = arg.expression() == null ? null : SparkOutputNaming.renderExpression(arg.expression());
+            args.add(rendered != null ? rendered : SparkParserUtils.originalText(arg));
+        }
+        if (name.equals("lead") || name.equals("lag")) {
+            if (args.size() < 2) {
+                args.add("1");
+            }
+            if (args.size() < 3) {
+                args.add(v42 ? "NULL" : "null");
+            }
+            if (name.equals("lag") && !v42) {
+                // Spark 3.5 keeps the offset of lag negated
+                args.set(1, args.get(1).matches("\\d+") ? "-" + args.get(1) : "(- " + args.get(1) + ")");
+            }
+        } else if (name.equals("nth_value") && !v42) {
+            args.add(String.valueOf(ctx.nullsOption != null && ctx.nullsOption.getType() == SparkSqlBaseLexer.IGNORE));
+        }
+        String call = (v42 && UPPER_CASE_WINDOW_FUNCTIONS.contains(name) ? name.toUpperCase(Locale.ROOT) : name)
+                + "(" + String.join(", ", args) + ")";
+        throw new SemanticException(v42
+                ? "[WINDOW_FUNCTION_FRAME_NOT_ORDERED] Window function " + name + " requires the window to be ordered. "
+                + "You need to add an ORDER BY clause. For example: SELECT " + call + " OVER (PARTITION BY "
+                + "window_partition ORDER BY window_ordering) FROM table."
+                : "Window function " + call + " requires window to be ordered, please add ORDER BY clause. For "
+                + "example SELECT " + call + "(value_expr) OVER (PARTITION BY window_partition ORDER BY "
+                + "window_ordering) from table.", pos);
     }
 
     /** lag/lead(x, 0) OVER (spec): Spark WindowResolution requires an ordered window and no frame of its own. */
@@ -1470,10 +1580,50 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         AnalyticWindow.Type type = ctx.frameType.getType() == SparkSqlBaseLexer.RANGE
                 ? AnalyticWindow.Type.RANGE : AnalyticWindow.Type.ROWS;
         AnalyticWindowBoundary start = buildBoundary(ctx.start);
-        if (ctx.end != null) {
-            return new AnalyticWindow(type, start, buildBoundary(ctx.end), pos(ctx));
+        AnalyticWindowBoundary end = ctx.end == null ? null : buildBoundary(ctx.end);
+        if (type == AnalyticWindow.Type.ROWS) {
+            checkRowsBound(ctx, start, end, start, "lower");
+            checkRowsBound(ctx, start, end, end, "upper");
+        }
+        if (end != null) {
+            return new AnalyticWindow(type, start, end, pos(ctx));
         }
         return new AnalyticWindow(type, start, pos(ctx));
+    }
+
+    /**
+     * A ROWS frame offset must be of type INT in Spark (SpecifiedWindowFrame.checkInputDataTypes, 3.5.2 and 4.2.0).
+     * StarRocks takes any integer, so ROWS BETWEEN 2147483648 PRECEDING or 1L PRECEDING ran (batch 27 Z3). Only an
+     * integer literal of another integer type is reported here; a DECIMAL, NULL or column offset keeps the StarRocks
+     * analysis error.
+     */
+    private static void checkRowsBound(SparkSqlBaseParser.WindowFrameContext ctx, AnalyticWindowBoundary start,
+                                       AnalyticWindowBoundary end, AnalyticWindowBoundary bound, String which) {
+        if (bound == null || !(bound.getExpr() instanceof IntLiteral) || bound.getExpr().getType().isInt()) {
+            return;
+        }
+        Type type = bound.getExpr().getType();
+        String typeName = type.isBigint() ? "BIGINT" : type.isSmallint() ? "SMALLINT" : type.isTinyint() ? "TINYINT"
+                : type.toSql().toUpperCase(Locale.ROOT);
+        throw new SemanticException("[DATATYPE_MISMATCH.SPECIFIED_WINDOW_FRAME_UNACCEPTED_TYPE] Cannot resolve \"ROWS "
+                + "BETWEEN " + boundSql(start) + " AND " + (end == null ? "CURRENT ROW" : boundSql(end))
+                + "\" due to data type mismatch: The data type of the " + which + " bound \""
+                + typeName + "\" does not match the expected data type \"INT\".", pos(ctx));
+    }
+
+    private static String boundSql(AnalyticWindowBoundary bound) {
+        switch (bound.getBoundaryType()) {
+            case UNBOUNDED_PRECEDING:
+                return "UNBOUNDED PRECEDING";
+            case UNBOUNDED_FOLLOWING:
+                return "UNBOUNDED FOLLOWING";
+            case CURRENT_ROW:
+                return "CURRENT ROW";
+            case PRECEDING:
+                return SparkErrorText.sql(bound.getExpr()) + " PRECEDING";
+            default:
+                return SparkErrorText.sql(bound.getExpr()) + " FOLLOWING";
+        }
     }
 
     private AnalyticWindowBoundary buildBoundary(SparkSqlBaseParser.FrameBoundContext ctx) {
@@ -1729,12 +1879,29 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             case SparkSqlBaseLexer.DEC:
             case SparkSqlBaseLexer.NUMERIC:
                 // Spark: DECIMAL is DECIMAL(10, 0)
-                return TypeFactory.createUnifiedDecimalType(first < 0 ? 10 : first, second < 0 ? 0 : second);
+                return decimalType(first < 0 ? 10 : first, second < 0 ? 0 : second, ctx);
             case SparkSqlBaseLexer.VOID:
                 return NullType.NULL;
             default:
                 throw unsupported("data type " + type.getText());
         }
+    }
+
+    /**
+     * DECIMAL(0, s) is a type of its own in Spark: it holds only zero, CAST(1 AS DECIMAL(0, 0)) is NULL (or the ANSI
+     * NUMERIC_VALUE_OUT_OF_RANGE). StarRocks widens it to DECIMAL(1, 0), which gave 1 (batch 27 Z6), so it is
+     * unsupported. A precision above 38 is Spark's parse error (DecimalType, 3.5.2 and 4.2.0); StarRocks made a
+     * DECIMAL256 of it (batch 27 Z9).
+     */
+    private static Type decimalType(int precision, int scale, ParserRuleContext ctx) {
+        if (precision > MAX_DECIMAL_PRECISION) {
+            throw new ParsingException("[DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION] Decimal precision " + precision
+                    + " exceeds max precision " + MAX_DECIMAL_PRECISION + ".", pos(ctx));
+        }
+        if (precision == 0) {
+            throw unsupported("DECIMAL with precision 0");
+        }
+        return TypeFactory.createUnifiedDecimalType(precision, scale);
     }
 
     private static void requireLength(int length, String type, ParserRuleContext ctx) {

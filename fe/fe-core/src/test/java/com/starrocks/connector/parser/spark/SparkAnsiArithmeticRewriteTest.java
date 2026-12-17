@@ -370,9 +370,8 @@ public class SparkAnsiArithmeticRewriteTest extends SparkTestBase {
         Expr kept = output("select cast(12.34 as decimal(4,2))", false);
         Assertions.assertEquals(FunctionSet.SPARK_CAST_DECIMAL,
                 ((FunctionCallExpr) kept).getFunctionName(), ExprToSql.toSql(kept));
-        // a target beyond Spark's 38 digit precision has no Spark conversion and keeps the native cast
-        Expr wide = output("select cast(tc as decimal(50,10)) from tall", false);
-        Assertions.assertNull(findFunction(wide, FunctionSet.SPARK_CAST_DECIMAL), ExprToSql.toSql(wide));
+        // a target beyond Spark's 38 digit precision is Spark's parse error since batch 27 (Z9), so no such cast reaches
+        // the analysis: SparkB27ClauseParamsTest#testDecimalPrecisionAboveThirtyEightIsSparkError
     }
 
     /**

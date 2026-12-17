@@ -40,6 +40,20 @@ public class SparkDecimalFunctionAlignmentTest extends SparkTestBase {
     @BeforeAll
     public static void beforeClass() throws Exception {
         SparkTestBase.beforeClass();
+        // Spark has no DECIMAL256 and the Spark dialect cannot spell it (DECIMAL(50, 10) is Spark's parse error,
+        // batch 27 Z9), so the DECIMAL256 column is created with the default dialect
+        connectContext.getSessionVariable().setSqlDialect("StarRocks");
+        try {
+            starRocksAssert.withTable("CREATE TABLE `tspark_dec256` (\n" +
+                    "  `k` int NULL,\n" +
+                    "  `d256` decimal(50, 10) NULL\n" +
+                    ") ENGINE=OLAP\n" +
+                    "DUPLICATE KEY(`k`)\n" +
+                    "DISTRIBUTED BY HASH(`k`) BUCKETS 3\n" +
+                    "PROPERTIES (\"replication_num\" = \"1\");");
+        } finally {
+            connectContext.getSessionVariable().setSqlDialect("spark");
+        }
     }
 
     private static Expr output(String sql) {
@@ -194,7 +208,7 @@ public class SparkDecimalFunctionAlignmentTest extends SparkTestBase {
     public void testSumDecimal256KeepsStarRocksName() {
         // Spark DECIMAL stops at a precision of 38, so DECIMAL256 has no spark_* counterpart
         Assertions.assertEquals("sum",
-                call("select sum(cast(v1 as decimal(50, 10))) from t0").getFunctionName());
+                call("select sum(d256) from tspark_dec256").getFunctionName());
     }
 
     @Test
@@ -245,9 +259,9 @@ public class SparkDecimalFunctionAlignmentTest extends SparkTestBase {
     public void testDecimal256KeepsStarRocksName() {
         // Spark DECIMAL stops at a precision of 38, so DECIMAL256 has no spark_* counterpart
         Assertions.assertEquals("avg",
-                call("select avg(cast(v1 as decimal(50, 10))) from t0").getFunctionName());
+                call("select avg(d256) from tspark_dec256").getFunctionName());
         Assertions.assertEquals("ceil",
-                call("select ceil(cast(v1 as decimal(50, 10))) from t0").getFunctionName());
+                call("select ceil(d256) from tspark_dec256").getFunctionName());
     }
 
     @Test

@@ -46,6 +46,7 @@ import com.starrocks.sql.ast.ValuesRelation;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.BoolLiteral;
+import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.FunctionParams;
@@ -55,6 +56,7 @@ import com.starrocks.sql.ast.expression.LiteralExpr;
 import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.sql.ast.expression.SlotRef;
 import com.starrocks.sql.ast.expression.StringLiteral;
+import com.starrocks.sql.ast.expression.TypeDef;
 import com.starrocks.sql.parser.NodePosition;
 import com.starrocks.sql.parser.ParsingException;
 import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser;
@@ -121,6 +123,11 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
             + "expression \"%d\" is invalid. The %s expression must be integer type, but got \"%s\".";
     private static final String LIMIT_LIKE_IS_NEGATIVE = "[INVALID_LIMIT_LIKE_EXPRESSION.IS_NEGATIVE] The limit like "
             + "expression \"%d\" is invalid. The %s expression must be equal to or greater than 0, but got %d.";
+    // Spark 3.5.2 / 4.2.0 GROUP_BY_POS_OUT_OF_RANGE (without the 4.2 SQLSTATE, like the other Spark errors)
+    private static final String GROUP_BY_POS_OUT_OF_RANGE = "[GROUP_BY_POS_OUT_OF_RANGE] GROUP BY position %d is not "
+            + "in select list (valid range is [1, %d]).";
+    private static final Set<String> REPARTITION_HINTS =
+            Set.of("REPARTITION", "COALESCE", "REPARTITION_BY_RANGE", "REBALANCE");
     private static final String SUM_OF_LIMIT_AND_OFFSET = "[SUM_OF_LIMIT_AND_OFFSET_EXCEEDS_MAX_INT] The sum of the "
             + "LIMIT clause and the OFFSET clause must not be greater than the maximum 32-bit integer value "
             + "(2,147,483,647) but found limit = %d, offset = %d.";
@@ -158,8 +165,10 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
                     SparkGroupingClauses.aggregationOf(ctx.queryTerm());
             root.pushAggregationScope(aggregation, isGlobalAggregate(aggregation));
             List<OrderByElement> orderBy;
+            List<Expr> dropped;
             try {
                 orderBy = buildOrderBy(org, outermost);
+                dropped = droppedOrganization(org, outermost);
             } finally {
                 root.popAggregationScope();
             }
@@ -175,6 +184,9 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
             relation.setOrderBy(orderBy);
             relation.setLimit(limit);
             ctes.forEach(relation::addCTERelation);
+            if (relation instanceof SelectRelation) {
+                SparkDroppedClauses.attach((SelectRelation) relation, dropped);
+            }
             return relation;
         } finally {
             queryDepth--;
@@ -310,7 +322,7 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
         } else if (outermost && !org.clusterBy.isEmpty()) {
             for (SparkSqlBaseParser.ExpressionContext item : org.clusterBy) {
                 // ascending, nulls first: the Spark default
-                orderBy.add(new OrderByElement(root.visit(item, Expr.class), true, true, pos(item)));
+                orderBy.add(new OrderByElement(notAnOrdinal(root.visit(item, Expr.class)), true, true, pos(item)));
             }
         }
         return orderBy;
@@ -327,16 +339,38 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
                 false, true, pos(ctx));
     }
 
+    /**
+     * The expressions of the clauses that change only the partitioning or the order within a partition and are
+     * dropped from the plan: DISTRIBUTE BY, and in a subquery SORT BY and CLUSTER BY (buildOrderBy). Spark resolves
+     * them, so a column that does not exist is UNRESOLVED_COLUMN there; they are analyzed and discarded
+     * (SparkDroppedClauses, batch 27 Z10). The expressions of a set operation are not checked.
+     */
+    private List<Expr> droppedOrganization(SparkSqlBaseParser.QueryOrganizationContext org, boolean outermost) {
+        List<Expr> dropped = new ArrayList<>();
+        for (SparkSqlBaseParser.ExpressionContext item : org.distributeBy) {
+            dropped.add(root.visit(item, Expr.class));
+        }
+        if (!outermost) {
+            for (SparkSqlBaseParser.SortItemContext item : org.sort) {
+                dropped.add(root.visit(item.expression(), Expr.class));
+            }
+            for (SparkSqlBaseParser.ExpressionContext item : org.clusterBy) {
+                dropped.add(root.visit(item, Expr.class));
+            }
+        }
+        return dropped;
+    }
+
     private LimitElement buildLimit(SparkSqlBaseParser.QueryOrganizationContext org) {
         long limit = LimitElement.NO_LIMIT.getLimit();
         long offset = 0;
         boolean present = false;
         if (org.limit != null) {
-            limit = limitLikeValue(org.limit, "LIMIT");
+            limit = limitLikeValue(org.limit, "LIMIT", "limit");
             present = true;
         }
         if (org.offset != null) {
-            offset = limitLikeValue(org.offset, "OFFSET");
+            offset = limitLikeValue(org.offset, "OFFSET", "offset");
             present = true;
         }
         if (org.limit != null && org.offset != null && limit + offset > Integer.MAX_VALUE) {
@@ -355,16 +389,19 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
     }
 
     /**
-     * The value of a LIMIT or OFFSET: an INT literal that is not negative, as Spark's CheckAnalysis requires. A
+     * The value of a LIMIT, OFFSET or TABLESAMPLE (n ROWS): an INT literal that is not negative, as Spark's
+     * CheckAnalysis requires (TABLESAMPLE (n ROWS) is a Limit there, so its errors name the limit expression). A
      * BIGINT, SMALLINT or TINYINT literal (2147483648, 1L, 1S, 1Y) is the DATA_TYPE error; an expression that is not
      * an integer literal stays unsupported (Spark folds 2 + 3, raises an error for the others).
+     *
+     * @param clause the clause named by the unsupported error
+     * @param name   the expression named by the Spark error: limit or offset
      */
-    private long limitLikeValue(SparkSqlBaseParser.ExpressionContext ctx, String clause) {
+    private long limitLikeValue(SparkSqlBaseParser.ExpressionContext ctx, String clause, String name) {
         Expr expr = root.visit(ctx, Expr.class);
         if (expr instanceof LiteralExpr && ((LiteralExpr) expr).getType().isIntegerType()) {
             LiteralExpr literal = (LiteralExpr) expr;
             long value = literal.getLongValue();
-            String name = clause.toLowerCase(Locale.ROOT);
             if (!literal.getType().isInt()) {
                 String type = literal.getType().isBigint() ? "BIGINT"
                         : literal.getType().isSmallint() ? "SMALLINT"
@@ -375,14 +412,6 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
                 throw new SemanticException(String.format(LIMIT_LIKE_IS_NEGATIVE, value, name, value), pos(ctx));
             }
             return value;
-        }
-        throw unsupported(clause + " with a non-literal value");
-    }
-
-    private long constantLong(SparkSqlBaseParser.ExpressionContext ctx, String clause) {
-        Expr expr = root.visit(ctx, Expr.class);
-        if (expr instanceof LiteralExpr && ((LiteralExpr) expr).getType().isIntegerType()) {
-            return ((LiteralExpr) expr).getLongValue();
         }
         throw unsupported(clause + " with a non-literal value");
     }
@@ -506,13 +535,18 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
             throw unsupported("* together with a generator in the SELECT list");
         }
         applyJoinHints(from, select.hints);
+        List<Expr> hintColumns = repartitionHintColumns(select.hints);
 
         Expr where = ctx.whereClause() == null ? null
                 : root.visit(ctx.whereClause().booleanExpression(), Expr.class);
-        GroupByClause groupBy = ctx.aggregationClause() == null ? null : buildGroupBy(ctx.aggregationClause());
+        GroupByClause groupBy = ctx.aggregationClause() == null ? null
+                : buildGroupBy(ctx.aggregationClause(), items);
         Expr having = ctx.havingClause() == null ? null
                 : root.visit(ctx.havingClause().booleanExpression(), Expr.class);
-        return new SelectRelation(new SelectList(items, distinct), from, where, groupBy, having, pos(ctx));
+        SelectRelation relation =
+                new SelectRelation(new SelectList(items, distinct), from, where, groupBy, having, pos(ctx));
+        SparkDroppedClauses.attach(relation, hintColumns);
+        return relation;
     }
 
     private static boolean isUnqualifiedStar(SparkSqlBaseParser.NamedExpressionContext ctx) {
@@ -734,6 +768,68 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
         }
     }
 
+    /**
+     * REPARTITION, COALESCE, REPARTITION_BY_RANGE and REBALANCE change only the partitioning and are not planned, but
+     * Spark checks their parameters (ResolveHints.ResolveCoalesceHints, 3.5.2 and 4.2.0): an optional INT partition
+     * number first, which must be positive (Repartition / RepartitionByExpression require it), then column names only;
+     * COALESCE takes the number alone. The columns are returned to be analyzed and discarded (SparkDroppedClauses,
+     * batch 27 Z11). Spark 4.2 reads a string parameter as a column name.
+     */
+    private List<Expr> repartitionHintColumns(List<SparkSqlBaseParser.HintContext> hints) {
+        List<Expr> columns = new ArrayList<>();
+        boolean v42 = SparkSemantics.current().isV42();
+        for (SparkSqlBaseParser.HintContext hint : hints) {
+            for (SparkSqlBaseParser.HintStatementContext statement : hint.hintStatements) {
+                String name = SparkParserUtils.identifier(statement.hintName).toUpperCase(Locale.ROOT);
+                if (!REPARTITION_HINTS.contains(name)) {
+                    continue;
+                }
+                List<Expr> parameters = new ArrayList<>();
+                for (SparkSqlBaseParser.PrimaryExpressionContext parameter : statement.parameters) {
+                    parameters.add(root.visit(parameter, Expr.class));
+                }
+                int first = 0;
+                if (!parameters.isEmpty() && parameters.get(0) instanceof IntLiteral
+                        && parameters.get(0).getType().isInt()) {
+                    long partitions = ((IntLiteral) parameters.get(0)).getLongValue();
+                    if (partitions <= 0) {
+                        throw new SemanticException("requirement failed: Number of partitions (" + partitions
+                                + ") must be positive.", pos(statement));
+                    }
+                    first = 1;
+                }
+                if (name.equals("COALESCE")) {
+                    if (first == 0 || parameters.size() != 1) {
+                        throw new SemanticException(name + " Hint expects a partition number as a parameter.",
+                                pos(statement));
+                    }
+                    continue;
+                }
+                List<String> invalid = new ArrayList<>();
+                for (int i = first; i < parameters.size(); i++) {
+                    Expr parameter = parameters.get(i);
+                    if (parameter instanceof SlotRef) {
+                        columns.add(parameter);
+                    } else if (v42 && parameter instanceof StringLiteral) {
+                        columns.add(new SlotRef(null, ((StringLiteral) parameter).getValue()));
+                    } else {
+                        String text = parameter instanceof LiteralExpr ? ((LiteralExpr) parameter).getStringValue()
+                                : SparkParserUtils.originalText(statement.parameters.get(i));
+                        invalid.add(v42 ? "\"" + text + "\"" : text);
+                    }
+                }
+                if (!invalid.isEmpty()) {
+                    throw new SemanticException(name + (v42
+                            ? " Hint parameters should include an optional integral partitionNum and/or columns, but "
+                            + String.join(", ", invalid) + " can not be recognized as either partitionNum or columns."
+                            : " Hint parameter should include columns, but " + String.join(", ", invalid) + " found."),
+                            pos(statement));
+                }
+            }
+        }
+        return columns;
+    }
+
     private void applyJoinHint(Relation relation, String tableName, String joinHint) {
         if (!(relation instanceof JoinRelation)) {
             return;
@@ -866,7 +962,7 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
 
     // ---------------------------------------------- group by ---------------------------------------------------
 
-    private GroupByClause buildGroupBy(SparkSqlBaseParser.AggregationClauseContext ctx) {
+    private GroupByClause buildGroupBy(SparkSqlBaseParser.AggregationClauseContext ctx, List<SelectListItem> items) {
         if (isGlobalAggregate(ctx)) {
             // an aggregate without GROUP BY; grouping_id() was replaced by the constant 0 where it was built
             return null;
@@ -878,19 +974,20 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
             if (!hasAnalytics) {
                 ArrayList<Expr> exprs = new ArrayList<>();
                 for (SparkSqlBaseParser.GroupByClauseContext element : elements) {
-                    exprs.add(root.visit(element.expression(), Expr.class));
+                    exprs.add(notAnOrdinal(root.visit(element.expression(), Expr.class)));
                 }
                 return new GroupByClause(exprs, GroupByClause.GroupingType.GROUP_BY, pos);
             }
             if (elements.size() > 1) {
                 throw unsupported("GROUP BY combining plain expressions with ROLLUP/CUBE/GROUPING SETS");
             }
-            return buildGroupingAnalytics(elements.get(0).groupingAnalytics(), pos);
+            return buildGroupingAnalytics(elements.get(0).groupingAnalytics(), items, pos);
         }
 
         ArrayList<Expr> exprs = new ArrayList<>();
         for (SparkSqlBaseParser.ExpressionContext expr : ctx.groupingExpressions) {
-            exprs.add(root.visit(expr, Expr.class));
+            Expr built = root.visit(expr, Expr.class);
+            exprs.add(ctx.kind == null ? notAnOrdinal(built) : groupingPosition(built, items));
         }
         if (ctx.kind == null) {
             return new GroupByClause(exprs, GroupByClause.GroupingType.GROUP_BY, pos);
@@ -904,17 +1001,18 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
                 // GROUP BY a, b GROUPING SETS ((a), (b)): the sets are what matters
                 List<ArrayList<Expr>> sets = new ArrayList<>();
                 for (SparkSqlBaseParser.GroupingSetContext set : ctx.groupingSet()) {
-                    sets.add(groupingSetExprs(set));
+                    sets.add(groupingSetExprs(set, items));
                 }
                 return new GroupByClause(sets, GroupByClause.GroupingType.GROUPING_SETS, pos);
         }
     }
 
-    private GroupByClause buildGroupingAnalytics(SparkSqlBaseParser.GroupingAnalyticsContext ctx, NodePosition pos) {
+    private GroupByClause buildGroupingAnalytics(SparkSqlBaseParser.GroupingAnalyticsContext ctx,
+                                                 List<SelectListItem> items, NodePosition pos) {
         if (ctx.ROLLUP() != null || ctx.CUBE() != null) {
             ArrayList<Expr> exprs = new ArrayList<>();
             for (SparkSqlBaseParser.GroupingSetContext set : ctx.groupingSet()) {
-                ArrayList<Expr> setExprs = groupingSetExprs(set);
+                ArrayList<Expr> setExprs = groupingSetExprs(set, items);
                 if (setExprs.size() != 1) {
                     throw unsupported("composite column in ROLLUP/CUBE");
                 }
@@ -928,17 +1026,39 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
             if (element.groupingSet() == null) {
                 throw unsupported("nested ROLLUP/CUBE in GROUPING SETS");
             }
-            sets.add(groupingSetExprs(element.groupingSet()));
+            sets.add(groupingSetExprs(element.groupingSet(), items));
         }
         return new GroupByClause(sets, GroupByClause.GroupingType.GROUPING_SETS, pos);
     }
 
-    private ArrayList<Expr> groupingSetExprs(SparkSqlBaseParser.GroupingSetContext ctx) {
+    private ArrayList<Expr> groupingSetExprs(SparkSqlBaseParser.GroupingSetContext ctx, List<SelectListItem> items) {
         ArrayList<Expr> exprs = new ArrayList<>();
         for (SparkSqlBaseParser.ExpressionContext expr : ctx.expression()) {
-            exprs.add(root.visit(expr, Expr.class));
+            exprs.add(groupingPosition(root.visit(expr, Expr.class), items));
         }
         return exprs;
+    }
+
+    /**
+     * An INT literal in ROLLUP, CUBE, GROUPING SETS or GROUP BY ... WITH ROLLUP/CUBE is a position of the select list
+     * in Spark, like in a plain GROUP BY (SubstituteUnresolvedOrdinals substitutes the children of BaseGroupingSets,
+     * ResolveOrdinalInOrderByAndGroupBy resolves them, 3.5.2 and 4.2.0). The StarRocks analyzer resolves positions
+     * only in a plain GROUP BY and took them as constants here, which grouped by nothing (batch 27 Z8). The position is
+     * replaced by a copy of the select item; a select item that is itself an INT literal stays a constant, as in
+     * Spark. A position of a SELECT * cannot be counted here and is unsupported.
+     */
+    private static Expr groupingPosition(Expr expr, List<SelectListItem> items) {
+        if (!(expr instanceof IntLiteral) || !expr.getType().isInt()) {
+            return notAnOrdinal(expr);
+        }
+        long index = ((IntLiteral) expr).getLongValue();
+        if (items.stream().anyMatch(SelectListItem::isStar)) {
+            throw unsupported("GROUP BY position in ROLLUP/CUBE/GROUPING SETS together with * in the SELECT list");
+        }
+        if (index < 1 || index > items.size()) {
+            throw new SemanticException(String.format(GROUP_BY_POS_OUT_OF_RANGE, index, items.size()), expr.getPos());
+        }
+        return items.get((int) index - 1).getExpr().clone();
     }
 
     // ----------------------------------------------- order by --------------------------------------------------
@@ -948,7 +1068,20 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
         boolean asc = ctx.DESC() == null;
         // Spark: NULLS FIRST is the default for ASC and NULLS LAST for DESC
         boolean nullsFirst = ctx.nullOrder == null ? asc : ctx.FIRST() != null;
-        return new OrderByElement(root.visit(ctx.expression(), Expr.class), asc, nullsFirst, pos(ctx));
+        return new OrderByElement(notAnOrdinal(root.visit(ctx.expression(), Expr.class)), asc, nullsFirst, pos(ctx));
+    }
+
+    /**
+     * Only an INT literal is a position in Spark's ORDER BY and GROUP BY (SubstituteUnresolvedOrdinals matches
+     * IntegerLiteral); a BIGINT, SMALLINT or TINYINT literal (1L, 1S, 1Y, 2147483648) is a constant there. The
+     * StarRocks analyzer takes every integer literal as a position, so such a literal is wrapped in a cast to its own
+     * type (batch 27 Z2: ORDER BY 1L, id DESC sorted by the first column, GROUP BY 1L was rejected).
+     */
+    static Expr notAnOrdinal(Expr expr) {
+        if (expr instanceof IntLiteral && !expr.getType().isInt()) {
+            return new CastExpr(new TypeDef(expr.getType()), expr, expr.getPos());
+        }
+        return expr;
     }
 
     // ----------------------------------------------- from ------------------------------------------------------
@@ -1139,14 +1272,15 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
     }
 
     /**
-     * TABLESAMPLE (n ROWS) keeps at most n rows. The other methods sample randomly and cannot be reproduced.
+     * TABLESAMPLE (n ROWS) keeps at most n rows, and n is checked like a LIMIT (batch 27 Z1: -1 was the StarRocks "no
+     * limit" and returned every row). The other methods sample randomly and cannot be reproduced.
      */
     private LimitElement sampleLimit(SparkSqlBaseParser.SampleContext ctx) {
         if (!(ctx.sampleMethod() instanceof SparkSqlBaseParser.SampleByRowsContext)) {
             throw unsupported("TABLESAMPLE by PERCENT, BUCKET or bytes");
         }
         SparkSqlBaseParser.SampleByRowsContext rows = (SparkSqlBaseParser.SampleByRowsContext) ctx.sampleMethod();
-        return new LimitElement(0, constantLong(rows.expression(), "TABLESAMPLE"), pos(ctx));
+        return new LimitElement(0, limitLikeValue(rows.expression(), "TABLESAMPLE", "limit"), pos(ctx));
     }
 
     private static SelectRelation selectStar(Relation from) {

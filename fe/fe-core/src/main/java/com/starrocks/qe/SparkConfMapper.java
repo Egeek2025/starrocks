@@ -27,6 +27,7 @@ import org.apache.commons.lang3.EnumUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -60,6 +61,23 @@ public final class SparkConfMapper {
                     + "|spark\\.hadoop\\..*|spark\\.app\\..*|spark\\.ui\\..*|spark\\.network\\..*"
                     + "|hive\\.exec\\.dynamic\\.partition.*|hive\\.exec\\.max\\.dynamic\\.partitions.*"
                     + "|hive\\.exec\\.compress\\..*|hive\\.optimize\\..*|mapreduce\\..*|mapred\\..*)$");
+
+    /**
+     * Batch 27 Z13: keys that change the meaning of a query and that the dialect implements only at their Spark default
+     * (the same in 3.5.2 and 4.2.0). The default is accepted and ignored; any other value is unsupported, because the
+     * dialect would keep running with the default and give the results of another setting.
+     */
+    private static final Map<String, String> SEMANTIC_DEFAULTS = Map.of(
+            "spark.sql.groupbyordinal", "true",
+            "spark.sql.orderbyordinal", "true",
+            "spark.sql.groupbyaliases", "true",
+            "spark.sql.legacy.setopsprecedence.enabled", "false",
+            "spark.sql.decimaloperations.allowprecisionloss", "true",
+            "spark.sql.legacy.parser.havingwithoutgroupbyaswhere", "false",
+            "spark.sql.legacy.allowparameterlesscount", "false",
+            "spark.sql.legacy.exponentliteralasdecimal.enabled", "false",
+            "spark.sql.ansi.enforcereservedkeywords", "false",
+            "spark.sql.ansi.doublequotedidentifiers", "false");
 
     /** EXCEPTION raises when LEGACY and CORRECTED would disagree; the dialect cannot, so it runs CORRECTED. */
     static final String EXCEPTION_POLICY_NOTICE = "spark.sql.legacy.timeParserPolicy=EXCEPTION is treated as "
@@ -208,6 +226,15 @@ public final class SparkConfMapper {
             default:
                 break;
         }
+        String semanticDefault = SEMANTIC_DEFAULTS.get(lower);
+        if (semanticDefault != null) {
+            if (parseBool(key, value) != Boolean.parseBoolean(semanticDefault)) {
+                throw new SparkUnsupportedException("Spark SQL syntax is not supported yet: " + key + "=" + value.trim()
+                        + ", the Spark dialect always runs with the default " + semanticDefault);
+            }
+            return result.notice("Spark configuration '" + key + "' is ignored, the Spark dialect always runs with "
+                    + "the default " + semanticDefault, false);
+        }
         if (ABSORBED.matcher(lower).matches()) {
             return result.notice("Spark configuration '" + key + "' is ignored, it has no effect on StarRocks", false);
         }
@@ -229,8 +256,9 @@ public final class SparkConfMapper {
             }
             return result.variable(variable, null);
         }
+        String lower = key.toLowerCase(Locale.ROOT);
         return result.notice("Spark configuration '" + key + "' is ignored, it has no effect on StarRocks",
-                !ABSORBED.matcher(key.toLowerCase(Locale.ROOT)).matches());
+                !ABSORBED.matcher(lower).matches() && !SEMANTIC_DEFAULTS.containsKey(lower));
     }
 
     private static boolean parseBool(String key, String value) {
