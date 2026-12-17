@@ -82,7 +82,11 @@ final class SparkMathAggFunctions {
         // typeof is the StarRocks function of the same name; the analyzer folds it to a constant, and its name
         // comes from SparkTypeNames for a Spark dialect node
         alias("typeof", "typeof");
-        alias("array_size", "array_length");
+        // batch 24 (audit-b24.md 13.14): Spark's array_size is Size(child, legacySizeOfNull = false), so the size of an
+        // array(...) constructor folds only as size() does (SparkConstructorSize); any other argument is array_length
+        register("array_size", c -> c.size() == 1 && c.arg(0) instanceof ArrayExpr
+                ? SparkConstructorSize.defer(SparkExprs.sparkFn("size", c.args(), c.pos()), c.arg(0))
+                : Spark2SRFunctionCallTransformer.rename(c, "array_length"));
     }
 
     /** try_sum/try_avg: the aggregate of the name, flagged so the analyzer appends eval_mode TRY. */

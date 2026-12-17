@@ -19,6 +19,7 @@ import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.AnalysisException;
 import com.starrocks.connector.parser.spark.function.SparkAggregatePushDownGuard;
+import com.starrocks.connector.parser.spark.function.SparkConstructorSize;
 import com.starrocks.connector.parser.spark.function.SparkFloatingComparisons;
 import com.starrocks.connector.parser.spark.function.SparkFunctionAlignment;
 import com.starrocks.connector.parser.spark.function.SparkFunctionNames;
@@ -210,6 +211,12 @@ public final class SparkDialectHooks {
             Expr typeOf = SparkTypeOf.keepAggregation(call, bridge);
             if (typeOf != null) {
                 return typeOf;
+            }
+            // batch 24: size(array(...)) / size(map(...)) is the element count when Spark's ConstantFolding folds it,
+            // decided with the types of the written constructor (SparkConstructorSize)
+            Expr constructorSize = SparkConstructorSize.fold(call, bridge::analyzeBottomUp);
+            if (constructorSize != null) {
+                return constructorSize;
             }
         }
         return null;

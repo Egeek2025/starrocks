@@ -135,35 +135,31 @@ final class SparkCollectionFunctions {
     }
 
     /**
-     * The element count of {@code size(array(...))} / {@code size(map(...))} with a constructor argument, as the INT
-     * literal Spark's optimizer makes of it; null for any other argument.
+     * {@code size(array(...))} / {@code size(map(...))} with a constructor argument: the Spark size call, whose fold to
+     * the element count the analysis decides with the real types (batch 24, {@link SparkConstructorSize}); null for
+     * any other argument.
      */
-    private static Expr constructorSize(Spark2SRFunctionCallTransformer.Call c) {
-        if (c.size() != 1) {
+    private static Expr constructorSize(Spark2SRFunctionCallTransformer.Call c, Expr call) {
+        if (c.size() != 1 || (!(c.arg(0) instanceof ArrayExpr) && !(c.arg(0) instanceof MapExpr))) {
             return null;
         }
-        Expr arg = c.arg(0);
-        if (arg instanceof ArrayExpr) {
-            return new IntLiteral(arg.getChildren().size(), IntegerType.INT);
-        }
-        if (arg instanceof MapExpr) {
-            return new IntLiteral(arg.getChildren().size() / 2, IntegerType.INT);
-        }
-        return null;
+        return SparkConstructorSize.defer(call, c.arg(0));
     }
 
     private static void registerArrays() {
         alias("flatten", "array_flatten");
         register("array", c -> new ArrayExpr(null, c.args(), c.pos()));
         register("cardinality", c -> {
-            Expr count = constructorSize(c);
-            return count != null ? count : sparkFn("size", c.args(), c.pos());
+            Expr size = sparkFn("size", c.args(), c.pos());
+            Expr deferred = constructorSize(c, size);
+            return deferred != null ? deferred : size;
         });
-        // batch 16: Spark's optimizer (SimplifyExtractValueOps) replaces size(array(...)) and size(map(...)) of a
-        // constructor by the number of its elements, without evaluating it: size(map(f, 1, f, 2)) is 2 although the
-        // keys repeat, size(map(cast(null as int), 1)) is 1 (3.5.2 and 4.2.0, audit-b16.md 4.3); any other size runs
-        // the analysis rewrite of size
-        register("size", SparkCollectionFunctions::constructorSize);
+        // batch 16, narrowed in batch 24: Spark's ConstantFolding replaces size(array(...)) and size(map(...)) of a
+        // constructor of side effect free elements by the number of its elements, without evaluating it:
+        // size(map(f, 1, f, 2)) is 2 although the keys repeat, size(map(f + 0, 1, f + 0, 2)) builds the map and
+        // raises DUPLICATED_MAP_KEY (3.5.2 and 4.2.0, audit-b24.md). The analysis decides it (SparkConstructorSize);
+        // any other size runs the analysis rewrite of size
+        register("size", c -> constructorSize(c, c.same()));
         // batch 22 (audit-b22.md): array_union is the distinct elements of the concatenation in both versions; the
         // array_distinct is a Spark call, so a FLOAT/DOUBLE array runs spark_array_distinct (SparkFunctionRewriter)
         register("array_union", c -> c.size() == 2

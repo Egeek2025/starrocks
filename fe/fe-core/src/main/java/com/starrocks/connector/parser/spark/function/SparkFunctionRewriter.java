@@ -2744,7 +2744,11 @@ public final class SparkFunctionRewriter {
         if (!type.isArrayType() && !type.isMapType()) {
             throw new SemanticException("size() needs an array or a map, got %s", type.toSql());
         }
-        String length = type.isMapType() ? "map_size" : "array_length";
+        // batch 24 (audit-b24.md 13.14): the size of an array(...) constructor that Spark builds is cardinality, the
+        // same backend function as array_length; the optimizer folds array_length of an array constructor to its
+        // element count without evaluating the elements (FoldConstantsRule#constArrayLength), cardinality it keeps
+        String length = type.isMapType() ? "map_size"
+                : args.get(0) instanceof ArrayExpr ? FunctionSet.CARDINALITY : "array_length";
         if (!legacy) {
             return replace(node, length, Lists.newArrayList(args.get(0)));
         }
