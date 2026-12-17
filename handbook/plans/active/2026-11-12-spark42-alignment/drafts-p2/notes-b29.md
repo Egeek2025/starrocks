@@ -16,3 +16,10 @@
    - 第 2 处是测试框架行为：sql-tester 不记录以 `select unix_timestamp` 开头的语句结果。
 2. 已改(审计代理，见 audit-b29 第 11 节):BE `resolve_civil_fields` 核对时字段(撤改项 **DT7**)、新引擎 `h`/`K` 与时一致(**DT8**),gtest 新增与补充断言;T 三条 `unix_timestamp` 改为 `select cast(unix_timestamp(...) as bigint)`,并加时字段一致性用例;探针加 `b29_hour_conflict`、`b29_hour_agree`。FE 未改。
 3. 请按 audit-b29 §11.4 重跑:sync → be-ut → revert-be DT7、DT8(各应 RED)→ **构建名改用 b29fix2**(b29fix 已存在)build/deploy/status → 重录并对照 test_spark_b29_datetime_patterns → 回放 b28、b27、b26、b24 → 回放子集 → 按 §10.4 跑 harness。FE 单测与 DT1、DT5、DT6 不用重跑。其余同 N1。
+
+## N3 需求负责人：剩余步骤改为并行(2026-12-17,人提出)
+- 规则见 README「减少返工」第 5 条，从现在还没开始的步骤起执行:
+  1. 回放子集若还没跑完，下次起 s35 与 s42a 同时跑，各加 `--db-prefix sqltest_s35` / `--db-prefix sqltest_s42a`(默认前缀相同，同时跑会互删临时库)。
+  2. harness §10.4 的"四组全量只看结果"按 ansi 分两轮，每轮 3.5 与 4.2 两路同时跑(后台 `&` 加 `wait`,各写各的日志);不超过两路。
+  3. `--prune-allowlist --update-allowlist` 的重整轮次与之后的复跑，**一律串行**(会同时写 allowlist.csv)。
+- 其余同 N1、N2。
