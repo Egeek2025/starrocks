@@ -34,8 +34,8 @@
 | 24 已完成(2026-12-17,提交 4744b7ec7c9..139e19eb362,共 4 个;分析期按真实类型判定，人定剩余差异接受) | size(array/map 构造器) 只在键值都无副作用时折叠(Spark ConstantFolding 的 hasNoSideEffect),否则照常构造，重复键按 Spark 报错 | 22 之后 | `batch24-size-constructor.md` |
 | 25 已完成(2026-12-17,证实不存在问题，不改代码，见 audit-b25.md:浮点列条件不生成 ColumnExprPredicate) | ColumnExprPredicate 的 zonemap 过滤用 min/max 端点求表达式，含 NaN 的页可能被误跳(原生方言);先证实，再修 | 20 之后 | `batch25-expr-predicate-nan.md` |
 | 26 已完成(2026-12-17,提交 5e30919cfc6..38a71808d08,共 3 个;分页结果准确，修 LIMIT/OFFSET 取值检查;补不降级端到端用例;参数写进 en/zh 文档) | 分页 LIMIT/OFFSET 结果准确性的端到端验证、Spark 方言不降级的端到端测试、方言对齐以来全部参数写进英文与中文文档(日文不更新) | 25 之后 | `batch26-paging-downgrade-vars.md` |
-| 27 调查中(2026-12-17 人定"先做子句参数盘点再跑门禁") | 子句参数(TABLESAMPLE、窗口帧、分桶、提示参数等)的静态盘点与非法值实测;移植 Spark 自带的 SQLQueryTestSuite 输入与期望;语法覆盖度缺口 | 26 之后 | `batch27-clause-params-coverage.md` |
-| 28 调查中(2026-12-17 人定"门禁前另立一批";在 worktree port41-b28 与第 27 批并行) | 第 27 批回放抓到的 R1–R11(GROUPING SETS 以外：bool_or 等全 NULL 组、整数 CAST 到 BINARY、4.2 ANSI 的 mod/div 0、USING 连接 t.* 少列等)与约 60 条函数参数检查 | 27 之后 | 待写 |
+| 27 已完成(2026-12-17,提交 6a04c6aead4..1ffd462ebc9,共 3 个;Z1–Z13 子句参数与语义 SET 键;Spark 自带测试回放与语法覆盖度工具;回放基线 b27/replay-baseline) | 子句参数(TABLESAMPLE、窗口帧、分桶、提示参数等)的静态盘点与非法值实测;移植 Spark 自带的 SQLQueryTestSuite 输入与期望;语法覆盖度缺口 | 26 之后 | `batch27-clause-params-coverage.md` |
+| 28 实施中(2026-12-17 人定"门禁前另立一批";代码已移回 port41,另带发布文档) | 第 27 批回放抓到的 R1–R11(GROUPING SETS 以外：bool_or 等全 NULL 组、整数 CAST 到 BINARY、4.2 ANSI 的 mod/div 0、USING 连接 t.* 少列等)与约 60 条函数参数检查 | 27 之后 | 待写 |
 | 29 调查中(2026-12-17 人定"进里程碑，单独一批") | Spark 方言日期模式按 Spark 3.5/4.2 默认(CORRECTED/DateTimeFormatter)解析，不再按 LEGACY(to_timestamp 等的 S、可选段、zzz 等);复核以往用本机 spark-sql 3.5(conf 为 LEGACY)实测的日期期望 | 28 之后 | `batch29-datetime-patterns.md` |
 | 21 已完成(2026-12-16,提交 254af5c8f2a..e1405b0a2a1,共 6 个;人定"先做1,2",原生哈希统一暂缓) | 浮点值在哈希与分组里的处理：等值连接 0.0/-0.0 不匹配、多键连接 NaN 匹配 NaN、GROUP BY 与 count distinct 对 ±0 不一致，以及第 18 批待确认的 GROUP BY/DISTINCT/JOIN/ORDER BY/max/min 里的 NaN 与 -0.0;默认方言是否跟随需人定 | 20 之后 | 待写 |
 
