@@ -36,6 +36,7 @@
 | 26 已完成(2026-12-17,提交 5e30919cfc6..38a71808d08,共 3 个;分页结果准确，修 LIMIT/OFFSET 取值检查;补不降级端到端用例;参数写进 en/zh 文档) | 分页 LIMIT/OFFSET 结果准确性的端到端验证、Spark 方言不降级的端到端测试、方言对齐以来全部参数写进英文与中文文档(日文不更新) | 25 之后 | `batch26-paging-downgrade-vars.md` |
 | 27 调查中(2026-12-17 人定"先做子句参数盘点再跑门禁") | 子句参数(TABLESAMPLE、窗口帧、分桶、提示参数等)的静态盘点与非法值实测;移植 Spark 自带的 SQLQueryTestSuite 输入与期望;语法覆盖度缺口 | 26 之后 | `batch27-clause-params-coverage.md` |
 | 28 调查中(2026-12-17 人定"门禁前另立一批";在 worktree port41-b28 与第 27 批并行) | 第 27 批回放抓到的 R1–R11(GROUPING SETS 以外：bool_or 等全 NULL 组、整数 CAST 到 BINARY、4.2 ANSI 的 mod/div 0、USING 连接 t.* 少列等)与约 60 条函数参数检查 | 27 之后 | 待写 |
+| 29 调查中(2026-12-17 人定"进里程碑，单独一批") | Spark 方言日期模式按 Spark 3.5/4.2 默认(CORRECTED/DateTimeFormatter)解析，不再按 LEGACY(to_timestamp 等的 S、可选段、zzz 等);复核以往用本机 spark-sql 3.5(conf 为 LEGACY)实测的日期期望 | 28 之后 | `batch29-datetime-patterns.md` |
 | 21 已完成(2026-12-16,提交 254af5c8f2a..e1405b0a2a1,共 6 个;人定"先做1,2",原生哈希统一暂缓) | 浮点值在哈希与分组里的处理：等值连接 0.0/-0.0 不匹配、多键连接 NaN 匹配 NaN、GROUP BY 与 count distinct 对 ±0 不一致，以及第 18 批待确认的 GROUP BY/DISTINCT/JOIN/ORDER BY/max/min 里的 NaN 与 -0.0;默认方言是否跟随需人定 | 20 之后 | 待写 |
 
 **T1 从第 1 批挪到第 3 批**。规格把 T1 排在 T3 之前，但删掉 `applyAnsiSqlMode` 之后、BE 报错变体就位之前,`SET spark.sql.ansi.enabled=true` 下的 `1/0` 会从报错退化成 NULL。T1 与 T3 同批交付就没有这段退化。
@@ -48,7 +49,7 @@
 3. 其余遗留都接受为已知差异，写进 docs/en:第 21 批暂缓的第 3 层(原生哈希/序列化/exchange 统一、全 NaN 时 max/min 初值)、
    原生 FE 常量折叠 array_contains/position/remove 按位比较、ANSI 下 DECIMAL 零的文本 `0E-8`、第 14 批 R1/R2、
    自动别名两处偏差、UDF 库名、外部目录视图;同时修正文档第 201 行 abs(INT_MIN) 的过时说法。
-4. 第 29 批(原第 26 批，因人新增第 26、27、28 批顺延;第 27 批 Spark 自带测试子集回放结果作对照基线):最终代码上的全量门禁一次——原生方言全量回归(按差异比对基线，做法同第 5b 批)、harness 四组全量
+4. 第 30 批(原第 26 批，因人新增第 26–29 批顺延;第 27 批 Spark 自带测试子集回放结果作对照基线):最终代码上的全量门禁一次——原生方言全量回归(按差异比对基线，做法同第 5b 批)、harness 四组全量
    (3.5/4.2 × ANSI 关/开)、全部 Spark test/sql、TPC-DS A/B。
 5. 中文、日文文档补齐。
 6. Spark 自带测试全量移植(约 2–3 周)发布后持续做(2026-12-17 人定)。

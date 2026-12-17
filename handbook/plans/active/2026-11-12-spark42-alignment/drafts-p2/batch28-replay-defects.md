@@ -39,3 +39,12 @@
 `PercentileContDiscAggregateFunction::update`;需求负责人已重启 BE 恢复)。原生 FE 只要求百分比参数是常量，非字面量交给 BE 检查，
 原生方言很可能也能触发。人定"只修 Spark 方言侧":Spark 方言 FE 先求值或折叠，越界按 Spark 报错，不把这类参数交给 BE;
 原生 BE 不改，原生仍可触发的情形写进已知风险(文档也要写)。共享集群上不再跑可能触发崩溃的查询。
+
+## 6 人定(2026-12-17,审计回报后)
+
+- H0 原生方言 percentile 非字面量常量致 BE 崩溃：发布后另立原生修复(BE 防御 + 向上游提 issue);发布前写进已知风险。
+- H1 USING 连接 `t.*` 少 USING 列、H2 4.2 ANSI 下 UNION 中 map/array 与字符串隐式转换不报错、H4 Spark 方言折叠不了的常量百分比报
+  not supported:都写进已知差异。
+- H3 日期模式按 LEGACY 解析(静默错值):进发布里程碑，单独一批(第 29 批);同时复核以往各批用本机 spark-sql 3.5 实测的日期相关期望
+  (本机 3.5 的 spark-defaults.conf 设了 timeParserPolicy=LEGACY 与 storeAssignmentPolicy=LEGACY,audit-b28 已指出)。
+- 全量门禁顺延为第 30 批。
