@@ -20,3 +20,12 @@
 2. 3.5 `window#28`:从"Spark 报错、方言执行"变为"两边都报错、错误类不同",属改善，接受为报错类不同。
 3. 回放结果按现在的文件作为第 30 批门禁的对照基线;在 progress 里记一句"7 条 SET 由 match 变 unsupported,人定预期"。
 4. 继续第 4 节剩余步骤(sql 回放 b26、b24、b23),然后停在拆分提交前。
+
+## N4 需求负责人：审查通过，按 3 个提交拆分(2026-12-17)
+1. 审查结论：progress 17:35 认可。fe-ut 30 个类全过(含原生 AnalyzeSingleTest、AnalyzeAggregateTest);Z1–Z13 逐项变红且方法吻合;b27fix 部署后探针复核、回放子集(一致数两版上升，7 条 SET 变 unsupported 为人定预期)、sql 回放三组均通过。
+2. audit-b27 第 5 节的提交 1、2 同文件、无法用非交互方式拆，合并为一个。用**显式路径** `git add`,不要 `-A`/`-u`/`-p`,提交前 `git diff --cached --stat` 核对:
+   1. `[BugFix] Spark dialect: check clause constants, dropped clauses and semantic SET keys as Spark does`(说明里列全 Z1–Z13 各一句,引用 audit-b27.md 第 1.5、7.1 节):SparkRelationBuilder.java、SparkExprBuilder.java、SparkStatementBuilder.java、SparkDroppedClauses.java、SparkDialectHooks.java、QueryAnalyzer.java、SparkConfMapper.java、SparkB27ClauseParamsTest.java、SparkDecimalFunctionAlignmentTest.java、SparkAnsiArithmeticRewriteTest.java、SparkParserBasicTest.java
+   2. `[Doc] Spark dialect: positions, CHAR/VARCHAR casts, dropped clauses and semantic SET keys`:docs/en 与 docs/zh 的 Spark_sql_dialect.md
+   3. `[Tool] Spark dialect: replay of SQLQueryTestSuite golden files and grammar coverage (batch 27)`:tools/spark-compat/sqltest/ 整个目录、plan-audit/toggle-fixes-z.py、cycle/cycle.sh、b27/ 整个目录、audit-b27.md、progress-b27.md
+   署名 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`,不 push。
+3. 完成后在 progress 里列出 3 个提交的哈希和文件数，之后保持巡检，等第 28 批的 notes。
