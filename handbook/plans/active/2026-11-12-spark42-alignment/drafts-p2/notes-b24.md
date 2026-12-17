@@ -27,3 +27,8 @@
 1. 定性：测试辅助没跟上 N3 的改动。`assertBuilt` 只认 `array_length(`,N3 之后构造的数组用 `cardinality(`。
 2. 已改 `SparkB24SizeConstructorTest.assertBuilt`:改为认 `cardinality(` 或 `map_size(spark_map_from_arrays(`(javadoc 同步改，行长已查)。
 3. 请从 sync 继续 13.9 全流程(fe-ut → W1–W10 → checkstyle → build/deploy b24fix → sql-record 与回放 → harness),其余要求同 N1。
+
+## N5 需求负责人：构建名(2026-12-17)
+
+- 用新名字 **b24fix2** 构建并部署(`build b24fix2`、`deploy b24fix2`,status 核对),之后的步骤照 13.9。旧的 stage/b24fix 不删，保留作对照。
+- 撤改 W1–W10 与 checkstyle 若已通过，不用重跑。
