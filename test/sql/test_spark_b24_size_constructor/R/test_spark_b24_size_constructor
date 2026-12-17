@@ -1,0 +1,623 @@
+-- name: test_spark_b24_size_constructor
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+CREATE TABLE t24 (id INT, d DOUBLE, i INT, l BIGINT, s VARCHAR(16), f FLOAT, st STRUCT<a INT>, sm SMALLINT) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO t24 VALUES (1, 0.0, 0, 0, 'a', 0.0, named_struct('a', 0), 0);
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select size(map(d, 1, d, 2)), cardinality(map(d, 1, d, 2)), size(array(d, d, d)) from t24;
+-- result:
+2	2	3
+-- !result
+select size(map(d + 0, 1, d + 0, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select cardinality(map(d + 0, 1, d + 0, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(-d, 1, -d, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(abs(i), 1, abs(i), 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(array(map(d, 1, d, 2))) from t24;
+-- result:
+1
+-- !result
+select size(array(map(d + 0, 1, d + 0, 2))) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(1, 'a', 1, 'b')), size(array(map(1, 1, 1, 2))), size(map(cast(null as int), 1)), size(map(-1, 'a', -1, 'b'));
+-- result:
+2	1	1	2
+-- !result
+select size(map(1 + 1, 'a', 2, 'b'));
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 2 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. backend [id=11001] [')
+-- !result
+select size(map(named_struct('a', d), 1, named_struct('a', d), 2)), size(map(struct(d), 1, struct(d), 2)) from t24;
+-- result:
+2	2
+-- !result
+select size(map(d, 1, null, 2)) from t24;
+-- result:
+2
+-- !result
+select size(array(d + 0, d)) from t24;
+-- result:
+2
+-- !result
+select size(map(d, 1, d, 2.0)) from t24;
+-- result:
+2
+-- !result
+select size(map(st.a, 1, st.a, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(t24.d, 1, t24.d, 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(coalesce(d), 1, coalesce(d, null), 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(current_date(), 1, current_date(), 2)), size(map(current_timestamp(), 1, now(), 2));
+-- result:
+2	2
+-- !result
+select size(map(d + null, 1, 0.0D, 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(d, map(1 + 0, 1, 1, 2))) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. backend [id=11001] [')
+-- !result
+select size(map(d, 1, d, 1 + 1)) from t24;
+-- result:
+2
+-- !result
+select size(map(i, 'a', 0, 'b')) from t24;
+-- result:
+2
+-- !result
+select size(map(d, 1, -0.0D, 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(d, 1, d, cast(1 as decimal(5,1)))) from t24;
+-- result:
+2
+-- !result
+select size(map(array(d), 1, array(d), 2)) from t24;
+-- result:
+2
+-- !result
+select array_size(array(d, d)), array_size(array(i / 0)) from t24;
+-- result:
+2	1
+-- !result
+select size(map(array(i), 1, array(l), 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(named_struct('a', i), 1, named_struct('a', 0), 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(cast(i as double), 1, d, 2)), size(map(i, 1, l, 2)), size(map(i, 1, 0.0D, 2)), size(map(f, 1, d, 2)), size(map(1, 'a', 1L, 'b')), size(map(1.0, 'a', 1.00, 'b')), size(array(cast(s as int))), size(array(i / 0)), size(map(sm, 'a', 0, 'b')) from t24;
+-- result:
+2	2	2	2	2	2	1	1	2
+-- !result
+select size(map(d, 1, d, 2147483647 + 1)) from t24;
+-- result:
+2
+-- !result
+select size(map(z, 1, 0.0D, 2)) from (select d + 0 z from t24) x;
+-- result:
+2
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select size(map(d, 1, d, 2)), cardinality(map(d, 1, d, 2)), size(array(d, d, d)) from t24;
+-- result:
+2	2	3
+-- !result
+select size(map(d + 0, 1, d + 0, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select cardinality(map(d + 0, 1, d + 0, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(-d, 1, -d, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(abs(i), 1, abs(i), 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(array(map(d, 1, d, 2))) from t24;
+-- result:
+1
+-- !result
+select size(array(map(d + 0, 1, d + 0, 2))) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(1, 'a', 1, 'b')), size(array(map(1, 1, 1, 2))), size(map(cast(null as int), 1)), size(map(-1, 'a', -1, 'b'));
+-- result:
+2	1	1	2
+-- !result
+select size(map(1 + 1, 'a', 2, 'b'));
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 2 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. backend [id=11001] [')
+-- !result
+select size(map(named_struct('a', d), 1, named_struct('a', d), 2)), size(map(struct(d), 1, struct(d), 2)) from t24;
+-- result:
+2	2
+-- !result
+select size(map(d, 1, null, 2)) from t24;
+-- result:
+2
+-- !result
+select size(array(d + 0, d)) from t24;
+-- result:
+2
+-- !result
+select size(map(d, 1, d, 2.0)) from t24;
+-- result:
+2
+-- !result
+select size(map(st.a, 1, st.a, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(t24.d, 1, t24.d, 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(coalesce(d), 1, coalesce(d, null), 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(current_date(), 1, current_date(), 2)), size(map(current_timestamp(), 1, now(), 2));
+-- result:
+2	2
+-- !result
+select size(map(d + null, 1, 0.0D, 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(d, map(1 + 0, 1, 1, 2))) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. backend [id=11001] [')
+-- !result
+select size(map(d, 1, d, 1 + 1)) from t24;
+-- result:
+2
+-- !result
+select size(map(i, 'a', 0, 'b')) from t24;
+-- result:
+2
+-- !result
+select size(map(d, 1, -0.0D, 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(d, 1, d, cast(1 as decimal(5,1)))) from t24;
+-- result:
+2
+-- !result
+select size(map(array(d), 1, array(d), 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(cast(i as double), 1, d, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(cast(d as double), 1, d, 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(cast(i as bigint), 1, l, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(i, 1, l, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(i, 1, 0.0D, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(f, 1, d, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(sm, 'a', 0, 'b')) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(1, 'a', 1L, 'b'));
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. backend [id=11001] [')
+-- !result
+select size(map(1.0, 'a', 1.00, 'b'));
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 1.00 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. backend [id=11001] [')
+-- !result
+select size(array(cast(s as int))) from t24;
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'a\' of the type "STRING" cannot be cast to "INT" because it is malformed: BE:11001')
+-- !result
+select size(array(i / 0)) from t24;
+-- result:
+E: (1064, '[DIVIDE_BY_ZERO] Division by zero: BE:11001')
+-- !result
+select size(map(d, 1, d, 2147483647 + 1)) from t24;
+-- result:
+E: (1064, '[ARITHMETIC_OVERFLOW] overflow backend [id=11001] [')
+-- !result
+select array_size(array(i / 0)) from t24;
+-- result:
+E: (1064, '[DIVIDE_BY_ZERO] Division by zero: BE:11001')
+-- !result
+select cardinality(array(i / 0)) from t24;
+-- result:
+E: (1064, '[DIVIDE_BY_ZERO] Division by zero: BE:11001')
+-- !result
+select size(map(1, array(i / 0))) from t24;
+-- result:
+E: (1064, '[DIVIDE_BY_ZERO] Division by zero: BE:11001')
+-- !result
+select size(map(array(i), 1, array(l), 2)) from t24;
+-- result:
+E: (1064, "Getting analyzing error from line 1, column 12 to line 1, column 40. Detail message: Map key doesn't support type: ARRAY<BIGINT>.")
+-- !result
+select size(map(named_struct('a', i), 1, named_struct('a', 0), 2)) from t24;
+-- result:
+E: (1064, "Getting analyzing error from line 1, column 12 to line 1, column 64. Detail message: Map key doesn't support type: struct<`a` int(11)>.")
+-- !result
+select size(map(z, 1, 0.0D, 2)) from (select d + 0 z from t24) x;
+-- result:
+2
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select size(map(d, 1, d, 2)), cardinality(map(d, 1, d, 2)), size(array(d, d, d)) from t24;
+-- result:
+2	2	3
+-- !result
+select size(map(d + 0, 1, d + 0, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select cardinality(map(d + 0, 1, d + 0, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(-d, 1, -d, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(abs(i), 1, abs(i), 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(array(map(d, 1, d, 2))) from t24;
+-- result:
+1
+-- !result
+select size(array(map(d + 0, 1, d + 0, 2))) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(1, 'a', 1, 'b')), size(array(map(1, 1, 1, 2))), size(map(cast(null as int), 1)), size(map(-1, 'a', -1, 'b'));
+-- result:
+2	1	1	2
+-- !result
+select size(map(1 + 1, 'a', 2, 'b'));
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 2 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. backend [id=11001] [')
+-- !result
+select size(map(named_struct('a', d), 1, named_struct('a', d), 2)), size(map(struct(d), 1, struct(d), 2)) from t24;
+-- result:
+2	2
+-- !result
+select size(map(d, 1, null, 2)) from t24;
+-- result:
+2
+-- !result
+select size(array(d + 0, d)) from t24;
+-- result:
+2
+-- !result
+select size(map(d, 1, d, 2.0)) from t24;
+-- result:
+2
+-- !result
+select size(map(st.a, 1, st.a, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(t24.d, 1, t24.d, 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(coalesce(d), 1, coalesce(d, null), 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(current_date(), 1, current_date(), 2)), size(map(current_timestamp(), 1, now(), 2));
+-- result:
+2	2
+-- !result
+select size(map(d + null, 1, 0.0D, 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(d, map(1 + 0, 1, 1, 2))) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. backend [id=11001] [')
+-- !result
+select size(map(d, 1, d, 1 + 1)) from t24;
+-- result:
+2
+-- !result
+select size(map(i, 'a', 0, 'b')) from t24;
+-- result:
+2
+-- !result
+select size(map(d, 1, -0.0D, 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(d, 1, d, cast(1 as decimal(5,1)))) from t24;
+-- result:
+2
+-- !result
+select size(map(array(d), 1, array(d), 2)) from t24;
+-- result:
+2
+-- !result
+select array_size(array(d, d)), array_size(array(i / 0)) from t24;
+-- result:
+2	1
+-- !result
+select size(map(array(i), 1, array(l), 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(named_struct('a', i), 1, named_struct('a', 0), 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(cast(i as double), 1, d, 2)), size(map(i, 1, l, 2)), size(map(i, 1, 0.0D, 2)), size(map(f, 1, d, 2)), size(map(1, 'a', 1L, 'b')), size(map(1.0, 'a', 1.00, 'b')), size(array(cast(s as int))), size(array(i / 0)), size(map(sm, 'a', 0, 'b')) from t24;
+-- result:
+2	2	2	2	2	2	1	1	2
+-- !result
+select size(map(d, 1, d, 2147483647 + 1)) from t24;
+-- result:
+2
+-- !result
+select size(map(z, 1, 0.0D, 2)) from (select d + 0 z from t24) x;
+-- result:
+2
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select size(map(d, 1, d, 2)), cardinality(map(d, 1, d, 2)), size(array(d, d, d)) from t24;
+-- result:
+2	2	3
+-- !result
+select size(map(d + 0, 1, d + 0, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select cardinality(map(d + 0, 1, d + 0, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(-d, 1, -d, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key -0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(abs(i), 1, abs(i), 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(array(map(d, 1, d, 2))) from t24;
+-- result:
+1
+-- !result
+select size(array(map(d + 0, 1, d + 0, 2))) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(1, 'a', 1, 'b')), size(array(map(1, 1, 1, 2))), size(map(cast(null as int), 1)), size(map(-1, 'a', -1, 'b'));
+-- result:
+2	1	1	2
+-- !result
+select size(map(1 + 1, 'a', 2, 'b'));
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 2 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. backend [id=11001] [')
+-- !result
+select size(map(named_struct('a', d), 1, named_struct('a', d), 2)), size(map(struct(d), 1, struct(d), 2)) from t24;
+-- result:
+2	2
+-- !result
+select size(map(d, 1, null, 2)) from t24;
+-- result:
+2
+-- !result
+select size(array(d + 0, d)) from t24;
+-- result:
+2
+-- !result
+select size(map(d, 1, d, 2.0)) from t24;
+-- result:
+2
+-- !result
+select size(map(st.a, 1, st.a, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(t24.d, 1, t24.d, 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(coalesce(d), 1, coalesce(d, null), 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(current_date(), 1, current_date(), 2)), size(map(current_timestamp(), 1, now(), 2));
+-- result:
+2	2
+-- !result
+select size(map(d + null, 1, 0.0D, 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(d, map(1 + 0, 1, 1, 2))) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. backend [id=11001] [')
+-- !result
+select size(map(d, 1, d, 1 + 1)) from t24;
+-- result:
+2
+-- !result
+select size(map(i, 'a', 0, 'b')) from t24;
+-- result:
+2
+-- !result
+select size(map(d, 1, -0.0D, 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(d, 1, d, cast(1 as decimal(5,1)))) from t24;
+-- result:
+2
+-- !result
+select size(map(array(d), 1, array(d), 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(cast(i as double), 1, d, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(cast(d as double), 1, d, 2)) from t24;
+-- result:
+2
+-- !result
+select size(map(cast(i as bigint), 1, l, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(i, 1, l, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(i, 1, 0.0D, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(f, 1, d, 2)) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0.0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(sm, 'a', 0, 'b')) from t24;
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 0 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence.: BE:11001')
+-- !result
+select size(map(1, 'a', 1L, 'b'));
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 1 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. backend [id=11001] [')
+-- !result
+select size(map(1.0, 'a', 1.00, 'b'));
+-- result:
+E: (1064, '[DUPLICATED_MAP_KEY] Duplicate map key 1.00 was found, please check the input data. If you want to remove the duplicated keys, you can set "spark.sql.mapKeyDedupPolicy" to "LAST_WIN" so that the key inserted at last takes precedence. backend [id=11001] [')
+-- !result
+select size(array(cast(s as int))) from t24;
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'a\' of the type "STRING" cannot be cast to "INT" because it is malformed: BE:11001')
+-- !result
+select size(array(i / 0)) from t24;
+-- result:
+E: (1064, '[DIVIDE_BY_ZERO] Division by zero: BE:11001')
+-- !result
+select size(map(d, 1, d, 2147483647 + 1)) from t24;
+-- result:
+E: (1064, '[ARITHMETIC_OVERFLOW] overflow backend [id=11001] [')
+-- !result
+select array_size(array(i / 0)) from t24;
+-- result:
+E: (1064, '[DIVIDE_BY_ZERO] Division by zero: BE:11001')
+-- !result
+select cardinality(array(i / 0)) from t24;
+-- result:
+E: (1064, '[DIVIDE_BY_ZERO] Division by zero: BE:11001')
+-- !result
+select size(map(1, array(i / 0))) from t24;
+-- result:
+E: (1064, '[DIVIDE_BY_ZERO] Division by zero: BE:11001')
+-- !result
+select size(map(array(i), 1, array(l), 2)) from t24;
+-- result:
+E: (1064, "Getting analyzing error from line 1, column 12 to line 1, column 40. Detail message: Map key doesn't support type: ARRAY<BIGINT>.")
+-- !result
+select size(map(named_struct('a', i), 1, named_struct('a', 0), 2)) from t24;
+-- result:
+E: (1064, "Getting analyzing error from line 1, column 12 to line 1, column 64. Detail message: Map key doesn't support type: struct<`a` int(11)>.")
+-- !result
+select size(map(z, 1, 0.0D, 2)) from (select d + 0 z from t24) x;
+-- result:
+2
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select cardinality(map{d + 0: 1, d + 0: 2}), cardinality(map{d: 1, d: 2}) from t24;
+-- result:
+1	1
+-- !result
+drop table t24;
+-- result:
+-- !result

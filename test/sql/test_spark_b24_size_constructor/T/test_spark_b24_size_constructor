@@ -1,0 +1,318 @@
+-- name: test_spark_b24_size_constructor
+-- Phase 2 batch 24 (batch24-size-constructor.md, audit-b24.md): size() and cardinality() of an array(...) or map(...)
+-- constructor are the element count only when Spark's ConstantFolding folds them, that is when every element is side
+-- effect free (a column, a literal, a CAST in non ANSI mode, a constructor of such elements; the CAST the type coercion
+-- adds counts, a CAST of NULL, current_date() and a coalesce of one argument do not, and the constant parts next to a
+-- column are made literals first). The analysis decides it with the real types. Otherwise the constructor is built and
+-- a repeated key raises DUPLICATED_MAP_KEY. Every expected value in a comment is the measured Spark 3.5.2 / 4.2.0
+-- output of the same query on a parquet table with the same row (audit-b24.md sections 2 and 13, local spark-sql); "error X" is the
+-- error class, and "known difference" gives what StarRocks returns instead. t24 holds one row: d 0.0, i 0, l 0, s 'a',
+-- f 0.0, st {a: 0}, sm 0.
+set sql_dialect = 'starrocks';
+CREATE TABLE t24 (id INT, d DOUBLE, i INT, l BIGINT, s VARCHAR(16), f FLOAT, st STRUCT<a INT>, sm SMALLINT) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+INSERT INTO t24 VALUES (1, 0.0, 0, 0, 'a', 0.0, named_struct('a', 0), 0);
+set sql_dialect = 'spark';
+-- Spark 3.5, spark.sql.ansi.enabled=false
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+-- b24_col: column keys fold although they repeat: 2 2 3
+select size(map(d, 1, d, 2)), cardinality(map(d, 1, d, 2)), size(array(d, d, d)) from t24;
+-- b24_add: d + 0 is not side effect free, the map is built: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select size(map(d + 0, 1, d + 0, 2)) from t24;
+-- b24_card_add: the same for cardinality: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select cardinality(map(d + 0, 1, d + 0, 2)) from t24;
+-- b24_neg_col: unary minus: error DUPLICATED_MAP_KEY, Duplicate map key -0.0
+select size(map(-d, 1, -d, 2)) from t24;
+-- b24_abs: a function: error DUPLICATED_MAP_KEY, Duplicate map key 0
+select size(map(abs(i), 1, abs(i), 2)) from t24;
+-- b24_nested_arr_map: a map of columns in an array folds: 1
+select size(array(map(d, 1, d, 2))) from t24;
+-- b24_nested_arr_map_add: the array is built, so is the inner map: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select size(array(map(d + 0, 1, d + 0, 2))) from t24;
+-- b24_lit: literals and a CAST of NULL fold: 2 1 1 2
+select size(map(1, 'a', 1, 'b')), size(array(map(1, 1, 1, 2))), size(map(cast(null as int), 1)), size(map(-1, 'a', -1, 'b'));
+-- b24_lit_add: a size of constants that does not fold is evaluated: error DUPLICATED_MAP_KEY, Duplicate map key 2
+select size(map(1 + 1, 'a', 2, 'b'));
+-- b24_struct: struct keys of columns fold: 2 2
+select size(map(named_struct('a', d), 1, named_struct('a', d), 2)), size(map(struct(d), 1, struct(d), 2)) from t24;
+-- b24_null_key: a NULL key next to a column folds: 2
+select size(map(d, 1, null, 2)) from t24;
+-- b24_arr: an array is built without an error: 2
+select size(array(d + 0, d)) from t24;
+-- b24_values_mixed: the constant values are folded first: 2
+select size(map(d, 1, d, 2.0)) from t24;
+-- b24_struct_field: a struct field is GetStructField, not an attribute: error DUPLICATED_MAP_KEY, Duplicate map key 0
+select size(map(st.a, 1, st.a, 2)) from t24;
+-- b24_qualified: a qualified column is an attribute: 2
+select size(map(t24.d, 1, t24.d, 2)) from t24;
+-- b24_coalesce: NullPropagation makes coalesce(d) and coalesce(d, null) the column: 2
+select size(map(coalesce(d), 1, coalesce(d, null), 2)) from t24;
+-- b24_current_date: current_date() and now() are literals before the fold: 2 2
+select size(map(current_date(), 1, current_date(), 2)), size(map(current_timestamp(), 1, now(), 2));
+-- b24_null_arith: d + null is a NULL literal (NullPropagation): 2
+select size(map(d + null, 1, 0.0D, 2)) from t24;
+-- b24_const_map: next to a column a map of constants is evaluated first: error DUPLICATED_MAP_KEY, Duplicate map key 1
+select size(map(d, map(1 + 0, 1, 1, 2))) from t24;
+-- b24_arith_const: 1 + 1 next to a column is folded first: 2
+select size(map(d, 1, d, 1 + 1)) from t24;
+-- b24_col_lit: an INT column next to an INT literal gets no CAST: 2
+select size(map(i, 'a', 0, 'b')) from t24;
+-- b24_col_negzero_lit: a DOUBLE column next to a DOUBLE literal gets no CAST: 2
+select size(map(d, 1, -0.0D, 2)) from t24;
+-- b24_cast_dec_lit: the CAST of a constant next to a column is folded first: 2
+select size(map(d, 1, d, cast(1 as decimal(5,1)))) from t24;
+-- b24_nested_arr_key: array keys of the same column fold (decided at parse time, StarRocks rejects such a key): 2
+select size(map(array(d), 1, array(d), 2)) from t24;
+-- b24_array_size: array_size of a constructor is size: 2 1
+select array_size(array(d, d)), array_size(array(i / 0)) from t24;
+-- b24_nested_arr_key_mixed: non ANSI the coercion CAST of array(i) is side effect free: 2
+select size(map(array(i), 1, array(l), 2)) from t24;
+-- b24_struct_col_lit: struct keys of an INT column and an INT literal: 2
+select size(map(named_struct('a', i), 1, named_struct('a', 0), 2)) from t24;
+-- b24_casts: non ANSI casts, explicit or added by the type coercion, fold: 2 2 2 2 2 2 1 1 2
+select size(map(cast(i as double), 1, d, 2)), size(map(i, 1, l, 2)), size(map(i, 1, 0.0D, 2)), size(map(f, 1, d, 2)), size(map(1, 'a', 1L, 'b')), size(map(1.0, 'a', 1.00, 'b')), size(array(cast(s as int))), size(array(i / 0)), size(map(sm, 'a', 0, 'b')) from t24;
+-- b24_overflow: non ANSI 2147483647 + 1 wraps: 2
+select size(map(d, 1, d, 2147483647 + 1)) from t24;
+-- b24_subq_add: Spark: error DUPLICATED_MAP_KEY, Duplicate map key 0.0 (CollapseProject puts d + 0 into the map); known difference: SR 2
+select size(map(z, 1, 0.0D, 2)) from (select d + 0 z from t24) x;
+-- Spark 3.5, spark.sql.ansi.enabled=true
+set spark_version = '3.5';
+set spark_ansi_enabled = true;
+-- b24_col: column keys fold although they repeat: 2 2 3
+select size(map(d, 1, d, 2)), cardinality(map(d, 1, d, 2)), size(array(d, d, d)) from t24;
+-- b24_add: d + 0 is not side effect free, the map is built: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select size(map(d + 0, 1, d + 0, 2)) from t24;
+-- b24_card_add: the same for cardinality: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select cardinality(map(d + 0, 1, d + 0, 2)) from t24;
+-- b24_neg_col: unary minus: error DUPLICATED_MAP_KEY, Duplicate map key -0.0
+select size(map(-d, 1, -d, 2)) from t24;
+-- b24_abs: a function: error DUPLICATED_MAP_KEY, Duplicate map key 0
+select size(map(abs(i), 1, abs(i), 2)) from t24;
+-- b24_nested_arr_map: a map of columns in an array folds: 1
+select size(array(map(d, 1, d, 2))) from t24;
+-- b24_nested_arr_map_add: the array is built, so is the inner map: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select size(array(map(d + 0, 1, d + 0, 2))) from t24;
+-- b24_lit: literals and a CAST of NULL fold: 2 1 1 2
+select size(map(1, 'a', 1, 'b')), size(array(map(1, 1, 1, 2))), size(map(cast(null as int), 1)), size(map(-1, 'a', -1, 'b'));
+-- b24_lit_add: a size of constants that does not fold is evaluated: error DUPLICATED_MAP_KEY, Duplicate map key 2
+select size(map(1 + 1, 'a', 2, 'b'));
+-- b24_struct: struct keys of columns fold: 2 2
+select size(map(named_struct('a', d), 1, named_struct('a', d), 2)), size(map(struct(d), 1, struct(d), 2)) from t24;
+-- b24_null_key: a NULL key next to a column folds: 2
+select size(map(d, 1, null, 2)) from t24;
+-- b24_arr: an array is built without an error: 2
+select size(array(d + 0, d)) from t24;
+-- b24_values_mixed: the constant values are folded first: 2
+select size(map(d, 1, d, 2.0)) from t24;
+-- b24_struct_field: a struct field is GetStructField, not an attribute: error DUPLICATED_MAP_KEY, Duplicate map key 0
+select size(map(st.a, 1, st.a, 2)) from t24;
+-- b24_qualified: a qualified column is an attribute: 2
+select size(map(t24.d, 1, t24.d, 2)) from t24;
+-- b24_coalesce: NullPropagation makes coalesce(d) and coalesce(d, null) the column: 2
+select size(map(coalesce(d), 1, coalesce(d, null), 2)) from t24;
+-- b24_current_date: current_date() and now() are literals before the fold: 2 2
+select size(map(current_date(), 1, current_date(), 2)), size(map(current_timestamp(), 1, now(), 2));
+-- b24_null_arith: d + null is a NULL literal (NullPropagation): 2
+select size(map(d + null, 1, 0.0D, 2)) from t24;
+-- b24_const_map: next to a column a map of constants is evaluated first: error DUPLICATED_MAP_KEY, Duplicate map key 1
+select size(map(d, map(1 + 0, 1, 1, 2))) from t24;
+-- b24_arith_const: 1 + 1 next to a column is folded first: 2
+select size(map(d, 1, d, 1 + 1)) from t24;
+-- b24_col_lit: an INT column next to an INT literal gets no CAST: 2
+select size(map(i, 'a', 0, 'b')) from t24;
+-- b24_col_negzero_lit: a DOUBLE column next to a DOUBLE literal gets no CAST: 2
+select size(map(d, 1, -0.0D, 2)) from t24;
+-- b24_cast_dec_lit: the CAST of a constant next to a column is folded first: 2
+select size(map(d, 1, d, cast(1 as decimal(5,1)))) from t24;
+-- b24_nested_arr_key: array keys of the same column fold (decided at parse time, StarRocks rejects such a key): 2
+select size(map(array(d), 1, array(d), 2)) from t24;
+-- b24_explicit_cast: an ANSI CAST is not side effect free: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select size(map(cast(i as double), 1, d, 2)) from t24;
+-- b24_simplify_cast: SimplifyCasts drops a CAST to the type of the column, then the rule holds: 2
+select size(map(cast(d as double), 1, d, 2)) from t24;
+-- b24_simplify_cast_no: cast(i as bigint) stays: error DUPLICATED_MAP_KEY, Duplicate map key 0
+select size(map(cast(i as bigint), 1, l, 2)) from t24;
+-- b24_implicit_int_bigint: INT and BIGINT columns get a CAST: error DUPLICATED_MAP_KEY, Duplicate map key 0
+select size(map(i, 1, l, 2)) from t24;
+-- b24_implicit_int_double_lit: the INT column gets a CAST to DOUBLE: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select size(map(i, 1, 0.0D, 2)) from t24;
+-- b24_float_double: FLOAT and DOUBLE columns: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select size(map(f, 1, d, 2)) from t24;
+-- b24_smallint_lit: the SMALLINT column gets a CAST to INT: error DUPLICATED_MAP_KEY, Duplicate map key 0
+select size(map(sm, 'a', 0, 'b')) from t24;
+-- b24_lit_int_bigint: INT and BIGINT literals: error DUPLICATED_MAP_KEY, Duplicate map key 1
+select size(map(1, 'a', 1L, 'b'));
+-- b24_lit_dec: DECIMAL(2,1) and DECIMAL(3,2) literals: error DUPLICATED_MAP_KEY, Duplicate map key 1.00
+select size(map(1.0, 'a', 1.00, 'b'));
+-- b24_arr_cast_str: the array is built and the CAST raises: error CAST_INVALID_INPUT
+select size(array(cast(s as int))) from t24;
+-- b24_arr_div: the array is built and the division raises: error DIVIDE_BY_ZERO
+select size(array(i / 0)) from t24;
+-- b24_overflow: Spark evaluates the constant first: error ARITHMETIC_OVERFLOW
+select size(map(d, 1, d, 2147483647 + 1)) from t24;
+-- b24_array_size_div: array_size builds the array and the division raises: error DIVIDE_BY_ZERO
+select array_size(array(i / 0)) from t24;
+-- b24_card_div: the same for cardinality: error DIVIDE_BY_ZERO
+select cardinality(array(i / 0)) from t24;
+-- b24_map_val_arr: an array value of a built map is evaluated: error DIVIDE_BY_ZERO
+select size(map(1, array(i / 0))) from t24;
+-- b24_nested_arr_key_mixed: Spark: error DUPLICATED_MAP_KEY (array(i) gets a CAST); known difference: SR error Map key doesn't support type
+select size(map(array(i), 1, array(l), 2)) from t24;
+-- b24_struct_col_lit: Spark: 2; known difference: SR error Map key doesn't support type (the column type is not known at parse time)
+select size(map(named_struct('a', i), 1, named_struct('a', 0), 2)) from t24;
+-- b24_subq_add: Spark: error DUPLICATED_MAP_KEY, Duplicate map key 0.0 (CollapseProject puts d + 0 into the map); known difference: SR 2
+select size(map(z, 1, 0.0D, 2)) from (select d + 0 z from t24) x;
+-- Spark 4.2, spark.sql.ansi.enabled=false
+set spark_version = '4.2';
+set spark_ansi_enabled = false;
+-- b24_col: column keys fold although they repeat: 2 2 3
+select size(map(d, 1, d, 2)), cardinality(map(d, 1, d, 2)), size(array(d, d, d)) from t24;
+-- b24_add: d + 0 is not side effect free, the map is built: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select size(map(d + 0, 1, d + 0, 2)) from t24;
+-- b24_card_add: the same for cardinality: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select cardinality(map(d + 0, 1, d + 0, 2)) from t24;
+-- b24_neg_col: unary minus: error DUPLICATED_MAP_KEY, Duplicate map key -0.0
+select size(map(-d, 1, -d, 2)) from t24;
+-- b24_abs: a function: error DUPLICATED_MAP_KEY, Duplicate map key 0
+select size(map(abs(i), 1, abs(i), 2)) from t24;
+-- b24_nested_arr_map: a map of columns in an array folds: 1
+select size(array(map(d, 1, d, 2))) from t24;
+-- b24_nested_arr_map_add: the array is built, so is the inner map: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select size(array(map(d + 0, 1, d + 0, 2))) from t24;
+-- b24_lit: literals and a CAST of NULL fold: 2 1 1 2
+select size(map(1, 'a', 1, 'b')), size(array(map(1, 1, 1, 2))), size(map(cast(null as int), 1)), size(map(-1, 'a', -1, 'b'));
+-- b24_lit_add: a size of constants that does not fold is evaluated: error DUPLICATED_MAP_KEY, Duplicate map key 2
+select size(map(1 + 1, 'a', 2, 'b'));
+-- b24_struct: struct keys of columns fold: 2 2
+select size(map(named_struct('a', d), 1, named_struct('a', d), 2)), size(map(struct(d), 1, struct(d), 2)) from t24;
+-- b24_null_key: a NULL key next to a column folds: 2
+select size(map(d, 1, null, 2)) from t24;
+-- b24_arr: an array is built without an error: 2
+select size(array(d + 0, d)) from t24;
+-- b24_values_mixed: the constant values are folded first: 2
+select size(map(d, 1, d, 2.0)) from t24;
+-- b24_struct_field: a struct field is GetStructField, not an attribute: error DUPLICATED_MAP_KEY, Duplicate map key 0
+select size(map(st.a, 1, st.a, 2)) from t24;
+-- b24_qualified: a qualified column is an attribute: 2
+select size(map(t24.d, 1, t24.d, 2)) from t24;
+-- b24_coalesce: NullPropagation makes coalesce(d) and coalesce(d, null) the column: 2
+select size(map(coalesce(d), 1, coalesce(d, null), 2)) from t24;
+-- b24_current_date: current_date() and now() are literals before the fold: 2 2
+select size(map(current_date(), 1, current_date(), 2)), size(map(current_timestamp(), 1, now(), 2));
+-- b24_null_arith: d + null is a NULL literal (NullPropagation): 2
+select size(map(d + null, 1, 0.0D, 2)) from t24;
+-- b24_const_map: next to a column a map of constants is evaluated first: error DUPLICATED_MAP_KEY, Duplicate map key 1
+select size(map(d, map(1 + 0, 1, 1, 2))) from t24;
+-- b24_arith_const: 1 + 1 next to a column is folded first: 2
+select size(map(d, 1, d, 1 + 1)) from t24;
+-- b24_col_lit: an INT column next to an INT literal gets no CAST: 2
+select size(map(i, 'a', 0, 'b')) from t24;
+-- b24_col_negzero_lit: a DOUBLE column next to a DOUBLE literal gets no CAST: 2
+select size(map(d, 1, -0.0D, 2)) from t24;
+-- b24_cast_dec_lit: the CAST of a constant next to a column is folded first: 2
+select size(map(d, 1, d, cast(1 as decimal(5,1)))) from t24;
+-- b24_nested_arr_key: array keys of the same column fold (decided at parse time, StarRocks rejects such a key): 2
+select size(map(array(d), 1, array(d), 2)) from t24;
+-- b24_array_size: array_size of a constructor is size: 2 1
+select array_size(array(d, d)), array_size(array(i / 0)) from t24;
+-- b24_nested_arr_key_mixed: non ANSI the coercion CAST of array(i) is side effect free: 2
+select size(map(array(i), 1, array(l), 2)) from t24;
+-- b24_struct_col_lit: struct keys of an INT column and an INT literal: 2
+select size(map(named_struct('a', i), 1, named_struct('a', 0), 2)) from t24;
+-- b24_casts: non ANSI casts, explicit or added by the type coercion, fold: 2 2 2 2 2 2 1 1 2
+select size(map(cast(i as double), 1, d, 2)), size(map(i, 1, l, 2)), size(map(i, 1, 0.0D, 2)), size(map(f, 1, d, 2)), size(map(1, 'a', 1L, 'b')), size(map(1.0, 'a', 1.00, 'b')), size(array(cast(s as int))), size(array(i / 0)), size(map(sm, 'a', 0, 'b')) from t24;
+-- b24_overflow: non ANSI 2147483647 + 1 wraps: 2
+select size(map(d, 1, d, 2147483647 + 1)) from t24;
+-- b24_subq_add: Spark: error DUPLICATED_MAP_KEY, Duplicate map key 0.0 (CollapseProject puts d + 0 into the map); known difference: SR 2
+select size(map(z, 1, 0.0D, 2)) from (select d + 0 z from t24) x;
+-- Spark 4.2, spark.sql.ansi.enabled=true
+set spark_version = '4.2';
+set spark_ansi_enabled = true;
+-- b24_col: column keys fold although they repeat: 2 2 3
+select size(map(d, 1, d, 2)), cardinality(map(d, 1, d, 2)), size(array(d, d, d)) from t24;
+-- b24_add: d + 0 is not side effect free, the map is built: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select size(map(d + 0, 1, d + 0, 2)) from t24;
+-- b24_card_add: the same for cardinality: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select cardinality(map(d + 0, 1, d + 0, 2)) from t24;
+-- b24_neg_col: unary minus: error DUPLICATED_MAP_KEY, Duplicate map key -0.0
+select size(map(-d, 1, -d, 2)) from t24;
+-- b24_abs: a function: error DUPLICATED_MAP_KEY, Duplicate map key 0
+select size(map(abs(i), 1, abs(i), 2)) from t24;
+-- b24_nested_arr_map: a map of columns in an array folds: 1
+select size(array(map(d, 1, d, 2))) from t24;
+-- b24_nested_arr_map_add: the array is built, so is the inner map: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select size(array(map(d + 0, 1, d + 0, 2))) from t24;
+-- b24_lit: literals and a CAST of NULL fold: 2 1 1 2
+select size(map(1, 'a', 1, 'b')), size(array(map(1, 1, 1, 2))), size(map(cast(null as int), 1)), size(map(-1, 'a', -1, 'b'));
+-- b24_lit_add: a size of constants that does not fold is evaluated: error DUPLICATED_MAP_KEY, Duplicate map key 2
+select size(map(1 + 1, 'a', 2, 'b'));
+-- b24_struct: struct keys of columns fold: 2 2
+select size(map(named_struct('a', d), 1, named_struct('a', d), 2)), size(map(struct(d), 1, struct(d), 2)) from t24;
+-- b24_null_key: a NULL key next to a column folds: 2
+select size(map(d, 1, null, 2)) from t24;
+-- b24_arr: an array is built without an error: 2
+select size(array(d + 0, d)) from t24;
+-- b24_values_mixed: the constant values are folded first: 2
+select size(map(d, 1, d, 2.0)) from t24;
+-- b24_struct_field: a struct field is GetStructField, not an attribute: error DUPLICATED_MAP_KEY, Duplicate map key 0
+select size(map(st.a, 1, st.a, 2)) from t24;
+-- b24_qualified: a qualified column is an attribute: 2
+select size(map(t24.d, 1, t24.d, 2)) from t24;
+-- b24_coalesce: NullPropagation makes coalesce(d) and coalesce(d, null) the column: 2
+select size(map(coalesce(d), 1, coalesce(d, null), 2)) from t24;
+-- b24_current_date: current_date() and now() are literals before the fold: 2 2
+select size(map(current_date(), 1, current_date(), 2)), size(map(current_timestamp(), 1, now(), 2));
+-- b24_null_arith: d + null is a NULL literal (NullPropagation): 2
+select size(map(d + null, 1, 0.0D, 2)) from t24;
+-- b24_const_map: next to a column a map of constants is evaluated first: error DUPLICATED_MAP_KEY, Duplicate map key 1
+select size(map(d, map(1 + 0, 1, 1, 2))) from t24;
+-- b24_arith_const: 1 + 1 next to a column is folded first: 2
+select size(map(d, 1, d, 1 + 1)) from t24;
+-- b24_col_lit: an INT column next to an INT literal gets no CAST: 2
+select size(map(i, 'a', 0, 'b')) from t24;
+-- b24_col_negzero_lit: a DOUBLE column next to a DOUBLE literal gets no CAST: 2
+select size(map(d, 1, -0.0D, 2)) from t24;
+-- b24_cast_dec_lit: the CAST of a constant next to a column is folded first: 2
+select size(map(d, 1, d, cast(1 as decimal(5,1)))) from t24;
+-- b24_nested_arr_key: array keys of the same column fold (decided at parse time, StarRocks rejects such a key): 2
+select size(map(array(d), 1, array(d), 2)) from t24;
+-- b24_explicit_cast: an ANSI CAST is not side effect free: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select size(map(cast(i as double), 1, d, 2)) from t24;
+-- b24_simplify_cast: SimplifyCasts drops a CAST to the type of the column, then the rule holds: 2
+select size(map(cast(d as double), 1, d, 2)) from t24;
+-- b24_simplify_cast_no: cast(i as bigint) stays: error DUPLICATED_MAP_KEY, Duplicate map key 0
+select size(map(cast(i as bigint), 1, l, 2)) from t24;
+-- b24_implicit_int_bigint: INT and BIGINT columns get a CAST: error DUPLICATED_MAP_KEY, Duplicate map key 0
+select size(map(i, 1, l, 2)) from t24;
+-- b24_implicit_int_double_lit: the INT column gets a CAST to DOUBLE: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select size(map(i, 1, 0.0D, 2)) from t24;
+-- b24_float_double: FLOAT and DOUBLE columns: error DUPLICATED_MAP_KEY, Duplicate map key 0.0
+select size(map(f, 1, d, 2)) from t24;
+-- b24_smallint_lit: the SMALLINT column gets a CAST to INT: error DUPLICATED_MAP_KEY, Duplicate map key 0
+select size(map(sm, 'a', 0, 'b')) from t24;
+-- b24_lit_int_bigint: INT and BIGINT literals: error DUPLICATED_MAP_KEY, Duplicate map key 1
+select size(map(1, 'a', 1L, 'b'));
+-- b24_lit_dec: DECIMAL(2,1) and DECIMAL(3,2) literals: error DUPLICATED_MAP_KEY, Duplicate map key 1.00
+select size(map(1.0, 'a', 1.00, 'b'));
+-- b24_arr_cast_str: the array is built and the CAST raises: error CAST_INVALID_INPUT
+select size(array(cast(s as int))) from t24;
+-- b24_arr_div: the array is built and the division raises: error DIVIDE_BY_ZERO
+select size(array(i / 0)) from t24;
+-- b24_overflow: Spark evaluates the constant first: error ARITHMETIC_OVERFLOW
+select size(map(d, 1, d, 2147483647 + 1)) from t24;
+-- b24_array_size_div: array_size builds the array and the division raises: error DIVIDE_BY_ZERO
+select array_size(array(i / 0)) from t24;
+-- b24_card_div: the same for cardinality: error DIVIDE_BY_ZERO
+select cardinality(array(i / 0)) from t24;
+-- b24_map_val_arr: an array value of a built map is evaluated: error DIVIDE_BY_ZERO
+select size(map(1, array(i / 0))) from t24;
+-- b24_nested_arr_key_mixed: Spark: error DUPLICATED_MAP_KEY (array(i) gets a CAST); known difference: SR error Map key doesn't support type
+select size(map(array(i), 1, array(l), 2)) from t24;
+-- b24_struct_col_lit: Spark: 2; known difference: SR error Map key doesn't support type (the column type is not known at parse time)
+select size(map(named_struct('a', i), 1, named_struct('a', 0), 2)) from t24;
+-- b24_subq_add: Spark: error DUPLICATED_MAP_KEY, Duplicate map key 0.0 (CollapseProject puts d + 0 into the map); known difference: SR 2
+select size(map(z, 1, 0.0D, 2)) from (select d + 0 z from t24) x;
+-- The default dialect: the native map keeps the last of a repeated key, so both sizes are 1 (batch 24 does not change it): 1 1
+set sql_dialect = 'starrocks';
+select cardinality(map{d + 0: 1, d + 0: 2}), cardinality(map{d: 1, d: 2}) from t24;
+drop table t24;
