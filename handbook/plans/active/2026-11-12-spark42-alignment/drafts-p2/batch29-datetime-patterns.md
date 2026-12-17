@@ -28,3 +28,10 @@ CORRECTED)按 DateTimeFormatter 规则，结果不同，属静默错值。另有
 前缀 b29tmp,用完删);**不在共享集群上跑任何非字面量百分比的 percentile 查询**;命令加 timeout;Spark 两版串行
 (driver.host/bindAddress=127.0.0.1);不用 run.py。产出 `audit-b29.md`(实测矩阵、修法比较与推荐、改动明细、复核清单、实施者清单
 构建名 b29fix、拆分建议、需人定)。报告与回报一律用中文。
+
+## 4 人定(2026-12-17,审计回报后)
+
+- H1:按 Spark 默认上线(3.5 EXCEPTION、4.2 CORRECTED);要旧行为的会话显式 `SET spark.sql.legacy.timeParserPolicy=LEGACY`,文档写明。
+- H2:门禁前改 harness,SR 侧按每个 Spark 策略各跑一次;allowlist 里因此过期的行由实施者 `--update-allowlist` 重整。
+- H3:撤改脚本用 `toggle-fixes-dt.py`(项 DT1…),cycle.sh 由需求负责人接。
+- H4:timestamp_seconds/millis/micros 负值与小数、to_timestamp(数值) 发布后做，写进已知差异。
