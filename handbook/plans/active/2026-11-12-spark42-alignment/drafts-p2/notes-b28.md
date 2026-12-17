@@ -15,3 +15,8 @@
 1. 定性:(1) 测试写法问题——Spark 方言不支持 `cast(... as largeint)`,查询在到达 B0d 检查前就报错;(2) 既有缺口——不带 OVER 的 `any_value(x)` 在 b28 之前就不支持(语法 `#any_value` 备选没有 visitor)。
 2. 已改(审计代理，见 audit-b28 第 2.9 节):B0d 的测试改用本类 `@BeforeAll` 建的 `tb28_wide`(LARGEINT、DECIMAL(50,10) 列);新增 **B8** `visitAny_value`(聚合用原生 any_value),新测试 `testAnyValueAggregateIsParsed`;`IGNORE NULLS` 聚合形式仍报 window only,列已知差异。撤改项现为 B0a–B0d、B1–B8。
 3. 请从 sync 重跑 audit-b28 第 5 节全流程(撤改循环含 B8),其余同 N1。
+
+## N3 需求负责人：progress 18:50 的 STOP 处理(2026-12-17)
+1. 定性：测试写法问题。T 末尾停在 Spark 方言，sql-tester 收尾在同一会话里建 `t_r_table`(StarRocks 语法)失败，所以没生成 R。
+2. 已在 T 末尾补 `set sql_dialect = 'starrocks';` 与 `drop table t28;`(与 b24/b26 一致)。
+3. 请重跑 sql-record,然后按 N1 继续(对照 T 注释 → 回放子集 → harness 与 allowlist)。
