@@ -27,6 +27,13 @@ SET sql_dialect = 'spark';
 - `CACHE TABLE`、`UNCACHE TABLE` 和 `CLEAR CACHE` 会被接受但被忽略，因为 StarRocks 没有需要通过这些命令填充或清理的表缓存。
 - 结果集列名：未起别名的表达式使用 Spark 3.5 的命名，例如 `(tc + 1)`、`count(1)` 或 `CASE WHEN (tc > 0) THEN 1 ELSE 0 END`。CTAS 和视图的列名也使用同一个名字。
 
+### 位置、CAST 到 CHAR/VARCHAR、只影响分区的子句
+
+- **`ORDER BY` 与 `GROUP BY` 中的位置**：与 Spark 相同，只有 `INT` 字面量表示选择列表中的位置。其他整数类型的字面量是常量：`ORDER BY 1L, id DESC` 只按 `id` 排序，`GROUP BY 1L` 把所有行分到一组，`ORDER BY 2147483648`（`BIGINT`）也不是位置。`ROLLUP`、`CUBE`、`GROUPING SETS` 和 `GROUP BY ... WITH ROLLUP | CUBE` 中的 `INT` 字面量同样是位置：`GROUP BY GROUPING SETS ((1), (2))` 按第一、第二个选择项分组，超出选择列表的位置报 `[GROUP_BY_POS_OUT_OF_RANGE]`。选择列表里有 `*` 时不支持这种位置。
+- **`CAST` 到 `CHAR(n)` 或 `VARCHAR(n)`** 与 Spark 相同，按 `STRING` 处理：不截断也不补齐（`CAST('abcdef' AS CHAR(3))` 为 `abcdef`），`ARRAY`、`MAP`、`STRUCT` 内部的类型也一样。`CREATE TABLE` 中 `CHAR(n)`、`VARCHAR(n)` 列保留长度。`DECIMAL` 精度超过 38 与 Spark 一样报 `[DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION]`（方言写不出 `DECIMAL256`，这样的列请在 `sql_dialect = 'starrocks'` 下建），`DECIMAL(0, s)` 不支持。
+- **`DISTRIBUTE BY`、子查询中的 `SORT BY` / `CLUSTER BY`，以及 `REPARTITION`、`COALESCE`、`REPARTITION_BY_RANGE`、`REBALANCE` 提示**只影响分区或分区内顺序，不进入执行计划，但与 Spark 一样会被检查：不存在的列报普通的列错误，分区数必须是正的 `INT`（`requirement failed: Number of partitions (0) must be positive.`），`COALESCE` 只接受分区数，其余参数必须是列名。无法应用的连接提示仍被忽略。
+- **需要有序窗口的窗口函数**：`row_number`、`rank`、`dense_rank`、`percent_rank`、`cume_dist`、`ntile`、`lead`、`lag`、`nth_value` 的窗口没有 `ORDER BY` 时报 Spark 的错误（`spark_version` 为 4.2 时是 `WINDOW_FUNCTION_FRAME_NOT_ORDERED`）。窗口聚合、`first_value`、`last_value` 不需要 `ORDER BY`。
+
 `spark_*` 变量仅在 `sql_dialect` 为 `spark` 时生效。在 Spark 方言中请写 Spark 语法：例如用 `array(1, 2, 3)` 代替 StarRocks 的数组字面量 `[1, 2, 3]`，类型名使用 Spark 的，如 `CAST(x AS TIMESTAMP)`；`DATETIME`、`LARGEINT` 是 StarRocks 类型名，`CAST(x AS DATETIME)` 会让语句报错。
 
 ## 方言降级
@@ -121,6 +128,7 @@ Spark 方言中 `SET key = value` 的其他键：
 - `spark.sql.session.timeZone` 设置 `time_zone`。
 - `spark.sql.autoBroadcastJoinThreshold` 为负数时设置 `broadcast_row_limit = -1`（不做广播连接）；其他值被忽略，因为 StarRocks 按代价选择连接方式，并按行数限制广播表。
 - `spark.sql.parser.escapedStringLiterals = true` 会被拒绝；`false` 被忽略。
+- 会改变查询含义、方言只按 Spark 默认值实现的键：设为默认值时接受并忽略，设为其他值时报 `Spark SQL syntax is not supported yet: <key>=<value>, the Spark dialect always runs with the default <default>`。包括 `spark.sql.groupByOrdinal`（`true`）、`spark.sql.orderByOrdinal`（`true`）、`spark.sql.groupByAliases`（`true`）、`spark.sql.legacy.setopsPrecedence.enabled`（`false`）、`spark.sql.decimalOperations.allowPrecisionLoss`（`true`）、`spark.sql.legacy.parser.havingWithoutGroupByAsWhere`（`false`）、`spark.sql.legacy.allowParameterlessCount`（`false`）、`spark.sql.legacy.exponentLiteralAsDecimal.enabled`（`false`）、`spark.sql.ansi.enforceReservedKeywords`（`false`）、`spark.sql.ansi.doubleQuotedIdentifiers`（`false`）。该语句不会交给 StarRocks 解析器。
 - 对 StarRocks 没有作用的键，如 `spark.executor.*`、`spark.driver.*`、`spark.sql.adaptive.*`、`spark.sql.shuffle.partitions`、`spark.sql.parquet.*`、`spark.hadoop.*`、`hive.exec.dynamic.partition*`、`mapreduce.*`，会被接受并忽略，`spark_strict_conf = true` 时也一样。未知的键同样被忽略，除非开启 `spark_strict_conf`。被忽略的键的提示写入 FE 日志，因为 4.1 分支没有 `SHOW WARNINGS`。
 - 不含点号的键是 StarRocks 变量，因此 Spark 方言中 `SET query_timeout = 600`、`SET spark_version = '4.2'` 都可以执行。
 
