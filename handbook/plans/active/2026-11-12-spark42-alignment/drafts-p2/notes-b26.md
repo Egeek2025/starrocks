@@ -18,3 +18,12 @@
 1. 定性：探针写法问题，不是缺陷。两条探针外层没有 ORDER BY,结果是无序的，多重集相同、只有行序不同(test/sql 里同名用例本来就带外层排序)。
 2. 已改 `probes/b26_paging.sql`:`b26_join_after` 加 `order by a.id`,`b26_union_pages` 加 `order by id`;不加 allowlist。
 3. 请重跑 harness `--only b26_paging`,3.5、4.2 × ansi 关/开，全部应一致。另在 progress 里补一句 Y1、Y2 撤改后各自的失败用例(变红的证据)。然后停在拆分提交前。
+
+## N4 需求负责人：审查通过，按 3 个提交拆分(2026-12-17)
+1. 审查结论：progress 14:20 认可。Y1、Y2 撤改各自变红(证据已贴);b26fix 上 test/sql 两个新用例与回放通过;harness b26_paging 两版 × ANSI 关/开全过，未加 allowlist。
+2. 按 `audit-b26.md` 第 6 节拆 3 个提交，用**显式路径** `git add`,提交前 `git diff --cached --stat` 核对:
+   1. `[BugFix] Spark dialect: check LIMIT and OFFSET values as Spark does`:SparkRelationBuilder.java、SparkOffsetTest.java、SparkDowngradeScopeTest.java
+   2. `[Tool] Spark dialect: paging and no-downgrade tests (batch 26)`:test/sql/test_spark_b26_paging、test/sql/test_spark_b26_no_downgrade(含 T、R)、probes/b26_paging.sql、toggle-fixes-y.py、audit-b26.md、cycle.sh、progress-b26.md
+   3. `[Doc] Spark dialect: session variables and configuration`:docs/en 与 docs/zh 的 Spark_sql_dialect.md
+   提交说明末尾署名 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。不 push。
+3. 完成后在 progress 里列出 3 个提交的哈希和文件数。之后保持巡检，等下一批的 notes。
