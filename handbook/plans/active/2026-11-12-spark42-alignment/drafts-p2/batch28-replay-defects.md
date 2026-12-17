@@ -32,3 +32,10 @@
 
 `audit-b28.md`(写在 port41-b28 的计划目录):逐项实测、定性、修法、改动明细、实施者清单(构建名 b28fix,部署默认放行)、
 拆分提交建议、需人定事项。报告与回报一律用中文。
+
+## 5 追加 B0(2026-12-17,最高优先级)
+
+文档代理在集群上跑 Spark 方言 `percentile_cont(pi() / 2) within group (order by id)`,BE 段错误退出(be.out:SIGSEGV in
+`PercentileContDiscAggregateFunction::update`;需求负责人已重启 BE 恢复)。原生 FE 只要求百分比参数是常量，非字面量交给 BE 检查，
+原生方言很可能也能触发。人定"只修 Spark 方言侧":Spark 方言 FE 先求值或折叠，越界按 Spark 报错，不把这类参数交给 BE;
+原生 BE 不改，原生仍可触发的情形写进已知风险(文档也要写)。共享集群上不再跑可能触发崩溃的查询。
