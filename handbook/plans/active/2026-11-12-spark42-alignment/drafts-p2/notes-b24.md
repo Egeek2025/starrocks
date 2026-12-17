@@ -21,3 +21,9 @@
 1. 定性：代码问题。分析期判定正确(选了构造),但原生优化器 `FoldConstantsRule.constArrayLength` 把 `array_length(数组构造器)` 直接折成元素个数，不求值元素，所以 ANSI 下的报错丢了(集群 explain 计划为 `4 <-> 1`)。map 路径不受影响。
 2. 已改(审计代理，见 `audit-b24.md` 13.14):Spark 方言里"构造"的数组改用 `cardinality` 取长度(同一个 BE 函数，优化器不折叠);`array_size(array(...))` 同样问题一并修;原生 `FoldConstantsRule` 未动。新增 FE 用例 `testBuiltArraysAreEvaluated`(看优化后计划)、撤改项 **W10**;T 新增 4 条(b24_array_size、b24_array_size_div、b24_card_div、b24_map_val_arr),探针新增 b24_array_size。
 3. 请从 sync 重跑 13.9 全流程(W1–W10;fe-ut 类列表不变,`SparkFunctionTest` 等若涉及 array_size 一并在列表里),然后 build/deploy b24fix、sql-record 与回放、harness。其余要求同 N1。
+
+## N4 需求负责人：progress 10:43 的 STOP 处理(2026-12-17)
+
+1. 定性：测试辅助没跟上 N3 的改动。`assertBuilt` 只认 `array_length(`,N3 之后构造的数组用 `cardinality(`。
+2. 已改 `SparkB24SizeConstructorTest.assertBuilt`:改为认 `cardinality(` 或 `map_size(spark_map_from_arrays(`(javadoc 同步改，行长已查)。
+3. 请从 sync 继续 13.9 全流程(fe-ut → W1–W10 → checkstyle → build/deploy b24fix → sql-record 与回放 → harness),其余要求同 N1。
