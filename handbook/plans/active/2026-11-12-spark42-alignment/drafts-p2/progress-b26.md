@@ -101,3 +101,15 @@ Y2: SparkOffsetTest.testLimitAndOffsetMustNotSumAboveTheLargestInt:112 Miss an e
 - 下一步:等需求负责人审查;按 §6 拆分 3 个提交
 - 需要决定:拆分提交放行
 - 已读 notes 到:N3
+
+## 2026-12-17 14:29 按 N4 拆成 3 个提交(未 push)
+- 状态:等待下一批 notes(保持巡检)
+- 进度百分比:99%,当前步骤:提交完成
+- 做了:
+  1. `5e30919cfc6` [BugFix] Spark dialect: check LIMIT and OFFSET values as Spark does — **3 文件**:SparkRelationBuilder、SparkOffsetTest、SparkDowngradeScopeTest
+  2. `e5006ac22ee` [Tool] Spark dialect: paging and no-downgrade tests (batch 26) — **9 文件**:test_spark_b26_paging(T/R)、test_spark_b26_no_downgrade(T/R)、probes/b26_paging.sql、toggle-fixes-y.py、audit-b26.md、cycle.sh、progress-b26.md(提交时的版本)
+  3. 〔本提交〕[Doc] Spark dialect: session variables and configuration — docs/en 与 docs/zh 的 Spark_sql_dialect.md,并包含本条完成记录对 progress-b26.md 的更新
+  - 每个提交说明末尾都有 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`;未 push;用显式路径 `git add`,提交前核对 `git diff --cached --stat`;cycle.sh 只有 Y 项、docs 只有会话变量一节
+- 下一步:无;保持巡检等下一批 notes
+- 需要决定:无
+- 已读 notes 到:N4
