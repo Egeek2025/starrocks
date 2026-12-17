@@ -45,3 +45,14 @@ Spark 侧本机实测(两版串行、timeout、driver.host/bindAddress=127.0.0.1
 不编译、不提交、不碰 hpdev;集群只读(临时库除外)。产出 `audit-b27.md`:静态盘点表、实测、修复与撤改项、移植评估与工具用法、
 语法覆盖缺口、分诊、实施者清单(构建名 b27fix)、拆分提交建议、需人定事项。若第 2 部分工作量远超一天，先交第 1 部分与第 2 部分的
 评估和子集，其余列计划。报告与回报一律用中文。
+
+## 6 人定(2026-12-17,审计回报后)
+
+- 本批追加(全部按推荐):
+  1. **Z8**:GROUPING SETS/ROLLUP/CUBE 里的整数位置(静默错值)。
+  2. **DECIMAL(p>38) 报错**,同步改写现有 4 处用到 `decimal(50,10)` 的单测。
+  3. **分析期补检查**:DISTRIBUTE BY、子查询 SORT BY、提示参数里的不存在列，窗口函数缺 ORDER BY;允许在原生代码里加一行钩子(Spark 方言才生效)。
+  4. **语义 SET 键**(groupByOrdinal、groupByAliases、setopsPrecedence、allowPrecisionLoss 等被忽略的键):设为默认值照常忽略，设为其他值报 not supported。
+- 需求负责人定:Z2、Z5 的行为写进 docs/en 与 docs/zh。
+- R1–R11 与约 60 条函数参数检查：门禁前另立第 28 批;全量门禁顺延为第 29 批。
+- Spark 自带测试全量移植：发布后持续做;子集回放结果纳入门禁作对照基线。
