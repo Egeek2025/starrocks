@@ -79,6 +79,49 @@ public class SparkOffsetTest extends SparkTestBase {
         Assertions.assertTrue(plan.contains("limit: 4"), plan);
     }
 
+    /**
+     * Spark's checks of a LIMIT and an OFFSET (CheckAnalysis#checkLimitLikeClause), measured on Spark 3.5.2 and 4.2.0
+     * (audit-b26.md section 1.4). Before batch 26 LIMIT -1 was the StarRocks "no limit" and returned every row,
+     * OFFSET -1 failed with "Unknown error", and a BIGINT limit or offset, or a sum above the largest int, ran.
+     */
+    @Test
+    public void testNegativeLimitOrOffsetIsRejected() {
+        analyzeFail("select v1 from t0 order by v1 limit -1", "[INVALID_LIMIT_LIKE_EXPRESSION.IS_NEGATIVE] The limit "
+                + "like expression \"-1\" is invalid. The limit expression must be equal to or greater than 0, but got -1.");
+        analyzeFail("select v1 from t0 order by v1 limit 5 offset -1", "[INVALID_LIMIT_LIKE_EXPRESSION.IS_NEGATIVE] The "
+                + "limit like expression \"-1\" is invalid. The offset expression must be equal to or greater than 0, "
+                + "but got -1.");
+        analyzeFail("select v1 from t0 offset -2", "The offset expression must be equal to or greater than 0, but got -2.");
+        analyzeFail("select count(*) from (select v1 from t0 limit -1) x", "The limit expression must be equal to or "
+                + "greater than 0");
+    }
+
+    @Test
+    public void testLimitOrOffsetOfAnotherIntegerTypeIsRejected() {
+        analyzeFail("select v1 from t0 order by v1 limit 2147483648", "[INVALID_LIMIT_LIKE_EXPRESSION.DATA_TYPE] The "
+                + "limit like expression \"2147483648\" is invalid. The limit expression must be integer type, but got "
+                + "\"BIGINT\".");
+        analyzeFail("select v1 from t0 order by v1 limit 1 offset 2147483648", "The offset expression must be integer "
+                + "type, but got \"BIGINT\".");
+        analyzeFail("select v1 from t0 limit 1L", "The limit expression must be integer type, but got \"BIGINT\".");
+        analyzeFail("select v1 from t0 limit 1Y", "The limit expression must be integer type, but got \"TINYINT\".");
+    }
+
+    @Test
+    public void testLimitAndOffsetMustNotSumAboveTheLargestInt() throws Exception {
+        analyzeFail("select v1 from t0 order by v1 limit 2147483647 offset 1", "[SUM_OF_LIMIT_AND_OFFSET_EXCEEDS_MAX_INT] "
+                + "The sum of the LIMIT clause and the OFFSET clause must not be greater than the maximum 32-bit integer "
+                + "value (2,147,483,647) but found limit = 2147483647, offset = 1.");
+        // the largest int itself, and either one alone, are valid
+        String plan = getFragmentPlan("select v1 from t0 order by v1 limit 2147483646 offset 1");
+        Assertions.assertTrue(plan.contains("offset: 1"), plan);
+        plan = getFragmentPlan("select v1 from t0 order by v1 limit 2147483647");
+        Assertions.assertTrue(plan.contains("limit: 2147483647"), plan);
+        assertOffsetOnly("select v1 from t0 order by v1 offset 2147483647", 2147483647);
+        // LIMIT ALL is no limit
+        assertOffsetOnly("select v1 from t0 order by v1 limit all offset 4", 4);
+    }
+
     @Test
     public void testLimitWithOffsetIsUnchanged() throws Exception {
         // the form that works today: a guard for the fix

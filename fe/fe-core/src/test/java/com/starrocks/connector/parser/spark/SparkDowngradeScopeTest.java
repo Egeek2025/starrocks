@@ -83,6 +83,19 @@ public class SparkDowngradeScopeTest extends SparkTestBase {
         assertNotDowngraded("select v1 from t0 where v1 = ?");
     }
 
+    /**
+     * The forms of the sr-dialect-downgrade reproduction the tests above did not name (batch 26, audit-b26.md section
+     * 2.3): the Trino paging, a hint after INSERT (the StarRocks parser reads it), and the error of Spark's check of a
+     * LIMIT, which the Spark builder raises after the parse and which never reaches the downgrade.
+     */
+    @Test
+    public void testOtherTriggersOfTheReproductionAreNotDowngraded() {
+        assertNotDowngraded("select v1 from t0 order by v1 offset 3 limit 1");
+        assertNotDowngraded("insert /*+ SET_VAR(query_timeout=300) */ into t0 select v1, v2, v3 from t0");
+        RuntimeException e = assertNotDowngraded("select v1 from t0 limit -1");
+        Assertions.assertTrue(e.getMessage().contains("[INVALID_LIMIT_LIKE_EXPRESSION.IS_NEGATIVE]"), e.getMessage());
+    }
+
     @Test
     public void testExplainOfAQueryOrAWriteIsNotDowngraded() {
         assertNotDowngraded("explain select v1 from t0 limit 0, 10");

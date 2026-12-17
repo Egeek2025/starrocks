@@ -112,6 +112,19 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
     /** The limit of an OFFSET without LIMIT, see {@link #buildLimit}. */
     static final long OFFSET_ONLY_LIMIT = Long.MAX_VALUE / 4;
 
+    /**
+     * The errors of Spark's CheckAnalysis#checkLimitLikeClause and of a LIMIT and OFFSET that sum above the largest
+     * int, measured on Spark 3.5.2 and 4.2.0 (audit-b26.md section 1): the StarRocks plan read LIMIT -1 as no limit
+     * and returned every row, and kept a limit or an offset above the largest int.
+     */
+    private static final String LIMIT_LIKE_DATA_TYPE = "[INVALID_LIMIT_LIKE_EXPRESSION.DATA_TYPE] The limit like "
+            + "expression \"%d\" is invalid. The %s expression must be integer type, but got \"%s\".";
+    private static final String LIMIT_LIKE_IS_NEGATIVE = "[INVALID_LIMIT_LIKE_EXPRESSION.IS_NEGATIVE] The limit like "
+            + "expression \"%d\" is invalid. The %s expression must be equal to or greater than 0, but got %d.";
+    private static final String SUM_OF_LIMIT_AND_OFFSET = "[SUM_OF_LIMIT_AND_OFFSET_EXCEEDS_MAX_INT] The sum of the "
+            + "LIMIT clause and the OFFSET clause must not be greater than the maximum 32-bit integer value "
+            + "(2,147,483,647) but found limit = %d, offset = %d.";
+
     private static final Set<String> GENERATORS = Set.of("explode", "explode_outer", "posexplode",
             "posexplode_outer", "json_tuple", "stack");
     private static final Pattern JSON_KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
@@ -319,12 +332,15 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
         long offset = 0;
         boolean present = false;
         if (org.limit != null) {
-            limit = constantLong(org.limit, "LIMIT");
+            limit = limitLikeValue(org.limit, "LIMIT");
             present = true;
         }
         if (org.offset != null) {
-            offset = constantLong(org.offset, "OFFSET");
+            offset = limitLikeValue(org.offset, "OFFSET");
             present = true;
+        }
+        if (org.limit != null && org.offset != null && limit + offset > Integer.MAX_VALUE) {
+            throw new SemanticException(String.format(SUM_OF_LIMIT_AND_OFFSET, limit, offset), pos(org));
         }
         if (offset > 0 && limit == LimitElement.NO_LIMIT.getLimit()) {
             // OFFSET without LIMIT (Spark 3.4 and later) keeps every row after the first n. The StarRocks plan has no
@@ -336,6 +352,31 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
             limit = OFFSET_ONLY_LIMIT;
         }
         return present ? new LimitElement(offset, limit, pos(org)) : null;
+    }
+
+    /**
+     * The value of a LIMIT or OFFSET: an INT literal that is not negative, as Spark's CheckAnalysis requires. A
+     * BIGINT, SMALLINT or TINYINT literal (2147483648, 1L, 1S, 1Y) is the DATA_TYPE error; an expression that is not
+     * an integer literal stays unsupported (Spark folds 2 + 3, raises an error for the others).
+     */
+    private long limitLikeValue(SparkSqlBaseParser.ExpressionContext ctx, String clause) {
+        Expr expr = root.visit(ctx, Expr.class);
+        if (expr instanceof LiteralExpr && ((LiteralExpr) expr).getType().isIntegerType()) {
+            LiteralExpr literal = (LiteralExpr) expr;
+            long value = literal.getLongValue();
+            String name = clause.toLowerCase(Locale.ROOT);
+            if (!literal.getType().isInt()) {
+                String type = literal.getType().isBigint() ? "BIGINT"
+                        : literal.getType().isSmallint() ? "SMALLINT"
+                        : literal.getType().isTinyint() ? "TINYINT" : literal.getType().toSql();
+                throw new SemanticException(String.format(LIMIT_LIKE_DATA_TYPE, value, name, type), pos(ctx));
+            }
+            if (value < 0) {
+                throw new SemanticException(String.format(LIMIT_LIKE_IS_NEGATIVE, value, name, value), pos(ctx));
+            }
+            return value;
+        }
+        throw unsupported(clause + " with a non-literal value");
     }
 
     private long constantLong(SparkSqlBaseParser.ExpressionContext ctx, String clause) {
