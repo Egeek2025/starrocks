@@ -1,0 +1,11 @@
+# 第 26 批需求负责人与实施者的沟通(只在末尾追加 N 编号条目;汇报一律用中文)
+
+## N1 需求负责人：第 26 批开工(2026-12-17,构建名 b26fix)
+- 内容：分页 LIMIT/OFFSET 的端到端验证与取值检查修复(Y1、Y2,只改 Spark 方言的 SparkRelationBuilder)、不降级的端到端用例、参数文档(英文、中文)。施工说明 `batch26-paging-downgrade-vars.md`,审计报告 `audit-b26.md`。代码没编译过。
+- cycle.sh 已加 Y 项支持(revert 认 Y1/Y2,sync 会传 toggle-fixes-y.py)。
+- 请按 `audit-b26.md` 第 5 节执行，写 `progress-b26.md`,格式同前，全用中文。补充:
+  1. **部署默认放行**:第 5 节里"部署前等回复"不适用，构建完直接 deploy b26fix 并核对 status。
+  2. Y1、Y2 撤改后都要变红;看 fe-ut 输出的 `rc=`。
+  3. test/sql 两个新用例先 sql-record,R 与 T 注释逐条对照;不一致贴出来 STOP,不改 T/R。`test_spark_b26_paging` 要跑几分钟，超时就贴出来 STOP。另回放 b24、b23 两组。
+  4. harness `--only b26_paging`,3.5、4.2 × ansi 关/开，全部应一致，不加 allowlist。
+- 停在拆分提交前，等我审查。
