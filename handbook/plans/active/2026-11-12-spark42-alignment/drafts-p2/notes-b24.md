@@ -15,3 +15,9 @@
 1. 定性：代码回归。SR 的 map 不接受 struct 键，新方案先分析 map 再进钩子，所以 `size(map(named_struct(...), ...))` 在分析 map 时报 `Map key doesn't support type`;第 16 批在解析期直接数个数，现状返回 2。
 2. 已改(审计代理，见 `audit-b24.md` 13.13):键是 array/map/struct 构造器的 map 改回解析期判定;第 102、103 行断言保留;新增 FE 用例 `testConstructorKeysAreDecidedAtParseTime`、撤改项 **W9**、T 新增 3 条(b24_nested_arr_key、b24_nested_arr_key_mixed、b24_struct_col_lit)、探针新增 b24_nested_arr_key。新增的已知差异见 13.5 第 2 条(需求负责人按人定"剩余差异都接受"的原则接受)。
 3. 请从 sync 重跑 13.9 全流程:fe-ut → W1–W9 逐项变红 → checkstyle → build b24fix → deploy(默认放行)→ sql-record 与回放 → harness。其余要求同 N1。
+
+## N3 需求负责人：progress 10:32 的 STOP 定性与处理(2026-12-17)
+
+1. 定性：代码问题。分析期判定正确(选了构造),但原生优化器 `FoldConstantsRule.constArrayLength` 把 `array_length(数组构造器)` 直接折成元素个数，不求值元素，所以 ANSI 下的报错丢了(集群 explain 计划为 `4 <-> 1`)。map 路径不受影响。
+2. 已改(审计代理，见 `audit-b24.md` 13.14):Spark 方言里"构造"的数组改用 `cardinality` 取长度(同一个 BE 函数，优化器不折叠);`array_size(array(...))` 同样问题一并修;原生 `FoldConstantsRule` 未动。新增 FE 用例 `testBuiltArraysAreEvaluated`(看优化后计划)、撤改项 **W10**;T 新增 4 条(b24_array_size、b24_array_size_div、b24_card_div、b24_map_val_arr),探针新增 b24_array_size。
+3. 请从 sync 重跑 13.9 全流程(W1–W10;fe-ut 类列表不变,`SparkFunctionTest` 等若涉及 array_size 一并在列表里),然后 build/deploy b24fix、sql-record 与回放、harness。其余要求同 N1。
