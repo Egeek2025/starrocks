@@ -101,3 +101,18 @@
 1. 计划里是 `3.3999999521443642E38`(值正确，计划按科学计数法打印 DOUBLE),期望原写成十进制展开 `339999995214436420000`;已改为 `3.3999999521443642E38`。
    该方法后面的断言(`1.5`、两条 `as float)`)我已对照计划格式核过(`assertPlanContains` 不区分大小写)。
 2. 从 `sync` 起按 N8 重跑，之后同 N7。
+
+## N11 需求负责人:FLOAT 常量转整数的分析期折叠已修(审计代理，2026-12-18,audit-b29 §13.6),构建 b29fix4
+1. 根因:`SparkFunctionRewriter.foldConstantIntegralCast` 的 `constantIntegral` 把 `CAST(16777217 AS FLOAT)` 当整数,`constantFloating` 不按 FLOAT 取值。
+   - 已修，并修了 ANSI 关时无穷值被折成 0 的问题;DT10 加 3 处。
+   - 单测 `testFloatConstantWidensWithTheFloatValue` 加 5 条，期望按计划投影格式 `": 16777216"` 写。
+   - T 在 4.2 ANSI 关一段加一行。
+2. 顺序(每步看 rc,失败贴前 30 行后 STOP):
+   1. `sync` / `sync --check`:fe 只有 `SparkFunctionRewriter.java` 有新变化。
+   2. `fe-ut`,类列表同 N8。
+   3. `revert` DT9、DT10。DT10 应失败的方法仍是 testFloatConstantWidensWithTheFloatValue、testExponentLiteralIsADouble。
+   4. `checkstyle`。
+   5. `build b29fix4` → `deploy b29fix4`(自动 compat-deploy)→ `status`。
+   6. 删掉已录的 `test/sql/test_spark_b29_string_divide_float/R/`,重新 `sql-record`,逐条对照 T。`16777216.0`、`e+38` 这类打印格式差异照旧接受;新行的期望是 `0 3 16777216 2147483647 -9223372036854775808`。
+   7. 其余同 N7:b18、b29_datetime、b15、b13 回放应 `1 OK`;harness 四组两轮并行(`--tag b29fix4`),期望都 PASS。
+3. 然后停在拆分提交前。
