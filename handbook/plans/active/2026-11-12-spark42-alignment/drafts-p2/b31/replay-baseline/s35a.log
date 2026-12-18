@@ -1,0 +1,25 @@
+array	47	8	21	4
+cast	62	2	40	0
+conditional-functions	6	1	0	7
+date	55	16	31	0
+datetime-parsing-invalid	26	1	1	0
+datetime-special	0	3	1	0
+decimalArithmeticOperations	24	0	0	0
+double-quoted-identifiers-disabled	18	5	2	4
+double-quoted-identifiers-enabled	setup errors: ['ERROR 1064 (HY000) at line 18: Spark SQL syntax is not supported yet: spark.sql.ansi.doubleQuotedIdentifiers=true, the Spark dialect always runs with the default false']
+double-quoted-identifiers-enabled	5	18	2	4
+higher-order-functions	15	7	13	0
+interval	6	11	268	0
+keywords	setup errors: ['ERROR 1064 (HY000) at line 18: Spark SQL syntax is not supported yet: spark.sql.ansi.enforceReservedKeywords=true, the Spark dialect always runs with the default false']
+keywords	0	0	2	0
+literals	35	18	2	0
+map	8	2	0	0
+math	62	0	0	0
+parse-schema-string	0	0	4	0
+string-functions	120	28	48	0
+timestamp	49	19	34	0
+try_aggregates	20	0	12	0
+try_arithmetic	36	4	29	0
+try_datetime_functions	5	1	0	0
+try_element_at	8	0	0	0
+TOTAL	607	144	510	19	match/sent=48.1%	match/all=47.4%

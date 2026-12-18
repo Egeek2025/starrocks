@@ -1,0 +1,6 @@
+SR-CLUSTER sr-sparkcompat-42 ip 172.31.41.42 fe-core 21ea78e0578f5bb0 be ae04230dd247b47b alive true tz Etc/UTC
+replay s42a --files *: 日志 hpdev:/usr/local/devstack/workspaces/starrocks/port41/tools/spark-compat/sqltest/out/s42a-20261218-170353.log
+rc=0
+window-with-aggregates	9	13	0	0
+xml-functions	3	0	53	0
+TOTAL	7113	3643	5022	1983	match/sent=45.1%	match/all=40.0%

@@ -33,6 +33,12 @@
 #   cycle.sh replay <s35|s35a|s42|s42a> <--files 的值，如 subset:b27> <本机输出前缀>
 #                                     在对应版本的容器里跑 sqltest/replay.py(sql-tests 在容器 /sparksrc),结果拉回 <前缀>.jsonl / .summary.tsv / .log
 #   容器集群的构建与共享集群不一致(没跑 compat-deploy)时 harness/replay 会 STOP
+#   cycle.sh replay-check <s35|s35a|s42|s42a> [--files <值>] [--out <本机前缀>]
+#                                     跑 sqltest/replay.py --check tools/spark-compat/sqltest/expected/<模式>.tsv(第 31 批门禁);
+#                                     拉回 <前缀>.check.log(默认前缀 <树>/<PLAN>/b31/replay-check/<模式>),输出 CHECK/FAIL/STALE/DRIFT 与 RESULT
+#   cycle.sh replay-check-all [--files <值>] [--out <本机目录>]
+#                                     四模式入口:先 s35 与 s42a 两路并行,再 s35a 与 s42 两路并行(容器一次一路);
+#                                     每个输出 <目录>/<模式>.check.log,全部 PASS 打印 REPLAY-CHECK ALL: PASS
 #
 #   插件 contrib/od-runtime-collector(第 12 批,audit-b12.md):
 #   cycle.sh plugin-deps              只读:hpdev 上 FE lib 里有没有 fe-core/fe-spi jar,maven(nexus settings)能否解析插件的全部依赖和插件
@@ -134,6 +140,66 @@ sc_ready() {      # 本容器集群在跑、且与共享集群(<树>/output)是�
         || stop "$SC 的集群不是共享集群当前的构建($want),先跑 cycle.sh compat-deploy"
 }
 sc_ps() { hp "docker exec ${1:-$SC} ps -eo pid,etime,args" | grep -E 'diff/run\.py|replay\.py' | grep -v grep | cut -c1-200; }
+replay_check_one() {   # $1 = 模式,其余 = [--files X] [--out 前缀];跑 --check 并拉回 <前缀>.check.log
+    local m=${1:?模式}; shift || true
+    local files= prefix= T= SC=
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --files) files=${2:?--files 缺值}; shift 2 ;;
+            --out) prefix=${2:?--out 缺值}; shift 2 ;;
+            *) stop "replay-check 不接受参数 $1" ;;
+        esac
+    done
+    case "$m" in
+        s35|s35a) T=$SRC/3.5.2/$SQLT/sql-tests; SC=$SCP-35 ;;
+        s42|s42a) T=$SRC/4.2.0/$SQLT/sql-tests; SC=$SCP-42 ;;
+        *) stop "replay-check 模式只能是 s35/s35a/s42/s42a: $m" ;;
+    esac
+    [ -n "$prefix" ] || prefix="$REPO/$PLAN/b31/replay-check/$m"
+    mkdir -p "$(dirname "$prefix")" || stop "建不了目录 $(dirname "$prefix")"
+    [ -z "$(sc_ps "$SC")" ] || stop "容器 $SC 里已有 harness/回放在跑(每个容器一次只跑一路)"
+    compat_sync; sc_ready
+    local exp="$HT/$SCT/sqltest/expected/$m.tsv"
+    hp "[ -f $exp ]" || stop "hpdev 上没有期望文件 $exp(先 commit/sync tools/spark-compat)"
+    local tag="$m-$(date +%Y%m%d-%H%M%S)"
+    local log="$HT/$SCT/sqltest/out/$tag.log"
+    local args=(python3 sqltest/replay.py --tests "$T" --data-dir "$SRC/3.5.2/$SQLT/test-data/postgresql" --mode "$m" --host 127.0.0.1 --port 9030 --db-prefix "sqltest_replay_$m" --check "/workspace/$SCT/sqltest/expected/$m.tsv" --out "/workspace/$SCT/sqltest/out/$tag")
+    [ -n "$files" ] && args+=(--files "$files")
+    hp "mkdir -p $HT/$SCT/sqltest/out"
+    echo "replay-check $m${files:+ --files $files}: 日志 hpdev:$log"
+    local rc_line
+    rc_line=$(sc_run "$log" "${args[@]}") || true
+    echo "${rc_line:-rc=unknown}"
+    scp -q "hpdev:$log" "$prefix.check.log" || stop "拉回 $tag.log 失败"
+    grep -E '^(CHECK |FAIL |STALE |DRIFT |RESULT:|STOP)' "$prefix.check.log" | tail -40 || true
+    tail -n 20 "$prefix.check.log" | grep -qx 'RESULT: PASS' || stop "replay-check $m 不是 PASS(完整输出见 $prefix.check.log)"
+}
+replay_check_all() {
+    local files= dir=
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --files) files=${2:?--files 缺值}; shift 2 ;;
+            --out) dir=${2:?--out 缺值}; shift 2 ;;
+            *) stop "replay-check-all 不接受参数 $1" ;;
+        esac
+    done
+    [ -n "$dir" ] || dir="$REPO/$PLAN/b31/replay-check"
+    mkdir -p "$dir" || stop "建不了目录 $dir"
+    local extra=()
+    [ -n "$files" ] && extra=(--files "$files")
+    for pair in "s35 s42a" "s35a s42"; do
+        local a b
+        set -- $pair; a=$1; b=$2
+        replay_check_one "$a" "${extra[@]}" --out "$dir/$a" &
+        local pa=$!
+        replay_check_one "$b" "${extra[@]}" --out "$dir/$b" &
+        local pb=$!
+        wait "$pa"; local ra=$?
+        wait "$pb"; local rb=$?
+        [ "$ra" = 0 ] && [ "$rb" = 0 ] || stop "replay-check-all: $a/$b 失败(rc=$ra/$rb)"
+    done
+    echo "REPLAY-CHECK ALL: PASS"
+}
 cmd=${1:-}; shift || true
 ssh hpdev "mkdir -p $CY" >/dev/null 2>&1
 case "$cmd" in
@@ -586,6 +652,14 @@ zo.close()\" && sha256sum od-runtime-collector-k0.zip | cut -c1-16" || stop "k0 
     fi
     grep -E '^RESULT' "$REPO/$SCT/$rd/$lname" | tail -4
     tail -5 "$REPO/$SCT/$rd/$lname"
+    ;;
+  replay-check)
+    m=${1:-}; [ -n "$m" ] || stop "用法: replay-check <s35|s35a|s42|s42a> [--files <值>] [--out <本机前缀>]"
+    shift
+    replay_check_one "$m" "$@"
+    ;;
+  replay-check-all)
+    replay_check_all "$@"
     ;;
   replay)
     m=${1:-}; f=${2:-}; out=${3:-}
