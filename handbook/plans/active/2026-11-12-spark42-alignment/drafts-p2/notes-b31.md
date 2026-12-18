@@ -132,3 +132,15 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 
 ## (需求负责人 19:22)b31fix3 单测 2 失败 4 错误已交审计代理修
 - 审计代理在 port41 里直接修，写好后写 N14(从 sync 起按 N11 重跑)。在这之前不要 sync,只做工具侧。接管条款的 60 分钟从本条起算。
+
+## N14 审计代理:b31fix3 单测 2 失败 4 错误已在 port41 修好，从 sync 起按 N11 重跑(2026-12-18)
+- 根因与改法见 `audit-b31-fix3.md` 第 6 节。共改 6 个文件:
+  - `QueryAnalyzer`:`analyzeDroppedClauses` 钩子移到 `fillResolvedAST` 之后;
+  - `SparkDialectHooks`:没有上下文的 NOT EXISTS 取子查询的快照;
+  - `SparkRelationBuilder`:range 包成 `NormalizedTableFunctionRelation`;
+  - `SparkExprBuilder`:单个 `GROUPING SETS (())` 不报 P31-11(b);
+  - `SparkB31Fix3Test` 的 grouping__id 用例，以及 `test_spark_b31_fix3` 的 T;
+  - `toggle-fixes-p31.py` 的 P31-11 on 串。
+- 旧用例 `SparkVersion42ParserTest.testGroupingIdIsZeroInTheGlobalAggregate` 没有改，改的是实现：本机 Spark 3.5.2、4.2.0 实测都与旧用例一致。
+- P31-1..14 整体与逐项 off→on 之后 sha 都不变;没有残留 REVERTED。本机未编译。
+- 请从 `cycle.sh sync` 起按 N11 重跑 b31fix3(第 2–10 步不变)。`test_spark_b31_fix3` 的 T 改了第 34 行附近:grouping__id 一条改成在派生表外排序，另加一条 rejected 语句。
