@@ -724,9 +724,11 @@ public final class SparkFunctionRewriter {
             return null;
         }
         double value = floating;
-        if (Double.isNaN(value) || Double.isInfinite(value)) {
-            return semantics.ansi() ? null : new IntLiteral(0L, target).asFoldedConstant();
+        if ((Double.isNaN(value) || Double.isInfinite(value)) && semantics.ansi()) {
+            return null;
         }
+        // without ANSI Java's narrowing below gives 0 for NaN and saturates an infinity (batch 29, audit-b29.md
+        // section 13.6: cast(cast(1e39 as float) as int) is 2147483647 in Spark 3.5.2 and 4.2.0)
         if (semantics.ansi()) {
             if (value < integralMin(target) || value > integralMax(target)) {
                 return null;
@@ -737,7 +739,11 @@ public final class SparkFunctionRewriter {
         return new IntLiteral(wrapIntegral(narrowed, target), target).asFoldedConstant();
     }
 
-    /** The value of an integer constant, also through the BIGINT widening cast of the Spark cast source. */
+    /**
+     * The value of an integer constant, also through the BIGINT widening cast of the Spark cast source. Only a cast to
+     * an integral type at least as wide is looked through: CAST(16777217 AS FLOAT) is not the integer 16777217 (batch
+     * 29, audit-b29.md section 13.6).
+     */
     private static Long constantIntegral(Expr expr) {
         Long constant = constInt(expr);
         if (constant != null) {
@@ -745,25 +751,45 @@ public final class SparkFunctionRewriter {
         }
         if (expr instanceof CastExpr && expr.getChildren().size() == 1) {
             Type source = expr.getChild(0).getType();
-            if (source != null && isIntegral(source)) {
+            Type target = expr.getType();
+            if (source != null && isIntegral(source) && target != null && isIntegral(target)
+                    && target.getTypeSize() >= source.getTypeSize()) {
                 return constantIntegral(expr.getChild(0));
             }
         }
         return null;
     }
 
-    /** The value of a floating point constant, also through an identity cast. */
+    /**
+     * The value of a floating point constant, also through a cast to FLOAT or DOUBLE of a floating point or integer
+     * constant. A FLOAT has the value of the FLOAT (batch 29, audit-b29.md section 13.6): a FLOAT literal or a cast to
+     * FLOAT holds the DOUBLE it was written as, so CAST(CAST(16777217 AS FLOAT) AS BIGINT) and 16777217F were
+     * 16777217 where Spark has 16777216.
+     */
     private static Double constantFloating(Expr expr) {
-        if (expr instanceof FloatLiteral) {
-            return ((FloatLiteral) expr).getDoubleValue();
+        if (expr instanceof FloatLiteral literal) {
+            return asFloatingType(literal.getType(), literal.getDoubleValue());
         }
         if (expr instanceof CastExpr && expr.getChildren().size() == 1) {
             Type source = expr.getChild(0).getType();
-            if (source != null && source.isFloatingPointType()) {
-                return constantFloating(expr.getChild(0));
+            Type target = expr.getType();
+            if (source == null || target == null || !target.isFloatingPointType()) {
+                return null;
             }
+            Double value = null;
+            if (source.isFloatingPointType()) {
+                value = constantFloating(expr.getChild(0));
+            } else if (isIntegral(source)) {
+                Long integral = constantIntegral(expr.getChild(0));
+                value = integral == null ? null : (double) integral;
+            }
+            return value == null ? null : asFloatingType(target, value);
         }
         return null;
+    }
+
+    private static double asFloatingType(Type type, double value) {
+        return type.isFloat() ? (double) (float) value : value;
     }
 
     /**
@@ -1210,7 +1236,13 @@ public final class SparkFunctionRewriter {
         if (type.isDateType()) {
             // a DATE is implicitly cast to DATETIME by the function resolution; adding an unanalyzed CastExpr
             // here would be resolved before its type is set
-            return replace(node, "spark_date_format", Lists.newArrayList(args.get(0), args.get(1)));
+            List<Expr> formatArgs = Lists.newArrayList(args.get(0), args.get(1));
+            // batch 29: the time parser policy of the session (CORRECTED by default in 4.2)
+            IntLiteral policy = SparkDateTimeFunctions.patternPolicy(ctx.semantics());
+            if (policy != null) {
+                formatArgs.add(policy);
+            }
+            return replace(node, "spark_date_format", formatArgs);
         }
         if (type.isBinaryType()) {
             String format = args.get(1) instanceof StringLiteral ? ((StringLiteral) args.get(1)).getValue() : null;
@@ -1991,10 +2023,40 @@ public final class SparkFunctionRewriter {
         if (lt.isNull() && rt.isNull()) {
             return null;
         }
+        if (ctx.semantics().ansi() && (lt.isStringType() || rt.isStringType())) {
+            // Batch 29 (audit-b29.md section 13): AnsiStringPromotionTypeCoercion promotes a string operand of / as
+            // it does for + - * %: with an integral operand both sides become BIGINT ('1.5' / 2 raises
+            // CAST_INVALID_INPUT for BIGINT, '3' / 2 is 1.5), with a fractional or DECIMAL one DOUBLE; two strings or
+            // a string and a NULL have no numeric promotion and the analysis fails. Measured on 3.5.2 and 4.2.0.
+            Optional<Type> promoted = SparkTypeCoercion.arithmetic(lt, rt, true);
+            if (promoted.isEmpty()) {
+                throw new SemanticException("[DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve \"%s\" due to "
+                        + "data type mismatch: the binary operator requires the input type (\"DOUBLE\" or "
+                        + "\"DECIMAL\"), not \"STRING\".", sqlOf(node));
+            }
+            left = promoteArithmeticOperand(node, left, promoted.get(), ctx);
+            right = promoteArithmeticOperand(node, right, promoted.get(), ctx);
+        }
         Expr lhs = toDouble(left, ctx);
         Expr rhs = toDouble(right, ctx);
         return analyzedCall(FunctionSet.SPARK_DIVIDE,
                 Lists.newArrayList(lhs, rhs, arithmeticEvalMode(node, ctx)), ctx);
+    }
+
+    /**
+     * The Spark operand promotion of an arithmetic operand. In a TRY form (try_add, try_divide, ...) with ANSI on,
+     * Spark evaluates the promotion inside TryEval, so a string that is not a number of the promoted type gives NULL
+     * instead of CAST_INVALID_INPUT ({@link SparkTypeCoercion#tryCastTo}); otherwise the cast of the session's mode.
+     */
+    private static Expr promoteArithmeticOperand(ArithmeticExpr node, Expr operand, Type target, Context ctx) {
+        boolean ansi = ctx.semantics().ansi();
+        Expr converted = ansi && node.isDialectTryArithmetic()
+                ? SparkTypeCoercion.tryCastTo(operand, target)
+                : SparkTypeCoercion.castTo(operand, target, ansi);
+        if (converted != operand) {
+            ctx.analyze(converted);
+        }
+        return converted;
     }
 
     private static Expr toDouble(Expr expr, Context ctx) {
@@ -2059,14 +2121,9 @@ public final class SparkFunctionRewriter {
                 return null;
             }
             Type result = promoted.get();
-            lhs = SparkTypeCoercion.castTo(left, result, ctx.semantics().ansi());
-            rhs = SparkTypeCoercion.castTo(right, result, ctx.semantics().ansi());
-            if (lhs != left) {
-                ctx.analyze(lhs);
-            }
-            if (rhs != right) {
-                ctx.analyze(rhs);
-            }
+            // try_mod (4.2) promotes inside TryEval: a malformed string is NULL (batch 29, audit-b29.md section 13)
+            lhs = promoteArithmeticOperand(node, left, result, ctx);
+            rhs = promoteArithmeticOperand(node, right, result, ctx);
         } else {
             // batch 18 (M3/S1): a FLOAT with an integral operand is a DOUBLE remainder in ANSI (b18_fl_mod_types)
             boolean ansiFloatWithIntegral = ctx.semantics().ansi() && (lt.isFloat() || rt.isFloat())
@@ -3769,7 +3826,9 @@ public final class SparkFunctionRewriter {
     }
 
     // unix_timestamp/to_unix_timestamp(value) of a string runs the Spark default parser with the eval mode; a
-    // DATE or DATETIME uses the mode free overload (contract section 2).
+    // DATE or DATETIME uses the mode free overload (contract section 2). Batch 29: Spark parses the string with
+    // the default pattern yyyy-MM-dd HH:mm:ss and the session's time parser policy (UnixTimestamp(child,
+    // Literal(defaultPattern))), so under CORRECTED/EXCEPTION it is the pattern form with that pattern.
     private static boolean rewriteUnixTimestamp(FunctionCallExpr node, List<Expr> args, Context ctx) {
         if (args.size() != 1) {
             return false;
@@ -3778,9 +3837,17 @@ public final class SparkFunctionRewriter {
         if (!type.isStringType() && !type.isNull()) {
             return false;
         }
+        IntLiteral policy = SparkDateTimeFunctions.patternPolicy(ctx.semantics());
+        if (policy != null) {
+            return replace(node, FunctionSet.SPARK_UNIX_TIMESTAMP, Lists.newArrayList(args.get(0),
+                    new StringLiteral(DEFAULT_TIMESTAMP_PATTERN), policy, evalMode(ctx.semantics(), false)));
+        }
         return replace(node, FunctionSet.SPARK_UNIX_TIMESTAMP,
                 Lists.newArrayList(args.get(0), evalMode(ctx.semantics(), false)));
     }
+
+    /** Spark's TimestampFormatter.defaultPattern, the pattern of the one argument unix_timestamp. */
+    private static final String DEFAULT_TIMESTAMP_PATTERN = "yyyy-MM-dd HH:mm:ss";
 
     // Spark's percentile_approx(child, percentage [, accuracy]) compresses the values in its own
     // Greenwald-Khanna summary: the result is exact for small inputs, the accuracy is a maximum number of

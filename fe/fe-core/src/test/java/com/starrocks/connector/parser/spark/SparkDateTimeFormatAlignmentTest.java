@@ -31,6 +31,9 @@ public class SparkDateTimeFormatAlignmentTest extends SparkTestBase {
     @BeforeAll
     public static void beforeClass() throws Exception {
         SparkTestBase.beforeClass();
+        // batch 29: the expected texts pin the LEGACY (SimpleDateFormat) functions; the default policy of Spark
+        // (EXCEPTION for 3.5, CORRECTED for 4.2) adds a policy argument, see SparkB29DatetimePatternsTest
+        connectContext.getSessionVariable().setSparkTimeParserPolicy("LEGACY");
     }
 
     /** The first output expression after the parse time rewrite, as SQL text. */

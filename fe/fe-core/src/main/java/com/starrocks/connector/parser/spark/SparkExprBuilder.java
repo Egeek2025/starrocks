@@ -1813,7 +1813,8 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             BigDecimal decimal = new BigDecimal(text);
             int integerDigits = DecimalLiteral.getRealPrecision(decimal) - DecimalLiteral.getRealScale(decimal);
             if (integerDigits > 38) {
-                return new FloatLiteral(decimal.doubleValue(), pos);
+                // Spark's DecimalLiteral falls back to a DOUBLE beyond 38 digits
+                return doubleLiteral(decimal.doubleValue(), pos);
             }
             return new DecimalLiteral(decimal, pos);
         } catch (NumberFormatException e) {
@@ -1823,7 +1824,17 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
 
     @Override
     public ParseNode visitExponentLiteral(SparkSqlBaseParser.ExponentLiteralContext ctx) {
-        return new FloatLiteral(Double.parseDouble(ctx.getText()), pos(ctx));
+        // Spark's exponent literal is a DOUBLE (typeof(1e-1) is double on 3.5.2 and 4.2.0); the FloatLiteral
+        // constructor would type 1e-1 as FLOAT because 0.1f prints like 0.1, which made 1e-1 * 3 a FLOAT product
+        // and, once a FLOAT constant converts with its FLOAT value, 1e-1 + 0D 0.10000000149011612 (batch 29,
+        // audit-b29.md section 13)
+        return doubleLiteral(Double.parseDouble(ctx.getText()), pos(ctx));
+    }
+
+    private static FloatLiteral doubleLiteral(double value, NodePosition pos) {
+        FloatLiteral literal = new FloatLiteral(value, pos);
+        literal.setType(FloatType.DOUBLE);
+        return literal;
     }
 
     @Override

@@ -34,6 +34,9 @@ import java.util.List;
  * function call, and the partition pruning, the zone maps and the prefix index, which need a literal, are lost: a
  * table partitioned by day is scanned in full.
  *
+ * <p>Batch 29: the optional time parser policy argument does not change what is folded: the folded patterns format,
+ * and an exact rendering of them parses, alike under SimpleDateFormat and DateTimeFormatter.
+ *
  * <p>Only what gives one answer in the backend ({@code be/src/exprs/spark_date_functions.cpp}, SimpleDateFormat
  * rules), in Spark 3.5.2 and in Spark 4.2.0 (LEGACY and CORRECTED time parser policies, ANSI on and off) is folded;
  * everything else returns null and is left to the backend:
@@ -125,7 +128,9 @@ final class SparkDateTimeFolding {
 
     private static ScalarOperator foldFromUnixtime(CallOperator call) {
         int size = call.getArguments().size();
-        if ((size != 1 && size != 2) || !call.getType().isStringType()) {
+        // batch 29: a third argument is the constant time parser policy, which does not change the folded patterns
+        if ((size != 1 && size != 2 && !(size == 3 && constantArgument(call, 2) != null))
+                || !call.getType().isStringType()) {
             return null;
         }
         ConstantOperator seconds = constantArgument(call, 0);
@@ -143,7 +148,8 @@ final class SparkDateTimeFolding {
     }
 
     private static ScalarOperator foldDateFormat(CallOperator call) {
-        if (call.getArguments().size() != 2 || !call.getType().isStringType()) {
+        int size = call.getArguments().size();
+        if ((size != 2 && !(size == 3 && constantArgument(call, 2) != null)) || !call.getType().isStringType()) {
             return null;
         }
         ConstantOperator datetime = constantArgument(call, 0);
@@ -159,13 +165,16 @@ final class SparkDateTimeFolding {
 
     private static ScalarOperator foldToDate(CallOperator call) {
         int size = call.getArguments().size();
-        if ((size != 2 && size != 3) || !call.getType().isDate()) {
+        if ((size != 2 && size != 3 && size != 4) || !call.getType().isDate()) {
             return null;
         }
         // the eval_mode only decides what an invalid string gives, and an invalid string is not folded; it still has
-        // to be a constant so that nothing about the call is row dependent
-        if (size == 3 && constantArgument(call, 2) == null) {
-            return null;
+        // to be a constant so that nothing about the call is row dependent. The same holds for the time parser
+        // policy before it (batch 29): an exact rendering of a folded pattern parses alike under every policy
+        for (int i = 2; i < size; i++) {
+            if (constantArgument(call, i) == null) {
+                return null;
+            }
         }
         String value = stringArgument(call, 0);
         List<Piece> pieces = compile(stringArgument(call, 1));

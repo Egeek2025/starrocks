@@ -553,6 +553,11 @@ public final class ConstantOperator extends ScalarOperator implements Comparable
                     : ConstantOperator.createDouble(-0.0D));
         }
 
+        ConstantOperator widenedFloat = sparkWidenedFloat(desc);
+        if (widenedFloat != null) {
+            return widenedFloat.castTo(desc);
+        }
+
         String childString = toString();
         if (getType().isBoolean()) {
             childString = getBoolean() ? "1" : "0";
@@ -697,6 +702,30 @@ public final class ConstantOperator extends ScalarOperator implements Comparable
 
         // The BE only supports casting a binary value to a string, so don't fold anything else either.
         return Optional.empty();
+    }
+
+    /**
+     * Spark dialect batch 29 (audit-b29.md section 13): a FLOAT constant keeps the DOUBLE value it was created from
+     * (CAST(0.1 AS FLOAT) holds 0.1), and the text path below converted that value, so CAST(CAST(0.1 AS FLOAT) AS
+     * DOUBLE) folded to 0.1 where Spark and the backend widen the FLOAT 0.1f to 0.10000000149011612. For a numeric
+     * target other than FLOAT this returns the DOUBLE constant of the FLOAT value, which is then converted instead;
+     * null when the rule does not apply (another source or target, NULL, a value outside the FLOAT range, or a
+     * session that is not in the Spark dialect: the native dialect keeps its folding).
+     */
+    private ConstantOperator sparkWidenedFloat(Type desc) {
+        if (!type.isFloat() || isNull() || desc.isFloat()
+                || !(desc.isDouble() || desc.isFixedPointType() || desc.isDecimalOfAnyVersion())) {
+            return null;
+        }
+        ConnectContext ctx = ConnectContext.get();
+        if (ctx == null || !"spark".equalsIgnoreCase(ctx.getSessionVariable().getSqlDialect())) {
+            return null;
+        }
+        double widened = (float) getFloat();
+        if (Double.isNaN(widened) || Double.isInfinite(widened) || widened == getFloat()) {
+            return null;
+        }
+        return ConstantOperator.createDouble(widened);
     }
 
     private static boolean isNegativeZero(double value) {

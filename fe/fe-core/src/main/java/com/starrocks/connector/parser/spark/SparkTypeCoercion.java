@@ -170,6 +170,25 @@ public final class SparkTypeCoercion {
     }
 
     /**
+     * The operand conversion of a TRY arithmetic form (try_add, try_subtract, try_multiply, try_divide, try_mod)
+     * with ANSI on. Spark promotes the operands with the ANSI rule and evaluates the whole expression in TryEval, so
+     * a string that is not a number of the target type gives NULL (try_divide('1.5', 2) and try_add('abc', 2.5D)
+     * are NULL, try_divide(' 3 ', 2) is 1.5; 3.5.2 and 4.2.0, audit-b29.md section 13). A string to an integral type
+     * is the strict TRY_CAST, which the native cast implements (the same values as Spark's try_cast); every other
+     * conversion is the non-raising form of {@link #castTo}.
+     */
+    public static Expr tryCastTo(Expr e, Type target) {
+        Type source = e.getType();
+        if (source != null && source.isStringType() && (target.isBigint() || target.isInt()
+                || target.isSmallint() || target.isTinyint())) {
+            CastExpr cast = explicitCast(e, target);
+            cast.setTryCast(true);
+            return cast;
+        }
+        return castTo(e, target, false);
+    }
+
+    /**
      * The conversion of {@code e} to {@code target} that Spark inserts and that is printed in a view's SQL:
      * the Spark string to integer functions for a string to INT/BIGINT/TINYINT/SMALLINT source, an explicit
      * (non implicit) cast for everything else. The new nodes carry the snapshot of {@code e}.

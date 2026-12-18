@@ -210,7 +210,8 @@ public final class SparkRaisingFunctions {
             if (name != null && !harmless && ALWAYS_RAISING_FUNCTIONS.contains(name)) {
                 return true;
             }
-            if (name != null && !harmless && EVAL_MODE_FUNCTIONS.contains(name) && isAnsiEvalMode(call)) {
+            if (name != null && !harmless && EVAL_MODE_FUNCTIONS.contains(name)
+                    && (isAnsiEvalMode(call) || isExceptionPolicy(name, call.getChildren()))) {
                 return true;
             }
         }
@@ -273,7 +274,8 @@ public final class SparkRaisingFunctions {
             boolean harmless = (SPLIT_PART.equals(name) && splitPartCannotRaise(call))
                     || (DECIMAL_ROUND.equals(name) && decimalRoundCannotRaise(call.getType()));
             if (name != null && !harmless && (ALWAYS_RAISING_FUNCTIONS.contains(name)
-                    || (EVAL_MODE_FUNCTIONS.contains(name) && isAnsiEvalMode(call)))) {
+                    || (EVAL_MODE_FUNCTIONS.contains(name)
+                    && (isAnsiEvalMode(call) || isExceptionPolicy(name, call.getArguments()))))) {
                 return true;
             }
         }
@@ -331,5 +333,35 @@ public final class SparkRaisingFunctions {
         ConstantOperator mode = (ConstantOperator) last;
         return !mode.isNull() && mode.getType().isTinyint() && mode.getValue() instanceof Number
                 && ((Number) mode.getValue()).intValue() == SparkEvalMode.ANSI.code();
+    }
+
+    private static final Set<String> PATTERN_PARSING_FUNCTIONS =
+            Set.of("spark_to_date", "spark_to_timestamp", "spark_unix_timestamp");
+
+    /**
+     * Batch 29: spark_to_date/spark_to_timestamp/spark_unix_timestamp(value, pattern, policy, eval_mode) raise
+     * INCONSISTENT_BEHAVIOR_CROSS_VERSION in every eval_mode when the constant policy is EXCEPTION
+     * ({@code SparkDateTimeFunctions#patternPolicy}: 2, or 6 in Spark 4.2). The
+     * backend makes the same decision in {@code spark_hooks::compute_may_raise_error}. The arguments are the analyzed
+     * children or the lowered arguments; a literal may still be wrapped in a cast.
+     */
+    static boolean isExceptionPolicy(String name, List<?> arguments) {
+        if (!PATTERN_PARSING_FUNCTIONS.contains(name) || arguments.size() != 4) {
+            return false;
+        }
+        Object policy = arguments.get(2);
+        while (policy instanceof CastExpr && ((CastExpr) policy).getChildren().size() == 1) {
+            policy = ((CastExpr) policy).getChild(0);
+        }
+        long value;
+        if (policy instanceof IntLiteral) {
+            value = ((IntLiteral) policy).getLongValue();
+        } else if (policy instanceof ConstantOperator && !((ConstantOperator) policy).isNull()
+                && ((ConstantOperator) policy).getValue() instanceof Number) {
+            value = ((Number) ((ConstantOperator) policy).getValue()).longValue();
+        } else {
+            return false;
+        }
+        return (value & 3) == 2;
     }
 }

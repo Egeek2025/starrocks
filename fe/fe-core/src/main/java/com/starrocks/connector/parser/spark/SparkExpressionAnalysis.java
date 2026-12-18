@@ -101,7 +101,12 @@ public final class SparkExpressionAnalysis {
             }
             throw sparkBinaryOpDiffTypes(node, left, right);
         }
-        if (semantics.ansi()) {
+        if (semantics.ansi() && node.isDialectTryArithmetic()) {
+            // try_add/try_subtract/try_multiply: Spark promotes inside TryEval, a malformed string is NULL
+            // (batch 29, audit-b29.md section 13; SparkTypeCoercion.tryCastTo)
+            node.setChild(0, resolved(SparkTypeCoercion.tryCastTo(node.getChild(0), promoted.get())));
+            node.setChild(1, resolved(SparkTypeCoercion.tryCastTo(node.getChild(1), promoted.get())));
+        } else if (semantics.ansi()) {
             node.setChild(0, sparkCast(node.getChild(0), promoted.get(), true));
             node.setChild(1, sparkCast(node.getChild(1), promoted.get(), true));
         } else {
@@ -187,7 +192,11 @@ public final class SparkExpressionAnalysis {
      * the select analysis after this) requires it.
      */
     private static Expr sparkCast(Expr child, Type target, boolean ansi) {
-        Expr cast = SparkTypeCoercion.castTo(child, target, ansi);
+        return resolved(SparkTypeCoercion.castTo(child, target, ansi));
+    }
+
+    /** Binds the backend functions of the spark_string_to_* calls a conversion added. */
+    private static Expr resolved(Expr cast) {
         List<Expr> calls = Lists.newArrayList();
         cast.collect(arg -> arg instanceof FunctionCallExpr, calls);
         for (Expr callExpr : calls) {

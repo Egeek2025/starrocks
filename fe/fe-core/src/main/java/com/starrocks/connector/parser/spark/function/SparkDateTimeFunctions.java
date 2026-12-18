@@ -27,6 +27,7 @@ import com.starrocks.type.DateType;
 import com.starrocks.type.IntegerType;
 import com.starrocks.type.Type;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -56,7 +57,8 @@ import static com.starrocks.connector.parser.spark.function.SparkExprs.str;
  * {@code to_date}, {@code to_timestamp}, {@code try_to_timestamp}, {@code unix_timestamp} and
  * {@code to_unix_timestamp} call with a pattern therefore runs on {@code spark_to_date},
  * {@code spark_to_timestamp} or {@code spark_unix_timestamp}, which implement the Spark 3.5
- * {@code timeParserPolicy=LEGACY} rules.
+ * {@code timeParserPolicy=LEGACY} rules, or, with the policy argument of {@link #patternPolicy} (batch 29), Spark's
+ * default DateTimeFormatter rules.
  *
  * <p>The epoch conversions have no instant before 1970 in StarRocks: the one argument {@code unix_timestamp}
  * clamps it to 0 and {@code from_unixtime} returns NULL for a negative value, while Spark returns the negative
@@ -184,6 +186,42 @@ final class SparkDateTimeFunctions {
         return new CastExpr(new TypeDef(DateType.DATETIME), e);
     }
 
+    /**
+     * Batch 29 (audit-b29.md): the constant TINYINT time parser policy argument of the pattern functions, or null
+     * under LEGACY, which keeps the SimpleDateFormat semantics of the backend functions. 1 is CORRECTED, 2 EXCEPTION,
+     * plus 4 for Spark 4.2 (its error classes, and the JDK 21 meaning of the pattern letter F). The policy is the one
+     * the session requested ({@code default}: EXCEPTION for 3.5, CORRECTED for 4.2), so EXCEPTION is not folded into
+     * CORRECTED here: the backend raises Spark's INCONSISTENT_BEHAVIOR_CROSS_VERSION for it.
+     */
+    static IntLiteral patternPolicy(SparkSemantics semantics) {
+        if (semantics == null) {
+            return null;
+        }
+        int code;
+        switch (semantics.requestedTimeParserPolicy()) {
+            case CORRECTED:
+                code = 1;
+                break;
+            case EXCEPTION:
+                code = 2;
+                break;
+            default:
+                return null;
+        }
+        return new IntLiteral(semantics.isV42() ? code + 4 : code, IntegerType.TINYINT);
+    }
+
+    /**
+     * The arguments of spark_to_date, spark_to_timestamp and spark_unix_timestamp with a pattern: (value, pattern,
+     * eval_mode) under LEGACY, (value, pattern, policy, eval_mode) otherwise. The eval_mode stays the last argument,
+     * where SparkRaisingFunctions and the backend read it.
+     */
+    private static List<Expr> parsingArgs(Expr value, Expr pattern, SparkSemantics semantics, boolean tryForm) {
+        IntLiteral policy = patternPolicy(semantics);
+        IntLiteral mode = evalMode(semantics, tryForm);
+        return policy == null ? list(value, pattern, mode) : list(value, pattern, policy, mode);
+    }
+
     private static void registerFormatting() {
         // trap 4: Java patterns instead of MySQL formats. The % translation is kept for the exactly equivalent
         // patterns only, so that a partitioned column keeps the normal date_format shape; anything else, including
@@ -198,13 +236,26 @@ final class SparkDateTimeFunctions {
                 // kept because SimplifiedDateColumnPredicateRule prunes partitions from date_format(t, '%Y...')
                 return fn("date_format", c.arg(0), str(mysql));
             }
-            return fn("spark_date_format", asDatetime(c.arg(0)), c.arg(1));
+            IntLiteral policy = patternPolicy(SparkSemantics.current());
+            return policy == null ? fn("spark_date_format", asDatetime(c.arg(0)), c.arg(1))
+                    : fn("spark_date_format", asDatetime(c.arg(0)), c.arg(1), policy);
         });
         // N-I1 of the second 2026-11-11 review: the native from_unixtime returns NULL for a negative epoch, and
         // the old % translation formatted the native result, so it was wrong for the same values. Every form runs
         // on the Spark backend function; the one argument form uses the default pattern yyyy-MM-dd HH:mm:ss.
-        register("from_unixtime", c -> c.size() == 1 || c.size() == 2
-                ? fn(FunctionSet.SPARK_FROM_UNIXTIME, c.args()) : null);
+        // batch 29: a format follows the session's time parser policy; the one argument form uses the default pattern,
+        // which formats the same under every policy
+        register("from_unixtime", c -> {
+            if (c.size() == 1) {
+                return fn(FunctionSet.SPARK_FROM_UNIXTIME, c.args());
+            }
+            if (c.size() != 2) {
+                return null;
+            }
+            IntLiteral policy = patternPolicy(SparkSemantics.current());
+            return policy == null ? fn(FunctionSet.SPARK_FROM_UNIXTIME, c.arg(0), c.arg(1))
+                    : fn(FunctionSet.SPARK_FROM_UNIXTIME, c.arg(0), c.arg(1), policy);
+        });
         // the one and two argument forms are Spark conversions with a pre-1970 instant; the zero argument form is
         // the current time, which the native function already returns
         for (String name : new String[] {"unix_timestamp", "to_unix_timestamp"}) {
@@ -212,7 +263,7 @@ final class SparkDateTimeFunctions {
                 if (c.size() == 2) {
                     // contract section 2: the pattern form is (value, format, eval_mode)
                     return fn(FunctionSet.SPARK_UNIX_TIMESTAMP,
-                            list(c.arg(0), c.arg(1), evalMode(SparkSemantics.current(), false)));
+                            parsingArgs(c.arg(0), c.arg(1), SparkSemantics.current(), false));
                 }
                 if (c.size() == 1) {
                     // the type is unknown here: a string adds the eval_mode argument at analysis time, a DATE or
@@ -235,7 +286,7 @@ final class SparkDateTimeFunctions {
             if (c.size() != 2) {
                 return null;
             }
-            return fn("spark_to_date", c.arg(0), c.arg(1), evalMode(SparkSemantics.current(), false));
+            return fn("spark_to_date", parsingArgs(c.arg(0), c.arg(1), SparkSemantics.current(), false));
         });
         // try_to_date is a Spark 4.2 function
         register("try_to_date", c -> {
@@ -248,7 +299,7 @@ final class SparkDateTimeFunctions {
             if (c.size() != 2) {
                 return null;
             }
-            return fn("spark_to_date", c.arg(0), c.arg(1), evalMode(SparkSemantics.current(), true));
+            return fn("spark_to_date", parsingArgs(c.arg(0), c.arg(1), SparkSemantics.current(), true));
         });
         for (String name : new String[] {"to_timestamp", "try_to_timestamp"}) {
             register(name, c -> {
@@ -260,8 +311,7 @@ final class SparkDateTimeFunctions {
                 if (c.size() != 2) {
                     return null;
                 }
-                return fn("spark_to_timestamp", c.arg(0), c.arg(1),
-                        evalMode(SparkSemantics.current(), tryForm));
+                return fn("spark_to_timestamp", parsingArgs(c.arg(0), c.arg(1), SparkSemantics.current(), tryForm));
             });
         }
         for (String name : new String[] {"timestamp", "to_timestamp_ntz", "to_timestamp_ltz"}) {

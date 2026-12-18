@@ -247,8 +247,10 @@ public final class SparkSemantics {
     }
 
     /**
-     * The policy the dialect implements: EXCEPTION behaves as CORRECTED in this phase (the difference is that
-     * EXCEPTION raises when the two other policies would disagree), see {@link #requestedTimeParserPolicy()}.
+     * The parser that formats and parses: EXCEPTION uses the CORRECTED (DateTimeFormatter) one and only adds the
+     * error for a value that the LEGACY parser alone accepts. The date pattern functions take the requested policy
+     * ({@link #requestedTimeParserPolicy()}, batch 29: SparkDateTimeFunctions#patternPolicy) so that the backend can
+     * raise that error.
      */
     public TimeParserPolicy timeParserPolicy() {
         return requestedTimeParserPolicy == TimeParserPolicy.EXCEPTION

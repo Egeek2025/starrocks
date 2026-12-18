@@ -15,6 +15,7 @@
 
 package com.starrocks.sql.optimizer.rewrite.scalar;
 
+import com.starrocks.qe.ConnectContext;
 import com.starrocks.qe.GlobalVariable;
 import com.starrocks.sql.ast.expression.BinaryType;
 import com.starrocks.sql.common.TypeManager;
@@ -155,6 +156,10 @@ public class ReduceCastRule extends TopDownScalarOperatorRewriteRule {
             return false;
         }
 
+        if (isLossyFloatInTheMiddle(child, grandChild)) {
+            return false;
+        }
+
         if (!(parent.isNumericType() || parent.isStringType()) ||
                 !(child.isNumericType() || child.isBoolean()) ||
                 !(grandChild.isNumericType() || grandChild.isBoolean())) {
@@ -170,6 +175,22 @@ public class ReduceCastRule extends TopDownScalarOperatorRewriteRule {
         Type childCompatibleType = TypeManager.getAssignmentCompatibleType(grandChild, child, true);
         Type parentCompatibleType = TypeManager.getAssignmentCompatibleType(child, parent, true);
         return childCompatibleType != InvalidType.INVALID && parentCompatibleType != InvalidType.INVALID;
+    }
+
+    /**
+     * Spark dialect batch 29 (audit-b29.md section 13.5): a FLOAT between two casts rounds a DOUBLE, INT, BIGINT or
+     * LARGEINT value to 24 bits, so CAST(CAST(x AS FLOAT) AS DOUBLE) is not CAST(x AS DOUBLE): Spark gives
+     * 0.10000000149011612 for x = 0.1D and 1.6777216E7 for the INT 16777217, the reduced cast 0.1 and 16777217. The
+     * FLOAT slot size is 8 like the DOUBLE one, so the size check below does not see it. Only in a Spark dialect
+     * session: the native dialect keeps its reduction.
+     */
+    private static boolean isLossyFloatInTheMiddle(Type child, Type grandChild) {
+        if (!child.isFloat() || !(grandChild.isDouble() || grandChild.isInt() || grandChild.isBigint()
+                || grandChild.isLargeint())) {
+            return false;
+        }
+        ConnectContext ctx = ConnectContext.get();
+        return ctx != null && "spark".equalsIgnoreCase(ctx.getSessionVariable().getSqlDialect());
     }
 
     private ScalarOperator inheritVarcharLengthAfterReduceCast(CastOperator operator) {
