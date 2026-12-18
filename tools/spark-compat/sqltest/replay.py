@@ -44,6 +44,8 @@ import subprocess
 import sys
 from decimal import Decimal, InvalidOperation
 
+import expected
+
 # the files audit-b27.md section 2.3 replays: the clauses and functions the dialect covers
 SUBSET_B27 = [
     "limit", "window", "group-by", "group-by-ordinal", "order-by-ordinal", "order-by-nulls-ordering", "having",
@@ -85,19 +87,20 @@ NOT_FOUND = re.compile(r"Unknown table|not found|cannot be found|cannot be resol
 def parse_golden(path):
     """The -- !query blocks of a .sql.out file: query, schema, output lines."""
     blocks, cur, section = [], None, None
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for raw in f:
-            line = raw.rstrip("\n")
-            if line == "-- !query":
-                cur = {"query": [], "schema": [], "output": []}
-                blocks.append(cur)
-                section = "query"
-            elif line == "-- !query schema":
-                section = "schema"
-            elif line == "-- !query output":
-                section = "output"
-            elif cur is not None:
-                cur[section].append(line)
+    with open(path, encoding="utf-8", errors="replace", newline="") as f:
+        content = f.read()
+    # split only on '\n': a value in Spark's golden output can contain a raw '\r' or '\n'
+    for line in content.split("\n"):
+        if line == "-- !query":
+            cur = {"query": [], "schema": [], "output": []}
+            blocks.append(cur)
+            section = "query"
+        elif line == "-- !query schema":
+            section = "schema"
+        elif line == "-- !query output":
+            section = "output"
+        elif cur is not None:
+            cur[section].append(line)
     for b in blocks:
         b["query"] = "\n".join(b["query"]).strip()
         b["schema"] = "\n".join(b["schema"]).strip()
@@ -177,9 +180,17 @@ def column_types(schema):
 
 
 def unescape(value):
-    """The mysql client prints \\, a tab, a newline and NUL escaped in batch mode."""
-    return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t", "0": "\0", "\\": "\\"}.get(m.group(1),
-                  m.group(0)), value)
+    """The mysql client prints \\, a tab, a newline, a carriage return and NUL escaped in batch mode."""
+    return re.sub(r"\\(.)", lambda m: {"n": "\n", "r": "\r", "t": "\t", "0": "\0", "\\": "\\"}.get(
+        m.group(1), m.group(0)), value)
+
+
+def same_raw_output(spark_rows, sr_rows):
+    """Golden output text comparison for rows whose strings contain newlines: Spark's golden file holds the raw
+    row text, so a value newline breaks the line into fragments that must be joined back with a newline."""
+    exp = "\n".join(spark_rows)
+    act = "\n".join("\t".join(unescape(v) for v in row.split("\t")) for row in sr_rows)
+    return exp == act
 
 
 SPECIAL = {"nan": "nan", "infinity": "inf", "inf": "inf", "-infinity": "-inf", "-inf": "-inf"}
@@ -426,6 +437,8 @@ def run_file(args, stem, golden, inputs, mode):
                     rec["category"] = "match"
                 elif ordered and same_rows(b["output"], lines, types, False):
                     rec.update(category="mismatch", kind="row order")
+                elif same_raw_output(b["output"], lines):
+                    rec["category"] = "match"
                 else:
                     rec.update(category="mismatch", kind="rows differ")
         results.append(rec)
@@ -490,6 +503,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=900, help="seconds per file")
     ap.add_argument("--query-timeout", type=int, default=60, help="query_timeout of the session, seconds")
     ap.add_argument("--out", help="output prefix: <out>.jsonl and <out>.summary.tsv")
+    act = ap.add_mutually_exclusive_group()
+    act.add_argument("--check", metavar="EXPECTED_TSV",
+                     help="compare the run with an expected file; print PASS/FAIL/STALE/DRIFT and RESULT: PASS|FAIL")
+    act.add_argument("--update-expected", metavar="EXPECTED_TSV",
+                     help="append statements not in the expected file as category todo")
+    act.add_argument("--prune-expected", metavar="EXPECTED_TSV",
+                     help="remove rows whose statement is no longer in the golden files")
     args = ap.parse_args()
     sub = MODES[args.mode][0]
     results_dir = os.path.join(args.tests, "results", sub)
@@ -505,6 +525,7 @@ def main():
     jsonl = open(args.out + ".jsonl", "w") if args.out else None
     summary = []
     totals = {"match": 0, "mismatch": 0, "unsupported": 0, "skipped": 0}
+    all_results = []
     for stem in stems:
         golden = os.path.join(results_dir, stem + ".sql.out")
         inputs = os.path.join(inputs_dir, stem + ".sql")
@@ -514,6 +535,7 @@ def main():
             print(f"{stem}\tTIMEOUT", file=sys.stderr)
             summary.append((stem, "TIMEOUT"))
             continue
+        all_results.extend(results)
         counts = {k: sum(1 for r in results if r["category"] == k) for k in totals}
         for k in totals:
             totals[k] += counts[k]
@@ -536,6 +558,25 @@ def main():
             for row in summary:
                 f.write("\t".join(row) + "\n")
             f.write(tail + "\n")
+    if args.check or args.update_expected or args.prune_expected:
+        selected = set(stems)
+        if args.check:
+            if not os.path.exists(args.check):
+                print(f"FAIL expected file does not exist: {args.check}")
+                print("RESULT: FAIL")
+                sys.exit(1)
+            rows = expected.load_expected(args.check)
+            res = expected.check_results(all_results, rows, selected_files=selected)
+            for line in expected.format_check(res):
+                print(line)
+            if res["result"] != "PASS":
+                sys.exit(1)
+        elif args.update_expected:
+            n = expected.update_expected_file(args.update_expected, all_results)
+            print(f"UPDATED {n} new statements as todo in {args.update_expected}")
+        elif args.prune_expected:
+            n = expected.prune_expected_file(args.prune_expected, all_results, selected_files=selected)
+            print(f"PRUNED {n} statements from {args.prune_expected}")
 
 
 if __name__ == "__main__":
