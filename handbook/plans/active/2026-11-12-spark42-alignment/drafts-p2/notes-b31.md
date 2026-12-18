@@ -84,3 +84,8 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
    - **Q-B ON 子查询配外连接/半连接/反连接的错值**(原生方言也错):方言分析期先拒绝"引用保留侧的 ON 子查询",把错值变成明确报错;原生缺陷记为后续，我报给人。
    - **Q-C count bug**:`EXISTS (SELECT count(*) ...)` 在**分析之后**改写为恒真(保留列名检查);做不到就归 known。标量子查询带 HAVING 那一半归 known,写进已知差异。
    - **Q-D USING 后 `nt2.k`/`nt1.*`**:归 known,写进已知差异。**Q-L** 4.2 window-with-aggregates 12 条：归 known,写进已知差异。
+
+## N10 需求负责人：等 fix3 交回后合并构建 b31fix3(2026-12-18)
+- 审计代理正在同一工作树写 fix3(R1 的 P2、Q-B/Q-C、I/J/K/M),树在变，所以先不跑 b31fix2。
+- 等审计代理的施工条目 **N11**(它交回时写)后，按 N11 一次性构建 **b31fix3**:fe-ut 用 N4、N8、N11 类列表的并集;revert P31-1..3、P31-4..7、N11 的新项各一组(各应 RED);sql-record 三批新用例;其余同 N9。
+- 等待期间只做工具侧(Python,`tools/spark-compat/sqltest/`)的事，不要 sync。
