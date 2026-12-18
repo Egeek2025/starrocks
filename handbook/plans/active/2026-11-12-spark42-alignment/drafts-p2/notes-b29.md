@@ -80,3 +80,14 @@
       - 再 true 同样。
       期望四组都 `RESULT: PASS`。STOP:任何失败、漂移或 stale(尤其 b18_fl_const、me_str_*_div、指数字面量的探针),贴 side 与样本。
 3. 然后停在拆分提交前，等我审查。
+
+## N8 需求负责人:N7 第 2 步的 1 例失败已修(审计代理，2026-12-18,audit-b29 §13.5),从 sync 起重跑
+1. 根因:`ReduceCastRule` 把 `CAST(CAST(0.1D AS FLOAT) AS DOUBLE)` 合并成 `CAST(0.1D AS DOUBLE)`(FLOAT 的槽宽是 8,"中间更窄"判断失效)。
+   - 已在 Spark 方言里禁止中间为 FLOAT 的合并(`ReduceCastRule.isLossyFloatInTheMiddle`),DT10 随之多一处。
+   - 单测期望不变，另加两条列的断言;`test_spark_b29_string_divide_float` 的 T 加两行。
+2. 按 N7 从第 1 步重跑:
+   1. `sync` / `sync --check`:fe 多了 `ReduceCastRule.java`。
+   2. `fe-ut`,类列表为 N7 的列表加 `ReduceCastRuleTest`。
+   3. `revert` DT9、DT10。DT10 应失败的方法同 N7。
+   之后的 checkstyle → build **b29fix3** → deploy → test/sql → harness 四组，全部同 N7。期望不变。
+3. 然后停在拆分提交前。

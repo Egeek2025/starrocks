@@ -63,7 +63,8 @@ FLOAT 常量拓宽，audit-b29 §13,构建 b29fix3);第 30 批全量门禁待做
   外部 Parquet STRUCT 统计含 NaN;`spark_unsupported_behavior` 删留。
 - LEGACY 旧差异两条:`G` 配 `BC`(Spark 有值,SR 为 NULL);`yyyy-MM-dd Y` 配 `'2024-01-05 2024'`(Spark 2023-12-31,SR 2024-01-05)。
 - ANSI 关时 `'1.5' div 2`:Spark 报 `BINARY_OP_DIFF_TYPES`,SR 返回 0(audit-b29 §13)。
-- 原生方言 FLOAT 常量折叠与 BE 不一致(`cast(cast(0.1 as float) as double)` 折成 0.1;第 29 批只修了 Spark 方言)。
+- 原生方言 FLOAT 精度丢失(第 29 批只修了 Spark 方言):常量折叠把 `cast(cast(0.1 as float) as double)` 折成 0.1;`ReduceCastRule` 把
+  `CAST(CAST(x AS FLOAT) AS DOUBLE)` 合并成 `CAST(x AS DOUBLE)`,INT 列 16777217 也不经 FLOAT 舍入(audit-b29 §13.5)。
 
 Spark 对照环境(2026-12-18 人定"并行时都使用独立的容器环境，独立资源"):harness 与回放只在 hpdev 的 `sr-sparkcompat-35/-42`
 两个容器里跑，每个容器自带单 FE + 单 BE,用法见 cycle/cycle.sh 头部"Spark 对照"一段;本机不再跑 `run.py`、`replay.py`。
