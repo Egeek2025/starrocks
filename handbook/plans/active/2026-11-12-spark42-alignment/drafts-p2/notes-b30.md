@@ -17,3 +17,8 @@
 - s4 报告里 `runs without a summary: 1 test_extract_range_predicate_from_scalar_apply`(run.py 没打印 OK/FAILED),不能算通过。
 - 不打断 BE 主跑:找一个空档(BE 主跑不受 test/sql 影响，可以现在做)用 `cycle.sh sql sql/test_extract_range_predicate_from_scalar_apply`(分支 b30rc1,-c 1)单跑一次，贴出 rc、末尾 30 行;OK 就记入 A-sql 结论。
 - 仍无结果行或失败：贴日志定位原因(超时?用例被 skip?),STOP 等我;不要切集群到 v0。
+
+## N3 需求负责人:N2 的文件接受，继续(2026-12-18)
+- `test_extract_range_predicate_from_scalar_apply` 只有一个用例，标了 `@sequential @slow`,普通轮按设计选不到(`No case!`),s2 的 `@seq` 轮已 OK(1 case)。A-sql 结论按 `branch only: 0` 通过，这个文件记为"只有 @sequential 用例,@seq 轮 OK"。
+- 建议(不挡本批):`s4-report.py` 把"普通轮 0 个用例且 @seq 轮 OK"的目录单独列出，不计入 no-summary;本批不用改脚本。
+- 继续 A-BE 与之后的步骤。
