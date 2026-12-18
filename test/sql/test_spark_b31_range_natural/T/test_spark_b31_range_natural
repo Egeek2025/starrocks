@@ -1,0 +1,57 @@
+-- name: test_spark_b31_range_natural
+-- Phase 2 batch 31, audit-b31-fix2.md: the table valued function range() (P31-4), NATURAL JOIN (P31-5) and
+-- spark.sql.legacy.ctePrecedencePolicy (P31-6). Every expected value in a comment is the measured Spark 3.5.2 and
+-- 4.2.0 output of the same statement (the two versions agree unless noted); "error X" is the error class.
+set sql_dialect = 'spark';
+set spark_version = '3.5';
+-- 0 1 2 3 4
+select * from range(5);
+-- 5 6 7 8 9
+select * from range(5, 10);
+-- 0 3 6 9
+select * from range(0, 10, 3);
+-- 10 7 4 1
+select id from range(10, 0, -3);
+-- 0 .. 9
+select * from range(0, 10, 1, 200);
+-- 0 1 2 3 4 (6 + cos(3) is 5.01, cast to BIGINT)
+select * from range(6 + cos(3));
+-- 0 1
+select i from range(0, 2) t(i);
+-- 1000 499500
+select count(*), sum(id) from range(1000);
+-- no row
+select * from range(5, 1);
+-- 0 0 / 1 1
+select r.id, s.id from range(3) r join range(2) s on r.id = s.id order by 1;
+-- error WRONG_NUM_ARGS.WITHOUT_SUGGESTION
+select * from range(1, 1, 1, 1, 1);
+-- error UNEXPECTED_INPUT_TYPE
+select * from range(1, null);
+-- k b a c: 1 3 2 4
+select * from (select 1 k, 2 a, 3 b) x natural full join (select 1 k, 3 b, 4 c) y;
+-- k v w: 1 a 10 / 2 b NULL
+select * from (select 1 k, 'a' v union all select 2, 'b') x natural left join (select 1 k, 10 w) y order by k;
+-- k v w: 1 a 10 / 3 NULL 30
+select * from (select 1 k, 'a' v union all select 2, 'b') x natural right join (select 1 k, 10 w union all select 3, 30) y order by k;
+-- 2 (no common column: a cross product)
+select count(*) from (select 1 a) x natural join (select 2 b union all select 3) y;
+-- error INCOMPATIBLE_JOIN_TYPES
+select * from (select 1 a) x natural cross join (select 2 b) y;
+-- error: requirement failed: Unsupported natural join type LeftAnti
+select * from (select 1 a, 2 c) x natural left anti join (select 1 a) y;
+-- 3.5 default (EXCEPTION): error AMBIGUOUS_ALIAS_IN_NESTED_CTE
+WITH t AS (SELECT 1), t2 AS (WITH t AS (SELECT 2) SELECT * FROM t) SELECT * FROM t2;
+set spark.sql.legacy.ctePrecedencePolicy = CORRECTED;
+-- 2
+WITH t AS (SELECT 1), t2 AS (WITH t AS (SELECT 2) SELECT * FROM t) SELECT * FROM t2;
+set spark_version = '4.2';
+set spark.sql.legacy.ctePrecedencePolicy = EXCEPTION;
+-- error AMBIGUOUS_ALIAS_IN_NESTED_CTE
+WITH t AS (SELECT 1), t2 AS (WITH t AS (SELECT 2) SELECT * FROM t) SELECT * FROM t2;
+-- not supported: LEGACY
+set spark.sql.legacy.ctePrecedencePolicy = LEGACY;
+set spark_cte_precedence_policy = 'default';
+-- 2 (the 4.2 default is CORRECTED)
+WITH t AS (SELECT 1), t2 AS (WITH t AS (SELECT 2) SELECT * FROM t) SELECT * FROM t2;
+set sql_dialect = 'starrocks';

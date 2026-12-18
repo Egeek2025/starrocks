@@ -1,0 +1,44 @@
+-- name: test_spark_b31_fix3
+-- Phase 2 batch 31, audit-b31-fix3.md: P31-8 .. P31-14. Every expected value in a comment is the measured Spark 3.5.2
+-- and 4.2.0 output of the same statement (the versions agree unless noted); "error X" is the error class, "rejected"
+-- marks a statement Spark runs and the dialect refuses on purpose (Q-B, a StarRocks planner defect).
+set sql_dialect = 'spark';
+set spark_version = '4.2';
+-- P31-8 rejected (Spark: 1 NULL / 3 3 / 5 NULL / 7 NULL / 9 9)
+with s1 as (select * from values (1), (3), (5), (7), (9) t(id)), s2 as (select * from values (1), (3), (4), (6), (9) t(id)), s3 as (select * from values (3), (4), (6), (9) t(id)) select s1.id, s2.id from s1 left join s2 on s1.id = s2.id and s1.id in (select id from s3) order by 1;
+-- the documented workaround: 1 NULL / 3 3 / 5 NULL / 7 NULL / 9 9
+with s1 as (select * from values (1), (3), (5), (7), (9) t(id)), s2 as (select * from values (1), (3), (4), (6), (9) t(id)), s3 as (select * from values (3), (4), (6), (9) t(id)) select a.id, s2.id from (select s1.*, s1.id in (select id from s3) as f from s1) a left join s2 on a.id = s2.id and f order by 1;
+-- P31-9, 4.2: 0 1 / 1 2
+select * from values (0, 1), (1, 2) t1(c1, c2) where exists (select count(*) from values (0, 2), (0, 3) t2(c1, c2) where t2.c1 = t1.c1) order by 1;
+-- 4.2: no row
+select * from values (0, 1), (1, 2) t1(c1, c2) where not exists (select count(*) from values (0, 2) t2(c1, c2) where t2.c1 = t1.c1) order by 1;
+-- 4.2: 0 true / 1 true
+select c1, exists (select max(c2) from values (0, 2) t2(c1, c2) where t2.c1 = t1.c1) from values (0, 1), (1, 2) t1(c1, c2) order by 1;
+-- P31-10: NULL 1 1 / NULL 2 2 / 2 NULL 1 / 2 NULL 1 / 4 NULL 2 / 4 NULL 2
+SELECT a + b, b, sum(c) FROM VALUES (1, 1, 1), (2, 2, 2) AS t(a, b, c) GROUP BY GROUPING SETS ((a + b), (b + a), (b)) ORDER BY 1, 2, 3;
+-- P31-11: 3 0 / 3 0
+SELECT count(*) AS c, grouping_id() AS g FROM VALUES (1), (2), (3) AS t(k) GROUP BY GROUPING SETS ((), ());
+-- error UNSUPPORTED_GROUPING_EXPRESSION
+SELECT count(*) AS c FROM VALUES (1), (2), (3) AS t(k) GROUP BY GROUPING SETS ((), ()) HAVING grouping_id() = 0;
+-- error MISSING_GROUP_BY
+SELECT c1 FROM VALUES (1, 2), (3, 2) t(c1, c2) GROUP BY GROUPING SETS (());
+-- P31-12: error INVALID_AGGREGATE_FILTER.NOT_BOOLEAN
+SELECT sum(a) FILTER (WHERE s) FROM VALUES (1, 'true'), (2, 'x') t(a, s);
+-- 5
+select sum(a) filter (where a > 1) from values (1), (2), (3) t(a);
+-- P31-13: 1 NULL / 2 NULL
+select * from (select 1 a union all select 2) x full outer join (select 3 b where false) y order by 1;
+-- 1 / 2
+select * from (select 1 a union all select 2) x left semi join (select 3 b) y order by 1;
+-- P31-14: a 1 0 / b 2 0 / a NULL 1 / b NULL 1 / NULL 1 2 / NULL 2 2 / NULL NULL 3
+SELECT * FROM (SELECT course, year, grouping__id AS g FROM VALUES ('a', 1), ('b', 2) t(course, year) GROUP BY CUBE(course, year)) x ORDER BY g, course, year;
+-- rejected: grouping functions only in the select list (StarRocks analyzer); Spark: the rows above
+SELECT course, year, grouping__id FROM VALUES ('a', 1), ('b', 2) t(course, year) GROUP BY CUBE(course, year) ORDER BY grouping__id, course, year;
+set spark_version = '3.5';
+-- P31-9, 3.5 keeps the count bug: 0 1
+select * from values (0, 1), (1, 2) t1(c1, c2) where exists (select count(*) from values (0, 2), (0, 3) t2(c1, c2) where t2.c1 = t1.c1) order by 1;
+-- error MISSING_AGGREGATION
+SELECT c1 FROM VALUES (1, 2), (3, 2) t(c1, c2) GROUP BY GROUPING SETS (());
+-- error: FILTER expression is not of type boolean
+SELECT sum(a) FILTER (WHERE s) FROM VALUES (1, 'true'), (2, 'x') t(a, s);
+set sql_dialect = 'starrocks';

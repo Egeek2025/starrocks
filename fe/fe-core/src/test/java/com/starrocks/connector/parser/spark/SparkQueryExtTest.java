@@ -675,9 +675,9 @@ public class SparkQueryExtTest extends SparkTestBase {
     }
 
     @Test
-    public void testUnpivotAndNaturalJoinAreUnsupported() {
+    public void testUnpivotIsUnsupported() {
+        // NATURAL JOIN is supported since batch 31 (P31-5, SparkB31QueryFixesTest)
         assertUnsupported("select * from sales unpivot (amount for k in (yr))", "UNPIVOT");
-        assertUnsupported("select * from t0 natural join t1", "NATURAL JOIN");
     }
 
     // ----------------------------------------------- table sample ---------------------------------------------

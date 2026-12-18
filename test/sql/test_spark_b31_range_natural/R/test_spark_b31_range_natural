@@ -1,0 +1,144 @@
+-- name: test_spark_b31_range_natural
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+select * from range(5);
+-- result:
+0
+1
+2
+3
+4
+-- !result
+select * from range(5, 10);
+-- result:
+5
+6
+7
+8
+9
+-- !result
+select * from range(0, 10, 3);
+-- result:
+0
+3
+6
+9
+-- !result
+select id from range(10, 0, -3);
+-- result:
+10
+7
+4
+1
+-- !result
+select * from range(0, 10, 1, 200);
+-- result:
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+-- !result
+select * from range(6 + cos(3));
+-- result:
+0
+1
+2
+3
+4
+-- !result
+select i from range(0, 2) t(i);
+-- result:
+0
+1
+-- !result
+select count(*), sum(id) from range(1000);
+-- result:
+1000	499500
+-- !result
+select * from range(5, 1);
+-- result:
+-- !result
+select r.id, s.id from range(3) r join range(2) s on r.id = s.id order by 1;
+-- result:
+0	0
+1	1
+-- !result
+select * from range(1, 1, 1, 1, 1);
+-- result:
+E: (1064, 'Getting syntax error from line 1, column 14 to line 1, column 33. Detail message: [WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `range` requires [1, 2, 3, 4] parameters but the actual number is 5..')
+-- !result
+select * from range(1, null);
+-- result:
+E: (1064, 'Getting syntax error at line 1, column 23. Detail message: [UNEXPECTED_INPUT_TYPE] Parameter 2 requires the "BIGINT" type, however "NULL" has the type "VOID"..')
+-- !result
+select * from (select 1 k, 2 a, 3 b) x natural full join (select 1 k, 3 b, 4 c) y;
+-- result:
+1	3	2	4
+-- !result
+select * from (select 1 k, 'a' v union all select 2, 'b') x natural left join (select 1 k, 10 w) y order by k;
+-- result:
+1	a	10
+2	b	None
+-- !result
+select * from (select 1 k, 'a' v union all select 2, 'b') x natural right join (select 1 k, 10 w union all select 3, 30) y order by k;
+-- result:
+1	a	10
+3	None	30
+-- !result
+select count(*) from (select 1 a) x natural join (select 2 b union all select 3) y;
+-- result:
+2
+-- !result
+select * from (select 1 a) x natural cross join (select 2 b) y;
+-- result:
+E: (1064, 'Getting syntax error from line 1, column 29 to line 1, column 61. Detail message: [INCOMPATIBLE_JOIN_TYPES] The join types NATURAL and CROSS are incompatible..')
+-- !result
+select * from (select 1 a, 2 c) x natural left anti join (select 1 a) y;
+-- result:
+E: (1064, 'Getting syntax error from line 1, column 34 to line 1, column 70. Detail message: requirement failed: Unsupported natural join type LeftAnti.')
+-- !result
+WITH t AS (SELECT 1), t2 AS (WITH t AS (SELECT 2) SELECT * FROM t) SELECT * FROM t2;
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 34 to line 1, column 48. Detail message: [AMBIGUOUS_ALIAS_IN_NESTED_CTE] Name `t` is ambiguous in nested CTE. Please set "spark.sql.legacy.ctePrecedencePolicy" to "CORRECTED" so that name defined in inner CTE takes precedence. If set it to "LEGACY", outer CTE definitions will take precedence. See \'https://spark.apache.org/docs/3.5.2/sql-migration-guide.html#query-engine\'.')
+-- !result
+set spark.sql.legacy.ctePrecedencePolicy = CORRECTED;
+-- result:
+-- !result
+WITH t AS (SELECT 1), t2 AS (WITH t AS (SELECT 2) SELECT * FROM t) SELECT * FROM t2;
+-- result:
+2
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark.sql.legacy.ctePrecedencePolicy = EXCEPTION;
+-- result:
+-- !result
+WITH t AS (SELECT 1), t2 AS (WITH t AS (SELECT 2) SELECT * FROM t) SELECT * FROM t2;
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 34 to line 1, column 48. Detail message: [AMBIGUOUS_ALIAS_IN_NESTED_CTE] Name `t` is ambiguous in nested CTE. Please set "spark.sql.legacy.ctePrecedencePolicy" to "CORRECTED" so that name defined in inner CTE takes precedence. If set it to "LEGACY", outer CTE definitions will take precedence. See \'https://spark.apache.org/docs/latest/sql-migration-guide.html#query-engine\'. SQLSTATE: 42KD0.')
+-- !result
+set spark.sql.legacy.ctePrecedencePolicy = LEGACY;
+-- result:
+E: (1064, 'Spark SQL syntax is not supported yet: spark.sql.legacy.ctePrecedencePolicy=LEGACY, the Spark dialect resolves a nested CTE name with the CORRECTED or EXCEPTION policy only')
+-- !result
+set spark_cte_precedence_policy = 'default';
+-- result:
+-- !result
+WITH t AS (SELECT 1), t2 AS (WITH t AS (SELECT 2) SELECT * FROM t) SELECT * FROM t2;
+-- result:
+2
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result

@@ -1,0 +1,45 @@
+-- name: test_spark_b31_blocked
+-- Phase 2 batch 31, audit-b31-fix1.md: the preparation statements of Spark's SQL tests that failed (P31-1 cast
+-- aliases, P31-2 TIMESTAMP literals with a zone, P31-3 USING json/csv). Every expected value in a comment is the
+-- measured Spark 3.5.2 output of the same statement with spark.sql.session.timeZone=America/Los_Angeles (4.2.0 the
+-- same unless noted); "error X" is the error class.
+set sql_dialect = 'spark';
+set time_zone = 'America/Los_Angeles';
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+-- 15.0 15.0 0.0 123 1 2 12 false 0 0
+select float(15.0), float(15), double('  0.0 '), bigint(trim('  123   ')), decimal(1), decimal(1.5), int(12.7), boolean('f'), tinyint('0'), smallint(trim('0  '));
+-- float decimal(10,0) int string binary true 1.5
+select typeof(float(15.0)), typeof(decimal(1)), typeof(int('1')), typeof(string(1)), typeof(binary('a')), string(true), string(float(1.5));
+-- 1 1.5 1 2 / 2 NULL NULL -2
+select id, double(s), bigint(s), int(d) from values (1, ' 1.5 ', 2.9D), (2, 'abc', -2.9D) t(id, s, d) order by id;
+-- NULL 1
+select bigint('abc'), int('1.5');
+-- the fixture of subquery/in-subquery/in-limit, cut down: 15.0 20.0 1
+create view v31 as select * from values ('val1a', 6S, float(15.0), 20D, decimal(1)) as t1(a, b, c, d, e);
+select c, d, e from v31;
+drop view v31;
+-- 1582-05-31 19:40:35.123 1969-12-31 15:00:00 2018-11-17 05:33:33.123
+select timestamp '1582-06-01 11:33:33.123UTC+080000', timestamp '1970-01-01 00:00:00.000Europe/Paris', timestamp '2018-11-17 13:33:33.123Z';
+-- 2018-11-16 21:33:33 2018-11-16 21:33:33 2018-11-17 13:33:33 2018-11-17 13:33:33 (the last is TIMESTAMP_NTZ)
+select timestamp '2018-11-17T13:33:33+08:00', timestamp '2018-11-17 13:33:33 +8:00', timestamp '2018-11-17 13:33:33 PST', timestamp_ntz '2018-11-17 13:33:33+08:00';
+-- 2018-11-17 05:33:33.123 2018-11-17 05:33:33.123 / 2019-12-31 09:33:33.123 2019-12-31 09:33:33.123
+select col, date_format(col, 'yyyy-MM-dd HH:mm:ss.SSS') from values (timestamp '2018-11-17 13:33:33.123Z'), (timestamp '2020-01-01 01:33:33.123Asia/Shanghai') t(col) order by col;
+-- error INVALID_TYPED_LITERAL (a zone after the minutes)
+select timestamp '2018-11-17 13:33Europe/Paris';
+-- NULL / 1
+create table b31_j(c int) using json tblproperties ('replication_num' = '1');
+insert into b31_j values (1), (null);
+select c from b31_j order by c;
+-- 42
+create table b31_c using csv tblproperties ('replication_num' = '1') as select 42 as col;
+select * from b31_c;
+drop table b31_j;
+drop table b31_c;
+set spark_version = '4.2';
+set spark_ansi_enabled = true;
+-- 15.0 0.0 123 2 12 false
+select float(15.0), double('  0.0 '), bigint(trim('  123   ')), decimal(1.5), int(12.7), boolean('f');
+-- error CAST_INVALID_INPUT (the value 'abc' of the type "STRING" cannot be cast to "BIGINT")
+select bigint('abc');
+set sql_dialect = 'starrocks';
