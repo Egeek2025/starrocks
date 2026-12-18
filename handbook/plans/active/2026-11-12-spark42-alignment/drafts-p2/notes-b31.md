@@ -47,3 +47,6 @@
 2. **null_view**(s42a 7 条):`replay.py` 改写临时视图为永久视图时，在前后设置 `spark_allow_auto_generated_alias_for_view`(用后恢复),让 `CREATE TEMPORARY VIEW null_view(a,b)` 这类与 Spark 一致。
 3. **conditional-functions:0 的 CTAS**(DOUBLE 变 DECIMAL(38,9),约 7–9 条):原生行为，不修，归 `known:ctas-type`。
 N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现：按变化重新分类、`--update-expected`。另：我会让审计代理在 docs/en 已知差异里补两条——方言建表的首列不能是浮点或复杂类型(与 Spark 不同);CTAS 对 DOUBLE 的推导。
+
+## N6 需求负责人：同意部署 b31fix1(2026-12-18)
+- **同意部署 b31fix1**。本批后续的 b31fixN 构建，单测、撤改、checkstyle 都通过后直接部署，不用停下等确认(部署默认放行)。
