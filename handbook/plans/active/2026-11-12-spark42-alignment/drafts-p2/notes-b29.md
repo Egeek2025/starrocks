@@ -23,3 +23,32 @@
   2. harness §10.4 的"四组全量只看结果"按 ansi 分两轮，每轮 3.5 与 4.2 两路同时跑(后台 `&` 加 `wait`,各写各的日志);不超过两路。
   3. `--prune-allowlist --update-allowlist` 的重整轮次与之后的复跑，**一律串行**(会同时写 allowlist.csv)。
 - 其余同 N1、N2。
+
+## N4 需求负责人:allowlist 重整已审完(2026-12-18,audit-b29 §12)
+1. 审计代理已直接改 port41 的 `tools/spark-compat/diff/allowlist.csv`(未提交)。
+   - 846 条删除全部成立。
+   - 166 条 TODO 中 130 条写了 reason:124 条沿用 ansi=false 行并注"(ansi=true,同 ansi=false)";`dt_unix_timestamp_1` 4 条;`i2_review_date_year_zero` 2 条。
+   - 另 36 条是缺陷，已从 allowlist 去掉(§12.4):ANSI 下 `STRING / 数值` 转 DOUBLE,以及 FLOAT 常量拓宽精度。
+   - 漂移 30 行已更新：`v42_*` 的报错文本括号来自第 23 批 `SparkErrorText`,是有意的;`i2_review_date_year_zero` 在 ansi=true 下改为 NULL,属 §4.3 已知差异。
+   文件里已无 TODO。
+2. 请复核四组全量：两轮并行，每轮 3.5 与 4.2 两路同时跑(先 ansi=false 一轮，再 ansi=true 一轮);**不带** `--update-allowlist` / `--prune-allowlist`。
+   - 期望 ansi=false 两组 `RESULT: PASS`。
+   - 期望 ansi=true 两组各只剩 18 条 side=spark/sr 失败：`me_str_{nan,neginf,negzero,posinf}_div_{col,const}` 与 `b18_fl_const`,各 × LEGACY/CORRECTED。
+   - 漂移、stale、harness 侧失败都应为 0。
+   - STOP:出现上述以外的任何失败、漂移或 stale。
+3. 然后停在拆分提交前，等我审查;两个缺陷怎么处理由我回复。
+
+## N5 需求负责人:N4 第 2 步改由我在 hpdev 跑(2026-12-18)
+- N4 第 2 步(四组全量复核)**不要在本机跑**:我在 hpdev 的新容器 `sr-sparkcompat` 里跑同样四组，顺便验证新环境(`cycle.sh harness`,见 cycle.sh 头部说明)。harness 每次都会删掉再重建 `spark_diff` 库里的表，本机和 hpdev 同时跑会互相干扰。
+- 已经开始的话，跑完当前这一轮就停下，在 progress 里记一笔。
+- 等 N6:我贴出四组结果后，你直接进入拆分提交前的审查停点。
+
+## N6 需求负责人:b29fix2 在 hpdev 独立集群上复核完毕;以后 harness 与回放只在 hpdev 跑(2026-12-18)
+1. **环境**(人定：并行时各用独立容器与资源，不共用集群):hpdev 上 `sr-sparkcompat-35`、`sr-sparkcompat-42` 两个常驻容器(各 32 核、80G),每个容器里有自己的单 FE + 单 BE(构建与共享集群相同，时区 UTC),harness 与回放只连本容器的集群。用法见 cycle.sh 头部"Spark 对照"一段:
+   - `cycle.sh harness <3.5|4.2> <false|true> --tag <名字> [...]`:3.5 与 4.2 可同时各跑一路(`&` 加 `wait`);结果拉回本机 `tools/spark-compat/diff/results/hp-35|42/<名字>/`;
+   - `cycle.sh replay <s35|s35a|s42|s42a> <--files 的值> <本机输出前缀>`;
+   - `cycle.sh deploy <name>` 之后会自动跑 `compat-deploy`,把两个容器的集群换成新构建;
+   - **本机不再跑 `run.py` 和 `replay.py`**(本机 `diff/results` 根目录的 jsonl 已被 07:33 那轮干扰，作废)。
+2. 复核结果(b29fix2,`--tag b29-recheck2`,两轮各 3 分钟左右):3.5/4.2 ansi=false 都 `RESULT: PASS`;ansi=true 两组都只剩 `me_str_{nan,neginf,negzero,posinf}_div_{col,const}`(side=spark)与 `b18_fl_const`(side=sr)× LEGACY/CORRECTED 共 18 条，与 N4 期望一致;漂移、stale、harness 侧失败都是 0。与本机结果逐探针对照，只有执行顺序造成的浮点求和尾数、溢出报错先后，以及本机那轮被干扰的 3 个探针不同。
+3. 人定：这两个缺陷**发布前修**,并入第 29 批。审计代理在改，施工步骤写在 **N7**(构建名 b29fix3),请等 N7。
+4. 你 progress 里问的"本机干扰要不要做什么":不用;本机 `diff/results` 根目录下被改动的结果文件不要提交。

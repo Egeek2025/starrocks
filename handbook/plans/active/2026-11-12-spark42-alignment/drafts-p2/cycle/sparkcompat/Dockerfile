@@ -9,11 +9,19 @@ FROM ubuntu:25.04
 ENV DEBIAN_FRONTEND=noninteractive TZ=Asia/Shanghai LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 RUN sed -i 's#http://archive.ubuntu.com#http://mirrors.tuna.tsinghua.edu.cn#; s#http://security.ubuntu.com#http://mirrors.tuna.tsinghua.edu.cn#' /etc/apt/sources.list.d/ubuntu.sources \
  && apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates tzdata locales python3 python3-venv mysql-client \
+ && apt-get install -y --no-install-recommends ca-certificates tzdata locales python3 python3-venv mysql-client curl \
       procps less rsync \
  && ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo Asia/Shanghai > /etc/timezone \
  && sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen \
  && rm -rf /var/lib/apt/lists/*
+# cycle.sh 以 1026:1026(hpdev 的 app)执行;Hadoop UGI 登录要求 uid 在 passwd 里有名字
+RUN groupadd -g 1026 app && useradd -u 1026 -g 1026 -M -d /tmp -s /bin/bash app
+# hpdev 上的常驻容器(每个版本一个，容器里用 sr-cluster.sh 起单 FE + 单 BE;--init 回收 BE 停止后的僵尸进程):
+#   docker network create --subnet 172.31.41.0/24 sr-sparkcompat-net
+#   docker run -d --init --name sr-sparkcompat-35 --hostname sr-sparkcompat-35 --network sr-sparkcompat-net --ip 172.31.41.35 \
+#     --restart unless-stopped --cpus 32 --memory 80g --ulimit nofile=655350:655350 -e TZ=Asia/Shanghai \
+#     -v /usr/local/devstack/workspaces/starrocks/port41:/workspace -v /usr/local/devstack/sparkcompat/src:/sparksrc:ro \
+#     -v /usr/local/devstack/sparkcompat/cluster-35:/sr sr-sparkcompat:1.2        (42 同理，换 -42 与 .42)
 COPY requirements.txt /opt/sqltest-venv-requirements.txt
 RUN python3 -m venv /opt/sqltest-venv \
  && /opt/sqltest-venv/bin/pip install --no-cache-dir -i https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple \

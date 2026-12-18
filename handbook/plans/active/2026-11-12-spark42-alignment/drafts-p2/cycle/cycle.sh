@@ -19,7 +19,20 @@
 #   cycle.sh sql-record <用例目录>      同上,record 模式(run.py -r,并发 1):按 T 生成 R,只用于还没有 R 的方言批次用例(第 15 批起)
 #                                     与第 19 批的 sql/test_runtime_filter_nan、第 20 批的 sql/test_zonemap_nan、第 21 批的 sql/test_sort_nan、第 23 批的 sql/test_multi_distinct_const(原生，不在方言批次命名里;第 23 批的 sql/test_spark_b23_views 符合方言批次命名)
 #   cycle.sh query <native|legacy|ansi> <sql 文件> [库]  在 hpdev 集群上执行一个 SQL 文件(EXPLAIN 或实跑),库默认 tpcds_sf100,打印用时
-#   cycle.sh status                   hpdev 上有无构建/测试在跑、集群当前的 sha、od-runtime-collector 插件是否装在集群上
+#   cycle.sh status                   hpdev 上有无构建/测试在跑、集群当前的 sha、od-runtime-collector 插件是否装在集群上、sr-sparkcompat 里在跑的 harness/回放
+#
+#   Spark 对照(第 29 批起):hpdev 上两个常驻容器 sr-sparkcompat-35 / sr-sparkcompat-42(镜像 sr-sparkcompat:1.2,见 sparkcompat/),
+#   各 32 核、80G,网络 sr-sparkcompat-net(172.31.41.35 / .42),每个容器里有自己的单 FE + 单 BE(sparkcompat/sr-cluster.sh,
+#   数据在 hpdev:/usr/local/devstack/sparkcompat/cluster-35|42),harness 与回放只连本容器的集群，不连共享集群、互不影响:
+#   cycle.sh compat-deploy             把两个容器的集群重装成 hpdev 共享集群当前的构建(<树>/output),清空元数据与数据;deploy 之后自动跑
+#   cycle.sh harness <3.5|4.2> <false|true> [--tag NAME] [--only X] [--policies X] [--spark-only] [--skip-load] [--strict] [--update-allowlist] [--prune-allowlist]
+#                                     在对应版本的容器里跑 diff/run.py(先把本机 tools/spark-compat 推到 hpdev 树，不含 diff/work*、diff/results),
+#                                     work 目录 diff/work-35|42,日志与结果在 diff/results/hp-35|42(给 --tag 时再加 /NAME),跑完只把本次新生成的文件
+#                                     拉回本机同一目录。3.5 与 4.2 可以同时跑;每个容器一次只跑一路;带 --update-allowlist/--prune-allowlist 的要等两个容器
+#                                     都空闲，跑完把 hpdev 上改过的 allowlist.csv 拉回本机(本机 allowlist.csv 在这期间被改过就 STOP)
+#   cycle.sh replay <s35|s35a|s42|s42a> <--files 的值，如 subset:b27> <本机输出前缀>
+#                                     在对应版本的容器里跑 sqltest/replay.py(sql-tests 在容器 /sparksrc),结果拉回 <前缀>.jsonl / .summary.tsv / .log
+#   容器集群的构建与共享集群不一致(没跑 compat-deploy)时 harness/replay 会 STOP
 #
 #   插件 contrib/od-runtime-collector(第 12 批,audit-b12.md):
 #   cycle.sh plugin-deps              只读:hpdev 上 FE lib 里有没有 fe-core/fe-spi jar,maven(nexus settings)能否解析插件的全部依赖和插件
@@ -93,6 +106,33 @@ plugin_mvn() {     # $1 = 日志名,其余 = mvn 参数;在 r5b-ut-branch 的 /w
     hp "docker exec -u 1026:1026 -e HOME=/tmp $C timeout -k 60 3600 bash -c \"cd /workspace/$PM && mvn -B -s $SETTINGS $*\" \
         < /dev/null > $CY/$log.log 2>&1; echo rc=\$?" | tail -1
 }
+SCP=sr-sparkcompat; SC=; SCT=tools/spark-compat; SRC=/sparksrc   # Spark 对照容器名前缀(sr-sparkcompat-35/-42,各 32 核 64G)、目录、容器里的 Spark 测试资源
+SQLT=sql/core/src/test/resources
+CY_LOCAL=$(mktemp -u /tmp/cycle-$USER-XXXXXX)                     # 本机临时文件前缀
+compat_sync() {   # 本机 tools/spark-compat 推到 hpdev 树;diff/work*、diff/results、sqltest/out 留在 hpdev
+    hp "docker inspect -f '{{.State.Running}}' $SC" | grep -qx true || stop "hpdev 上容器 $SC 没在运行(docker start $SC 要先问需求负责人)"
+    rsync -a --delete --exclude='/diff/work*/' --exclude=/diff/results/ --exclude=/sqltest/out/ --exclude=__pycache__/ \
+        "$REPO/$SCT/" "hpdev:$HT/$SCT/" 2>&1 | grep -v '^UOS Server'
+    [ "${PIPESTATUS[0]}" = 0 ] || stop "tools/spark-compat 同步到 hpdev 失败"
+}
+sc_run() {        # $1 = hpdev 上的日志路径，其余 = 命令;在容器里以 app 身份、在 /workspace/tools/spark-compat 下跑
+    local log=$1; shift
+    hp "docker exec -u 1026:1026 -e HOME=/tmp -w /workspace/$SCT $SC timeout -k 60 10800 $(printf '%q ' "$@") \
+        < /dev/null > $log 2>&1; echo rc=\$?" | tail -1
+}
+sr_cluster() {    # $1 = 容器，$2 = install|start|stop|status;在容器里跑 sparkcompat/sr-cluster.sh
+    ssh hpdev "docker exec -i -u 1026:1026 $1 timeout -k 10 600 bash -s $2" < "$REPO/$PLAN/cycle/sparkcompat/sr-cluster.sh" 2>&1 | grep -v '^UOS Server'
+    return "${PIPESTATUS[0]}"
+}
+sc_ready() {      # 本容器集群在跑、且与共享集群(<树>/output)是同一个构建
+    local st want
+    st=$(sr_cluster "$SC" start) || { echo "$st"; stop "$SC 的集群起不来"; }
+    echo "$st"
+    want=$(hp "sha256sum $HT/output/fe/lib/fe-core-4.1.jar $HT/output/be/lib/starrocks_be | cut -c1-16 | tr '\n' ' '")
+    grep -q "fe-core $(cut -d' ' -f1 <<< "$want") be $(cut -d' ' -f2 <<< "$want") " <<< "$st " \
+        || stop "$SC 的集群不是共享集群当前的构建($want),先跑 cycle.sh compat-deploy"
+}
+sc_ps() { hp "docker exec ${1:-$SC} ps -eo pid,etime,args" | grep -E 'diff/run\.py|replay\.py' | grep -v grep | cut -c1-200; }
 cmd=${1:-}; shift || true
 ssh hpdev "mkdir -p $CY" >/dev/null 2>&1
 case "$cmd" in
@@ -464,6 +504,7 @@ zo.close()\" && sha256sum od-runtime-collector-k0.zip | cut -c1-16" || stop "k0 
     name=${1:?name}
     hp "[ -f $W/stage/$name/MANIFEST ]" || stop "stage/$name 没有 MANIFEST,先 build"
     hp "$W/bin/02-swap.sh $name"
+    "$0" compat-deploy
     ;;
   sql)
     t=${1:?用例}; . "$REPO/$PLAN/wp7-fe/lib-sql.sh"
@@ -492,7 +533,77 @@ zo.close()\" && sha256sum od-runtime-collector-k0.zip | cut -c1-16" || stop "k0 
     { echo "$pre"; cat "$f"; } | mysql -h 200.100.152.126 -P 9030 -uroot -D "$db" --batch; rc=$?
     echo "rc=$rc elapsed $(echo "$(date +%s.%N) - $t0" | bc) s"
     ;;
+  compat-deploy)
+    for c in $SCP-35 $SCP-42; do
+        [ -z "$(sc_ps $c)" ] || stop "$c 里还有 harness/回放在跑，等它结束"
+    done
+    for c in $SCP-35 $SCP-42; do sr_cluster $c install || stop "$c 的集群重装失败(原文见上)"; done
+    ;;
+  harness)
+    v=${1:-}; a=${2:-}; shift 2 || true
+    [[ $v =~ ^(3\.5|4\.2)$ && $a =~ ^(false|true)$ ]] || stop "用法: harness <3.5|4.2> <false|true> [run.py 参数]"
+    al=0; tag=; args=(); while [ $# -gt 0 ]; do
+        case "$1" in
+          --only|--policies) [ $# -ge 2 ] || stop "$1 缺值"; args+=("$1" "$2"); shift ;;
+          --only=*|--policies=*|--spark-only|--skip-load|--strict) args+=("$1") ;;
+          --update-allowlist|--prune-allowlist) args+=("$1"); al=1 ;;
+          --tag) [[ ${2:-} =~ ^[a-z0-9_-]+$ ]] || stop "--tag 只能是小写字母、数字、_ 与 -"; tag=$2; shift ;;
+          *) stop "harness 不接受参数 $1(--sr-host、--sr-db、--work-dir、--results-dir、--spark-home、--java-home 由本脚本固定)" ;;
+        esac; shift
+    done
+    vv=${v/./}; SC=$SCP-$vv
+    running=$(sc_ps "$SCP-35"; sc_ps "$SCP-42")
+    if [ -n "$running" ]; then
+        echo "$running"
+        grep -qE 'update-allowlist|prune-allowlist' <<< "$running" && stop "有 allowlist 重整在跑，等它结束"
+        [ $al = 0 ] || stop "allowlist 重整要等两个容器里别的 harness/回放都结束"
+        [ -z "$(sc_ps)" ] || stop "容器 $SC 里已有 harness/回放在跑(每个容器一次只跑一路)"
+    fi
+    alsum0=$(sha256sum "$REPO/$SCT/diff/allowlist.csv" | cut -c1-64)
+    compat_sync; sc_ready
+    wd=diff/work-$vv                                                       # 每个版本自己的 work 目录
+    hp "docker exec -u 1026:1026 $SC bash -c 'mkdir -p /workspace/$SCT/$wd && cp /opt/sparkcompat/spark_cp.txt /workspace/$SCT/$wd/spark_cp.txt'" \
+        || stop "准备 work 目录失败"
+    # 测试数据与本机 diff/work/data 保持同一份(只补 hpdev 上没有的文件)
+    rsync -a --ignore-existing "$REPO/$SCT/diff/work/data/" "hpdev:$HT/$SCT/$wd/data/" 2>&1 | grep -v '^UOS Server'
+    rd=diff/results/hp-$vv${tag:+/$tag}; lname=cycle-harness-$v-$a.log; log=$HT/$SCT/$rd/$lname
+    mark=$CY/harness-$v-$a.start
+    hp "mkdir -p $HT/$SCT/$rd && touch $mark"
+    echo "harness $v ansi=$a ${args[*]}: 日志 hpdev:$log"
+    sc_run "$log" python3 diff/run.py --sr-host 127.0.0.1 --sr-port 9030 --sr-db "spark_diff_$vv" --spark-version "$v" --ansi "$a" \
+        --work-dir "/workspace/$SCT/$wd" --results-dir "/workspace/$SCT/$rd" "${args[@]}"
+    mkdir -p "$REPO/$SCT/$rd"
+    hp "cd $HT/$SCT/$rd && find . -maxdepth 1 -type f -newer $mark -printf '%P\\n'" > "$CY_LOCAL.files" 2>/dev/null \
+        || stop "列不出本次结果文件"
+    rsync -a --files-from="$CY_LOCAL.files" "hpdev:$HT/$SCT/$rd/" "$REPO/$SCT/$rd/" 2>&1 | grep -v '^UOS Server'
+    echo "拉回 $(wc -l < "$CY_LOCAL.files") 个结果文件到 $SCT/$rd"
+    if [ $al = 1 ]; then
+        [ "$(sha256sum "$REPO/$SCT/diff/allowlist.csv" | cut -c1-64)" = "$alsum0" ] \
+            || stop "本机 allowlist.csv 在重整期间被改过，没有拉回 hpdev 的版本(hpdev:$HT/$SCT/diff/allowlist.csv)"
+        scp -q "hpdev:$HT/$SCT/diff/allowlist.csv" "$REPO/$SCT/diff/allowlist.csv" || stop "allowlist.csv 拉回失败"
+        (cd "$REPO" && git diff --stat -- "$SCT/diff/allowlist.csv")
+    fi
+    grep -E '^RESULT' "$REPO/$SCT/$rd/$lname" | tail -4
+    tail -5 "$REPO/$SCT/$rd/$lname"
+    ;;
+  replay)
+    m=${1:-}; f=${2:-}; out=${3:-}
+    case "$m" in s35|s35a) T=$SRC/3.5.2/$SQLT/sql-tests; SC=$SCP-35 ;; s42|s42a) T=$SRC/4.2.0/$SQLT/sql-tests; SC=$SCP-42 ;; *) stop "模式只能是 s35/s35a/s42/s42a" ;; esac
+    [ -n "$f" ] && [ -n "$out" ] || stop "用法: replay <模式> <--files 的值> <本机输出前缀>"
+    [ -d "$(dirname "$out")" ] || stop "本机目录不存在: $(dirname "$out")"
+    [ -z "$(sc_ps)" ] || stop "容器 $SC 里已有 harness/回放在跑(每个容器一次只跑一路)"
+    compat_sync; sc_ready
+    tag=$m-$(date +%Y%m%d-%H%M%S)
+    log=$HT/$SCT/sqltest/out/$tag.log
+    hp "mkdir -p $HT/$SCT/sqltest/out"
+    echo "replay $m --files $f: 日志 hpdev:$log"
+    sc_run "$log" python3 sqltest/replay.py --tests "$T" --data-dir "$SRC/3.5.2/$SQLT/test-data/postgresql" --mode "$m" --files "$f" \
+        --host 127.0.0.1 --port 9030 --db-prefix "sqltest_replay_$m" --out "/workspace/$SCT/sqltest/out/$tag"
+    for x in jsonl summary.tsv log; do scp -q "hpdev:$HT/$SCT/sqltest/out/$tag.$x" "$out.$x" || stop "拉回 $tag.$x 失败"; done
+    tail -3 "$out.summary.tsv"
+    ;;
   status)
+    for c in $SCP-35 $SCP-42; do echo "$c: $(hp "docker inspect -f '{{.State.Status}} {{.Config.Image}}' $c")"; sc_ps $c; done
     hp "ps -eo pid,etime,args | grep -E 'surefire|classworlds|run-be-ut|run-fe-ut|build\.sh|starrocks_test|tpcds-ab/bin|spark-shell' | grep -v grep | cut -c1-150; \
         echo cluster fe-core \$(sha256sum $HT/output/fe/lib/fe-core-4.1.jar | cut -c1-16) be \$(sha256sum $HT/output/be/lib/starrocks_be | cut -c1-16); ls $W/stage"
     plugin_state
