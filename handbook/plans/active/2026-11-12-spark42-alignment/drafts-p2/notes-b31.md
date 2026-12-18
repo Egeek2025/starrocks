@@ -147,3 +147,15 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 
 ## N15 需求负责人：三个新 test/sql 末尾已补切回 starrocks 方言(2026-12-18)
 - `test_spark_b31_blocked`、`test_spark_b31_range_natural`、`test_spark_b31_fix3` 的 T 末尾都补了 `set sql_dialect = 'starrocks';`(同第 28/29 批)。不用重新构建，从 N11 第 6 步起:三个用例依次 `sql-record`,之后照 N11 往下走。
+
+## N16 需求负责人:harness 定性，放行 b31fix3 拆分提交(2026-12-18)
+1. **过期条目**:3.5、4.2 四组里 `v42_natural_join_same_case` 与 3.5 的 `v42_natural_join_case` 现在两侧一致(旧条目是"NATURAL JOIN 不支持")——授权 `cycle.sh harness <版本> <ansi> --tag b31fix3 --prune-allowlist`,四组串行，每组跑完拉回 allowlist.csv。
+2. **4.2 的 `v42_natural_join_case`**:hpdev 的 Spark 4.2 把 `A`/`a` 当作同一列合并(3 列),方言按大小写区分(4 列)——**定为缺陷，在 fix4 里修**(审计代理按 hpdev 上 Spark 3.5/4.2 的实际输出改 `SparkNaturalJoin` 的列名匹配)。本次先把这条在 allowlist 里**手工**改成当前行为(4.2 两组，side/类别按工具格式),reason 写 `open: NATURAL JOIN column match is case-sensitive, Spark 4.2 merges A/a; fix in b31fix4`。改完重跑 4.2 两组 harness(不带 --update/--prune)应 `RESULT: PASS`。
+3. 四组 harness 都 PASS 后，按下面 5 个提交落地(显式路径 `git add`,不用 -A;**只加列出的路径**,工作树里 `b12/`、`b29/`、`drafts-p1/`、`BE` 等未跟踪文件与本批无关，不加):
+   - **`[Feature] Spark dialect: batch 31 fixes for SQLQueryTestSuite R1`**:`fe/fe-core/src/main/java/` 下列出的 12 个改动文件 + 新文件 `SparkFilterCaseExpr.java`、`SparkJoinConditionSubqueries.java`、`SparkNaturalJoin.java`;
+   - **`[UT] Spark dialect: batch 31 tests`**:`SparkQueryExtTest.java`、`SparkB31BlockedStatementsTest.java`、`SparkB31QueryFixesTest.java`、`SparkB31Fix3Test.java`、`test/sql/test_spark_b31_blocked/`、`test/sql/test_spark_b31_range_natural/`、`test/sql/test_spark_b31_fix3/`(T 与 R);
+   - **`[Doc] Spark dialect: batch 31 supported features and known differences`**:`docs/{en,zh,ja}/sql-reference/Spark_sql_dialect.md`;
+   - **`[Tool] spark-compat: replay-check refinements and batch 31 expected files`**:`tools/spark-compat/sqltest/` 下的 `classify.py`、`expected.py`、`replay.py`、`test_classify.py`、`test_expected.py`、`expected/*.tsv`,以及 `tools/spark-compat/diff/allowlist.csv`;
+   - **`[Tool] Spark dialect: batch 31 R1 records`**:`P/cycle/cycle.sh`、`P/plan-audit/toggle-fixes-p31.py`、`P/audit-b31-R1.md`、`P/audit-b31-fix1.md`、`P/audit-b31-fix2.md`、`P/audit-b31-fix3.md`、`P/b31/open-native.md`、`P/b31/replay-check/`、`P/b31/replay-b31fix3/`(jsonl 先 `gzip -9`,同 b31-assess)、`P/progress-b31.md`、`P/notes-b31.md`。`plan-audit/logs/c-*-full.log.gz` 不是本批的，不加。
+   每个提交说明末尾加 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。提交后 `git status --short` 里不应再有上面列出的路径;贴 5 个提交号。
+4. 提交完 STOP 等 fix4(审计代理会把 fix4 三方合并进本树，写 N 条目，构建名 b31fix4)。在那之前不要 sync。
