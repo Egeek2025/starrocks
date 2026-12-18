@@ -28,3 +28,22 @@
    - 需求负责人：派审计代理写 FE/BE 修复、单测、test/sql、探针与撤改项(`P/plan-audit/toggle-fixes-p31.py`,项名 `P31-<n>`,cycle.sh 的 revert/revert-be 我会让审计代理接上),写好后在本文件给 N 条目，你按 N 条目跑 `cycle.sh` 固定流程。
 2. **建表失败(blocked)我已先派审计代理修**:Spark 类型构造函数(`float(...)`、`double(...)`、`bigint(...)`、`int(...)`、`decimal(...)` 等)、`CREATE TABLE ... USING parquet` 首列为 float/double 被拒、`USING json/csv`、`CREATE TEMPORARY VIEW null_view(a,b)`、带时区串的 timestamp 字面量建视图。你不用等它：继续写 `audit-b31-R1.md` 的 P0、P1、P2 清单(R1 目录),写完 STOP 贴摘要，我把它交给审计代理成批修。
 3. 两边同时改的文件只有 `tools/spark-compat/sqltest/expected/*.tsv`(你)与 FE/BE(审计代理),不冲突;期望文件的更新等审计代理的修复部署后再做。
+
+## N4 需求负责人:fix1(挡路的建表/准备语句)已写好，按下面跑(2026-12-18)
+审计说明 `audit-b31-fix1.md`(根因、改动、撤改项 P31-1..3、预计解除的 blocked 条数)。改动只在方言代码:`SparkExprBuilder`、`SparkOutputNaming`、`SparkRelationBuilder`、`SparkStatementBuilder`;新单测 `SparkB31BlockedStatementsTest`;新 test/sql `test_spark_b31_blocked`(只有 T);撤改脚本 `plan-audit/toggle-fixes-p31.py`;`cycle/cycle.sh` 的 revert/revert-be/PREFIXES 已接 `P31-<n>`。
+1. `cycle.sh sync`。
+2. `cycle.sh fe-ut "SparkB31BlockedStatementsTest,SparkOutputColumnNameTest,SparkViewReadBackTest,SparkStatementDdlTest,SparkParserBasicTest,SparkTemporalClauseTest,SparkStringCastTypeTest,SparkP1FunctionsTest,SparkConstantFoldingTest,SparkB29StringDivideAndFloatConstantTest,SparkTemporaryTableTest" b31fix1` → 全绿;红了贴失败用例名与断言原文给我，不改代码。
+3. `cycle.sh revert "SparkB31BlockedStatementsTest" "P31-1 P31-2 P31-3"` → `REVERT OK`(撤改后必须红，恢复后与本机一致)。
+4. `cycle.sh checkstyle` → 无违规。
+5. `cycle.sh build b31fix1` → 回复我等"同意部署 b31fix1"后 `cycle.sh deploy b31fix1`(按常设放行，主会话会直接回)。
+6. `cycle.sh sql-record test/sql/test_spark_b31_blocked` → 生成 R;逐条对照 T 里的 Spark 注释，不一致的贴出来，不要直接接受。
+7. `cycle.sh replay-check-all` → 原来 `blocked:` 的语句大批变成 STALE/FAIL 是**期望内**的(预计 s35 约 316、s42a 约 413、s35a/s42 各约 4 条解除);按变化重新分类(`classify.py`)后 `--update-expected`,再跑一次 `replay-check-all` 四模式 `RESULT: PASS`。在 progress 贴新的分类计数与剩余 blocked 汇总前 10。
+8. harness 四组:`cycle.sh harness 3.5 false --tag b31fix1`、`3.5 true`、`4.2 false`、`4.2 true`(都带 `--tag b31fix1`)→ 与上一轮比较无新增失败。
+9. **停在拆分提交前**,贴各步结论。剩余挡路项的决定在 `audit-b31-fix1.md` 第 4 节:首列 FLOAT/DOUBLE/MAP/ARRAY 要改原生或改 replay,null_view 建议 replay 在改写的临时视图前后设 `spark_allow_auto_generated_alias_for_view`,我定了再给 N 条目;这两项你先不要动。
+
+## N5 需求负责人:N4 附带的工具任务(2026-12-18,audit-b31-fix1 第 4 节的定夺)
+跑 N4 的同时(工具改动与 FE 无关，可并行),你做下面三项(Python 测试先行):
+1. **首列 FLOAT/DOUBLE/MAP/ARRAY 的建表**(s35 53 / s42a 79 条被挡):定为方案 (b)——`replay.py` 把这类 `CREATE TABLE`(含 `USING parquet/json/csv`)改写成"在最前面加一个 `__replay_id BIGINT` 列的表 + 去掉该列的同名视图",做法同 `setup_tables` 对 arraydata 的处理;INSERT 相应补列。不改原生。改写过的语句在 jsonl 里标 `rewritten`。
+2. **null_view**(s42a 7 条):`replay.py` 改写临时视图为永久视图时，在前后设置 `spark_allow_auto_generated_alias_for_view`(用后恢复),让 `CREATE TEMPORARY VIEW null_view(a,b)` 这类与 Spark 一致。
+3. **conditional-functions:0 的 CTAS**(DOUBLE 变 DECIMAL(38,9),约 7–9 条):原生行为，不修，归 `known:ctas-type`。
+N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现：按变化重新分类、`--update-expected`。另：我会让审计代理在 docs/en 已知差异里补两条——方言建表的首列不能是浮点或复杂类型(与 Spark 不同);CTAS 对 DOUBLE 的推导。
