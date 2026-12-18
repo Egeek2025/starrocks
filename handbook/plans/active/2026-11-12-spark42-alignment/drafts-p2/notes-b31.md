@@ -50,3 +50,8 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 
 ## N6 需求负责人：同意部署 b31fix1(2026-12-18)
 - **同意部署 b31fix1**。本批后续的 b31fixN 构建，单测、撤改、checkstyle 都通过后直接部署，不用停下等确认(部署默认放行)。
+
+## N7 需求负责人:fe-ut 失败是 1 处 checkstyle,已改(2026-12-18)
+- 原因:`SparkB31BlockedStatementsTest.java:106:49` `WhitespaceAround`(`new String[][] {{` 内层 `{` 前没有空格),fe-ut 在 validate 阶段的 checkstyle 就停了，所以没有 Tests run 行。已改成与 `SparkAnsiArithmeticRewriteTest` 相同的换行写法。
+- 从 `cycle.sh sync` 起按 N4 重跑(部署已放行，见 N6)。
+- 另：cycle.sh 的 checkstyle 子命令只 grep 了 `Checkstyle violations` 复数行，单条错误看不到;下次遇到 BUILD FAILURE 先 `ssh hpdev grep -n '\[ERROR\].*\.java' <日志>`(只读)贴出来再 STOP。
