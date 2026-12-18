@@ -15,13 +15,27 @@
 
 package com.starrocks.connector.parser.spark;
 
+import com.starrocks.sql.analyzer.SemanticException;
+import com.starrocks.sql.ast.SelectRelation;
+import com.starrocks.sql.ast.expression.ArithmeticExpr;
+import com.starrocks.sql.ast.expression.BinaryPredicate;
+import com.starrocks.sql.ast.expression.BinaryType;
+import com.starrocks.sql.ast.expression.CompoundPredicate;
+import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.ExprToSql;
+import com.starrocks.sql.ast.expression.FunctionCallExpr;
+import com.starrocks.sql.ast.expression.SlotRef;
 import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * Reads the shape of a GROUP BY clause from the parse tree. The expression builder needs two facts before the clause
@@ -133,5 +147,135 @@ final class SparkGroupingClauses {
                 ((SparkSqlBaseParser.QueryPrimaryDefaultContext) primary).querySpecification();
         return spec instanceof SparkSqlBaseParser.RegularQuerySpecificationContext
                 ? ((SparkSqlBaseParser.RegularQuerySpecificationContext) spec).aggregationClause() : null;
+    }
+
+    /**
+     * Batch 31 (audit-b31-fix3.md, P31-10, R1 cluster I): Spark compares the expressions of ROLLUP, CUBE and GROUPING
+     * SETS by their canonical form (Expression.semanticEquals: the operands of {@code +}, {@code *}, {@code &},
+     * {@code |}, {@code ^}, AND, OR, {@code =} and {@code <=>} are ordered), so in
+     * {@code GROUPING SETS ((a + b), (b + a), (b))} the second set is the first one again and {@code a + b} of the
+     * select list has a value in both (grouping_set.sql, 3.5.2 and 4.2.0). StarRocks compares them as written. A later
+     * expression that is only a reordering of an earlier one is replaced by a copy of the earlier one.
+     */
+    static void unifyCommutative(List<? extends List<Expr>> sets) {
+        Map<String, Expr> first = new HashMap<>();
+        for (List<Expr> set : sets) {
+            for (int i = 0; i < set.size(); i++) {
+                Expr expr = set.get(i);
+                Expr earlier = first.putIfAbsent(canonicalKey(expr), expr);
+                if (earlier != null && earlier != expr && !ExprToSql.toSql(earlier).equals(ExprToSql.toSql(expr))) {
+                    set.set(i, earlier.clone());
+                }
+            }
+        }
+    }
+
+    static String canonicalKey(Expr expr) {
+        String kind = expr.getClass().getSimpleName();
+        if (expr instanceof SlotRef) {
+            return kind + ":" + ExprToSql.toSql(expr).toLowerCase(Locale.ROOT).replace("`", "");
+        }
+        if (expr.getChildren().isEmpty()) {
+            return kind + ":" + ExprToSql.toSql(expr);
+        }
+        String label;
+        boolean commutative = false;
+        if (expr instanceof ArithmeticExpr) {
+            ArithmeticExpr.Operator op = ((ArithmeticExpr) expr).getOp();
+            label = op.name();
+            commutative = op == ArithmeticExpr.Operator.ADD || op == ArithmeticExpr.Operator.MULTIPLY
+                    || op == ArithmeticExpr.Operator.BITAND || op == ArithmeticExpr.Operator.BITOR
+                    || op == ArithmeticExpr.Operator.BITXOR;
+        } else if (expr instanceof CompoundPredicate) {
+            CompoundPredicate.Operator op = ((CompoundPredicate) expr).getOp();
+            label = op.name();
+            commutative = op == CompoundPredicate.Operator.AND || op == CompoundPredicate.Operator.OR;
+        } else if (expr instanceof BinaryPredicate) {
+            BinaryType op = ((BinaryPredicate) expr).getOp();
+            label = op.name();
+            commutative = op == BinaryType.EQ || op == BinaryType.EQ_FOR_NULL;
+        } else if (expr instanceof FunctionCallExpr) {
+            label = ((FunctionCallExpr) expr).getFunctionName().toLowerCase(Locale.ROOT);
+        } else {
+            return kind + ":" + ExprToSql.toSql(expr);
+        }
+        List<String> children = new ArrayList<>();
+        for (Expr child : expr.getChildren()) {
+            children.add(canonicalKey(child));
+        }
+        if (commutative) {
+            children.sort(null);
+        }
+        return kind + ":" + label + "(" + String.join(",", children) + ")";
+    }
+
+    // batch 31 P31-11: the query blocks whose GROUP BY is GROUPING SETS of empty sets only, see #checkEmptyGroupingSets
+    private static final Set<SelectRelation> EMPTY_GROUPING_SETS =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+
+    /**
+     * {@code GROUP BY GROUPING SETS (())} or {@code ((), ())}: every set is empty and nothing else is grouped.
+     */
+    static boolean isOnlyEmptyGroupingSets(SparkSqlBaseParser.AggregationClauseContext ctx) {
+        if (ctx == null || ctx.groupingExpressionsWithGroupingAnalytics.size() != 1) {
+            return false;
+        }
+        SparkSqlBaseParser.GroupingAnalyticsContext analytics =
+                ctx.groupingExpressionsWithGroupingAnalytics.get(0).groupingAnalytics();
+        if (analytics == null || analytics.ROLLUP() != null || analytics.CUBE() != null) {
+            return false;
+        }
+        for (SparkSqlBaseParser.GroupingElementContext element : analytics.groupingElement()) {
+            SparkSqlBaseParser.GroupingSetContext set = element.groupingSet();
+            if (set == null || set.LEFT_PAREN() == null || !set.expression().isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static void markEmptyGroupingSets(SelectRelation relation) {
+        EMPTY_GROUPING_SETS.add(relation);
+    }
+
+    /**
+     * Batch 31 (audit-b31-fix3.md, P31-11, R1 cluster J): a column of the select list that is not inside an
+     * aggregate is an error when every grouping set is empty: MISSING_AGGREGATION in Spark 3.5.2, MISSING_GROUP_BY
+     * in 4.2.0 (grouping_set.sql, {@code SELECT c1 FROM ... GROUP BY GROUPING SETS (())}); StarRocks returned the
+     * rows. Called after the analysis of the block (SparkDialectHooks#analyzeDroppedClauses).
+     */
+    static void checkEmptyGroupingSets(SelectRelation relation, boolean v42) {
+        if (!EMPTY_GROUPING_SETS.contains(relation) || relation.getOutputExpression() == null) {
+            return;
+        }
+        for (Expr output : relation.getOutputExpression()) {
+            SlotRef column = columnOutsideAggregate(output);
+            if (column != null) {
+                throw new SemanticException(v42
+                        ? "[MISSING_GROUP_BY] The query does not include a GROUP BY clause. Add GROUP BY or turn it "
+                        + "into the window functions using OVER clauses. SQLSTATE: 42803"
+                        : "[MISSING_AGGREGATION] The non-aggregating expression \"" + ExprToSql.toSql(column)
+                        + "\" is based on columns which are not participating in the GROUP BY clause.");
+            }
+        }
+    }
+
+    private static SlotRef columnOutsideAggregate(Expr expr) {
+        if (expr instanceof SlotRef) {
+            return (SlotRef) expr;
+        }
+        if (expr instanceof FunctionCallExpr && ((FunctionCallExpr) expr).isAggregateFunction()) {
+            return null;
+        }
+        if (expr instanceof com.starrocks.sql.ast.expression.Subquery) {
+            return null;
+        }
+        for (Expr child : expr.getChildren()) {
+            SlotRef column = columnOutsideAggregate(child);
+            if (column != null) {
+                return column;
+            }
+        }
+        return null;
     }
 }

@@ -17,6 +17,7 @@ package com.starrocks.connector.parser.spark;
 import com.google.common.collect.Lists;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.util.DateUtils;
+import com.starrocks.common.util.TimeUtils;
 import com.starrocks.connector.parser.spark.function.SparkExprs;
 import com.starrocks.connector.parser.spark.function.SparkFunctionCallTranslator;
 import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
@@ -97,7 +98,10 @@ import org.antlr.v4.runtime.tree.TerminalNode;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.DateTimeException;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -129,6 +133,9 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
     private static final Set<String> EXTRACT_FIELDS = Set.of("year", "quarter", "month", "week", "day", "dayofmonth",
             "dayofweek", "dayofyear", "hour", "minute", "second");
 
+    // batch 31 P31-2: a TIMESTAMP literal with a zone after the seconds (or their fraction), see #parseTimestamp
+    private static final Pattern ZONED_TIMESTAMP = Pattern.compile(
+            "([+-]?\\d{4,}-\\d{1,2}-\\d{1,2}[ T]\\d{1,2}:\\d{1,2}:\\d{1,2}(?:\\.\\d*)?)\\s*([^\\d\\s.].*)");
     private static final BigInteger INT_MIN = BigInteger.valueOf(Integer.MIN_VALUE);
     private static final BigInteger INT_MAX = BigInteger.valueOf(Integer.MAX_VALUE);
     private static final BigInteger LONG_MIN = BigInteger.valueOf(Long.MIN_VALUE);
@@ -789,6 +796,13 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             return literalFunction;
         }
         String name = word;
+        SparkAstBuilder.AggregationScope aggregation = root.aggregationScope();
+        if (name.equalsIgnoreCase("grouping__id") && aggregation != null && aggregation.clause() != null
+                && SparkGroupingClauses.hasGroupingAnalytics(aggregation.clause())) {
+            // batch 31 P31-14: the Hive virtual column grouping__id of ROLLUP, CUBE and GROUPING SETS is
+            // grouping_id() (VirtualColumn.hiveGroupingIdName, 3.5.2 and 4.2.0; group-analytics.sql)
+            return groupingCall("grouping_id", new ArrayList<>(), pos(ctx), ctx);
+        }
         if (ctx.identifier().getStart().getType() != SparkSqlBaseLexer.BACKQUOTED_IDENTIFIER
                 && Spark42UnsupportedSyntax.isCurrentLike42(name) && SparkSemantics.current().isV42()) {
             // CURRENT_PATH is an expression of its own in Spark 4.2, not a column (CURRENT_TIME is column first, see
@@ -925,6 +939,41 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
     public ParseNode visitCast(SparkSqlBaseParser.CastContext ctx) {
         return castOf(ctx, castTargetType(ctx.dataType()), expr(ctx.expression()),
                 ctx.name.getType() == SparkSqlBaseLexer.TRY_CAST);
+    }
+
+    /**
+     * Batch 31 (audit-b31-fix1.md, P31-1): the one argument functions that Spark's FunctionRegistry registers as cast
+     * aliases (SPARK-16730, {@code castAlias}, 3.5.2 and 4.2.0): {@code float(15.0)} is {@code CAST(15.0 AS FLOAT)},
+     * evaluated like CAST in the session's mode ({@code bigint('abc')} raises CAST_INVALID_INPUT under ANSI), and
+     * {@code decimal(x)} is DECIMAL(10, 0). {@code date} and {@code timestamp} were already plain casts
+     * (SparkDateTimeFunctions). The SQL tests build their fixtures with them (subquery/*, typeCoercion/native/*,
+     * postgreSQL/int8 ...). Null for any other name.
+     */
+    private static Type castAliasType(String name) {
+        switch (name) {
+            case "boolean":
+                return BooleanType.BOOLEAN;
+            case "tinyint":
+                return IntegerType.TINYINT;
+            case "smallint":
+                return IntegerType.SMALLINT;
+            case "int":
+                return IntegerType.INT;
+            case "bigint":
+                return IntegerType.BIGINT;
+            case "float":
+                return FloatType.FLOAT;
+            case "double":
+                return FloatType.DOUBLE;
+            case "decimal":
+                return TypeFactory.createUnifiedDecimalType(10, 0);
+            case "string":
+                return TypeFactory.createVarcharType(StringType.DEFAULT_STRING_LENGTH);
+            case "binary":
+                return VarbinaryType.VARBINARY;
+            default:
+                return null;
+        }
     }
 
     /**
@@ -1248,7 +1297,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
      *   constant 0 (BIGINT); with columns, grouping and grouping_id are errors, as no GROUP BY column exists.</li>
      * </ul>
      */
-    private Expr groupingCall(String name, List<Expr> args, NodePosition pos) {
+    private Expr groupingCall(String name, List<Expr> args, NodePosition pos, ParserRuleContext ctx) {
         SparkAstBuilder.AggregationScope scope = root.aggregationScope();
         if (scope == null || scope.clause() == null) {
             return new GroupingFunctionCallExpr(name, args, pos);
@@ -1270,12 +1319,36 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         if (groupingId && args.isEmpty() && SparkGroupingClauses.hasGroupingAnalytics(scope.clause())) {
             List<SparkSqlBaseParser.ExpressionContext> columns = SparkGroupingClauses.groupingColumns(scope.clause());
             if (columns.isEmpty()) {
+                if (inHavingOrOrderBy(ctx) && !SparkGroupingClauses.isSingleEmptyGroupingSet(scope.clause())) {
+                    // batch 31 P31-11 (R1 cluster J): GROUPING SETS ((), ()) has no grouping column, and Spark
+                    // resolves grouping_id() of HAVING and ORDER BY only against one (ResolveGroupingAnalytics, 3.5.2
+                    // and 4.2.0); in the select list it is 0. A single GROUPING SETS (()) is 0 there too (measured
+                    // on 3.5.2 and 4.2.0: HAVING grouping_id() = 0 ORDER BY grouping_id() returns the row)
+                    throw new SemanticException("[UNSUPPORTED_GROUPING_EXPRESSION] grouping()/grouping_id() can only "
+                            + "be used with GroupingSets/Cube/Rollup." + (SparkSemantics.current().isV42()
+                            ? " SQLSTATE: 42K0E" : ""), pos);
+                }
                 // GROUPING SETS ((), ...): no column, so the grouping_id of no columns
                 return groupingIdOfNoColumn();
             }
             args = exprs(columns);
         }
         return new GroupingFunctionCallExpr(name, args, pos);
+    }
+
+    /** Whether the call is in the HAVING clause or the ORDER BY of its query specification. */
+    private static boolean inHavingOrOrderBy(ParserRuleContext ctx) {
+        for (ParserRuleContext node = ctx; node != null; node = node.getParent()) {
+            if (node instanceof SparkSqlBaseParser.HavingClauseContext
+                    || node instanceof SparkSqlBaseParser.SortItemContext) {
+                return true;
+            }
+            if (node instanceof SparkSqlBaseParser.QuerySpecificationContext
+                    || node instanceof SparkSqlBaseParser.NamedExpressionContext) {
+                return false;
+            }
+        }
+        return false;
     }
 
     /**
@@ -1321,6 +1394,15 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             }
         }
 
+        if (ctx.windowSpec() == null && ctx.where == null && !distinct && !star && ctx.nullsOption == null
+                && args.size() == 1 && !(args.get(0) instanceof NamedArgument)) {
+            Type aliasType = castAliasType(name);
+            if (aliasType != null) {
+                // batch 31 P31-1: the cast aliases of Spark's FunctionRegistry are CAST in the function form
+                return castOf(ctx, aliasType, args.get(0), false);
+            }
+        }
+
         if (ctx.windowSpec() == null && ctx.where == null && !distinct && !star) {
             if (name.equals("array")) {
                 return new ArrayExpr(null, args, pos);
@@ -1335,7 +1417,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         }
 
         if (ctx.windowSpec() == null && (name.equals("grouping") || name.equals("grouping_id"))) {
-            return groupingCall(name, args, pos);
+            return groupingCall(name, args, pos, ctx);
         }
 
         if (name.equals(FunctionSet.COUNT) && !star && args.isEmpty()) {
@@ -1358,8 +1440,8 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
                 // one expression each, evaluated once per row, and the backend evaluates the value lazily, only on the
                 // rows the condition accepts, when it can raise.
                 List<Expr> filtered = new ArrayList<>(args);
-                filtered.set(0, SparkExprs.sparkSnapshot(new CaseExpr(null,
-                        Lists.newArrayList(new CaseWhenClause(condition, args.get(0))), null, pos)));
+                // batch 31 P31-12: SparkFilterCaseExpr, whose condition the analysis requires to be a BOOLEAN
+                filtered.set(0, SparkExprs.sparkSnapshot(new SparkFilterCaseExpr(condition, args.get(0), pos)));
                 call = new FunctionCallExpr(name, new FunctionParams(false, filtered), pos);
             } else if (!star && ctx.windowSpec() == null && MAX_MIN_BY.contains(name) && args.size() == 2
                     && !(args.get(1) instanceof NamedArgument)) {
@@ -1368,8 +1450,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
                 // combinator max_by_if merges the condition into the value instead, so a rejected row still competed
                 // with its ordering and won with a NULL value (sr-fork-review NF-1).
                 List<Expr> filtered = new ArrayList<>(args);
-                filtered.set(1, SparkExprs.sparkSnapshot(new CaseExpr(null,
-                        Lists.newArrayList(new CaseWhenClause(condition, args.get(1))), null, pos)));
+                filtered.set(1, SparkExprs.sparkSnapshot(new SparkFilterCaseExpr(condition, args.get(1), pos)));
                 call = new FunctionCallExpr(name, new FunctionParams(false, filtered), pos);
             } else if (star) {
                 if (!name.equals(FunctionSet.COUNT)) {
@@ -1719,13 +1800,44 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
                 return new DateLiteral(parseDateTime(value, pos), DateType.DATE);
             case SparkSqlBaseLexer.TIMESTAMP:
             case SparkSqlBaseLexer.TIMESTAMP_LTZ:
+                return new DateLiteral(parseTimestamp(value, true, pos), DateType.DATETIME);
             case SparkSqlBaseLexer.TIMESTAMP_NTZ:
-                return new DateLiteral(parseDateTime(value, pos), DateType.DATETIME);
+                return new DateLiteral(parseTimestamp(value, false, pos), DateType.DATETIME);
             case SparkSqlBaseLexer.BINARY_HEX:
                 return new VarBinaryLiteral(value, pos);
             default:
                 throw unsupported(ctx);
         }
+    }
+
+    /**
+     * Batch 31 (audit-b31-fix1.md, P31-2): a TIMESTAMP literal may end with a zone after the seconds or their fraction
+     * (DateTimeUtils.parseTimestampString of 3.5.2 and 4.2.0): {@code '1582-06-01 11:33:33.123UTC+080000'},
+     * {@code '... Z'}, {@code '...+08:00'}, {@code '... +8:00'}, {@code '... GMT+8'}, {@code '... PST'},
+     * {@code '...Europe/Paris'}. The literal (TIMESTAMP, which is TIMESTAMP_LTZ, and TIMESTAMP_LTZ) is that instant, a
+     * DATETIME in the session zone; TIMESTAMP_NTZ keeps the wall clock and drops the zone. A zone after the hours or
+     * the minutes, or one java.time does not know, is an invalid literal, as in Spark. Without a zone nothing changes.
+     * The datetime-formatting tests build their fixture with such literals (29 statements per golden file).
+     */
+    private static LocalDateTime parseTimestamp(String value, boolean withLocalTimeZone, NodePosition pos) {
+        Matcher zoned = ZONED_TIMESTAMP.matcher(value.trim());
+        if (!zoned.matches()) {
+            return parseDateTime(value, pos);
+        }
+        LocalDateTime wallClock = parseDateTime(zoned.group(1).replace('T', ' '), pos);
+        ZoneId zone;
+        try {
+            // Spark's DateTimeUtils.getZoneId: (+|-)h:mm and (+|-)hh:m were accepted before Spark 3.0
+            zone = ZoneId.of(zoned.group(2).trim().replaceFirst("(\\+|\\-)(\\d):", "$10$2:")
+                    .replaceFirst("(\\+|\\-)(\\d\\d):(\\d)$", "$1$2:0$3"), ZoneId.SHORT_IDS);
+        } catch (DateTimeException e) {
+            throw new ParsingException("Invalid date or timestamp literal: " + value, pos);
+        }
+        if (!withLocalTimeZone) {
+            return wallClock;
+        }
+        return ZonedDateTime.of(wallClock, zone).withZoneSameInstant(TimeUtils.getTimeZone().toZoneId())
+                .toLocalDateTime();
     }
 
     private static LocalDateTime parseDateTime(String value, NodePosition pos) {

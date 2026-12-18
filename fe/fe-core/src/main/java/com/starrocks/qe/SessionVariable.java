@@ -931,6 +931,9 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
     // spark.sql.legacy.timeParserPolicy: default (follows the version: EXCEPTION for 3.5, CORRECTED for 4.2),
     // LEGACY, CORRECTED or EXCEPTION
     public static final String SPARK_TIME_PARSER_POLICY = "spark_time_parser_policy";
+    // spark.sql.legacy.ctePrecedencePolicy (batch 31): default (follows the version: EXCEPTION for 3.5, CORRECTED for
+    // 4.2), CORRECTED or EXCEPTION; LEGACY is not supported
+    public static final String SPARK_CTE_PRECEDENCE_POLICY = "spark_cte_precedence_policy";
     // spark.sql.caseSensitive
     public static final String SPARK_CASE_SENSITIVE = "spark_case_sensitive";
     // spark.sql.legacy.sizeOfNull
@@ -2967,6 +2970,10 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
     // "default" (lower case), "LEGACY", "CORRECTED" or "EXCEPTION" (upper case), validated by SetStmtAnalyzer.
     @VarAttr(name = SPARK_TIME_PARSER_POLICY)
     private String sparkTimeParserPolicy = "default";
+
+    // "default" (lower case), "CORRECTED" or "EXCEPTION" (upper case), validated by SetStmtAnalyzer (batch 31)
+    @VarAttr(name = SPARK_CTE_PRECEDENCE_POLICY)
+    private String sparkCtePrecedencePolicy = "default";
 
     @VarAttr(name = SPARK_CASE_SENSITIVE)
     private boolean sparkCaseSensitive = false;
@@ -5555,6 +5562,15 @@ public class SessionVariable implements Serializable, Writable, Cloneable {
 
     public void setSparkTimeParserPolicy(String sparkTimeParserPolicy) {
         this.sparkTimeParserPolicy = sparkTimeParserPolicy;
+    }
+
+    /** The raw value: default, CORRECTED or EXCEPTION (batch 31). */
+    public String getSparkCtePrecedencePolicy() {
+        return sparkCtePrecedencePolicy;
+    }
+
+    public void setSparkCtePrecedencePolicy(String sparkCtePrecedencePolicy) {
+        this.sparkCtePrecedencePolicy = sparkCtePrecedencePolicy;
     }
 
     public boolean isSparkCaseSensitive() {

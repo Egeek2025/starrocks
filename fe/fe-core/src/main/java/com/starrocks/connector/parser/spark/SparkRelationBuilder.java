@@ -16,6 +16,7 @@ package com.starrocks.connector.parser.spark;
 
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.catalog.TableName;
+import com.starrocks.qe.ConnectContext;
 import com.starrocks.qe.SessionVariable;
 import com.starrocks.sql.analyzer.RelationId;
 import com.starrocks.sql.analyzer.SemanticException;
@@ -25,6 +26,7 @@ import com.starrocks.sql.ast.GroupByClause;
 import com.starrocks.sql.ast.IntersectRelation;
 import com.starrocks.sql.ast.JoinOperator;
 import com.starrocks.sql.ast.JoinRelation;
+import com.starrocks.sql.ast.NormalizedTableFunctionRelation;
 import com.starrocks.sql.ast.OrderByElement;
 import com.starrocks.sql.ast.ParseNode;
 import com.starrocks.sql.ast.PivotAggregation;
@@ -45,7 +47,11 @@ import com.starrocks.sql.ast.UnionRelation;
 import com.starrocks.sql.ast.ValuesRelation;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.ArrayExpr;
+import com.starrocks.sql.ast.expression.BinaryPredicate;
+import com.starrocks.sql.ast.expression.BinaryType;
 import com.starrocks.sql.ast.expression.BoolLiteral;
+import com.starrocks.sql.ast.expression.CaseExpr;
+import com.starrocks.sql.ast.expression.CaseWhenClause;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
@@ -61,6 +67,7 @@ import com.starrocks.sql.parser.NodePosition;
 import com.starrocks.sql.parser.ParsingException;
 import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser;
 import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParserBaseVisitor;
+import com.starrocks.type.IntegerType;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
 
@@ -202,6 +209,12 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
             + "ambiguous in nested CTE. Please set \"spark.sql.legacy.ctePrecedencePolicy\" to \"CORRECTED\" so "
             + "that name defined in inner CTE takes precedence. If set it to \"LEGACY\", outer CTE definitions will "
             + "take precedence. See 'https://spark.apache.org/docs/3.5.2/sql-migration-guide.html#query-engine'";
+    // Spark 4.2.0 (error-conditions.json), with spark.sql.legacy.ctePrecedencePolicy set to EXCEPTION (batch 31)
+    private static final String AMBIGUOUS_ALIAS_IN_NESTED_CTE_42 = "[AMBIGUOUS_ALIAS_IN_NESTED_CTE] Name `%s` is "
+            + "ambiguous in nested CTE. Please set \"spark.sql.legacy.ctePrecedencePolicy\" to \"CORRECTED\" so "
+            + "that name defined in inner CTE takes precedence. If set it to \"LEGACY\", outer CTE definitions will "
+            + "take precedence. See 'https://spark.apache.org/docs/latest/sql-migration-guide.html#query-engine'. "
+            + "SQLSTATE: 42KD0";
 
     /**
      * The checks Spark makes on the names of a WITH clause. All errors are SemanticExceptions: the StarRocks parser
@@ -213,7 +226,8 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
      *   <li>Nested names (Spark 3.5 analyzer, {@code CTESubstitution.assertNoNameConflictsInCTE}): a WITH that starts
      *   the body of a CTE definition or an expression subquery must not define a name that an outer CTE already
      *   defines, referenced or not. A WITH in a derived table of FROM, below a set operation or an ORDER BY is not
-     *   checked. Spark 4.2 lets the inner definition take precedence.</li>
+     *   checked. Spark 4.2 lets the inner definition take precedence. Both follow spark.sql.legacy.ctePrecedencePolicy
+     *   (batch 31, {@link #raisesOnNestedCteNames}).</li>
      * </ul>
      */
     private void checkCteNames(SparkSqlBaseParser.QueryContext ctx) {
@@ -242,15 +256,31 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
             }
             throw new SemanticException(message, pos(ctx.ctes()));
         }
-        if (v42 || !startsQuery(ctx)) {
+        if (!raisesOnNestedCteNames(v42) || !startsQuery(ctx)) {
             return;
         }
         for (SparkSqlBaseParser.NamedQueryContext namedQuery : ctx.ctes().namedQuery()) {
             String name = SparkParserUtils.identifier(namedQuery.name);
             if (isDefinedOutside(name.toLowerCase(Locale.ROOT))) {
-                throw new SemanticException(String.format(AMBIGUOUS_ALIAS_IN_NESTED_CTE, name), pos(namedQuery));
+                throw new SemanticException(String.format(v42 ? AMBIGUOUS_ALIAS_IN_NESTED_CTE_42
+                        : AMBIGUOUS_ALIAS_IN_NESTED_CTE, name), pos(namedQuery));
             }
         }
+    }
+
+    /**
+     * Batch 31 (audit-b31-fix2.md, P31-6): spark.sql.legacy.ctePrecedencePolicy, the session variable
+     * spark_cte_precedence_policy. EXCEPTION makes the check of nested names; CORRECTED lets the inner definition take
+     * precedence. The default follows the version: EXCEPTION in 3.5.2, CORRECTED in 4.2.0. LEGACY (the outer
+     * definition takes precedence) is not supported: the SET is refused (SparkConfMapper).
+     */
+    private static boolean raisesOnNestedCteNames(boolean v42) {
+        ConnectContext context = ConnectContext.get();
+        String policy = context == null ? "default" : context.getSessionVariable().getSparkCtePrecedencePolicy();
+        if (policy == null || policy.equalsIgnoreCase("default")) {
+            return !v42;
+        }
+        return policy.equalsIgnoreCase("EXCEPTION");
     }
 
     /**
@@ -481,7 +511,11 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
         SparkSqlBaseParser.AggregationClauseContext aggregation = ctx.aggregationClause();
         root.pushAggregationScope(aggregation, isGlobalAggregate(aggregation));
         try {
-            return buildRegularQuerySpecification(ctx);
+            ParseNode relation = buildRegularQuerySpecification(ctx);
+            if (relation instanceof SelectRelation && SparkGroupingClauses.isOnlyEmptyGroupingSets(aggregation)) {
+                SparkGroupingClauses.markEmptyGroupingSets((SelectRelation) relation);
+            }
+            return relation;
         } finally {
             root.popAggregationScope();
         }
@@ -924,6 +958,11 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
         if (inner instanceof SparkSqlBaseParser.CastByColonContext) {
             return !isNamed(primary(((SparkSqlBaseParser.CastByColonContext) inner).primaryExpression()));
         }
+        if (inner instanceof SparkSqlBaseParser.FunctionCallContext
+                && SparkOutputNaming.isCastAlias((SparkSqlBaseParser.FunctionCallContext) inner)) {
+            // batch 31 P31-1: a cast alias is a Cast: double(c) keeps the name c, float(1.0) is generated
+            return !isNamed(primary(((SparkSqlBaseParser.FunctionCallContext) inner).argument.get(0).expression()));
+        }
         return true;
     }
 
@@ -1003,6 +1042,7 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
                 for (SparkSqlBaseParser.GroupingSetContext set : ctx.groupingSet()) {
                     sets.add(groupingSetExprs(set, items));
                 }
+                SparkGroupingClauses.unifyCommutative(sets);
                 return new GroupByClause(sets, GroupByClause.GroupingType.GROUPING_SETS, pos);
         }
     }
@@ -1018,6 +1058,7 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
                 }
                 exprs.add(setExprs.get(0));
             }
+            SparkGroupingClauses.unifyCommutative(List.of(exprs));
             return new GroupByClause(exprs,
                     ctx.ROLLUP() != null ? GroupByClause.GroupingType.ROLLUP : GroupByClause.GroupingType.CUBE, pos);
         }
@@ -1028,6 +1069,7 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
             }
             sets.add(groupingSetExprs(element.groupingSet(), items));
         }
+        SparkGroupingClauses.unifyCommutative(sets);
         return new GroupByClause(sets, GroupByClause.GroupingType.GROUPING_SETS, pos);
     }
 
@@ -1177,9 +1219,7 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
     }
 
     private Relation buildJoin(Relation left, SparkSqlBaseParser.JoinRelationContext ctx) {
-        if (ctx.NATURAL() != null) {
-            throw unsupported("NATURAL JOIN");
-        }
+        boolean natural = ctx.NATURAL() != null;
         if (ctx.LATERAL() != null) {
             throw unsupported("LATERAL join");
         }
@@ -1188,6 +1228,10 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
         SparkSqlBaseParser.JoinCriteriaContext criteria = ctx.joinCriteria();
 
         JoinOperator op;
+        if (natural && type.CROSS() != null) {
+            throw new ParsingException("[INCOMPATIBLE_JOIN_TYPES] The join types NATURAL and CROSS are incompatible.",
+                    pos(ctx));
+        }
         if (type.CROSS() != null) {
             op = criteria == null ? JoinOperator.CROSS_JOIN : JoinOperator.INNER_JOIN;
         } else if (type.SEMI() != null) {
@@ -1202,12 +1246,20 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
             op = JoinOperator.FULL_OUTER_JOIN;
         } else {
             // plain JOIN / INNER JOIN; without a condition Spark treats it as a cross join
-            op = criteria == null ? JoinOperator.CROSS_JOIN : JoinOperator.INNER_JOIN;
+            op = criteria == null && !natural ? JoinOperator.CROSS_JOIN : JoinOperator.INNER_JOIN;
         }
 
         Expr predicate = null;
         List<String> usingColumns = null;
-        if (criteria != null) {
+        if (natural) {
+            if (op == JoinOperator.LEFT_SEMI_JOIN || op == JoinOperator.LEFT_ANTI_JOIN) {
+                // Spark 3.5.2 and 4.2.0: requirement failed (IllegalArgumentException), no error class
+                throw new ParsingException("requirement failed: Unsupported natural join type "
+                        + (op == JoinOperator.LEFT_SEMI_JOIN ? "LeftSemi" : "LeftAnti"), pos(ctx));
+            }
+            // batch 31 P31-5 (Q2): USING the columns both sides have, filled in where the analysis knows them
+            usingColumns = new SparkNaturalJoin.Columns();
+        } else if (criteria != null) {
             if (criteria.ON() != null) {
                 predicate = root.visit(criteria.booleanExpression(), Expr.class);
             } else {
@@ -1216,7 +1268,9 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
         } else if (op == JoinOperator.LEFT_SEMI_JOIN || op == JoinOperator.LEFT_ANTI_JOIN
                 || op == JoinOperator.LEFT_OUTER_JOIN || op == JoinOperator.RIGHT_OUTER_JOIN
                 || op == JoinOperator.FULL_OUTER_JOIN) {
-            throw new ParsingException("Join condition is missing for " + type.getText() + " JOIN", pos(ctx));
+            // batch 31 P31-13: Spark joins without a condition as ON TRUE (t1 FULL OUTER JOIN empty_table keeps the
+            // rows of t1, t1 LEFT SEMI JOIN t2 is t1 when t2 has a row; join-empty-relation.sql, 3.5.2 and 4.2.0)
+            predicate = new BoolLiteral(true);
         }
         JoinRelation join = new JoinRelation(op, left, right, predicate, false, pos(ctx));
         join.setUsingColNames(usingColumns);
@@ -1324,7 +1378,73 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
 
     @Override
     public ParseNode visitTableValuedFunction(SparkSqlBaseParser.TableValuedFunctionContext ctx) {
-        throw unsupported("table valued function " + ctx.functionTable().funcName.getText());
+        SparkSqlBaseParser.FunctionTableContext function = ctx.functionTable();
+        if (function.funcName.getText().equalsIgnoreCase("range")) {
+            return buildRange(function);
+        }
+        throw unsupported("table valued function " + function.funcName.getText());
+    }
+
+    /**
+     * Batch 31 (audit-b31-fix2.md, P31-4, Q2): the table valued function {@code range([start, ]end[, step[,
+     * numPartitions]])} of Spark 3.5.2 and 4.2.0: one BIGINT column {@code id} with start, start + step, ... up to
+     * end, end excluded (step 1 and start 0 by default; numPartitions changes nothing but the plan). The arguments
+     * are cast to BIGINT ({@code range(6 + cos(3))} is 0..4). It becomes the StarRocks table function
+     * {@code generate_series(start, end -/+ 1, step)}, whose end is included. A step of 0 fails, as in Spark
+     * (FAILED_FUNCTION_CALL there, "step size cannot equal zero" here); a NULL argument is Spark's
+     * UNEXPECTED_INPUT_TYPE. An alias may rename the column: {@code range(0, 2) t(i)}.
+     */
+    private Relation buildRange(SparkSqlBaseParser.FunctionTableContext ctx) {
+        NodePosition pos = pos(ctx);
+        List<Expr> args = new ArrayList<>();
+        for (SparkSqlBaseParser.FunctionTableArgumentContext argument : ctx.functionTableArgument()) {
+            SparkSqlBaseParser.FunctionArgumentContext value = argument.functionArgument();
+            if (value == null || value.namedArgumentExpression() != null) {
+                throw unsupported("range with a TABLE or named argument");
+            }
+            Expr expr = root.visit(value.expression(), Expr.class);
+            if (expr instanceof NullLiteral) {
+                throw new ParsingException("[UNEXPECTED_INPUT_TYPE] Parameter " + (args.size() + 1) + " requires the "
+                        + "\"BIGINT\" type, however \"NULL\" has the type \"VOID\".", pos(value));
+            }
+            args.add(expr);
+        }
+        if (args.isEmpty() || args.size() > 4) {
+            throw new ParsingException("[WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `range` requires [1, 2, 3, 4] "
+                    + "parameters but the actual number is " + args.size() + ".", pos);
+        }
+        Expr start = args.size() == 1 ? new IntLiteral(0, pos) : args.get(0);
+        Expr end = args.size() == 1 ? args.get(0) : args.get(1);
+        Expr step = args.size() >= 3 ? args.get(2) : new IntLiteral(1, pos);
+        Expr lastIncluded = new CaseExpr(null, new ArrayList<>(List.of(new CaseWhenClause(
+                new BinaryPredicate(BinaryType.GT, toBigint(step.clone()), new IntLiteral(0, pos)),
+                new ArithmeticExpr(ArithmeticExpr.Operator.SUBTRACT, toBigint(end.clone()), new IntLiteral(1, pos))))),
+                new ArithmeticExpr(ArithmeticExpr.Operator.ADD, toBigint(end), new IntLiteral(1, pos)), pos);
+        TableFunctionRelation series = new TableFunctionRelation("generate_series", new FunctionParams(false,
+                new ArrayList<>(List.of(toBigint(start), lastIncluded, toBigint(step)))), pos);
+        SparkSqlBaseParser.TableAliasContext alias = ctx.tableAlias();
+        List<String> columns = List.of("id");
+        if (alias.identifierList() != null) {
+            columns = SparkParserUtils.identifierSeq(alias.identifierList());
+            if (columns.size() != 1) {
+                throw new ParsingException("[NUM_TABLE_VALUE_ALIASES_MISMATCH] Number of given aliases does not match "
+                        + "number of output columns. Function name: range; number of aliases: " + columns.size()
+                        + "; number of output columns: 1.", pos(alias));
+            }
+        }
+        series.setColumnOutputNames(new ArrayList<>(columns));
+        if (alias.strictIdentifier() != null) {
+            series.setAlias(new TableName(null, SparkParserUtils.identifier(alias.strictIdentifier())));
+        }
+        // The analyzer takes a table function only on the right of a lateral join ("Table function must be used with
+        // lateral join" for FROM range(5)): a lateral cross join with a one-row relation whose scope is the one of the
+        // function (the shape the native parser builds for TABLE(f(...)) alias;
+        // measured on the cluster with TABLE(generate_series(...)) a(id) JOIN ... b(id) ON a.id = b.id)
+        return new NormalizedTableFunctionRelation(series);
+    }
+
+    private static Expr toBigint(Expr expr) {
+        return new CastExpr(new TypeDef(IntegerType.BIGINT), expr);
     }
 
     @Override

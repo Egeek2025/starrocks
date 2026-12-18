@@ -45,6 +45,9 @@ public final class SparkOutputNaming {
     private SparkOutputNaming() {
     }
 
+    // batch 31 P31-1: the cast aliases of Spark's FunctionRegistry (castAlias), named like their argument
+    private static final Set<String> CAST_ALIASES = Set.of("boolean", "tinyint", "smallint", "int", "bigint", "float",
+            "double", "decimal", "date", "timestamp", "binary", "string");
     // Spark names these functions with an upper case pretty name in their sql representation.
     private static final Set<String> UPPER_CASE_FUNCTIONS = Set.of(
             "atan2", "cbrt", "ceil", "cos", "degrees", "exp", "floor", "hypot", "log10", "log2",
@@ -630,10 +633,26 @@ public final class SparkOutputNaming {
 
     // -------------------------------------------- functions ----------------------------------------------------
 
+    /**
+     * Batch 31 P31-1: whether the call is one of Spark's cast aliases ({@code float(x)}, {@code bigint(x)}, ...,
+     * {@code date(x)}) with a single positional argument, which Spark resolves to a Cast.
+     */
+    static boolean isCastAlias(SparkSqlBaseParser.FunctionCallContext ctx) {
+        String rawName = functionName(ctx.functionName());
+        return rawName != null && CAST_ALIASES.contains(rawName) && ctx.argument.size() == 1
+                && ctx.windowSpec() == null && ctx.where == null && ctx.setQuantifier() == null
+                && ctx.nullsOption == null && ctx.argument.get(0).namedArgumentExpression() == null;
+    }
+
     private static String renderFunctionCall(SparkSqlBaseParser.FunctionCallContext ctx) {
         String rawName = functionName(ctx.functionName());
         if (rawName == null) {
             return null;
+        }
+        if (isCastAlias(ctx)) {
+            // batch 31 P31-1: a cast alias is a Cast, which Spark names like its argument: float(15.0) is 15.0,
+            // bigint(trim(x)) is trim(x), date(c) is c (3.5.2 and 4.2.0)
+            return render(ctx.argument.get(0).expression());
         }
         // the two argument ceil/floor is Spark's RoundCeil/RoundFloor, named in lower case (batch 9, b9/raw-t/hdr.txt)
         boolean roundCeilFloor = (rawName.equals("ceil") || rawName.equals("floor")) && ctx.argument.size() == 2;

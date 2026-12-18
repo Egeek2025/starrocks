@@ -67,17 +67,19 @@ public final class SparkConfMapper {
      * (the same in 3.5.2 and 4.2.0). The default is accepted and ignored; any other value is unsupported, because the
      * dialect would keep running with the default and give the results of another setting.
      */
-    private static final Map<String, String> SEMANTIC_DEFAULTS = Map.of(
-            "spark.sql.groupbyordinal", "true",
-            "spark.sql.orderbyordinal", "true",
-            "spark.sql.groupbyaliases", "true",
-            "spark.sql.legacy.setopsprecedence.enabled", "false",
-            "spark.sql.decimaloperations.allowprecisionloss", "true",
-            "spark.sql.legacy.parser.havingwithoutgroupbyaswhere", "false",
-            "spark.sql.legacy.allowparameterlesscount", "false",
-            "spark.sql.legacy.exponentliteralasdecimal.enabled", "false",
-            "spark.sql.ansi.enforcereservedkeywords", "false",
-            "spark.sql.ansi.doublequotedidentifiers", "false");
+    private static final Map<String, String> SEMANTIC_DEFAULTS = Map.ofEntries(
+            Map.entry("spark.sql.groupbyordinal", "true"),
+            Map.entry("spark.sql.orderbyordinal", "true"),
+            Map.entry("spark.sql.groupbyaliases", "true"),
+            Map.entry("spark.sql.legacy.setopsprecedence.enabled", "false"),
+            Map.entry("spark.sql.decimaloperations.allowprecisionloss", "true"),
+            Map.entry("spark.sql.legacy.parser.havingwithoutgroupbyaswhere", "false"),
+            Map.entry("spark.sql.legacy.allowparameterlesscount", "false"),
+            Map.entry("spark.sql.legacy.exponentliteralasdecimal.enabled", "false"),
+            Map.entry("spark.sql.ansi.enforcereservedkeywords", "false"),
+            Map.entry("spark.sql.ansi.doublequotedidentifiers", "false"),
+            // batch 31 P31-7: the 4.2 kill switch of the global aggregate lowering of GROUP BY GROUPING SETS (())
+            Map.entry("spark.sql.analyzer.loweremptygroupingsettoglobalaggregate.enabled", "true"));
 
     /** EXCEPTION raises when LEGACY and CORRECTED would disagree; the dialect cannot, so it runs CORRECTED. */
     static final String EXCEPTION_POLICY_NOTICE = "spark.sql.legacy.timeParserPolicy=EXCEPTION is treated as "
@@ -148,6 +150,8 @@ public final class SparkConfMapper {
                 return SessionVariable.SPARK_ALLOW_AUTO_GENERATED_ALIAS_FOR_VIEW;
             case "spark.sql.legacy.timeparserpolicy":
                 return SessionVariable.SPARK_TIME_PARSER_POLICY;
+            case "spark.sql.legacy.cteprecedencepolicy":
+                return SessionVariable.SPARK_CTE_PRECEDENCE_POLICY;
             case "spark.sql.sources.partitionoverwritemode":
                 return SessionVariable.SPARK_PARTITION_OVERWRITE_MODE;
             case "spark.sql.defaultcatalog":
@@ -202,6 +206,19 @@ public final class SparkConfMapper {
                 }
                 result.variable(SessionVariable.SPARK_TIME_PARSER_POLICY, policy);
                 return policy.equals("EXCEPTION") ? result.notice(EXCEPTION_POLICY_NOTICE, false) : result;
+            case "spark.sql.legacy.cteprecedencepolicy":
+                // batch 31 (audit-b31-fix2.md, P31-6): which definition a name of a nested WITH refers to
+                String ctePolicy = value.trim().toUpperCase(Locale.ROOT);
+                if (ctePolicy.equals("LEGACY")) {
+                    throw new SparkUnsupportedException("Spark SQL syntax is not supported yet: " + key
+                            + "=LEGACY, the Spark dialect resolves a nested CTE name with the CORRECTED or EXCEPTION "
+                            + "policy only");
+                }
+                if (!ctePolicy.equals("CORRECTED") && !ctePolicy.equals("EXCEPTION")) {
+                    throw new SparkUnsupportedException("Spark SQL syntax is not supported yet: invalid value '"
+                            + value + "' of " + key + ", expect LEGACY, CORRECTED or EXCEPTION");
+                }
+                return result.variable(SessionVariable.SPARK_CTE_PRECEDENCE_POLICY, ctePolicy);
             case "spark.sql.sources.partitionoverwritemode":
                 String mode = value.toLowerCase(Locale.ROOT);
                 if (!mode.equals("static") && !mode.equals("dynamic")) {
@@ -312,6 +329,19 @@ public final class SparkConfMapper {
             if (!value.equals("default") && !value.equals("true") && !value.equals("false")) {
                 throw new SemanticException(String.format("%s must be one of default, true, false, got '%s'",
                         SessionVariable.SPARK_ANSI_ENABLED, resolvedExpression.getStringValue()));
+            }
+            resolvedExpression = new StringLiteral(value);
+        }
+
+        if (variable.equalsIgnoreCase(SessionVariable.SPARK_CTE_PRECEDENCE_POLICY)) {
+            String value = resolvedExpression.getStringValue().trim();
+            if (value.equalsIgnoreCase("default")) {
+                value = "default";
+            } else if (value.equalsIgnoreCase("CORRECTED") || value.equalsIgnoreCase("EXCEPTION")) {
+                value = value.toUpperCase(Locale.ROOT);
+            } else {
+                throw new SemanticException(String.format("%s must be one of default, CORRECTED, EXCEPTION, got '%s'",
+                        SessionVariable.SPARK_CTE_PRECEDENCE_POLICY, resolvedExpression.getStringValue()));
             }
             resolvedExpression = new StringLiteral(value);
         }

@@ -47,6 +47,8 @@ import com.starrocks.common.profile.Tracers;
 import com.starrocks.connector.parser.spark.SparkCaseInsensitiveNames;
 import com.starrocks.connector.parser.spark.SparkDialectHooks;
 import com.starrocks.connector.parser.spark.SparkGenerators;
+import com.starrocks.connector.parser.spark.SparkJoinConditionSubqueries;
+import com.starrocks.connector.parser.spark.SparkNaturalJoin;
 import com.starrocks.connector.parser.spark.SparkTemporalClause;
 import com.starrocks.connector.parser.spark.SparkViewDefinition;
 import com.starrocks.qe.ConnectContext;
@@ -585,9 +587,10 @@ public class QueryAnalyzer {
                         selectRelation.getWhereClause(),
                         selectRelation.getOrderBy(),
                         selectRelation.getLimit());
-                SparkDialectHooks.analyzeDroppedClauses(selectRelation, analyzeState.getOrderScope(), session); // Spark
 
                 selectRelation.fillResolvedAST(analyzeState);
+                // Spark; after fillResolvedAST: batch 31 P31-11 reads the analyzed output expressions of the block
+                SparkDialectHooks.analyzeDroppedClauses(selectRelation, analyzeState.getOrderScope(), session);
                 GeneratedColumnExprMappingCollector collector = new GeneratedColumnExprMappingCollector();
                 collector.process(selectRelation, sourceScope);
                 return analyzeState.getOutputScope();
@@ -1161,6 +1164,8 @@ public class QueryAnalyzer {
                 rightScope = process(join.getRight(), parentScope);
             }
 
+            // Spark dialect (batch 31): a NATURAL join gets the USING list of the columns both sides have
+            SparkNaturalJoin.resolve(join, leftScope, rightScope);
             Expr joinEqual = join.getOnPredicate();
             
             boolean isFullOuterJoinUsing = join.getJoinOp().isFullOuterJoin() &&
@@ -1218,6 +1223,8 @@ public class QueryAnalyzer {
                     joinEqual = analyzedJoinEqual;
                     join.setOnPredicate(joinEqual);
                 }
+                // Spark dialect (batch 31): a subquery of the ON condition that refers to the rows an outer join keeps
+                SparkJoinConditionSubqueries.check(join, joinEqual, leftScope, rightScope);
 
                 AnalyzerUtils.verifyNoAggregateFunctions(joinEqual, "JOIN");
                 AnalyzerUtils.verifyNoWindowFunctions(joinEqual, "JOIN");

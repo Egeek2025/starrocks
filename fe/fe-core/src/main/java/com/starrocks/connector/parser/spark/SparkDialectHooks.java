@@ -40,8 +40,10 @@ import com.starrocks.sql.ast.expression.BoolLiteral;
 import com.starrocks.sql.ast.expression.CaseExpr;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.CollectionElementExpr;
+import com.starrocks.sql.ast.expression.ExistsPredicate;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.ExprCastFunction;
+import com.starrocks.sql.ast.expression.ExprToSql;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.InPredicate;
 import com.starrocks.sql.ast.expression.IntLiteral;
@@ -158,7 +160,27 @@ public final class SparkDialectHooks {
         return expr.getDialectContext() != null
                 || (expr instanceof SlotRef slot && slot.getSparkFallback() != null)
                 || (expr instanceof CollectionElementExpr element && element.isZeroBasedSubscript())
-                || (expr instanceof AnalyticExpr analytic && analytic.getFnCall().isSparkDialect());
+                || (expr instanceof AnalyticExpr analytic && analytic.getFnCall().isSparkDialect())
+                || (expr instanceof ExistsPredicate exists && existsSemantics(exists) != null);
+    }
+
+    /**
+     * The snapshot of an EXISTS predicate: its own, or that of its subquery. Batch 31 P31-9: the analyzer pushes a NOT
+     * into the predicate (ExprUtils#pushNegationToOperands builds a new ExistsPredicate), and the new node has no
+     * dialect context; the subquery keeps the one the Spark parser attached.
+     */
+    private static SparkSemantics existsSemantics(ExistsPredicate exists) {
+        SparkSemantics own = SparkSemantics.of(exists);
+        if (own != null) {
+            return own;
+        }
+        if (exists.getChild(0) instanceof com.starrocks.sql.ast.expression.Subquery subquery
+                && subquery.getQueryStatement() != null
+                && subquery.getQueryStatement().getQueryRelation() != null
+                && subquery.getQueryStatement().getQueryRelation().getDialectContext() instanceof SparkSemantics s) {
+            return s;
+        }
+        return null;
     }
 
     /**
@@ -235,6 +257,24 @@ public final class SparkDialectHooks {
      * @return the replacement, or {@code expr} itself
      */
     public static Expr afterVisit(Expr expr, Scope scope, Bridge bridge) {
+        if (expr instanceof SparkFilterCaseExpr && !expr.getChild(0).getType().isBoolean()
+                && !expr.getChild(0).getType().isNull()) {
+            // batch 31 P31-12 (R1 cluster M): FILTER (WHERE str) is an error in Spark; StarRocks cast it to BOOLEAN
+            Expr condition = expr.getChild(0);
+            throw new SemanticException(SparkSemantics.of(expr).isV42()
+                    ? "[INVALID_AGGREGATE_FILTER.NOT_BOOLEAN] The FILTER expression \"" + ExprToSql.toSql(condition)
+                    + "\" in an aggregate function is invalid. Expected a FILTER expression of the BOOLEAN type. "
+                    + "SQLSTATE: 42903"
+                    : "FILTER expression is not of type boolean. It cannot be used in an aggregate function.",
+                    condition.getPos());
+        }
+        if (expr instanceof ExistsPredicate exists) {
+            // batch 31 P31-9 (Q-C): EXISTS of a query that always returns one row
+            Expr constant = existsOfOneRow(exists);
+            if (constant != null) {
+                return constant;
+            }
+        }
         if (expr instanceof InPredicate in) {
             // Spark's IN stops at the first matching list item (SparkFunctionRewriter#rewriteInPredicate)
             SparkSemantics semantics = SparkSemantics.of(in);
@@ -702,6 +742,35 @@ public final class SparkDialectHooks {
     }
 
     /**
+     * Batch 31 (audit-b31-fix3.md, P31-9, Q-C): {@code EXISTS (SELECT count(*) FROM t2 WHERE t2.c1 = t1.c1)} is true
+     * for every row in Spark 4.2.0 (exists-count-bug.sql; 3.5.2 still has the count bug, see the check below): an
+     * aggregate without GROUP BY, HAVING, LIMIT 0 or OFFSET returns exactly one row. StarRocks decorrelated it as a
+     * semi join on the rows of t2 and lost the outer rows without a match. The subquery is analyzed first (an unknown
+     * column still fails), then the predicate becomes TRUE ({@code NOT EXISTS} FALSE). Null when the subquery is not
+     * such an aggregate.
+     */
+    static Expr existsOfOneRow(ExistsPredicate exists) {
+        if (!existsSemantics(exists).isV42()) {
+            // Spark 3.5.2 keeps the legacy count bug: EXISTS (SELECT count(*) ... correlated) is false for an outer row
+            // without a match, as StarRocks already returns (measured, exists-count-bug.sql is a 4.x file)
+            return null;
+        }
+        if (!(exists.getChild(0) instanceof com.starrocks.sql.ast.expression.Subquery subquery)
+                || !(subquery.getQueryStatement().getQueryRelation()
+                instanceof com.starrocks.sql.ast.SelectRelation select)) {
+            return null;
+        }
+        if (select.getAggregate() == null || select.getAggregate().isEmpty() || select.getGroupByClause() != null
+                || (select.getGroupBy() != null && !select.getGroupBy().isEmpty()) || select.getHaving() != null) {
+            return null;
+        }
+        if (select.hasLimit() && (select.getLimit().getLimit() == 0 || select.getLimit().getOffset() > 0)) {
+            return null;
+        }
+        return new BoolLiteral(!exists.isNotExists());
+    }
+
+    /**
      * Batch 27 Z10/Z11: the DISTRIBUTE BY, subquery SORT BY / CLUSTER BY and repartition hint columns of a Spark query
      * block are analyzed and discarded (SparkDroppedClauses). Called by QueryAnalyzer after the SelectAnalyzer; a
      * block of the StarRocks parser has no dialect context and returns at once.
@@ -710,6 +779,9 @@ public final class SparkDialectHooks {
                                              ConnectContext session) {
         if (relation.getDialectContext() instanceof SparkSemantics) {
             SparkDroppedClauses.analyze(relation, orderScope, session);
+            // batch 31 P31-11: GROUPING SETS of empty sets only
+            SparkGroupingClauses.checkEmptyGroupingSets(relation,
+                    ((SparkSemantics) relation.getDialectContext()).isV42());
         }
     }
 

@@ -113,6 +113,9 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
     private static final Set<String> FILE_FORMATS = Set.of("parquet", "orc", "avro", "textfile");
     // providers a native table accepts and ignores: its storage is always the StarRocks one
     private static final Set<String> NATIVE_IGNORED_PROVIDERS = Set.of("parquet", "orc", "avro", "hive");
+    // batch 31 P31-3: Spark's json and csv data sources; a table in the StarRocks catalog ignores them like parquet
+    // (an external catalog has no such file format here, so there they stay unsupported)
+    private static final Set<String> NATIVE_ONLY_IGNORED_PROVIDERS = Set.of("json", "csv");
     // the key of a SET statement that is a plain variable or configuration name
     private static final Pattern CONF_KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_.\\-]*");
     // the first word of SET statements that are StarRocks (MySQL) syntax and no configuration
@@ -1138,7 +1141,8 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
                 }
             } else if (FILE_FORMATS.contains(provider)) {
                 format = provider;
-            } else if (!NATIVE_IGNORED_PROVIDERS.contains(provider)) {
+            } else if (!NATIVE_IGNORED_PROVIDERS.contains(provider)
+                    && (external || !NATIVE_ONLY_IGNORED_PROVIDERS.contains(provider))) {
                 throw unsupported("USING " + provider);
             }
         }
