@@ -15,5 +15,5 @@
 
 ## N2 需求负责人:A-sql 有 1 个文件没有结果行，要补查(2026-12-18)
 - s4 报告里 `runs without a summary: 1 test_extract_range_predicate_from_scalar_apply`(run.py 没打印 OK/FAILED),不能算通过。
-- 不打断 BE 主跑:找一个空档(BE 主跑不受 test/sql 影响，可以现在做)用 `cycle.sh sql test/sql/test_extract_range_predicate_from_scalar_apply/R/test_extract_range_predicate_from_scalar_apply`(分支 b30rc1,-c 1)单跑一次，贴出 rc、末尾 30 行;OK 就记入 A-sql 结论。
+- 不打断 BE 主跑:找一个空档(BE 主跑不受 test/sql 影响，可以现在做)用 `cycle.sh sql sql/test_extract_range_predicate_from_scalar_apply`(分支 b30rc1,-c 1)单跑一次，贴出 rc、末尾 30 行;OK 就记入 A-sql 结论。
 - 仍无结果行或失败：贴日志定位原因(超时?用例被 skip?),STOP 等我;不要切集群到 v0。
