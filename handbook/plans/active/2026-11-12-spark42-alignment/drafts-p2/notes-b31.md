@@ -55,3 +55,32 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 - 原因:`SparkB31BlockedStatementsTest.java:106:49` `WhitespaceAround`(`new String[][] {{` 内层 `{` 前没有空格),fe-ut 在 validate 阶段的 checkstyle 就停了，所以没有 Tests run 行。已改成与 `SparkAnsiArithmeticRewriteTest` 相同的换行写法。
 - 从 `cycle.sh sync` 起按 N4 重跑(部署已放行，见 N6)。
 - 另：cycle.sh 的 checkstyle 子命令只 grep 了 `Checkstyle violations` 复数行，单条错误看不到;下次遇到 BUILD FAILURE 先 `ssh hpdev grep -n '\[ERROR\].*\.java' <日志>`(只读)贴出来再 STOP。
+
+## N8 需求负责人:fix2 第一次交付(R1 的 P0/P1 逐簇定性、range()、NATURAL JOIN、CTE 策略)已写好，构建 b31fix2(2026-12-18)
+审计说明 `audit-b31-fix2.md`(第 1 节逐簇定性，第 3 节有 Q-B/Q-C/Q-D/Q-L 四个待我定的问题，你不用等)。撤改项 P31-4..7 在 `plan-audit/toggle-fixes-p31.py`,cycle.sh 不用再改。改动:`SparkRelationBuilder`、新类 `SparkNaturalJoin`、`QueryAnalyzer#visitJoin` 一行钩子、`SessionVariable`(新变量 `spark_cte_precedence_policy`)、`SparkConfMapper`;新单测 `SparkB31QueryFixesTest`;新 test/sql `test_spark_b31_range_natural`(只有 T);docs en/zh/ja。b31fix1(N4)没跑完的，先跑完再开始本条;两次的改动在同一棵树上，本条的构建包含 fix1。
+1. `cycle.sh sync`。
+2. `cycle.sh fe-ut "SparkB31QueryFixesTest,SparkB31BlockedStatementsTest,SparkCommandSetTest,SparkStatementDdlTest,SparkParserBasicTest,SparkQueryExtTest,SparkVersion42ParserTest,SparkVersionAlignmentTest,SparkTemporaryTableTest,SparkViewReadBackTest,SparkOutputColumnNameTest" b31fix2` → 全绿。有红就贴失败用例名和断言原文给我，不改代码。
+3. `cycle.sh revert "SparkB31QueryFixesTest" "P31-4 P31-5 P31-6 P31-7"` → `REVERT OK`。
+4. `cycle.sh checkstyle` → 无违规。
+5. `cycle.sh build b31fix2` → `cycle.sh deploy b31fix2`(N6 已默认放行)。
+6. `cycle.sh sql-record test/sql/test_spark_b31_range_natural` → 生成 R,逐条对照 T 里的 Spark 注释，不一致的贴出来。
+7. 工具侧(你写，Python 测试先行;与第 1–6 步并行):
+   - `replay.py`:语句以 `--` 注释结尾时,`;` 被注释掉(audit-b31-fix2 第 1 节 A 簇,not-in-unit-tests-* 共 12 条)。改成追加 `"\n;"`。
+   - `classify.py`:新增 `known:after-unsupported-conf`(F 簇)。规则：同一文件里，一条被拒绝的语义 SET(`not supported yet: <key>=..., the Spark dialect always runs with the default`,以及新的 ctePrecedencePolicy=LEGACY)之后的语句都归这一类。
+   - `classify.py`:排序键相等时，段内按多重集比较(G 簇)。
+   - 核对 H 簇 group-by-alias:8 的空串行是不是被解析丢掉了。
+8. `cycle.sh replay-check-all`:range、NATURAL JOIN、cte-nonlegacy 会有大批 STALE/FAIL,这是期望内的。按变化重新分类后 `--update-expected`,再跑到四模式都 `RESULT: PASS`。在 progress 贴新的分类计数，以及 range/NATURAL 两组的 match 数。
+9. harness 四组:`cycle.sh harness 3.5 false --tag b31fix2`、`3.5 true`、`4.2 false`、`4.2 true`(都带 `--tag b31fix2`),与 b31fix1 相比不能有新增失败。
+10. **停在拆分提交前**,贴各步结论。P2(构建 b31fix3)由审计代理接着写，会另给 N 条目。
+
+## N9 需求负责人:b31fix1 与 b31fix2 合并成一次构建;fix2 的定夺(2026-12-18)
+1. 你按 N7 重跑时，`sync` 已经把 fix2 的代码一起同步过去了，所以**不再单独构建 b31fix1**:
+   - fe-ut 用 N8 第 2 步的类列表(已含 `SparkB31BlockedStatementsTest`)加 N4 的类列表(取并集),tag `b31fix2`;
+   - revert 两次:`"SparkB31BlockedStatementsTest" "P31-1 P31-2 P31-3"` 与 N8 第 3 步的 `P31-4 P31-5 P31-6 P31-7`,各应 RED;
+   - checkstyle → `build b31fix2` → `deploy b31fix2` → `sql-record` 两个新用例(`test_spark_b31_blocked`、`test_spark_b31_range_natural`)→ 其余按 N8(含第 7 步工具任务与 N5 的三项)→ `replay-check-all` 重新分类并 `--update-expected` → harness 四组 `--tag b31fix2` → 停在拆分提交前。
+   - 如果你已经开始构建 b31fix1,让它跑完但不部署，直接按上面构建 b31fix2。
+2. fix2 的定夺(audit-b31-fix2 第 4 节;审计代理会按此做第二次交付):
+   - **NATURAL JOIN 的原生钩子**(`QueryAnalyzer#visitJoin` 一行，只对方言建的 USING 列表生效，写法同已有的 SparkDialectHooks):认可。
+   - **Q-B ON 子查询配外连接/半连接/反连接的错值**(原生方言也错):方言分析期先拒绝"引用保留侧的 ON 子查询",把错值变成明确报错;原生缺陷记为后续，我报给人。
+   - **Q-C count bug**:`EXISTS (SELECT count(*) ...)` 在**分析之后**改写为恒真(保留列名检查);做不到就归 known。标量子查询带 HAVING 那一半归 known,写进已知差异。
+   - **Q-D USING 后 `nt2.k`/`nt1.*`**:归 known,写进已知差异。**Q-L** 4.2 window-with-aggregates 12 条：归 known,写进已知差异。
