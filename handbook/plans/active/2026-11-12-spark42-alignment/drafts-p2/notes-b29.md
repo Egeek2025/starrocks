@@ -119,3 +119,25 @@
 
 ## N12 需求负责人:grammar jar sha 变化正常(2026-12-18)
 - `fe-grammar-4.1.jar`、`fe-grammar-spark-4.1.jar` 每次构建 sha 都变(b29fix2→b29fix3→b29fix4 皆如此);解开 b29fix3 与 b29fix4 的 `fe-grammar-4.1.jar` 比较，内容相同，只是打包元数据(时间戳)不同。不用处理，继续 N11。
+
+## N13 需求负责人:审查通过，放行拆分提交(2026-12-18,替代 audit-b29 第 8 节)
+b29fix4 的单测、DT1–DT10 撤改、checkstyle、test/sql 录制与回放、hpdev 两个容器 harness 四组 PASS 均已核对。按下面 6 个提交，用显式路径 `git add`(不要 `git add -A`/`-p`),每个提交说明末尾加 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`,不 push:
+1. `[Feature] Spark dialect: date patterns follow Spark's time parser policy (DateTimeFormatter) in the backend`
+   - `be/src/exprs/CMakeLists.txt`、`be/src/exprs/spark_date_functions.cpp`、`be/src/exprs/spark_date_functions.h`、`be/src/exprs/spark_dialect_hooks.cpp`、
+     `be/src/exprs/spark_datetime_formatter.cpp`、`be/src/exprs/spark_datetime_formatter.h`、`be/test/exprs/spark_date_functions_test.cpp`、`gensrc/script/spark_functions.py`
+2. `[Feature] Spark dialect: time parser policy in the frontend; ANSI string division, TRY arithmetic and FLOAT widening`
+   (FE 一次提交:`SparkFunctionRewriter.java` 同时含两部分，分开会编译不过)
+   - `fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/` 下 `SparkDateTimeFolding.java`、`SparkExprBuilder.java`、`SparkExpressionAnalysis.java`、
+     `SparkRaisingFunctions.java`、`SparkSemantics.java`、`SparkTypeCoercion.java`、`function/SparkDateTimeFunctions.java`、`function/SparkFunctionRewriter.java`
+   - `fe/fe-core/src/main/java/com/starrocks/sql/optimizer/operator/scalar/ConstantOperator.java`、`fe/fe-core/src/main/java/com/starrocks/sql/optimizer/rewrite/scalar/ReduceCastRule.java`
+   - `fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/` 下 `SparkDateTimeFormatAlignmentTest.java`、`SparkB29DatetimePatternsTest.java`、`SparkB29StringDivideAndFloatConstantTest.java`
+3. `[Test] Spark dialect: batch 29 date patterns, string division and FLOAT widening`
+   - `test/sql/test_spark_b29_datetime_patterns/`、`test/sql/test_spark_b29_string_divide_float/`、`test/sql/test_spark_b18_semantics/T/test_spark_b18_semantics`、
+     `test/sql/test_spark_b18_semantics/R/test_spark_b18_semantics`、`tools/spark-compat/diff/probes/b29_datetime_patterns.sql`
+4. `[Doc] Spark dialect: date-pattern policies, string division and FLOAT widening`:`docs/en/sql-reference/Spark_sql_dialect.md`、`docs/zh/sql-reference/Spark_sql_dialect.md`
+5. `[Tool] spark-compat harness: StarRocks per policy, --prune-allowlist, --sr-db; batch 29 allowlist`
+   - `tools/spark-compat/diff/run.py`、`tools/spark-compat/diff/test_allowlist.py`、`tools/spark-compat/diff/README.md`、`tools/spark-compat/diff/allowlist.csv`
+6. `[Tool] Spark dialect: batch 29 revert items and records`
+   - `handbook/plans/active/2026-11-12-spark42-alignment/drafts-p2/` 下 `plan-audit/toggle-fixes-dt.py`、`audit-b29.md`、`progress-b29.md`
+不提交:`tools/spark-compat/diff/results/`、`diff/work*`、`plan-audit/logs/c-*-full.log.gz`(11 月旧日志)。
+提交后贴 `git log --oneline -7` 与 `git status --short -- be fe gensrc test docs tools`(应只剩 results/work 下的文件),然后第 29 批结束。
