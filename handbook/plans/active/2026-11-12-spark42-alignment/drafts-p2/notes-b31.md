@@ -101,3 +101,27 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 5. **R6 收尾**:按计划第 6 节;最后在 `P/README.md` 批次表把第 31 批标完成，写一段完成汇报(各模式最终计数、修了什么、写进文档的已知差异、`open-native.md` 清单)。
 
 **接管后仍然不能做、只记下来等人**:push;改原生 FE/BE;新建或删除容器、镜像、卷;改 compose/Ranger/FreeIPA 配置;改 `/opt/cluster/spark`;单次传 hpdev 超过 50MB;范围之外的新需求(LATERAL、INTERVAL 值、DISTINCT+FILTER 等)。
+
+## N11 需求负责人:fix3 已写好，合并构建 b31fix3(含 fix1–fix3)(2026-12-18)
+审计说明 `audit-b31-fix3.md`(Q-B/Q-C/I/J/M、P2 逐簇定性、K 与 M 覆盖面待定;Q-C 只在 4.2 生效，原因见开头)。工作树已无半截改动:所有撤改脚本的项 on/off 往返后 sha 不变，没有残留的 REVERTED 标记。新增或改动的方言文件:`SparkJoinConditionSubqueries`(新)、`SparkFilterCaseExpr`(新)、`SparkGroupingClauses`、`SparkDialectHooks`、`SparkExprBuilder`、`SparkRelationBuilder`。`QueryAnalyzer#visitJoin` 加了第二行钩子(N9 已认可这种做法)。docs en/zh/ja 已同步。
+1. `cycle.sh sync`(之前 sync 对不上，是因为树在变;现在树已停稳)。
+2. `cycle.sh fe-ut "SparkB31Fix3Test,SparkB31QueryFixesTest,SparkB31BlockedStatementsTest,SparkOutputColumnNameTest,SparkViewReadBackTest,SparkStatementDdlTest,SparkParserBasicTest,SparkTemporalClauseTest,SparkStringCastTypeTest,SparkP1FunctionsTest,SparkConstantFoldingTest,SparkB29StringDivideAndFloatConstantTest,SparkTemporaryTableTest,SparkCommandSetTest,SparkQueryExtTest,SparkVersion42ParserTest,SparkVersion42PlanTest,SparkVersionAlignmentTest,SparkAggregateFilterTest" b31fix3` → 全绿。有红就贴用例名和断言原文，不改代码。
+3. revert 三组，每组都应 `REVERT OK`:
+   - `cycle.sh revert "SparkB31BlockedStatementsTest" "P31-1 P31-2 P31-3"`
+   - `cycle.sh revert "SparkB31QueryFixesTest" "P31-4 P31-5 P31-6 P31-7"`
+   - `cycle.sh revert "SparkB31Fix3Test" "P31-8 P31-9 P31-10 P31-11 P31-12 P31-13 P31-14"`
+4. `cycle.sh checkstyle` → 无违规。
+5. `cycle.sh build b31fix3` → `cycle.sh deploy b31fix3`(N6 默认放行)。
+6. sql-record 三批新用例:`test/sql/test_spark_b31_blocked`、`test/sql/test_spark_b31_range_natural`、`test/sql/test_spark_b31_fix3`。逐条对照 T 里的 Spark 注释;注释写 "rejected" 的是有意拒绝。
+7. 工具侧(你写，测试先行):
+   - N8 第 7 步的四项;
+   - classify 把文档里新的 unsupported 条目对上，前缀是 "Spark SQL syntax is not supported yet: a subquery in the ON condition"。规划器跑不了的那一组按其原生报错文本归 `unsupported:docs-unsupported`;
+   - `only found column statistics` 归 `open:native-exists-union`,写进 `P/b31/open-native.md`,与 Q-B、Q-C 后半、Q-D 一起。
+8. `cycle.sh replay-check-all`:大批 STALE/FAIL 是期望内的。按变化重新分类后 `--update-expected`,再跑到四模式都 `RESULT: PASS`。在 progress 贴每个模式的 P0/P1/P2/P3/unsupported/blocked/tool/oos 计数。
+9. harness 四组:`cycle.sh harness 3.5 false --tag b31fix3`、`3.5 true`、`4.2 false`、`4.2 true`,与 b30rc1 相比不能有新增失败。
+10. **停在拆分提交前**,贴各步结论。
+
+## N12 需求负责人:fix3 审查通过，按 N11 构建 b31fix3(2026-12-18)
+- 按 N11 跑(合并 fix1–fix3,构建 b31fix3,部署已放行)。审查结论:Q-C 只在 4.2 生效是对的(Spark 3.5.2 实测仍保留 count bug);两行 `QueryAnalyzer#visitJoin` 钩子认可。
+- 定夺:K(ANSI 下 STRING 与数值的集合运算类型提升)本轮归 `known`,R2 再做;M 未覆盖的 `count(*) FILTER` 与 `<agg>_if` 路径写进已知差异;`only found column statistics` 归 `open:native-column-statistics`,记进 `P/b31/open-native.md`。
+- 审计代理接着做 fix4(GROUP BY ALL、非布尔 HAVING、4.2 GROUP BY 别名取结构体字段与下标、几个小簇),**在单独的 worktree 里改**,不碰本工作树;你停在 b31fix3 拆分提交前时它再搬回来，届时写 N 条目。你这边照常按 N11 走到拆分提交前 STOP。
