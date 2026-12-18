@@ -189,6 +189,42 @@ class CheckTest(unittest.TestCase):
         self.assertEqual("FAIL", res["result"])
         errors = expected.validate_expected(exp)
         self.assertTrue(any("todo" in e for e in errors))
+    def testKnownCtasTypeCoversMismatchAndSkipped(self):
+        m = [record(query="CREATE TABLE conditional_t USING PARQUET AS SELECT 1d", category="mismatch",
+                    kind="raises where Spark returns rows", spark=["1"], sr="ERROR Insert has filtered data")]
+        exp = [expected_row(expected.observed_rows(m)[0], "known:ctas-type", reason="native CTAS")]
+        self.assertEqual("PASS", expected.check_results(m, exp)["result"])
+        sk = [record(query="select * from conditional_t", category="skipped",
+                     reason="depends on a failed setup statement", spark=["1"], sr="ERROR Unknown table")]
+        exp2 = [expected_row(expected.observed_rows(sk)[0], "known:ctas-type", reason="native CTAS")]
+        self.assertEqual("PASS", expected.check_results(sk, exp2)["result"])
+
+    def testKnownAfterUnsupportedConfAcceptsAnyResult(self):
+        for rec in (
+            record(query="select 1", category="mismatch", kind="rows differ", spark=["1"], sr=["2"]),
+            record(query="select 1", category="match", spark=["1"], sr=["1"]),
+            record(query="select 1", category="unsupported", spark=["1"], sr="ERROR not supported"),
+        ):
+            exp = [expected_row(expected.observed_rows([rec])[0], "known:after-unsupported-conf", reason="after SET")]
+            self.assertEqual("PASS", expected.check_results([rec], exp)["result"])
+
+    def testUnsupportedDocsWithMismatchKindMatches(self):
+        got = [record(query="SELECT val, sum(v) OVER (ORDER BY val RANGE BETWEEN 1 PRECEDING AND 1 FOLLOWING)",
+                      category="mismatch", kind="raises where Spark returns rows", spark=["1"],
+                      sr="ERROR Getting analyzing error. Detail message: RANGE is only supported ...")]
+        exp = [expected_row(expected.observed_rows(got)[0], "unsupported:docs-unsupported", reason="docs")]
+        res = expected.check_results(got, exp)
+        self.assertEqual("PASS", res["result"])
+
+    def testToolNondeterministicLimitAcceptsAnyResult(self):
+        for rec in (
+            record(query="SELECT * FROM t WHERE a IN (SELECT a FROM s) LIMIT 2", category="match", spark=["1"], sr=["1"]),
+            record(query="SELECT * FROM t WHERE a IN (SELECT a FROM s) LIMIT 2", category="mismatch",
+                   kind="rows differ", spark=["1"], sr=["2"]),
+        ):
+            exp = [expected_row(expected.observed_rows([rec])[0], "tool:nondeterministic-limit", reason="limit")]
+            self.assertEqual("PASS", expected.check_results([rec], exp)["result"])
+
 
 class BlockedCategoryTest(unittest.TestCase):
     def testBlockedSkippedRowMatches(self):
@@ -252,6 +288,71 @@ class ReplayToolTest(unittest.TestCase):
         import replay
         self.assertTrue(replay.same_raw_output(["a\r", "b"], ["a\\r\\nb"]))
         self.assertFalse(replay.same_raw_output(["a\r", "b"], ["a\\r\\nd"]))
+
+    def testTerminalStatementPutsSemicolonOnNewLine(self):
+        import replay
+        self.assertEqual("select 1 -- c\n;", replay.terminate_statement("select 1 -- c"))
+        self.assertEqual("select 1\n;", replay.terminate_statement("select 1;"))
+
+    def testResultLinesKeepEmptyStringRow(self):
+        import replay
+        self.assertEqual([""], replay.result_lines([""]))
+        self.assertEqual(["a", "", "b"], replay.result_lines(["a", "", "b"]))
+
+    def testOrderKeysAndSegmentsWithinEqualKeys(self):
+        import replay
+        schema = "struct<a:string,b:string,c:int>"
+        self.assertEqual([0, 2], replay.order_by_indices("select * from t order by a nulls last, c desc", schema))
+        self.assertIsNone(replay.order_by_indices("select a from t order by b + 1", schema))
+        spark = ["x\t1\t5", "x\t2\t5", "y\t1\t6"]
+        sr = ["x\t2\t5", "x\t1\t5", "y\t1\t6"]
+        types = ["string", "string", "int"]
+        self.assertTrue(replay.same_ordered_segments(spark, sr, types, [0, 2]))
+        bad = ["x\t1\t6", "x\t2\t5", "y\t1\t6"]
+        self.assertFalse(replay.same_ordered_segments(spark, bad, types, [0, 2]))
+
+    def testRewriteFirstColumnFloatDoubleMapArray(self):
+        import replay
+        tables = {}
+        for ddl, table, first_type in (
+            ("CREATE TABLE FLOAT8_TBL(f1 double) USING parquet", "FLOAT8_TBL", "double"),
+            ("CREATE TABLE t (a float, b int) USING parquet", "t", "float"),
+            ("create table x(xm map<int, int>, x2 int) using parquet", "x", "map<int, int>"),
+            ("CREATE TABLE y(arr ARRAY<INT>) USING PARQUET", "y", "ARRAY<INT>"),
+        ):
+            out, changed = replay.rewrite(ddl, "1", tables)
+            self.assertTrue(changed, ddl)
+            self.assertIn("__replay_id BIGINT", out)
+            self.assertIn(table + "__replay_base", out)
+            self.assertIn("CREATE VIEW " + table + " AS SELECT", out)
+            self.assertNotIn("__replay_id", out.split("CREATE VIEW ")[1])
+            self.assertIn(first_type, out)
+        out, changed = replay.rewrite("CREATE TABLE ok(a INT, b DOUBLE) USING parquet", "1", {})
+        self.assertNotIn("__replay_id", out)
+        self.assertNotIn("CREATE VIEW", out)
+
+    def testRewriteInsertIntoReplayedTablePrependsId(self):
+        import replay
+        tables = {}
+        replay.rewrite("create table x(xm map<int, int>, x2 int) using parquet", "1", tables)
+        out, changed = replay.rewrite("insert into x values (map(1, 2), 3), (map(1, 4), 5)", "1", tables)
+        self.assertTrue(changed)
+        self.assertIn("x__replay_base", out)
+        self.assertIn("(0, map(1, 2), 3)", out)
+        self.assertIn("(0, map(1, 4), 5)", out)
+        out, changed = replay.rewrite("INSERT INTO x (xm, x2) VALUES (map(1, 2), 3)", "1", tables)
+        self.assertTrue(changed)
+        self.assertIn("(__replay_id, xm, x2)", out)
+        self.assertIn("(0, map(1, 2), 3)", out)
+
+    def testRewriteTemporaryViewSetsAllowAutoGeneratedAlias(self):
+        import replay
+        out, changed = replay.rewrite(
+            "CREATE TEMPORARY VIEW null_view(a, b) AS SELECT CAST(null AS int), CAST(null as int)", "1")
+        self.assertTrue(changed)
+        self.assertIn("set spark_allow_auto_generated_alias_for_view = true", out)
+        self.assertIn("CREATE VIEW null_view(a, b) AS SELECT", out)
+        self.assertIn("set spark_allow_auto_generated_alias_for_view = false", out)
 
     def testRealAssessSamplePassesCheck(self):
         import gzip

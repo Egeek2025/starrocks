@@ -264,6 +264,149 @@ def top_level_order_by(query):
     return False
 
 
+def terminate_statement(query):
+    """Append the terminator on a new line so a trailing `--` comment does not comment it out."""
+    return query.rstrip().rstrip(";") + "\n;"
+
+
+def result_lines(section):
+    """The output lines of a query section; an empty line is an empty string row (mysql -B), not padding."""
+    return list(section)
+
+
+def _mask_literals(text):
+    out, quote, i = [], None, 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            out.append(" ")
+            if ch == "\\" and quote == "'" and i + 1 < len(text):
+                out.append(" ")
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in "'\"`":
+            quote = ch
+            out.append(" ")
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def column_names(schema):
+    if not schema.startswith("struct<") or not schema.endswith(">"):
+        return []
+    names, i = [], len("struct<")
+    while i < len(schema) - 1:
+        j = field_end(schema, i)
+        if j < 0:
+            return []
+        k = schema.find(":", i)
+        while k >= 0 and parse_type(schema, k + 1) != j:
+            k = schema.find(":", k + 1)
+        if k < 0:
+            return []
+        names.append(schema[i:k].strip().strip("`").lower())
+        i = j + 1 if j < len(schema) and schema[j] == "," else j
+        if schema[j:] == ">":
+            break
+    return names
+
+
+def order_by_indices(query, schema):
+    """Output column indices of a top-level ORDER BY made only of output ordinals/names, else None."""
+    masked = _mask_literals(query)
+    depth, start = 0, None
+    i = 0
+    while i < len(masked):
+        ch = masked[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif depth == 0 and masked[i:i + 2].lower() == "or" and (i == 0 or not re.match(r"[\w$]", masked[i - 1])):
+            m = re.match(r"order\s+by\b", masked[i:], re.I)
+            if m:
+                start = i + m.end()
+                break
+        i += 1
+    if start is None:
+        return None
+    depth, end = 0, len(masked)
+    i = start
+    while i < len(masked):
+        ch = masked[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif depth == 0:
+            m = re.match(r"(?:limit|offset|fetch|window|union|except|intersect)\b", masked[i:], re.I)
+            if m and (i == 0 or not re.match(r"[\w$]", masked[i - 1])):
+                end = i
+                break
+        i += 1
+    clause = query[start:end]
+    names = column_names(schema)
+    keys = []
+    for item in _split_top_level(clause):
+        s = re.sub(r"\s+nulls\s+(?:first|last)\s*$", "", item.strip(), flags=re.I)
+        s = re.sub(r"\s+(?:asc|desc)\s*$", "", s, flags=re.I).strip()
+        if re.fullmatch(r"\d+", s):
+            n = int(s)
+            if not 1 <= n <= len(names):
+                return None
+            keys.append(n - 1)
+        else:
+            name = s.strip("`").lower()
+            if name not in names:
+                return None
+            keys.append(names.index(name))
+    return keys or None
+
+
+def _row_key(row, keys, types, is_sr):
+    cells = [unescape(v) for v in row.split("\t")] if is_sr else row.split("\t")
+    return [(types[k] if k < len(types) else "", cells[k] if k < len(cells) else "") for k in keys]
+
+
+def _key_equal(a, b):
+    return len(a) == len(b) and all(same_value(x, y, t) for (t, x), (_, y) in zip(a, b))
+
+
+def _key_segments(rows, keys, types, is_sr):
+    segs, cur_rows, prev = [], [], None
+    for row in rows:
+        key = _row_key(row, keys, types, is_sr)
+        if cur_rows and not _key_equal(prev, key):
+            segs.append((prev, cur_rows))
+            cur_rows = []
+        if not cur_rows:
+            prev = key
+        cur_rows.append(row)
+    if cur_rows:
+        segs.append((prev, cur_rows))
+    return segs
+
+
+def same_ordered_segments(spark_rows, sr_rows, types, keys):
+    """ORDER BY comparison: rows with equal sort keys (all output columns) may be in any order within a segment."""
+    if not keys or len(spark_rows) != len(sr_rows):
+        return False
+    sg = _key_segments(spark_rows, keys, types, False)
+    rg = _key_segments(sr_rows, keys, types, True)
+    if len(sg) != len(rg):
+        return False
+    for (sk, srows), (rk, rrows) in zip(sg, rg):
+        if not _key_equal(sk, rk):
+            return False
+        if not same_rows(srows, rrows, types, False):
+            return False
+    return True
+
+
 def static_skip(query, db):
     for pattern, reason in UNSAFE:
         if pattern.search(query):
@@ -278,18 +421,167 @@ def static_skip(query, db):
 
 CREATE_TABLE = re.compile(r"^\s*create\s+(or\s+replace\s+)?table\b", re.I)
 CTAS_BODY = re.compile(r"\bas\s*(\(|select\b|with\b|from\b|values\b|table\b)", re.I)
+CREATE_TABLE_COLS = re.compile(r"^\s*create\s+(?:or\s+replace\s+)?table\s+(?:if\s+not\s+exists\s+)?"
+                               r"`?([A-Za-z_][\w]*)`?\s*\(", re.I)
+FIRST_COL_BAD = re.compile(r"^\s*(?:float|double|real|map\s*<|array\s*<)", re.I)
+INSERT_TARGET = re.compile(r"^(\s*insert\s+(?:into|overwrite)\s+(?:table\s+)?)`?([A-Za-z_][\w]*)`?"
+                           r"(\s*(?:\([^)]*\))?)(\s+values\b)(.*)$", re.I | re.S)
+DROP_TABLE = re.compile(r"^\s*drop\s+table\s+(if\s+exists\s+)?`?([A-Za-z_][\w]*)`?\s*;?\s*$", re.I)
+ALLOW_ALIAS = "spark_allow_auto_generated_alias_for_view"
 
 
-def rewrite(query, replication_num):
-    """Temporary views become views of the scratch database (the dialect has no temporary view); a new table gets
-    replication_num (a test cluster has fewer backends than the default 3)."""
-    rewritten = TEMP_VIEW.sub(lambda m: "CREATE OR REPLACE VIEW" if m.group(1) else "CREATE VIEW", query)
-    if replication_num and CREATE_TABLE.match(rewritten) and not re.search(r"\btblproperties\b", rewritten, re.I):
+def _split_top_level(text, sep=","):
+    parts, cur, depth, quote = [], [], 0, None
+    for ch in text:
+        if quote:
+            cur.append(ch)
+            if ch == quote:
+                quote = None
+        elif ch in "'\"`":
+            quote = ch
+            cur.append(ch)
+        elif ch in "(<":
+            depth += 1
+            cur.append(ch)
+        elif ch in ")>":
+            depth = max(0, depth - 1)
+            cur.append(ch)
+        elif ch == sep and depth == 0:
+            parts.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    if cur:
+        parts.append("".join(cur))
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _col_name(defn):
+    s = defn.strip()
+    if s.startswith("`"):
+        j = s.find("`", 1)
+        return s[:j + 1] if j > 0 else s.split()[0]
+    return re.split(r"\s+", s, maxsplit=1)[0]
+
+
+def _create_table_columns(query):
+    """(name, defs, names, types, rest) of CREATE TABLE name (...), or None."""
+    m = CREATE_TABLE_COLS.match(query)
+    if not m:
+        return None
+    open_idx = m.end() - 1
+    depth, quote, close_idx = 0, None, None
+    for i in range(open_idx, len(query)):
+        ch = query[i]
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in "'\"`":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                close_idx = i
+                break
+    if close_idx is None:
+        return None
+    defs = _split_top_level(query[open_idx + 1:close_idx])
+    names, types = [], []
+    for d in defs:
+        nm = _col_name(d)
+        names.append(nm)
+        types.append(d[len(nm):].strip())
+    return m.group(1), defs, names, types, query[close_idx + 1:]
+
+
+def _add_replication(sql, replication_num):
+    if replication_num and CREATE_TABLE.match(sql) and not re.search(r"\btblproperties\b", sql, re.I):
         props = f" TBLPROPERTIES ('replication_num' = '{replication_num}') "
-        body = rewritten.rstrip().rstrip(";")
+        body = sql.rstrip().rstrip(";")
         m = CTAS_BODY.search(body)
-        rewritten = body[:m.start()] + props + body[m.start():] if m else body + props
-    return rewritten, rewritten != query
+        return body[:m.start()] + props + body[m.start():] if m else body + props
+    return sql
+
+
+def _prefix_values_tuples(text, prefix):
+    out, depth, quote = [], 0, None
+    for ch in text:
+        out.append(ch)
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in "'\"`":
+            quote = ch
+        elif ch == "(":
+            if depth == 0:
+                out.append(prefix)
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+    return "".join(out)
+
+
+def _rewrite_insert(query, tables):
+    m = INSERT_TARGET.match(query)
+    if not m:
+        return None
+    prefix, name, collist, values_kw, rest = m.groups()
+    base = tables.get(name.lower())
+    if not base:
+        return None
+    collist = collist.strip()
+    if collist:
+        inner = collist[1:-1].strip()
+        new_collist = f" (__replay_id, {inner})" if inner else " (__replay_id)"
+    else:
+        new_collist = ""
+    return f"{prefix}{base}{new_collist}{values_kw}{_prefix_values_tuples(rest, '0, ')}"
+
+
+def rewrite(query, replication_num, replay_tables=None):
+    """Temporary views become permanent views of the scratch database, wrapped by
+    spark_allow_auto_generated_alias_for_view (Spark temporary views do not check generated aliases). A CREATE TABLE
+    whose first column cannot be an OLAP key (FLOAT/DOUBLE/REAL/MAP/ARRAY) becomes a base table with a leading
+    __replay_id BIGINT column plus a view with the original name and columns; INSERTs target the base table with a
+    leading 0 id. A normal new table gets replication_num (a test cluster has fewer backends than the default 3)."""
+    changed = False
+    rewritten = query
+    if TEMP_VIEW.search(rewritten):
+        rewritten = TEMP_VIEW.sub(lambda m: "CREATE OR REPLACE VIEW" if m.group(1) else "CREATE VIEW", rewritten)
+        rewritten = (f"set {ALLOW_ALIAS} = true; " + rewritten.strip().rstrip(";")
+                     + f"; set {ALLOW_ALIAS} = false")
+        changed = True
+    elif CREATE_TABLE.match(rewritten):
+        parsed = _create_table_columns(rewritten)
+        if parsed and parsed[3] and FIRST_COL_BAD.match(parsed[3][0]):
+            name, defs, names, _, rest = parsed
+            base = name + "__replay_base"
+            base_ddl = _add_replication(f"CREATE TABLE {base} (__replay_id BIGINT, {', '.join(defs)}){rest}",
+                                        replication_num)
+            view_ddl = f"CREATE VIEW {name} AS SELECT {', '.join(names)} FROM {base}"
+            rewritten = base_ddl + "; " + view_ddl
+            if replay_tables is not None:
+                replay_tables[name.lower()] = base
+            changed = True
+        else:
+            new_sql = _add_replication(rewritten, replication_num)
+            changed = new_sql != rewritten
+            rewritten = new_sql
+    if not changed and replay_tables:
+        dm = DROP_TABLE.match(rewritten)
+        if dm and dm.group(2).lower() in replay_tables:
+            name = dm.group(2)
+            base = replay_tables[name.lower()]
+            rewritten = f"DROP VIEW IF EXISTS {name}; DROP TABLE IF EXISTS {base}"
+            changed = True
+        else:
+            ins = _rewrite_insert(rewritten, replay_tables)
+            if ins:
+                rewritten = ins
+                changed = True
+    return rewritten, changed
 
 
 def file_settings(inputs_path):
@@ -370,13 +662,14 @@ def run_file(args, stem, golden, inputs, mode):
     init += ["set " + s for s in file_settings(inputs)]
     script = [s + ";" for s in init] + ["select '@@INIT';"]
     plan = []
+    replay_tables = {}
     for i, b in enumerate(blocks):
         reason = static_skip(b["query"], db)
-        query, rewritten = rewrite(b["query"], args.replication_num)
+        query, rewritten = rewrite(b["query"], args.replication_num, replay_tables if reason is None else None)
         plan.append((reason, query, rewritten))
         if reason is None:
             script.append(f"select '@@Q{i}';")
-            script.append(query.rstrip().rstrip(";") + ";")
+            script.append(terminate_statement(query))
     script.append("select '@@END';")
     try:
         out = mysql(args, "\n".join(script) + "\n", args.timeout)
@@ -402,7 +695,7 @@ def run_file(args, stem, golden, inputs, mode):
             rec.update(category="skipped", reason=reason)
             results.append(rec)
             continue
-        lines = [l for l in sections.get(f"Q{i}", []) if l != ""]
+        lines = result_lines(sections.get(f"Q{i}", []))
         errors = [l for l in lines if re.match(r"^ERROR \d+ \(\w+\)", l)]
         if errors:
             msg = re.sub(r"^ERROR \d+ \(\w+\)( at line \d+)?: ", "", errors[-1])
@@ -425,7 +718,7 @@ def run_file(args, stem, golden, inputs, mode):
                 rec.update(category="mismatch", kind="raises where Spark returns rows")
         else:
             rec["sr"] = lines[:20]
-            if re.match(r"^\s*(set|reset)\b", query, re.I) and not expected_error:
+            if re.match(r"^\s*(set|reset)\b", b["query"], re.I) and not expected_error:
                 # Spark echoes the key and value; StarRocks maps or ignores the key (SparkConfMapper)
                 rec.update(category="match", kind="SET accepted")
             elif expected_error:
@@ -435,10 +728,19 @@ def run_file(args, stem, golden, inputs, mode):
                 types = column_types(b["schema"])
                 if same_rows(b["output"], lines, types, ordered):
                     rec["category"] = "match"
-                elif ordered and same_rows(b["output"], lines, types, False):
-                    rec.update(category="mismatch", kind="row order")
                 elif same_raw_output(b["output"], lines):
                     rec["category"] = "match"
+                elif ordered:
+                    keys = order_by_indices(query, b["schema"])
+                    if keys is not None and same_ordered_segments(b["output"], lines, types, keys):
+                        rec["category"] = "match"
+                    elif same_rows(b["output"], lines, types, False):
+                        if keys is None:
+                            rec.update(category="mismatch", kind="row order (unverifiable key)")
+                        else:
+                            rec.update(category="mismatch", kind="row order")
+                    else:
+                        rec.update(category="mismatch", kind="rows differ")
                 else:
                     rec.update(category="mismatch", kind="rows differ")
         results.append(rec)

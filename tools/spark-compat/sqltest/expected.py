@@ -174,7 +174,15 @@ def expected_tuple(row):
     if cat == "match" or cat.startswith("fixed:"):
         return ("match", None)
     if cat.startswith("unsupported:"):
-        return ("unsupported", "")
+        if kind.startswith("skipped:"):
+            return ("skipped", kind)
+        return ("mismatch", kind) if kind else ("unsupported", "")
+    if cat == "known:ctas-type":
+        return ("skipped", kind) if kind.startswith("skipped:") else ("mismatch", kind)
+    if cat == "known:after-unsupported-conf":
+        return ("any", None)
+    if cat == "tool:nondeterministic-limit":
+        return ("any", None)
     if cat.startswith("known:") or cat.startswith("open:"):
         return ("mismatch", kind)
     if cat.startswith("tool:") or cat.startswith("blocked:"):
@@ -220,7 +228,9 @@ def check_results(records, expected_rows, selected_files=None):
             fail.append(_detail(row, key, actual, reason="todo entry must be classified"))
             continue
         exp_cat, exp_kind = expected_tuple(row)
-        if exp_cat == "match":
+        if exp_cat == "any":
+            passed += 1
+        elif exp_cat == "match":
             if actual["category"] == "match":
                 passed += 1
             else:

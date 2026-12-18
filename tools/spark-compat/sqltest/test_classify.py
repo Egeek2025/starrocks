@@ -60,6 +60,64 @@ class CategoryTest(unittest.TestCase):
             self.assertEqual(cat, row["category"], kind)
             self.assertTrue(row["reason"])
 
+    def testPlannerUnsupportedDocsRules(self):
+        cases = [
+            ("SELECT * FROM tab1 EXCEPT ALL SELECT * FROM tab2", "ERROR Getting analyzing error. Detail message: EXCEPT does not support ALL qualifier."),
+            ("SELECT 1 GROUP BY ALL", "ERROR Getting analyzing error. Detail message: Column 'all' cannot be resolved."),
+            ("SELECT (SELECT min(c2) FROM t2 WHERE t1.c1 > t2.c1) FROM t1", "ERROR Getting analyzing error. Detail message: Not support Non-EQ correlated predicate in correlated subquery."),
+            ("SELECT val, count(val) OVER(ORDER BY val RANGE BETWEEN 1 PRECEDING AND 1 FOLLOWING) FROM t", "ERROR Getting analyzing error. Detail message: RANGE is only supported with both the lower and upper bounds UNBOUNDED or one UNBOUNDED and the other CURRENT ROW."),
+            ("SELECT * FROM u JOIN p APPROX NEAREST 1 BY SIMILARITY(p.v, u.v)", "ERROR Getting syntax error. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near 'APPROX'"),
+        ]
+        for q, err in cases:
+            r = rec("subquery/x", q, category="mismatch", kind="raises where Spark returns rows", spark=["1"], sr=err)
+            row = classify.classify_record(r)
+            self.assertTrue(row["category"].startswith("unsupported:docs-unsupported"), (q, row["category"]))
+
+    def testOnlyColumnStatisticsIsNativeOpen(self):
+        r = rec("subquery/exists-subquery/exists-joins-and-set-ops",
+                "SELECT * FROM emp WHERE EXISTS (SELECT * FROM dept UNION SELECT * FROM emp WHERE dept.dept_id = emp.dept_id)",
+                category="mismatch", kind="raises where Spark returns rows", spark=["1"],
+                sr="ERROR Getting analyzing error. Detail message: ERROR only found column statistics: {1: dept_id}, but missing ...")
+        self.assertEqual("open:native-column-statistics", classify.classify_record(r)["category"])
+
+    def testAfterUnsupportedSemanticSetIsKnown(self):
+        records = [
+            rec("group-by-alias", "set spark.sql.groupByAliases=false", category="unsupported",
+                spark=[], sr="ERROR Spark SQL syntax is not supported yet: spark.sql.groupByAliases=false, the Spark dialect always runs with the default true"),
+            rec("group-by-alias", "SELECT 1", category="mismatch", kind="rows differ", spark=["1"], sr=["2"]),
+            rec("group-by-alias", "SELECT 2", category="match", spark=["2"], sr=["2"]),
+        ]
+        for i, r in enumerate(records): r["idx"] = i
+        rows = classify.classify_records(records)
+        self.assertTrue(rows[0]["category"].startswith("unsupported:"))
+        self.assertEqual("known:after-unsupported-conf", rows[1]["category"])
+        self.assertEqual("known:after-unsupported-conf", rows[2]["category"])
+
+    def testUnorderedLimitIsTool(self):
+        r = rec("subquery/in-subquery/in-limit",
+                "SELECT * FROM t1 WHERE t1a IN (SELECT t2a FROM t2 WHERE t1d = t2d) LIMIT 2",
+                category="match", spark=["1"], sr=["1"])
+        self.assertEqual("tool:nondeterministic-limit", classify.classify_record(r)["category"])
+        r2 = rec("limit", "SELECT * FROM t ORDER BY a LIMIT 2", category="match", spark=["1"], sr=["1"])
+        self.assertEqual("match", classify.classify_record(r2)["category"])
+
+    def testUnverifiableRowOrderIsTool(self):
+        r = rec("order-by", "SELECT b FROM testData GROUP BY a, b ORDER BY a", category="mismatch",
+                kind="row order (unverifiable key)", spark=["1", "2"], sr=["2", "1"])
+        self.assertEqual("tool:order-by-unverifiable-key", classify.classify_record(r)["category"])
+
+    def testConditionalFunctionsCtasIsKnownCtasType(self):
+        records = [
+            rec("conditional-functions", "CREATE TABLE conditional_t USING PARQUET AS SELECT c1 FROM VALUES(1d)",
+                category="mismatch", kind="raises where Spark returns rows", spark=[], sr="ERROR Insert has filtered data"),
+            rec("conditional-functions", "select * from conditional_t", category="skipped",
+                reason="depends on a failed setup statement", spark=["1"], sr="ERROR Unknown table 'x'"),
+        ]
+        records[1]["idx"] = 1
+        rows = classify.classify_records(records)
+        self.assertEqual("known:ctas-type", rows[0]["category"])
+        self.assertEqual("known:ctas-type", rows[1]["category"])
+
     def testCommandOutputIsKnown(self):
         for q in ("DESC test_change", "describe test_change", "EXPLAIN FORMATTED SELECT 1", "SHOW CREATE TABLE t", "-- c\nSHOW TABLES"):
             r = rec("change-column", q, category="mismatch", kind="rows differ", spark=["a"], sr=["b"])

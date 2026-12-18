@@ -160,6 +160,34 @@ def _first_diff_key(rec):
     return "rows differ"
 
 
+PLANNER_DOC_PATTERNS = (
+    "except does not support all qualifier",
+    "intersect does not support all qualifier",
+    "not support the subquery",
+    "not support non-eq correlated predicate",
+    "not support exists correlation subquery",
+    "unsupported correlated in predicate subquery",
+    "not support const value quantified comparison",
+    "only support use correlated columns in the where clause",
+    "range is only supported with both the lower and upper bounds",
+    "non-eq correlated predicate in correlated subquery",
+    "order by subquery",
+    "subquery in order by",
+)
+
+
+def _planner_docs_unsupported(rec):
+    text = _sr_error_text(rec.get("sr")).lower()
+    if any(p in text for p in PLANNER_DOC_PATTERNS):
+        return True
+    q = rec.get("query", "")
+    if re.search(r"\bgroup\s+by\s+all\b", q, re.I):
+        return True
+    if re.search(r"\bapprox\s+nearest\b", q, re.I) and ("syntax error" in text or "parse_syntax" in text):
+        return True
+    return False
+
+
 def _command_output(query):
     s = query.lstrip()
     while True:
@@ -277,7 +305,61 @@ def unsupported_key(sr):
     return _norm_text(text)
 
 
-def classify_record(rec, obs=None, blocker=None):
+def _mask_sql_text(text):
+    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+    text = re.sub(r"--[^\n]*", " ", text)
+    out, quote = [], None
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            out.append(" ")
+            if ch == "\\" and quote == "'" and i + 1 < len(text):
+                out.append(" ")
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in "'\"`":
+            quote = ch
+            out.append(" ")
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _top_level_limit_without_order(query):
+    masked = _mask_sql_text(query)
+    lower = masked.lower()
+    depth, has_limit, has_order = 0, False, False
+    for i, ch in enumerate(masked):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif depth == 0:
+            if lower.startswith("limit", i) and (i == 0 or not re.match(r"[\w$]", masked[i - 1])) \
+                    and (i + 5 >= len(masked) or not re.match(r"[\w$]", masked[i + 5])):
+                has_limit = True
+            if lower.startswith("order", i) and (i == 0 or not re.match(r"[\w$]", masked[i - 1])) \
+                    and re.match(r"order\s+by\b", lower[i:]):
+                has_order = True
+    return has_limit and not has_order
+
+
+def _rejected_semantic_set(rec):
+    if not rec.get("query", "").strip().lower().startswith("set "):
+        return False
+    sr = _sr_error_text(rec.get("sr")).lower()
+    if "not supported yet" not in sr:
+        return False
+    q = rec.get("query", "").lower()
+    return ("the spark dialect always runs with the default" in sr
+            or "cteprecedencepolicy" in q or "cte_precedence_policy" in q)
+
+
+def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
     if obs is None:
         obs = expected.observed_rows([rec])[0]
     row = dict(obs)
@@ -290,8 +372,20 @@ def classify_record(rec, obs=None, blocker=None):
         row["reason"] = f"out of scope (batch 31 plan section 2): {feature}"
         row["cluster"] = "oos:" + feature
         return row
+    if after_unsupported_conf:
+        row["category"] = "known:after-unsupported-conf"
+        row["reason"] = "after a rejected semantic SET in the same file; the dialect runs with the default"
+        row["cluster"] = "known:after-unsupported-conf"
+        return row
     if blocker:
         bfile, bidx, bquery = blocker
+        if bfile == "conditional-functions" and bidx == 0 and re.match(
+                r"^\s*create\s+(?:or\s+replace\s+)?table\b.*\bas\s+select\b", bquery, re.I | re.S):
+            row["category"] = "known:ctas-type"
+            row["reason"] = "native CTAS converts DOUBLE to DECIMAL(38,9); accepted (docs Known differences)"
+            row["cluster"] = "known:ctas-type"
+            row["blocker"] = blocker
+            return row
         row["category"] = f"blocked:{bfile}:{bidx}"
         row["reason"] = f"blocked by failed setup statement {bfile}:{bidx}"
         row["cluster"] = f"blocked by {bfile}:{bidx}"
@@ -299,6 +393,11 @@ def classify_record(rec, obs=None, blocker=None):
         return row
     cat = rec.get("category")
     kind = rec.get("kind")
+    if cat in ("match", "mismatch") and _top_level_limit_without_order(rec.get("query", "")):
+        row["category"] = "tool:nondeterministic-limit"
+        row["reason"] = "tool: LIMIT without a top-level ORDER BY can return different rows across engines"
+        row["cluster"] = "tool:nondeterministic-limit"
+        return row
     if cat == "match":
         row["category"] = "match"
         row["reason"] = "matches Spark"
@@ -310,12 +409,31 @@ def classify_record(rec, obs=None, blocker=None):
             row["category"] = "open:P1"
             row["reason"] = "P1: runs where Spark raises"
         elif kind == "raises where Spark returns rows":
-            row["category"] = "open:P2"
-            row["reason"] = "P2: raises where Spark returns rows: " + cluster_label(rec)
-        elif kind in ("row order", "rows differ"):
+            sr_text = _sr_error_text(rec.get("sr"))
+            if "only found column statistics" in sr_text.lower():
+                row["category"] = "open:native-column-statistics"
+                row["reason"] = "native planner error: only found column statistics (see P/b31/open-native.md)"
+                row["cluster"] = "open:native-column-statistics"
+            elif rec["file"] == "conditional-functions" and rec.get("idx") == 0 and re.match(
+                    r"^\s*create\s+(?:or\s+replace\s+)?table\b.*\bas\s+select\b", rec.get("query", ""),
+                    re.I | re.S):
+                row["category"] = "known:ctas-type"
+                row["reason"] = "native CTAS converts DOUBLE to DECIMAL(38,9); accepted (docs Known differences)"
+                row["cluster"] = "known:ctas-type"
+            elif _planner_docs_unsupported(rec):
+                row["category"] = "unsupported:docs-unsupported"
+                row["reason"] = "planner cannot run it (docs Unsupported): " + _p2_detail_key(rec.get("sr"))
+                row["cluster"] = "unsupported: " + _p2_detail_key(rec.get("sr"))
+            else:
+                row["category"] = "open:P2"
+                row["reason"] = "P2: raises where Spark returns rows: " + cluster_label(rec)
+        elif kind in ("row order", "row order (unverifiable key)", "rows differ"):
             if _command_output(rec["query"]) in ("DESC", "DESCRIBE", "EXPLAIN", "SHOW"):
                 row["category"] = "known:command-output"
                 row["reason"] = "command output differs (accepted; docs Known differences)"
+            elif kind == "row order (unverifiable key)":
+                row["category"] = "tool:order-by-unverifiable-key"
+                row["reason"] = "tool: ORDER BY uses a key not in the output; row order cannot be verified"
             elif kind == "row order":
                 row["category"] = "open:P0"
                 row["reason"] = "P0: row order differs from Spark"
@@ -346,8 +464,19 @@ def classify_record(rec, obs=None, blocker=None):
 def classify_records(records):
     obs_by_idx = {(o["file"], o["idx"]): o for o in expected.observed_rows(records)}
     blockers = _build_blockers(records)
-    return [classify_record(r, obs_by_idx[(r["file"], r["idx"])], blockers.get((r["file"], r["idx"])))
-            for r in records]
+    rows = [None] * len(records)
+    state = {}
+    order = sorted(range(len(records)), key=lambda i: (records[i]["file"], records[i].get("idx", 0)))
+    for i in order:
+        rec = records[i]
+        file = rec["file"]
+        after = state.get(file, False)
+        row = classify_record(rec, obs_by_idx[(file, rec["idx"])], blockers.get((file, rec["idx"])),
+                              after_unsupported_conf=after)
+        rows[i] = row
+        if not after and _rejected_semantic_set(rec):
+            state[file] = True
+    return rows
 
 
 def read_records(path):
