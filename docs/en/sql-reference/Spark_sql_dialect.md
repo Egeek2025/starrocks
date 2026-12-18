@@ -109,7 +109,7 @@ The following boundaries are known and accepted (phase 2 continues):
 
 The following statements are translated and executed:
 
-- Queries: `SELECT` with CTEs, joins (including `LEFT SEMI JOIN` and `LEFT ANTI JOIN`), set operations, subqueries, window functions and named windows, `LATERAL VIEW [OUTER]` with `explode`, `posexplode`, `json_tuple`, or `stack`, generator functions in the select list, `SORT BY` / `CLUSTER BY` / `DISTRIBUTE BY`, `TABLESAMPLE (n ROWS)`, `PIVOT`, interval arithmetic, lambdas, `TRY_CAST`, Spark type names in `CAST`, and time travel `[FOR] VERSION AS OF` / `[FOR] TIMESTAMP AS OF` on a table type that StarRocks can query at a point in time.
+- Queries: `SELECT` with CTEs, joins (including `LEFT SEMI JOIN` and `LEFT ANTI JOIN`), set operations, subqueries, window functions and named windows, `LATERAL VIEW [OUTER]` with `explode`, `posexplode`, `json_tuple`, or `stack`, generator functions in the select list, `SORT BY` / `CLUSTER BY` / `DISTRIBUTE BY`, `TABLESAMPLE (n ROWS)`, `PIVOT`, `NATURAL [INNER | LEFT | RIGHT | FULL] JOIN` (the columns with the same name, compared as written, as in Spark), the table-valued function `range([start, ]end[, step[, numPartitions]])` (one `BIGINT` column `id`), interval arithmetic, lambdas, `TRY_CAST`, Spark type names in `CAST`, and time travel `[FOR] VERSION AS OF` / `[FOR] TIMESTAMP AS OF` on a table type that StarRocks can query at a point in time.
 - DML: `INSERT INTO` and `INSERT OVERWRITE [TABLE]` with an optional `PARTITION (...)` clause and column list, including `INSERT ... BY NAME`, and `UPDATE` and `DELETE` on primary key tables. `MERGE INTO` is not supported on the 4.1 line and is rejected with an explicit error.
   - A static partition value, such as `INSERT INTO t PARTITION (dt = '2026-12-02') SELECT id, name FROM s`, is written into the partition column, and the query (or the column list) gives the other columns, as in Spark. On a StarRocks table every partition column needs a value: a clause that mixes static values with columns without a value is rejected. `INSERT INTO` adds the rows and creates the partition when the table has automatic partitioning. `INSERT OVERWRITE` replaces only the partition of the value, which needs automatic list partitioning by the partition columns (`PARTITION BY (dt)`, which a Spark `CREATE TABLE ... PARTITIONED BY (dt)` creates); on a table whose partitions hold a range of values (`PARTITION BY RANGE`, `date_trunc`) it is rejected, because replacing the partition would also drop the rows of other values. Hive and Iceberg tables keep the StarRocks behavior.
   - A `PARTITION (dt)` clause without values is the same as no clause: the partition columns are the last columns of the query. `INSERT OVERWRITE` then follows `spark_partition_overwrite_mode`.
@@ -185,6 +185,12 @@ The following Spark features are rejected with an explicit error. They are not e
 - `CREATE [OR REPLACE] [GLOBAL] TEMPORARY VIEW`: temporary views need a session-level registry that StarRocks does not have. Use a persistent `CREATE VIEW` or a CTE instead.
 - `CREATE [TEMPORARY] FUNCTION ... AS 'class' [USING JAR ...]`: register the UDF with `CREATE GLOBAL FUNCTION` instead.
 - `UNPIVOT`.
+- Table-valued functions other than `range`, and `LATERAL` subqueries or `LATERAL` table-valued functions (`FROM t, LATERAL (SELECT ...)`, `LATERAL range(0, c)`). `LATERAL VIEW` is supported.
+- `INTERVAL` values outside date and timestamp arithmetic: `date ± INTERVAL ...` and `timestamp ± INTERVAL ...` are supported, while a query whose value or column is an interval, such as `SELECT INTERVAL 10 YEAR 20 MONTH`, `extract(YEAR FROM INTERVAL ...)`, or an interval column of a `VALUES` table, is rejected because StarRocks has no interval type.
+- A `DISTINCT` aggregate with a `FILTER` clause, such as `count(DISTINCT x) FILTER (WHERE c)`: rejected instead of being planned without the filter. A `FILTER` clause of a non-`DISTINCT` aggregate is supported.
+- `spark.sql.legacy.ctePrecedencePolicy = LEGACY` (an outer CTE definition takes precedence over an inner one of the same name): `CORRECTED` and `EXCEPTION` are supported, see [Session variables and configuration](#session-variables-and-configuration).
+- Query forms that the StarRocks planner cannot run, rejected with its own message: `EXCEPT ALL` and `INTERSECT ALL`; `GROUP BY ALL`; a correlated subquery whose correlation is not an equality (`Not support Non-EQ correlated predicate`), is outside its `WHERE` clause, is under a set operation (`UNION` of two correlated queries), compares a constant with a quantifier (`1 = ANY (SELECT ... WHERE t.c = ...)`), or is an `IN` subquery with an aggregate (`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`); an `EXISTS` subquery with `ORDER BY ... LIMIT` or a window function; a subquery in `ORDER BY`; a `RANGE` window frame with two bounded offsets; `max`/`min` of a `STRUCT`; a `MAP` with `ARRAY` or `STRUCT` keys as a `GROUP BY` key; and Spark 4.2's `JOIN ... APPROX NEAREST n BY SIMILARITY`.
+- A subquery in the `ON` condition of a `LEFT`, `RIGHT`, or `FULL OUTER JOIN` or a `LEFT ANTI JOIN` that refers to the side whose rows the join keeps (`x LEFT JOIN y ON x1 = y1 AND x2 IN (SELECT ...)`, `... AND EXISTS (SELECT ... WHERE z2 = x2)`), and a subquery in the `ON` condition of a `LEFT SEMI` or `LEFT ANTI JOIN` that refers to the right side. See [Known differences](#known-differences).
 - `TRANSFORM ... USING`.
 - `INSERT OVERWRITE [LOCAL] DIRECTORY`: StarRocks `INSERT INTO FILES(...)` is an unload and has no overwrite (directory cleanup) semantics, and it does not support the TEXTFILE/JSON formats.
 - `TABLESAMPLE` by percentage, `BUCKET`, or bytes. Only `TABLESAMPLE (n ROWS)` is supported.
@@ -460,6 +466,64 @@ mode, are not repeated here.
   *Applies to*: the Spark dialect.
   *Cause*: the dialect reads `LIMIT` and `OFFSET` as integer literals when it parses the statement.
   *Workaround*: write the computed value as a literal.
+- **The first column of a `CREATE TABLE` in the StarRocks catalog.**
+  *Symptom*: `CREATE TABLE t (f DOUBLE, id INT)`, `CREATE TABLE t (m MAP<INT, INT>, id INT)`, and other tables whose
+  first column is a `FLOAT`, `DOUBLE`, `ARRAY`, `MAP`, `STRUCT`, `JSON`, or another type that cannot be a sort key are
+  rejected with `Data type of first column cannot be DOUBLE` (or the type), with or without `USING parquet`; Spark
+  creates them. The same table with another first column, such as `CREATE TABLE t (id INT, f DOUBLE)`, is created.
+  *Applies to*: the Spark dialect and the default dialect, for a table in the StarRocks catalog. A table of an external
+  catalog (Hive, Iceberg) is not affected.
+  *Cause*: a StarRocks native table keeps its rows sorted by a key made of its first columns, and these types cannot be
+  part of the key.
+  *Workaround*: put a column of another type first, for example an `id`, and select the columns in the order you need
+  (or through a view).
+- **`CREATE TABLE ... AS SELECT` of a `DOUBLE` or `FLOAT` expression.**
+  *Symptom*: the column that `CREATE TABLE ... AS SELECT` creates for a `DOUBLE` or `FLOAT` expression is a
+  `DECIMAL(38,9)` in the StarRocks catalog, where Spark creates a `DOUBLE`. For example, after
+  `CREATE TABLE c AS SELECT 1 AS id, c1 FROM VALUES (1.5D) t(c1)`, `typeof(c1)` is `decimal(38,9)` (Spark: `double`),
+  an inserted `1.23456789012D` is read back as `1.234567890`, and inserting `CAST('NaN' AS DOUBLE)` or a value above
+  `DECIMAL(38,9)` fails with `Insert has filtered data`.
+  *Applies to*: the Spark dialect and the default dialect, for a table in the StarRocks catalog.
+  *Cause*: the column types of a native table created by `CREATE TABLE ... AS SELECT` are derived so that any column
+  can be a sort key, which a floating-point type cannot.
+  *Workaround*: create the table with an explicit column list (`CREATE TABLE c (id INT, c1 DOUBLE)`, with a first
+  column that can be a key) and fill it with `INSERT INTO c SELECT ...`.
+- **A subquery in the `ON` condition of an outer or anti join.**
+  *Symptom*: `x LEFT JOIN y ON x1 = y1 AND x1 IN (SELECT z1 FROM z)`, and the same with `NOT IN` or `EXISTS` on the
+  side whose rows the join keeps (the left side of `LEFT` and `LEFT ANTI`, the right side of `RIGHT`, both sides of
+  `FULL OUTER`), is rejected in the Spark dialect with `a subquery in the ON condition of ... that refers to the rows
+  the join keeps`. A subquery that refers only to the other side, `NOT EXISTS`, a subquery under `OR`, and a subquery
+  in the `ON` condition of an inner join or a `LEFT SEMI JOIN` on its left side run as in Spark.
+  *Applies to*: the Spark dialect rejects the query; the default dialect returns too few rows (for example 2 rows
+  instead of 5), because the planner filters the kept side with a semi join before the outer join.
+  *Cause*: a defect of the StarRocks planner.
+  *Workaround*: compute the condition in a derived table first, for example
+  `SELECT ... FROM (SELECT x.*, x1 IN (SELECT z1 FROM z) AS f FROM x) x LEFT JOIN y ON x1 = y1 AND f`.
+- **A scalar subquery with `count` and `HAVING`.**
+  *Symptom*: `SELECT *, (SELECT count(*) FROM r WHERE l.a = r.c HAVING count(*) >= 2) FROM l` returns `0` where the
+  `HAVING` condition removes the group; Spark returns `NULL`. `EXISTS` of an aggregate without `GROUP BY`
+  (`EXISTS (SELECT count(*) FROM t2 WHERE t2.c1 = t1.c1)`) follows the version: true for every row with
+  `spark_version = 4.2`, as in Spark 4.2.0, and false for a row without a match in the 3.5 mode, as in Spark 3.5.2.
+  *Applies to*: the Spark dialect and the default dialect.
+  *Cause*: the decorrelation of a correlated aggregate subquery in the StarRocks planner fills a missing group with the
+  value of `count` on no rows, before the `HAVING` condition.
+  *Workaround*: move the condition out of the subquery:
+  `CASE WHEN c >= 2 THEN c END` over `(SELECT count(*) ...) AS c`.
+- **Qualified references to the columns of a `USING` or `NATURAL` join.**
+  *Symptom*: after `nt1 JOIN nt2 USING (k)`, `nt1.k` and `nt2.k` cannot be resolved, and `nt1.*` / `nt2.*` do not
+  include `k`; Spark resolves them and includes `k` in both. The unqualified `k` and `*` work as in Spark.
+  *Applies to*: the Spark dialect and the default dialect.
+  *Cause*: the StarRocks analyzer keeps a `USING` column only as the merged column of the join.
+  *Workaround*: write the join with `ON nt1.k = nt2.k` when the columns of both sides are needed.
+- **Window functions over aggregates with an `ORDER BY` of aggregates in Spark 4.2.**
+  *Symptom*: a query that has a window function over an aggregate (`SUM(SUM(col1)) OVER (...)`) or next to grouped
+  columns and orders by an aggregate or a grouped expression, such as
+  `SELECT col1 % 2, SUM(col1), SUM(SUM(col1)) OVER (PARTITION BY col1 % 2) FROM t GROUP BY col1, col1 % 2 ORDER BY SUM(col1)`,
+  returns rows in the dialect, while Spark 4.2.0 raises `UNSUPPORTED_EXPR_FOR_OPERATOR` or
+  `UNRESOLVED_COLUMN.WITH_SUGGESTION` (Spark 3.5.2 runs them).
+  *Applies to*: the Spark dialect with `spark_version = 4.2`.
+  *Cause*: a restriction of the Spark 4.2 analyzer that the dialect does not reproduce.
+  *Workaround*: none needed.
 
 ## Session variables and configuration
 
@@ -477,6 +541,7 @@ view stores them (see [Views](#ansi-mode)).
 | `spark_version` | `3.5` | `3.5`, `4.2` | The Spark release the dialect aligns with, see [Spark version](#spark-version). Another value is rejected with `spark_version must be one of 3.5, 4.2`. | - |
 | `spark_ansi_enabled` | `default` | `default`, `true`, `false` | ANSI mode; `default` is off for 3.5 and on for 4.2, see [ANSI mode](#ansi-mode). `RESET spark.sql.ansi.enabled` sets it back to `default`. | `spark.sql.ansi.enabled` |
 | `spark_time_parser_policy` | `default` | `default`, `LEGACY`, `CORRECTED`, `EXCEPTION` | The date-pattern policy; `default` is `EXCEPTION` for 3.5 and `CORRECTED` for 4.2, see [Spark date-pattern policy](#spark-date-pattern-policy-legacy-vs-corrected). | `spark.sql.legacy.timeParserPolicy` |
+| `spark_cte_precedence_policy` | `default` | `default`, `CORRECTED`, `EXCEPTION` | Which definition a name of a nested `WITH` refers to when an outer `WITH` defines the same name: `CORRECTED` takes the inner one, `EXCEPTION` raises `[AMBIGUOUS_ALIAS_IN_NESTED_CTE]`. `default` is `EXCEPTION` for 3.5 and `CORRECTED` for 4.2. `LEGACY` is rejected. | `spark.sql.legacy.ctePrecedencePolicy` |
 | `spark_legacy_size_of_null` | `true` | `true`, `false` | `size(NULL)` and `cardinality(NULL)` return `-1` when it is on and ANSI mode is off, `NULL` otherwise. | `spark.sql.legacy.sizeOfNull` |
 | `spark_case_sensitive` | `false` | `true`, `false` | `false` resolves database, table, and alias names of a Spark statement case-insensitively, as Spark does. `spark.sql.caseSensitive = true` is rejected; `true` set on the variable keeps the StarRocks name resolution. | `spark.sql.caseSensitive` (only `false`) |
 | `spark_allow_auto_generated_alias_for_view` | `false` | `true`, `false` | `true` lets `CREATE VIEW` keep a column name that Spark generates instead of raising `CREATE_PERMANENT_VIEW_WITHOUT_ALIAS`. | `spark.sql.legacy.allowAutoGeneratedAliasForView` |
@@ -490,7 +555,7 @@ Other keys of `SET key = value` in the Spark dialect:
 - `spark.sql.session.timeZone` sets `time_zone`.
 - `spark.sql.autoBroadcastJoinThreshold` with a negative value sets `broadcast_row_limit = -1` (no broadcast join); another value is ignored, because StarRocks chooses the join strategy by cost and limits a broadcast table by rows.
 - `spark.sql.parser.escapedStringLiterals = true` is rejected; `false` is ignored.
-- Keys that change the meaning of a query, which the dialect implements only at the Spark default, are accepted at that default and ignored; another value is rejected with `Spark SQL syntax is not supported yet: <key>=<value>, the Spark dialect always runs with the default <default>`: `spark.sql.groupByOrdinal` (`true`), `spark.sql.orderByOrdinal` (`true`), `spark.sql.groupByAliases` (`true`), `spark.sql.legacy.setopsPrecedence.enabled` (`false`), `spark.sql.decimalOperations.allowPrecisionLoss` (`true`), `spark.sql.legacy.parser.havingWithoutGroupByAsWhere` (`false`), `spark.sql.legacy.allowParameterlessCount` (`false`), `spark.sql.legacy.exponentLiteralAsDecimal.enabled` (`false`), `spark.sql.ansi.enforceReservedKeywords` (`false`), and `spark.sql.ansi.doubleQuotedIdentifiers` (`false`). The statement is not handed to the StarRocks parser.
+- Keys that change the meaning of a query, which the dialect implements only at the Spark default, are accepted at that default and ignored; another value is rejected with `Spark SQL syntax is not supported yet: <key>=<value>, the Spark dialect always runs with the default <default>`: `spark.sql.groupByOrdinal` (`true`), `spark.sql.orderByOrdinal` (`true`), `spark.sql.groupByAliases` (`true`), `spark.sql.legacy.setopsPrecedence.enabled` (`false`), `spark.sql.decimalOperations.allowPrecisionLoss` (`true`), `spark.sql.legacy.parser.havingWithoutGroupByAsWhere` (`false`), `spark.sql.legacy.allowParameterlessCount` (`false`), `spark.sql.legacy.exponentLiteralAsDecimal.enabled` (`false`), `spark.sql.ansi.enforceReservedKeywords` (`false`), `spark.sql.ansi.doubleQuotedIdentifiers` (`false`), and `spark.sql.analyzer.lowerEmptyGroupingSetToGlobalAggregate.enabled` (`true`). The statement is not handed to the StarRocks parser.
 - Keys that have no effect on StarRocks, such as `spark.executor.*`, `spark.driver.*`, `spark.sql.adaptive.*`, `spark.sql.shuffle.partitions`, `spark.sql.parquet.*`, `spark.hadoop.*`, `hive.exec.dynamic.partition*`, and `mapreduce.*`, are accepted and ignored, also with `spark_strict_conf = true`. An unknown key is ignored too, unless `spark_strict_conf` is on. The notice of an ignored key goes to the FE log, because the 4.1 line has no `SHOW WARNINGS` channel.
 - A key without a dot is a StarRocks variable, so `SET query_timeout = 600` and `SET spark_version = '4.2'` work in the Spark dialect.
 

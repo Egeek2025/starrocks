@@ -71,7 +71,7 @@ SET sql_dialect = 'spark';
 
 以下语句会被转换并执行：
 
-- 查询：带 CTE 的 `SELECT`、连接（包括 `LEFT SEMI JOIN` 和 `LEFT ANTI JOIN`）、集合运算、子查询、窗口函数和命名窗口、带 `explode`、`posexplode`、`json_tuple` 或 `stack` 的 `LATERAL VIEW [OUTER]`、SELECT 列表中的生成器函数、`SORT BY` / `CLUSTER BY` / `DISTRIBUTE BY`、`TABLESAMPLE (n ROWS)`、`PIVOT`、INTERVAL 运算、lambda、`TRY_CAST`、`CAST` 中的 Spark 类型名，以及在 StarRocks 支持时间点查询的表类型上使用 `[FOR] VERSION AS OF` / `[FOR] TIMESTAMP AS OF` 时间旅行。
+- 查询：带 CTE 的 `SELECT`、连接（包括 `LEFT SEMI JOIN` 和 `LEFT ANTI JOIN`）、集合运算、子查询、窗口函数和命名窗口、带 `explode`、`posexplode`、`json_tuple` 或 `stack` 的 `LATERAL VIEW [OUTER]`、SELECT 列表中的生成器函数、`SORT BY` / `CLUSTER BY` / `DISTRIBUTE BY`、`TABLESAMPLE (n ROWS)`、`PIVOT`、`NATURAL [INNER | LEFT | RIGHT | FULL] JOIN`（与 Spark 相同，按原样比较列名，取同名列）、表值函数 `range([start, ]end[, step[, numPartitions]])`（一个 `BIGINT` 列 `id`）、INTERVAL 运算、lambda、`TRY_CAST`、`CAST` 中的 Spark 类型名，以及在 StarRocks 支持时间点查询的表类型上使用 `[FOR] VERSION AS OF` / `[FOR] TIMESTAMP AS OF` 时间旅行。
 - DML：`INSERT INTO` 和 `INSERT OVERWRITE [TABLE]`，可带 `PARTITION (...)` 子句和列清单，包括 `INSERT ... BY NAME`；以及主键表上的 `UPDATE` 和 `DELETE`。4.1 分支不支持 `MERGE INTO`，会显式报错。
   - 静态分区值，例如 `INSERT INTO t PARTITION (dt = '2026-12-02') SELECT id, name FROM s`，与 Spark 一样写入分区列，其他列由查询（或列清单）给出。在 StarRocks 表上，每个分区列都需要一个值：混用静态值和不带值的列的子句会被拒绝。`INSERT INTO` 追加行，表是自动分区时创建该分区。`INSERT OVERWRITE` 只替换该值所在的分区，这要求表按分区列做自动 List 分区（`PARTITION BY (dt)`，Spark 的 `CREATE TABLE ... PARTITIONED BY (dt)` 建出的就是这种）；在一个分区包含一段取值范围的表上（`PARTITION BY RANGE`、`date_trunc`）会被拒绝，因为替换分区也会删掉其他值的行。Hive 和 Iceberg 表保持 StarRocks 的行为。
   - 不带值的 `PARTITION (dt)` 子句等同于没有子句：分区列是查询的最后几列。此时 `INSERT OVERWRITE` 按 `spark_partition_overwrite_mode` 执行。
@@ -147,6 +147,12 @@ SET sql_dialect = 'spark';
 - `CREATE [OR REPLACE] [GLOBAL] TEMPORARY VIEW`：临时视图需要 StarRocks 不具备的会话级注册表。请改用持久化的 `CREATE VIEW` 或 CTE。
 - `CREATE [TEMPORARY] FUNCTION ... AS 'class' [USING JAR ...]`：请改用 `CREATE GLOBAL FUNCTION` 注册 UDF。
 - `UNPIVOT`。
+- `range` 以外的表值函数，以及 `LATERAL` 子查询和 `LATERAL` 表值函数（`FROM t, LATERAL (SELECT ...)`、`LATERAL range(0, c)`）。`LATERAL VIEW` 受支持。
+- 日期与时间戳加减以外的 `INTERVAL` 值：支持 `date ± INTERVAL ...` 和 `timestamp ± INTERVAL ...`；值或列为区间的查询，例如 `SELECT INTERVAL 10 YEAR 20 MONTH`、`extract(YEAR FROM INTERVAL ...)` 或 `VALUES` 表中的区间列，会被拒绝，因为 StarRocks 没有区间类型。
+- 带 `FILTER` 子句的 `DISTINCT` 聚合，例如 `count(DISTINCT x) FILTER (WHERE c)`：直接拒绝，不会忽略过滤条件执行。非 `DISTINCT` 聚合的 `FILTER` 子句受支持。
+- `spark.sql.legacy.ctePrecedencePolicy = LEGACY`（外层 CTE 定义优先于内层同名定义）：支持 `CORRECTED` 和 `EXCEPTION`，见[会话变量与配置](#会话变量与配置)。
+- StarRocks 规划器无法执行的查询写法，按其自身的报错拒绝：`EXCEPT ALL` 和 `INTERSECT ALL`；`GROUP BY ALL`；关联条件不是等值（`Not support Non-EQ correlated predicate`）、关联列不在 `WHERE` 子句中、位于集合运算之下（两个关联查询的 `UNION`）、以常量做量化比较（`1 = ANY (SELECT ... WHERE t.c = ...)`）或带聚合的 `IN` 子查询（`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`）这类关联子查询；带 `ORDER BY ... LIMIT` 或窗口函数的 `EXISTS` 子查询；`ORDER BY` 中的子查询；两端都是有界偏移的 `RANGE` 窗口框架；`STRUCT` 的 `max`/`min`；以 `ARRAY` 或 `STRUCT` 为键的 `MAP` 作 `GROUP BY` 键；以及 Spark 4.2 的 `JOIN ... APPROX NEAREST n BY SIMILARITY`。
+- `LEFT`、`RIGHT`、`FULL OUTER JOIN` 或 `LEFT ANTI JOIN` 的 `ON` 条件中，引用连接保留行一侧的子查询（`x LEFT JOIN y ON x1 = y1 AND x2 IN (SELECT ...)`、`... AND EXISTS (SELECT ... WHERE z2 = x2)`），以及 `LEFT SEMI` 或 `LEFT ANTI JOIN` 的 `ON` 条件中引用右侧的子查询。见[已知差异](#已知差异)。
 - `TRANSFORM ... USING`。
 - `INSERT OVERWRITE [LOCAL] DIRECTORY`：StarRocks 的 `INSERT INTO FILES(...)` 是导出（unload），没有覆盖（清理目录）语义，也不支持 TEXTFILE/JSON 格式。
 - 按百分比、`BUCKET` 或字节数进行的 `TABLESAMPLE`。仅支持 `TABLESAMPLE (n ROWS)`。
@@ -352,6 +358,54 @@ SET sql_dialect = 'spark';
   *适用范围*：Spark 方言。
   *原因*：方言在解析语句时把 `LIMIT` 和 `OFFSET` 当作整数字面量读取。
   *规避办法*：把算好的值写成字面量。
+- **StarRocks catalog 中 `CREATE TABLE` 的第一列。**
+  *现象*：`CREATE TABLE t (f DOUBLE, id INT)`、`CREATE TABLE t (m MAP<INT, INT>, id INT)` 等第一列为 `FLOAT`、`DOUBLE`、
+  `ARRAY`、`MAP`、`STRUCT`、`JSON` 或其他不能作排序键的类型的表，无论是否带 `USING parquet`，都报
+  `Data type of first column cannot be DOUBLE`（或相应类型）；Spark 可以建表。换一个类型的列放在第一列（如
+  `CREATE TABLE t (id INT, f DOUBLE)`）即可建表。
+  *适用范围*：Spark 方言和默认方言中 StarRocks catalog 的表。外部 catalog（Hive、Iceberg）的表不受影响。
+  *原因*：StarRocks 原生表按由前几列组成的键排序存放数据，这些类型不能作为键的一部分。
+  *规避办法*：把其他类型的列（例如 `id`）放在第一列，查询时按需要的顺序选列（或通过视图）。
+- **`DOUBLE` 或 `FLOAT` 表达式的 `CREATE TABLE ... AS SELECT`。**
+  *现象*：在 StarRocks catalog 中，`CREATE TABLE ... AS SELECT` 为 `DOUBLE` 或 `FLOAT` 表达式建的列是
+  `DECIMAL(38,9)`，Spark 建的是 `DOUBLE`。例如执行 `CREATE TABLE c AS SELECT 1 AS id, c1 FROM VALUES (1.5D) t(c1)`
+  后，`typeof(c1)` 为 `decimal(38,9)`（Spark 为 `double`），插入的 `1.23456789012D` 读回为 `1.234567890`，插入
+  `CAST('NaN' AS DOUBLE)` 或超出 `DECIMAL(38,9)` 的值报 `Insert has filtered data`。
+  *适用范围*：Spark 方言和默认方言中 StarRocks catalog 的表。
+  *原因*：`CREATE TABLE ... AS SELECT` 推导原生表的列类型时，要让任何一列都能作排序键，而浮点类型不能作键。
+  *规避办法*：先用显式列清单建表（`CREATE TABLE c (id INT, c1 DOUBLE)`，第一列用能作键的类型），再用
+  `INSERT INTO c SELECT ...` 写入。
+- **外连接或反连接 `ON` 条件中的子查询。**
+  *现象*：`x LEFT JOIN y ON x1 = y1 AND x1 IN (SELECT z1 FROM z)`，以及在连接保留行一侧（`LEFT` 和 `LEFT ANTI` 的
+  左侧、`RIGHT` 的右侧、`FULL OUTER` 的两侧）使用 `NOT IN` 或 `EXISTS` 的同类写法，在 Spark 方言中报
+  `a subquery in the ON condition of ... that refers to the rows the join keeps`。只引用另一侧的子查询、`NOT EXISTS`、
+  `OR` 之下的子查询，以及内连接或 `LEFT SEMI JOIN` 引用左侧的子查询，结果与 Spark 一致。
+  *适用范围*：Spark 方言拒绝该查询；默认方言返回的行偏少（例如 5 行只返回 2 行），因为规划器在外连接之前先用半连接
+  过滤了保留侧。
+  *原因*：StarRocks 规划器的缺陷。
+  *规避办法*：先在派生表中算出条件，例如
+  `SELECT ... FROM (SELECT x.*, x1 IN (SELECT z1 FROM z) AS f FROM x) x LEFT JOIN y ON x1 = y1 AND f`。
+- **带 `count` 和 `HAVING` 的标量子查询。**
+  *现象*：`SELECT *, (SELECT count(*) FROM r WHERE l.a = r.c HAVING count(*) >= 2) FROM l` 在 `HAVING` 条件去掉分组
+  时返回 `0`，Spark 返回 `NULL`。无 `GROUP BY` 的聚合上的 `EXISTS`（`EXISTS (SELECT count(*) FROM t2 WHERE t2.c1 = t1.c1)`）
+  跟随版本：`spark_version = 4.2` 时对每一行为真，与 Spark 4.2.0 相同；3.5 模式下没有匹配的行为假，与 Spark 3.5.2 相同。
+  *适用范围*：Spark 方言和默认方言。
+  *原因*：StarRocks 规划器对关联聚合子查询解相关时，在 `HAVING` 条件之前就用空集上的 `count` 值填补了缺失的分组。
+  *规避办法*：把条件移出子查询：对 `(SELECT count(*) ...) AS c` 写 `CASE WHEN c >= 2 THEN c END`。
+- **对 `USING` 或 `NATURAL` 连接列的限定引用。**
+  *现象*：`nt1 JOIN nt2 USING (k)` 之后，`nt1.k` 和 `nt2.k` 无法解析，`nt1.*` / `nt2.*` 不包含 `k`；Spark 能解析，
+  两者都包含 `k`。不限定的 `k` 和 `*` 与 Spark 一致。
+  *适用范围*：Spark 方言和默认方言。
+  *原因*：StarRocks 分析器只把 `USING` 列保留为连接合并后的列。
+  *规避办法*：需要两侧的列时，用 `ON nt1.k = nt2.k` 写连接。
+- **Spark 4.2 下按聚合排序的、聚合上的窗口函数。**
+  *现象*：含聚合上的窗口函数（`SUM(SUM(col1)) OVER (...)`）或与分组列并列的窗口函数、并按聚合或分组表达式排序的查询，
+  例如 `SELECT col1 % 2, SUM(col1), SUM(SUM(col1)) OVER (PARTITION BY col1 % 2) FROM t GROUP BY col1, col1 % 2 ORDER BY SUM(col1)`，
+  在方言中返回结果，而 Spark 4.2.0 报 `UNSUPPORTED_EXPR_FOR_OPERATOR` 或 `UNRESOLVED_COLUMN.WITH_SUGGESTION`
+  （Spark 3.5.2 可以执行）。
+  *适用范围*：`spark_version = 4.2` 的 Spark 方言。
+  *原因*：Spark 4.2 分析器的限制，方言不复现。
+  *规避办法*：无需处理。
 
 ## 会话变量与配置
 
@@ -364,6 +418,7 @@ SET sql_dialect = 'spark';
 | `spark_version` | `3.5` | `3.5`、`4.2` | 方言对齐的 Spark 版本，见 [Spark 版本](#spark-版本)。其他值报错 `spark_version must be one of 3.5, 4.2`。 | - |
 | `spark_ansi_enabled` | `default` | `default`、`true`、`false` | ANSI 模式；`default` 在 3.5 下关闭、在 4.2 下开启，见 [ANSI 模式](#ansi-模式)。`RESET spark.sql.ansi.enabled` 恢复为 `default`。 | `spark.sql.ansi.enabled` |
 | `spark_time_parser_policy` | `default` | `default`、`LEGACY`、`CORRECTED`、`EXCEPTION` | 日期模式策略；`default` 在 3.5 下为 `EXCEPTION`、在 4.2 下为 `CORRECTED`，见 [Spark 日期模式策略](#spark-日期模式策略-legacy-vs-corrected)。 | `spark.sql.legacy.timeParserPolicy` |
+| `spark_cte_precedence_policy` | `default` | `default`、`CORRECTED`、`EXCEPTION` | 外层 `WITH` 定义了同名 CTE 时，嵌套 `WITH` 中的名字指向哪个定义：`CORRECTED` 取内层定义，`EXCEPTION` 报 `[AMBIGUOUS_ALIAS_IN_NESTED_CTE]`。`default` 在 3.5 下为 `EXCEPTION`、4.2 下为 `CORRECTED`。`LEGACY` 会被拒绝。 | `spark.sql.legacy.ctePrecedencePolicy` |
 | `spark_legacy_size_of_null` | `true` | `true`、`false` | 开启且 ANSI 模式关闭时，`size(NULL)` 和 `cardinality(NULL)` 返回 `-1`，否则返回 `NULL`。 | `spark.sql.legacy.sizeOfNull` |
 | `spark_case_sensitive` | `false` | `true`、`false` | `false` 时 Spark 语句里的库名、表名和别名不区分大小写，与 Spark 一致。`spark.sql.caseSensitive = true` 会被拒绝；直接把变量设为 `true` 则保持 StarRocks 的名字解析。 | `spark.sql.caseSensitive`（只接受 `false`） |
 | `spark_allow_auto_generated_alias_for_view` | `false` | `true`、`false` | `true` 时 `CREATE VIEW` 允许保留 Spark 自动生成的列名，不报 `CREATE_PERMANENT_VIEW_WITHOUT_ALIAS`。 | `spark.sql.legacy.allowAutoGeneratedAliasForView` |
@@ -377,7 +432,7 @@ Spark 方言中 `SET key = value` 的其他键：
 - `spark.sql.session.timeZone` 设置 `time_zone`。
 - `spark.sql.autoBroadcastJoinThreshold` 为负数时设置 `broadcast_row_limit = -1`（不做广播连接）；其他值被忽略，因为 StarRocks 按代价选择连接方式，并按行数限制广播表。
 - `spark.sql.parser.escapedStringLiterals = true` 会被拒绝；`false` 被忽略。
-- 会改变查询含义、方言只按 Spark 默认值实现的键：设为默认值时接受并忽略，设为其他值时报 `Spark SQL syntax is not supported yet: <key>=<value>, the Spark dialect always runs with the default <default>`。包括 `spark.sql.groupByOrdinal`（`true`）、`spark.sql.orderByOrdinal`（`true`）、`spark.sql.groupByAliases`（`true`）、`spark.sql.legacy.setopsPrecedence.enabled`（`false`）、`spark.sql.decimalOperations.allowPrecisionLoss`（`true`）、`spark.sql.legacy.parser.havingWithoutGroupByAsWhere`（`false`）、`spark.sql.legacy.allowParameterlessCount`（`false`）、`spark.sql.legacy.exponentLiteralAsDecimal.enabled`（`false`）、`spark.sql.ansi.enforceReservedKeywords`（`false`）、`spark.sql.ansi.doubleQuotedIdentifiers`（`false`）。该语句不会交给 StarRocks 解析器。
+- 会改变查询含义、方言只按 Spark 默认值实现的键：设为默认值时接受并忽略，设为其他值时报 `Spark SQL syntax is not supported yet: <key>=<value>, the Spark dialect always runs with the default <default>`。包括 `spark.sql.groupByOrdinal`（`true`）、`spark.sql.orderByOrdinal`（`true`）、`spark.sql.groupByAliases`（`true`）、`spark.sql.legacy.setopsPrecedence.enabled`（`false`）、`spark.sql.decimalOperations.allowPrecisionLoss`（`true`）、`spark.sql.legacy.parser.havingWithoutGroupByAsWhere`（`false`）、`spark.sql.legacy.allowParameterlessCount`（`false`）、`spark.sql.legacy.exponentLiteralAsDecimal.enabled`（`false`）、`spark.sql.ansi.enforceReservedKeywords`（`false`）、`spark.sql.ansi.doubleQuotedIdentifiers`（`false`）、`spark.sql.analyzer.lowerEmptyGroupingSetToGlobalAggregate.enabled`（`true`）。该语句不会交给 StarRocks 解析器。
 - 对 StarRocks 没有作用的键，如 `spark.executor.*`、`spark.driver.*`、`spark.sql.adaptive.*`、`spark.sql.shuffle.partitions`、`spark.sql.parquet.*`、`spark.hadoop.*`、`hive.exec.dynamic.partition*`、`mapreduce.*`，会被接受并忽略，`spark_strict_conf = true` 时也一样。未知的键同样被忽略，除非开启 `spark_strict_conf`。被忽略的键的提示写入 FE 日志，因为 4.1 分支没有 `SHOW WARNINGS`。
 - 不含点号的键是 StarRocks 变量，因此 Spark 方言中 `SET query_timeout = 600`、`SET spark_version = '4.2'` 都可以执行。
 

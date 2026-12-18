@@ -71,7 +71,7 @@ ANSI モードがオンの場合:
 
 次の文は変換されて実行されます。
 
-- クエリ: CTE、結合（`LEFT SEMI JOIN` と `LEFT ANTI JOIN` を含む）、集合演算、サブクエリ、ウィンドウ関数と名前付きウィンドウ、`explode`、`posexplode`、`json_tuple`、`stack` を使う `LATERAL VIEW [OUTER]`、SELECT リスト内のジェネレーター関数、`SORT BY` / `CLUSTER BY` / `DISTRIBUTE BY`、`TABLESAMPLE (n ROWS)`、`PIVOT`、INTERVAL 演算、ラムダ、`TRY_CAST`、`CAST` 内の Spark 型名、および StarRocks が時点指定で参照できるテーブル型でのタイムトラベル `[FOR] VERSION AS OF` / `[FOR] TIMESTAMP AS OF` を含む `SELECT`。
+- クエリ: CTE、結合（`LEFT SEMI JOIN` と `LEFT ANTI JOIN` を含む）、集合演算、サブクエリ、ウィンドウ関数と名前付きウィンドウ、`explode`、`posexplode`、`json_tuple`、`stack` を使う `LATERAL VIEW [OUTER]`、SELECT リスト内のジェネレーター関数、`SORT BY` / `CLUSTER BY` / `DISTRIBUTE BY`、`TABLESAMPLE (n ROWS)`、`PIVOT`、`NATURAL [INNER | LEFT | RIGHT | FULL] JOIN`（Spark と同じく、書かれたとおりに比較した同名の列で結合）、テーブル値関数 `range([start, ]end[, step[, numPartitions]])`（`BIGINT` の列 `id` が 1 つ）、INTERVAL 演算、ラムダ、`TRY_CAST`、`CAST` 内の Spark 型名、および StarRocks が時点指定で参照できるテーブル型でのタイムトラベル `[FOR] VERSION AS OF` / `[FOR] TIMESTAMP AS OF` を含む `SELECT`。
 - DML: `INSERT INTO` と `INSERT OVERWRITE [TABLE]`（オプションの `PARTITION (...)` 句と列リスト、`INSERT ... BY NAME` を含む）、および主キーテーブルに対する `UPDATE` と `DELETE`。4.1 ブランチは `MERGE INTO` をサポートせず、明示的なエラーで拒否します。
   - `INSERT INTO t PARTITION (dt = '2026-12-02') SELECT id, name FROM s` のような静的パーティション値は、Spark と同じくパーティション列に書き込まれ、その他の列はクエリ（または列リスト）が与えます。StarRocks のテーブルでは、すべてのパーティション列に値が必要です。静的な値と値のない列を混ぜた句は拒否されます。`INSERT INTO` は行を追加し、テーブルが自動パーティション化されている場合はパーティションを作成します。`INSERT OVERWRITE` はその値のパーティションだけを置き換えます。これには、パーティション列による自動リストパーティション化（`PARTITION BY (dt)`。Spark の `CREATE TABLE ... PARTITIONED BY (dt)` が作成するもの）が必要です。パーティションが値の範囲を持つテーブル（`PARTITION BY RANGE`、`date_trunc`）では拒否されます。パーティションを置き換えると他の値の行も削除されるためです。Hive と Iceberg のテーブルは StarRocks の動作を維持します。
   - 値のない `PARTITION (dt)` 句は、句がないのと同じです。パーティション列はクエリの最後の列です。この場合、`INSERT OVERWRITE` は `spark_partition_overwrite_mode` に従います。
@@ -147,6 +147,12 @@ Databricks との既知の違い:
 - `CREATE [OR REPLACE] [GLOBAL] TEMPORARY VIEW`: 一時ビューには StarRocks にないセッションレベルのレジストリが必要です。代わりに永続的な `CREATE VIEW` または CTE を使用してください。
 - `CREATE [TEMPORARY] FUNCTION ... AS 'class' [USING JAR ...]`: 代わりに `CREATE GLOBAL FUNCTION` で UDF を登録してください。
 - `UNPIVOT`。
+- `range` 以外のテーブル値関数、および `LATERAL` サブクエリと `LATERAL` テーブル値関数（`FROM t, LATERAL (SELECT ...)`、`LATERAL range(0, c)`）。`LATERAL VIEW` はサポートされます。
+- 日付とタイムスタンプの加減算以外の `INTERVAL` 値: `date ± INTERVAL ...` と `timestamp ± INTERVAL ...` はサポートされますが、`SELECT INTERVAL 10 YEAR 20 MONTH`、`extract(YEAR FROM INTERVAL ...)`、`VALUES` テーブルのインターバル列のように、値や列がインターバルになるクエリは、StarRocks にインターバル型がないため拒否されます。
+- `FILTER` 句を持つ `DISTINCT` 集約（`count(DISTINCT x) FILTER (WHERE c)` など）: フィルターを無視して実行せず、拒否します。`DISTINCT` でない集約の `FILTER` 句はサポートされます。
+- `spark.sql.legacy.ctePrecedencePolicy = LEGACY`（外側の CTE 定義が内側の同名の定義より優先される）: `CORRECTED` と `EXCEPTION` はサポートされます。[セッション変数と設定](#session-variables-and-configuration)を参照してください。
+- StarRocks のプランナーが実行できないクエリの形は、プランナー自身のメッセージで拒否されます: `EXCEPT ALL` と `INTERSECT ALL`、`GROUP BY ALL`、相関条件が等値でない（`Not support Non-EQ correlated predicate`）、相関列が `WHERE` 句の外にある、集合演算の下にある（2 つの相関クエリの `UNION`）、定数を量化比較する（`1 = ANY (SELECT ... WHERE t.c = ...)`）、または集約を含む `IN` サブクエリ（`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`）である相関サブクエリ、`ORDER BY ... LIMIT` やウィンドウ関数を含む `EXISTS` サブクエリ、`ORDER BY` 内のサブクエリ、両端が有界オフセットの `RANGE` ウィンドウフレーム、`STRUCT` の `max`/`min`、`ARRAY` または `STRUCT` をキーとする `MAP` の `GROUP BY` キー、そして Spark 4.2 の `JOIN ... APPROX NEAREST n BY SIMILARITY`。
+- `LEFT`、`RIGHT`、`FULL OUTER JOIN` または `LEFT ANTI JOIN` の `ON` 条件で、結合が行を保持する側を参照するサブクエリ（`x LEFT JOIN y ON x1 = y1 AND x2 IN (SELECT ...)`、`... AND EXISTS (SELECT ... WHERE z2 = x2)`）、および `LEFT SEMI` または `LEFT ANTI JOIN` の `ON` 条件で右側を参照するサブクエリ。[既知の違い](#known-differences)を参照してください。
 - `TRANSFORM ... USING`。
 - `INSERT OVERWRITE [LOCAL] DIRECTORY`: StarRocks の `INSERT INTO FILES(...)` はアンロードであり、上書き（ディレクトリのクリーンアップ）のセマンティクスがなく、TEXTFILE/JSON 形式にも対応していません。
 - パーセンテージ、`BUCKET`、バイト数による `TABLESAMPLE`。サポートされるのは `TABLESAMPLE (n ROWS)` のみです。
@@ -352,6 +358,62 @@ StarRocks に同等機能があるものの動作が同一でない場合、こ�
   *適用範囲*: Spark 方言。
   *原因*: 方言は文の解析時に `LIMIT` と `OFFSET` を整数リテラルとして読みます。
   *回避策*: 計算した値をリテラルで書いてください。
+- **StarRocks カタログでの `CREATE TABLE` の最初の列。**
+  *症状*: `CREATE TABLE t (f DOUBLE, id INT)`、`CREATE TABLE t (m MAP<INT, INT>, id INT)` のように、最初の列が
+  `FLOAT`、`DOUBLE`、`ARRAY`、`MAP`、`STRUCT`、`JSON` などソートキーにできない型のテーブルは、`USING parquet` の有無に
+  かかわらず `Data type of first column cannot be DOUBLE`（またはその型）で拒否されます。Spark では作成できます。
+  最初の列を別の型にした `CREATE TABLE t (id INT, f DOUBLE)` は作成できます。
+  *適用範囲*: Spark 方言とデフォルト方言の、StarRocks カタログのテーブル。外部カタログ（Hive、Iceberg）のテーブルは
+  影響を受けません。
+  *原因*: StarRocks のネイティブテーブルは先頭の列からなるキーで行をソートして保持し、これらの型はキーに含められません。
+  *回避策*: 別の型の列（`id` など）を最初に置き、必要な順序で列を選択してください（またはビューを使ってください）。
+- **`DOUBLE` または `FLOAT` の式の `CREATE TABLE ... AS SELECT`。**
+  *症状*: StarRocks カタログで `CREATE TABLE ... AS SELECT` が `DOUBLE` または `FLOAT` の式に作成する列は
+  `DECIMAL(38,9)` で、Spark では `DOUBLE` です。たとえば
+  `CREATE TABLE c AS SELECT 1 AS id, c1 FROM VALUES (1.5D) t(c1)` の後、`typeof(c1)` は `decimal(38,9)`
+  （Spark では `double`）で、挿入した `1.23456789012D` は `1.234567890` として読み出され、`CAST('NaN' AS DOUBLE)` や
+  `DECIMAL(38,9)` を超える値の挿入は `Insert has filtered data` で失敗します。
+  *適用範囲*: Spark 方言とデフォルト方言の、StarRocks カタログのテーブル。
+  *原因*: `CREATE TABLE ... AS SELECT` はネイティブテーブルの列型を、どの列もソートキーにできるように導出しますが、
+  浮動小数点型はキーにできません。
+  *回避策*: 列リストを明示してテーブルを作成し（`CREATE TABLE c (id INT, c1 DOUBLE)`、最初の列はキーにできる型）、
+  `INSERT INTO c SELECT ...` で書き込んでください。
+- **外部結合またはアンチ結合の `ON` 条件内のサブクエリ。**
+  *症状*: `x LEFT JOIN y ON x1 = y1 AND x1 IN (SELECT z1 FROM z)`、および結合が行を保持する側（`LEFT` と
+  `LEFT ANTI` の左側、`RIGHT` の右側、`FULL OUTER` の両側）で `NOT IN` や `EXISTS` を使う同様の形は、Spark 方言では
+  `a subquery in the ON condition of ... that refers to the rows the join keeps` で拒否されます。もう一方の側だけを
+  参照するサブクエリ、`NOT EXISTS`、`OR` の下のサブクエリ、内部結合や `LEFT SEMI JOIN` で左側を参照するサブクエリは
+  Spark と同じ結果になります。
+  *適用範囲*: Spark 方言はクエリを拒否します。デフォルト方言は、プランナーが外部結合の前に保持側をセミ結合で
+  絞り込むため、返す行が少なくなります（たとえば 5 行ではなく 2 行）。
+  *原因*: StarRocks プランナーの不具合です。
+  *回避策*: 先に派生テーブルで条件を計算してください。たとえば
+  `SELECT ... FROM (SELECT x.*, x1 IN (SELECT z1 FROM z) AS f FROM x) x LEFT JOIN y ON x1 = y1 AND f`。
+- **`count` と `HAVING` を含むスカラーサブクエリ。**
+  *症状*: `SELECT *, (SELECT count(*) FROM r WHERE l.a = r.c HAVING count(*) >= 2) FROM l` は、`HAVING` 条件が
+  グループを取り除く場合に `0` を返します。Spark は `NULL` を返します。`GROUP BY` のない集約に対する `EXISTS`
+  （`EXISTS (SELECT count(*) FROM t2 WHERE t2.c1 = t1.c1)`）はバージョンに従います。`spark_version = 4.2` では
+  Spark 4.2.0 と同じくすべての行で真、3.5 モードでは Spark 3.5.2 と同じく一致する行のない行で偽です。
+  *適用範囲*: Spark 方言とデフォルト方言。
+  *原因*: StarRocks プランナーは相関集約サブクエリの非相関化で、欠けたグループを `HAVING` 条件より前に、行のない
+  `count` の値で埋めます。
+  *回避策*: 条件をサブクエリの外に出してください。`(SELECT count(*) ...) AS c` に対して
+  `CASE WHEN c >= 2 THEN c END` と書きます。
+- **`USING` または `NATURAL` 結合の列への修飾付き参照。**
+  *症状*: `nt1 JOIN nt2 USING (k)` の後、`nt1.k` と `nt2.k` は解決できず、`nt1.*` / `nt2.*` に `k` は含まれません。
+  Spark では解決でき、どちらにも `k` が含まれます。修飾なしの `k` と `*` は Spark と同じです。
+  *適用範囲*: Spark 方言とデフォルト方言。
+  *原因*: StarRocks のアナライザーは `USING` 列を結合でマージされた列としてだけ保持します。
+  *回避策*: 両側の列が必要な場合は `ON nt1.k = nt2.k` で結合を書いてください。
+- **Spark 4.2 で集約によって並べ替える、集約上のウィンドウ関数。**
+  *症状*: 集約上のウィンドウ関数（`SUM(SUM(col1)) OVER (...)`）やグループ化した列と並ぶウィンドウ関数を含み、集約や
+  グループ化式で並べ替えるクエリ（たとえば
+  `SELECT col1 % 2, SUM(col1), SUM(SUM(col1)) OVER (PARTITION BY col1 % 2) FROM t GROUP BY col1, col1 % 2 ORDER BY SUM(col1)`）
+  は、方言では結果を返しますが、Spark 4.2.0 は `UNSUPPORTED_EXPR_FOR_OPERATOR` または
+  `UNRESOLVED_COLUMN.WITH_SUGGESTION` を報告します（Spark 3.5.2 は実行できます）。
+  *適用範囲*: `spark_version = 4.2` の Spark 方言。
+  *原因*: Spark 4.2 のアナライザーの制限で、方言はそれを再現しません。
+  *回避策*: 不要です。
 
 ## セッション変数と設定 \{#session-variables-and-configuration}
 
@@ -364,6 +426,7 @@ StarRocks に同等機能があるものの動作が同一でない場合、こ�
 | `spark_version` | `3.5` | `3.5`、`4.2` | 方言が合わせる Spark のリリース。[Spark バージョン](#spark-version)を参照してください。その他の値は `spark_version must be one of 3.5, 4.2` で拒否されます。 | - |
 | `spark_ansi_enabled` | `default` | `default`、`true`、`false` | ANSI モード。`default` は 3.5 ではオフ、4.2 ではオンです。[ANSI モード](#ansi-mode)を参照してください。`RESET spark.sql.ansi.enabled` は `default` に戻します。 | `spark.sql.ansi.enabled` |
 | `spark_time_parser_policy` | `default` | `default`、`LEGACY`、`CORRECTED`、`EXCEPTION` | 日付パターンのポリシー。`default` は 3.5 では `EXCEPTION`、4.2 では `CORRECTED` です。[Spark の日付パターンポリシー](#spark-date-pattern-policy-legacy-vs-corrected)を参照してください。 | `spark.sql.legacy.timeParserPolicy` |
+| `spark_cte_precedence_policy` | `default` | `default`、`CORRECTED`、`EXCEPTION` | 外側の `WITH` が同じ名前の CTE を定義しているとき、ネストした `WITH` の名前がどの定義を指すか。`CORRECTED` は内側の定義を使い、`EXCEPTION` は `[AMBIGUOUS_ALIAS_IN_NESTED_CTE]` を報告します。`default` は 3.5 では `EXCEPTION`、4.2 では `CORRECTED` です。`LEGACY` は拒否されます。 | `spark.sql.legacy.ctePrecedencePolicy` |
 | `spark_legacy_size_of_null` | `true` | `true`、`false` | オンで ANSI モードがオフの場合、`size(NULL)` と `cardinality(NULL)` は `-1` を、それ以外では `NULL` を返します。 | `spark.sql.legacy.sizeOfNull` |
 | `spark_case_sensitive` | `false` | `true`、`false` | `false` は、Spark と同じく、Spark の文のデータベース名、テーブル名、別名を大文字と小文字を区別せずに解決します。`spark.sql.caseSensitive = true` は拒否されます。変数に設定した `true` は StarRocks の名前解決を維持します。 | `spark.sql.caseSensitive`（`false` のみ） |
 | `spark_allow_auto_generated_alias_for_view` | `false` | `true`、`false` | `true` にすると、`CREATE VIEW` は `CREATE_PERMANENT_VIEW_WITHOUT_ALIAS` を報告せずに Spark が生成する列名を保持します。 | `spark.sql.legacy.allowAutoGeneratedAliasForView` |
@@ -377,7 +440,7 @@ Spark 方言での `SET key = value` のその他のキー:
 - `spark.sql.session.timeZone` は `time_zone` を設定します。
 - 負の値の `spark.sql.autoBroadcastJoinThreshold` は `broadcast_row_limit = -1`（ブロードキャスト結合なし）を設定します。その他の値は無視されます。StarRocks はコストで結合の方式を選び、ブロードキャストするテーブルを行数で制限するためです。
 - `spark.sql.parser.escapedStringLiterals = true` は拒否され、`false` は無視されます。
-- 方言が Spark のデフォルトでのみ実装している、クエリの意味を変えるキーは、そのデフォルトでは受け付けて無視され、それ以外の値は `Spark SQL syntax is not supported yet: <key>=<value>, the Spark dialect always runs with the default <default>` で拒否されます: `spark.sql.groupByOrdinal`（`true`）、`spark.sql.orderByOrdinal`（`true`）、`spark.sql.groupByAliases`（`true`）、`spark.sql.legacy.setopsPrecedence.enabled`（`false`）、`spark.sql.decimalOperations.allowPrecisionLoss`（`true`）、`spark.sql.legacy.parser.havingWithoutGroupByAsWhere`（`false`）、`spark.sql.legacy.allowParameterlessCount`（`false`）、`spark.sql.legacy.exponentLiteralAsDecimal.enabled`（`false`）、`spark.sql.ansi.enforceReservedKeywords`（`false`）、`spark.sql.ansi.doubleQuotedIdentifiers`（`false`）。この文は StarRocks パーサーに渡されません。
+- 方言が Spark のデフォルトでのみ実装している、クエリの意味を変えるキーは、そのデフォルトでは受け付けて無視され、それ以外の値は `Spark SQL syntax is not supported yet: <key>=<value>, the Spark dialect always runs with the default <default>` で拒否されます: `spark.sql.groupByOrdinal`（`true`）、`spark.sql.orderByOrdinal`（`true`）、`spark.sql.groupByAliases`（`true`）、`spark.sql.legacy.setopsPrecedence.enabled`（`false`）、`spark.sql.decimalOperations.allowPrecisionLoss`（`true`）、`spark.sql.legacy.parser.havingWithoutGroupByAsWhere`（`false`）、`spark.sql.legacy.allowParameterlessCount`（`false`）、`spark.sql.legacy.exponentLiteralAsDecimal.enabled`（`false`）、`spark.sql.ansi.enforceReservedKeywords`（`false`）、`spark.sql.ansi.doubleQuotedIdentifiers`（`false`）、`spark.sql.analyzer.lowerEmptyGroupingSetToGlobalAggregate.enabled`（`true`）。この文は StarRocks パーサーに渡されません。
 - `spark.executor.*`、`spark.driver.*`、`spark.sql.adaptive.*`、`spark.sql.shuffle.partitions`、`spark.sql.parquet.*`、`spark.hadoop.*`、`hive.exec.dynamic.partition*`、`mapreduce.*` など、StarRocks に効果のないキーは、`spark_strict_conf = true` でも受け付けて無視されます。未知のキーも、`spark_strict_conf` がオンでない限り無視されます。4.1 ブランチには `SHOW WARNINGS` のチャネルがないため、無視したキーの通知は FE ログに書き込まれます。
 - ドットを含まないキーは StarRocks の変数なので、Spark 方言でも `SET query_timeout = 600` と `SET spark_version = '4.2'` は動作します。
 
