@@ -89,3 +89,15 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 - 审计代理正在同一工作树写 fix3(R1 的 P2、Q-B/Q-C、I/J/K/M),树在变，所以先不跑 b31fix2。
 - 等审计代理的施工条目 **N11**(它交回时写)后，按 N11 一次性构建 **b31fix3**:fe-ut 用 N4、N8、N11 类列表的并集;revert P31-1..3、P31-4..7、N11 的新项各一组(各应 RED);sql-record 三批新用例;其余同 N9。
 - 等待期间只做工具侧(Python,`tools/spark-compat/sqltest/`)的事，不要 sync。
+
+## 接管条款(需求负责人,2026-12-18,长期有效，人的要求："如果额度耗尽后，让实施者自行完成剩余工作")
+**何时接管**(满足其一):① 你 STOP 后 60 分钟内本文件没有新的 N 条目;② 人直接告诉你需求负责人不在了。接管时在 progress 写一段"接管",写明时间与原因;之后需求负责人若回来，从下一个 N 条目起恢复原分工。
+
+**接管后你自己做的事**(以前由需求负责人或审计代理做):
+1. **未完成的审计代理工作**:有 `audit-b31-fix3.md` 却没有 N11 时，先读它与 `git diff`,把写了一半的改动补完或撤掉(只撤本批未提交的方言文件，以 audit 记录为准);不确定的改动不留。
+2. **写 FE/BE 修复**:只改 Spark 方言专属代码(`connector/parser/spark/`、`spark_*` BE 文件、已有方言钩子);测试先行(先红后绿，失败原因必须是行为不符);期望值用本机 Spark 3.5/4.2 实测;撤改项加进 `toggle-fixes-p31.py`;每轮一个 `audit-b31-fixN.md`。同一问题两次修不好就归 `open:` 写明原因，继续下一簇。
+3. **定性**按计划第 4 节与人已定的口径(N2 的 Q1–Q3、N9 第 2 节):P0/P1 修或写进已知差异;P2 低成本实现，其余 `unsupported` 写文档;P3 默认 `known:error-class`;要改原生的一律归 `open:native-<简述>` 写进 `P/b31/open-native.md`,不改。
+4. **自己审查与提交**:每轮 `cycle.sh` 全流程通过(fe-ut/be-ut、revert 各 RED、checkstyle、构建部署、sql-record/回放、`replay-check-all` PASS、harness 四组 PASS)后，按"代码 / 测试 / 文档 / 工具与期望文件 / 记录"拆提交，显式路径 `git add`,不 push。
+5. **R6 收尾**:按计划第 6 节;最后在 `P/README.md` 批次表把第 31 批标完成，写一段完成汇报(各模式最终计数、修了什么、写进文档的已知差异、`open-native.md` 清单)。
+
+**接管后仍然不能做、只记下来等人**:push;改原生 FE/BE;新建或删除容器、镜像、卷;改 compose/Ranger/FreeIPA 配置;改 `/opt/cluster/spark`;单次传 hpdev 超过 50MB;范围之外的新需求(LATERAL、INTERVAL 值、DISTINCT+FILTER 等)。
