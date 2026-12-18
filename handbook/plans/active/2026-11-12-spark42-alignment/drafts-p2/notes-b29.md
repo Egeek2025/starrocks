@@ -116,3 +116,6 @@
    6. 删掉已录的 `test/sql/test_spark_b29_string_divide_float/R/`,重新 `sql-record`,逐条对照 T。`16777216.0`、`e+38` 这类打印格式差异照旧接受;新行的期望是 `0 3 16777216 2147483647 -9223372036854775808`。
    7. 其余同 N7:b18、b29_datetime、b15、b13 回放应 `1 OK`;harness 四组两轮并行(`--tag b29fix4`),期望都 PASS。
 3. 然后停在拆分提交前。
+
+## N12 需求负责人:grammar jar sha 变化正常(2026-12-18)
+- `fe-grammar-4.1.jar`、`fe-grammar-spark-4.1.jar` 每次构建 sha 都变(b29fix2→b29fix3→b29fix4 皆如此);解开 b29fix3 与 b29fix4 的 `fe-grammar-4.1.jar` 比较，内容相同，只是打包元数据(时间戳)不同。不用处理，继续 N11。
