@@ -33,3 +33,7 @@
 - branch only 2 条接受:`ProcProfileCollectorTest.runAfterCatalogReady` 只在全量里失败，两侧单跑都 ok,属全量里不稳定(内存剖析，与方言无关);`IcebergPartitionUtilsTest.testNormalizeTimePartitionName` 两侧单跑都失败(`Couldn't create folders null`,@TempDir 为空),环境问题，与 5b 结论相同。
 - both sides 9 个类两侧单跑都同样 crash,不计。Trino 两侧 not ok 为 0。
 - 门禁 A(FE、BE、test/sql)、B、C 都已通过;按 batch30 继续门禁 D。
+
+## N6 需求负责人:门禁全部通过，第 30 批结束(2026-12-18)
+- 审查了 progress-b30 15:53 的汇总:A(FE、BE、test/sql)、B(harness 四组 PASS,回放 3.5 1087 / 4.2 1255,与第 29 批持平)、C(全部 Spark test/sql)、D(TPC-DS 三版本 `GATE: PASS`;原生 v3/v0 = 0.9896、v3/merge1 = 0.9892;LEGACY v3/merge1 = 0.9881;ANSI v3/merge1 = 0.9886;版本间 DIFF 0;变体 DIFF 0;q84 在 ANSI 下两版都按 Spark 报 `BINARY_OP_WRONG_TYPE`,与 run7 相同)。
+- 本批没有代码改动;记录与报告由我提交，实施会话不用再提交。集群已切回 b30rc1 并核对。
