@@ -28,3 +28,8 @@
 - 1 条 `SortKeySamplerSegmentTest.path_b_pads_char_columns_to_schema_width`:上游 backport 983cad893ff("Keep CHAR sort-key samples unpadded")把它改成 `path_b_returns_char_samples_without_padding`,分支上 OK。
 - 两侧都失败的 3 条与 5b 相同(KVStoreTest.calc_rocksdb_write_buffer_size_test、LakeDataSourceTest.test_warmup_pk_index_sst_files、ParquetCLIReaderTest.SLOW_ReadArrowFuzzingParquetFiles crash)。A-BE 通过。
 - 建议(不挡本批):`be-report.py` 比对前把 `<类名><数字>.` 归一成 `<类名>N.`,省掉这类人工核对。
+
+## N5 需求负责人:A-FE 通过，门禁 A 全部通过(2026-12-18)
+- branch only 2 条接受:`ProcProfileCollectorTest.runAfterCatalogReady` 只在全量里失败，两侧单跑都 ok,属全量里不稳定(内存剖析，与方言无关);`IcebergPartitionUtilsTest.testNormalizeTimePartitionName` 两侧单跑都失败(`Couldn't create folders null`,@TempDir 为空),环境问题，与 5b 结论相同。
+- both sides 9 个类两侧单跑都同样 crash,不计。Trino 两侧 not ok 为 0。
+- 门禁 A(FE、BE、test/sql)、B、C 都已通过;按 batch30 继续门禁 D。
