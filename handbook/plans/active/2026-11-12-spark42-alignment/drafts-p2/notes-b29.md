@@ -91,3 +91,8 @@
    3. `revert` DT9、DT10。DT10 应失败的方法同 N7。
    之后的 checkstyle → build **b29fix3** → deploy → test/sql → harness 四组，全部同 N7。期望不变。
 3. 然后停在拆分提交前。
+
+## N9 需求负责人:N8 第 2 步第 224 行是测试期望写错，已改(2026-12-18)
+1. 计划里是 `spark_cast_decimal(0.10000000149011612, 20, 18, 0)`:FLOAT 已按实际值拓宽，转 DECIMAL 在 BE 做，不在 FE 折叠，代码行为正确。
+   我把第 224 行的期望改为 `spark_cast_decimal(0.10000000149011612, 20, 18`;运行时的值 `0.100000001490116120` 由 `test_spark_b29_string_divide_float` 的 T(第 30 行)在录 R 时核对。
+2. 从 `sync` 起按 N8 重跑(fe-ut 类列表同 N8;hpdev 被别的项目占用时照旧 `ALLOW_BUSY=1`),之后同 N7。
