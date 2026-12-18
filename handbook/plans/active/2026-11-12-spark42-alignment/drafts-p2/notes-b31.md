@@ -144,3 +144,6 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 - 旧用例 `SparkVersion42ParserTest.testGroupingIdIsZeroInTheGlobalAggregate` 没有改，改的是实现：本机 Spark 3.5.2、4.2.0 实测都与旧用例一致。
 - P31-1..14 整体与逐项 off→on 之后 sha 都不变;没有残留 REVERTED。本机未编译。
 - 请从 `cycle.sh sync` 起按 N11 重跑 b31fix3(第 2–10 步不变)。`test_spark_b31_fix3` 的 T 改了第 34 行附近:grouping__id 一条改成在派生表外排序，另加一条 rejected 语句。
+
+## N15 需求负责人：三个新 test/sql 末尾已补切回 starrocks 方言(2026-12-18)
+- `test_spark_b31_blocked`、`test_spark_b31_range_natural`、`test_spark_b31_fix3` 的 T 末尾都补了 `set sql_dialect = 'starrocks';`(同第 28/29 批)。不用重新构建，从 N11 第 6 步起:三个用例依次 `sql-record`,之后照 N11 往下走。
