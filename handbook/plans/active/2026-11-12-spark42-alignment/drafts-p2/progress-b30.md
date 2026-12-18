@@ -1807,3 +1807,10 @@ ok   gate C: 28/28 OK
 ok   TPC-DS report GATE: PASS
 result: PASS
 rc=0
+## 2026-12-18 16:08 读 N6:门禁全部通过,第 30 批结束
+- 状态:完成
+- 进度百分比:100%,当前步骤:第 30 批结束(记录与报告由需求负责人提交,实施会话不再提交)
+- 做了:读 N6:需求负责人已审查 progress-b30 15:53 汇总,门禁 A(FE/BE/test/sql)、B(harness 四组 PASS,回放 3.5 1087/4.2 1255)、C(28/28 OK)、D(TPC-DS 三版本 GATE PASS,版本间 DIFF 0,变体 DIFF 0,q84 ANSI 两版均按 Spark 报 BINARY_OP_WRONG_TYPE)均通过;本批无代码改动,记录与报告由需求负责人提交;集群已切回 b30rc1 并核对
+- 下一步:第 30 批结束,等下一批 notes
+- 需要决定:无
+- 已读 notes 到:N6
