@@ -54,7 +54,11 @@ tools/spark-compat/diff/
   supports `-llr` (legacy local repo); 3.9 works when the repository metadata
   is complete. Override with `SPARKDIFF_MVN` and `SPARKDIFF_MAVEN_REPO`.
 * About 1.5 minutes for a full two-policy run after the first Spark classpath
-  resolution and warm-up.
+  resolution and warm-up. Since batch 29 StarRocks runs once per policy as well: the
+  first policy runs every probe, the second only the probes that can depend on the
+  policy (`POLICY_DEPENDENT` in run.py: 416 of 3094 probes, the date pattern
+  functions), so the StarRocks side takes about 13% longer and the Spark side is
+  unchanged.
 
 The harness uses Maven only for Spark dependency resolution. It does not run
 any StarRocks build.
@@ -119,6 +123,11 @@ recorded in it; drifted values and entries whose probes no longer differ are
 failures (see [Allowlist](#allowlist)). `--update-allowlist` appends newly
 seen differences with a `TODO` reason and their measured values, and exits
 `0`; those entries are **not** silently trusted and must be reviewed.
+`--prune-allowlist` (batch 29) deletes the entries this run reports as stale
+under every policy of the run they cover and lists them; drifted entries are
+never deleted or rewritten. The StarRocks results are written per policy:
+`starrocks.jsonl` for `LEGACY` (the historical name) and
+`starrocks_CORRECTED.jsonl` (`starrocks_CORRECTED_4.2[_ansi].jsonl`).
 
 StarRocks connections are retried up to five times over about two minutes, so
 a concurrent FE restart does not fail the harness.
@@ -289,13 +298,15 @@ classified:
   `F`/`D` (for example 1582-10-15 is `w` 40 and `D` 278 in Spark but 42 and
   288 in StarRocks); historical `Asia/Shanghai` offsets (`LMT`, `+0805`) and
   long zone names (`z` of 4+, `ZZZZ` in CORRECTED) are rendered differently.
-* **CORRECTED-only differences** — StarRocks implements LEGACY
-  SimpleDateFormat semantics. Therefore `S` is a millisecond count, week-based
-  letters (`Y W w u e c`) and `Q q O` are rejected where LEGACY rejects them,
-  and over-long styles are accepted where LEGACY accepts them. These are
-  allowlisted solely under `CORRECTED` with the reason "StarRocks implements
-  LEGACY date-pattern semantics; CORRECTED is the Spark default policy".
-  They are not allowed under `LEGACY`.
+* **CORRECTED-only differences** — until batch 29 StarRocks ran LEGACY only, so
+  a `CORRECTED` difference of the date groups was recorded on side `spark` with
+  the reason "StarRocks implements LEGACY date-pattern semantics; CORRECTED is
+  the Spark default policy". Since batch 29 StarRocks runs each policy with
+  `SET spark_time_parser_policy='<policy>'` and implements CORRECTED/EXCEPTION
+  (DateTimeFormatter), every difference is side `sr`; those `spark` entries
+  turn stale and `--prune-allowlist` deletes them. A remaining CORRECTED
+  difference (years outside 1..9999, zone names outside the table) is a new
+  side `sr` entry with its own reason.
 * **Native gaps outside the spark_* rewrite** — `cast('NaN'/'Infinity' AS
   DOUBLE)` returns NULL, `concat_ws` with a NULL array returns NULL, DECIMAL
   division has scale 10 instead of 14, DECIMAL/DOUBLE to integer overflow

@@ -5,8 +5,13 @@ StarRocks (``SET sql_dialect='spark'``) is compared against a real Apache Spark
 (``--spark-version 3.5``: 3.5.2, the default; ``--spark-version 4.2``: 4.2.0)
 under two parser policies:
 
-  LEGACY     spark.sql.legacy.timeParserPolicy=LEGACY (production baseline)
-  CORRECTED  the Spark 3.5.2 default
+  LEGACY     spark.sql.legacy.timeParserPolicy=LEGACY
+  CORRECTED  the Spark 4.2 default (3.5 defaults to EXCEPTION, which formats and parses the same way)
+
+Batch 29: StarRocks runs once per policy as well (SET spark_time_parser_policy='<policy>' in every
+session), and each Spark policy run is compared with the StarRocks run of the same policy. Only the
+probes whose SQL can depend on the policy (the date pattern functions, see POLICY_DEPENDENT) are run
+again for the second policy; the others take the result of the first run.
 
 A probe passes only when StarRocks matches Spark under the policy being
 compared.  Expected differences must be listed in allowlist.csv, keyed by
@@ -25,6 +30,7 @@ Usage:
   python3 run.py --sr-host 127.0.0.1 --sr-port 9030
   python3 run.py --skip-load
   python3 run.py --update-allowlist   # writes TODO entries; review them!
+  python3 run.py --prune-allowlist    # deletes the entries this run reports as stale
   python3 run.py --view-check --spark-version 4.2   # SR only: view read-back vs direct result
   python3 run.py --strict             # plus -0.0 sign and column-type checks (separate list)
 
@@ -70,16 +76,17 @@ PRECONNECT = (
 )
 
 
-def preconnect_for(spark_version, ansi=DEFAULT_ANSI):
-    """Per-connection prelude; the Spark version and the ansi mode select the dialect semantics.
+def preconnect_for(spark_version, ansi=DEFAULT_ANSI, policy="LEGACY"):
+    """Per-connection prelude; the Spark version, the ansi mode and the time parser policy select the dialect
+    semantics.
 
-    The Spark side of the harness uses the same ansi value and timeParserPolicy=LEGACY, so the StarRocks
-    session pins both: with ansi=false 4.2 does not turn ANSI on by default, and the default time parser
-    policy follows the version.
+    The Spark side of the harness runs with the same ansi value and with each timeParserPolicy, so the StarRocks
+    session pins both: with ansi=false 4.2 does not turn ANSI on by default, and the default time parser policy
+    follows the version (batch 29: StarRocks implements LEGACY, CORRECTED and EXCEPTION).
     """
     return (PRECONNECT + f"SET spark_version='{spark_version}';\n"
             f"SET spark_ansi_enabled={ansi};\n"
-            "SET spark_time_parser_policy='LEGACY';\n")
+            f"SET spark_time_parser_policy='{policy}';\n")
 
 
 def versioned(name, version, ext, ansi=DEFAULT_ANSI):
@@ -94,8 +101,29 @@ def spark_result_name(version, policy, ansi=DEFAULT_ANSI):
     return name if ansi == DEFAULT_ANSI else name[:-len(".jsonl")] + "_ansi.jsonl"
 
 
-def sr_result_name(version, ansi=DEFAULT_ANSI):
-    return versioned("starrocks", version, ".jsonl", ansi)
+def sr_result_name(version, ansi=DEFAULT_ANSI, policy="LEGACY"):
+    """LEGACY keeps the historical name; the StarRocks run of another policy adds the policy."""
+    stem = "starrocks" if policy == "LEGACY" else f"starrocks_{policy}"
+    return versioned(stem, version, ".jsonl", ansi)
+
+
+# Batch 29: the probes whose StarRocks result can depend on spark_time_parser_policy, i.e. that call a date
+# pattern function (formatting or parsing with a pattern, to_char of a date). Every other probe gives the same
+# StarRocks result under every policy, so it runs once.
+POLICY_DEPENDENT = re.compile(
+    r"\b(date_format|from_unixtime|to_date|to_timestamp|try_to_date|try_to_timestamp|unix_timestamp|"
+    r"to_unix_timestamp|to_char|to_varchar|date_parse_matrix|date_format_matrix)\b", re.IGNORECASE)
+
+
+class SrResultsByPolicy(dict):
+    """The StarRocks results of one run per policy: {policy: {tag: record}}."""
+
+
+def sr_for(sr_results, policy):
+    """The StarRocks results compared with the Spark run of `policy` (a flat dict is used for every policy)."""
+    if isinstance(sr_results, SrResultsByPolicy):
+        return sr_results[policy]
+    return sr_results
 
 
 def spark_profile(version, spark_home, java_home):
@@ -158,9 +186,10 @@ def is_conn_error(text):
 
 class StarRocks:
     def __init__(self, host, port, user, database, mysql_bin="mysql",
-                 spark_version=DEFAULT_SPARK_VERSION, ansi=DEFAULT_ANSI):
+                 spark_version=DEFAULT_SPARK_VERSION, ansi=DEFAULT_ANSI, policy="LEGACY"):
         self.spark_version = spark_version
         self.ansi = ansi
+        self.policy = policy
         self.host = host
         self.port = str(port)
         self.user = user
@@ -178,7 +207,7 @@ class StarRocks:
         return cmd
 
     def query(self, sql, *, database=None, dialect=True, timeout=120):
-        prelude = preconnect_for(self.spark_version, self.ansi) if dialect else ""
+        prelude = preconnect_for(self.spark_version, self.ansi, self.policy) if dialect else ""
         text = prelude + sql.rstrip(";") + ";\n"
         last = None
         for attempt in range(self.attempts):
@@ -202,7 +231,7 @@ class StarRocks:
         mysql stops at the first failing statement, so a caller that prints marker rows between the
         statements learns which one failed. Returns (rows, error).
         """
-        text = preconnect_for(self.spark_version, self.ansi) + sql.rstrip().rstrip(";") + ";\n"
+        text = preconnect_for(self.spark_version, self.ansi, self.policy) + sql.rstrip().rstrip(";") + ";\n"
         last = None
         for attempt in range(self.attempts):
             p = run(self._cmd(), input_text=text, timeout=timeout)
@@ -756,12 +785,23 @@ def run_spark(work_dir, results_dir, groups, policies, sequential,
 # StarRocks probe execution and schema checks
 # ---------------------------------------------------------------------------
 
-def execute_sr_probes(sr, groups, out_file):
+def execute_sr_probes(sr, groups, out_file, reuse=None):
+    """Run every probe in the session policy of `sr`. With `reuse` (the results of another policy), a probe that
+    cannot depend on the policy (POLICY_DEPENDENT) takes its recorded result instead of running again."""
     probes = list(all_probes(groups))
-    log(f"StarRocks: running {len(probes)} probes ...")
+    rerun = [probe for probe in probes
+             if reuse is None or POLICY_DEPENDENT.search(probe["sql"]) or POLICY_DEPENDENT.search(probe["group"])
+             or probe["tag"] not in reuse]
+    log(f"StarRocks [{sr.policy}]: running {len(rerun)} of {len(probes)} probes ...")
+    rerun_tags = {probe["tag"] for probe in rerun}
     results = {}
     with open(out_file, "w", encoding="utf-8") as handle:
         for index, probe in enumerate(probes, 1):
+            if probe["tag"] not in rerun_tags:
+                record = reuse[probe["tag"]]
+                results[probe["tag"]] = record
+                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+                continue
             rows, err = sr.query(probe["sql"])
             record = {"group": probe["group"], "tag": probe["tag"],
                       "sr_only": probe["sr_only"]}
@@ -1344,7 +1384,7 @@ def build_strict_report(probes, policies, spark_results, sr_results, sr_types, r
             if probe["sr_only"]:
                 continue
             for finding in strict_findings(probe, spark_results[policy].get(probe["tag"]),
-                                           sr_results.get(probe["tag"]), sr_types):
+                                           sr_for(sr_results, policy).get(probe["tag"]), sr_types):
                 key = (probe["tag"], json.dumps(finding, sort_keys=True, ensure_ascii=False))
                 entry = merged.setdefault(key, {
                     "group": probe["group"], "probe": probe["tag"], "sql": probe["sql"],
@@ -1668,11 +1708,9 @@ def compare_probe(probe, policy, spark_record, sr_record):
 
 
 def default_side(group, policy):
-    if policy == "CORRECTED" and group in (
-            "date_format_matrix", "date_parse_matrix", "datetime"):
-        # SR is expected to implement LEGACY, so a CORRECTED difference is
-        # normally owned by Spark's side of the comparison.
-        return "spark"
+    # Batch 29: StarRocks runs every policy itself (CORRECTED and EXCEPTION are DateTimeFormatter patterns), so a
+    # difference under CORRECTED is StarRocks' side as well. Before, StarRocks ran LEGACY only and a CORRECTED
+    # difference of the date groups was recorded on side "spark".
     return "sr"
 
 
@@ -1763,6 +1801,10 @@ _EXPRESSION_ID = re.compile(r"#[0-9]+")
 # Backend ids are per-cluster (BE:<id> in an error), so the same error text differs
 # between a local cluster and a remote one.
 _BE_ID = re.compile(r"BE:\d+")
+_BE_BRACKET_ID = re.compile(r"backend \[id=\d+\]")
+# --sr-db gives runs that overlap in time their own database (spark_diff_35, spark_diff_42);
+# errors that name a column carry it, so record and compare them under the default name.
+_RUN_DB = re.compile(r"\bspark_diff_\d+\b")
 # A stage failure reports the task, stage and TID numbers of that run.
 # The executor host name is the node the harness ran on, so it differs between machines.
 _EXECUTOR_HOST = re.compile(r"\([^()]*? executor driver\)")
@@ -1776,6 +1818,8 @@ _STAGE_IDS = [
 def normalize_error(text):
     text = _EXPRESSION_ID.sub("#N", _LINE_NUMBER.sub("at line N", text))
     text = _BE_ID.sub("BE:N", text)
+    text = _BE_BRACKET_ID.sub("backend [id=N]", text)
+    text = _RUN_DB.sub("spark_diff", text)
     text = _EXECUTOR_HOST.sub("(executor driver)", text)
     for pattern, replacement in _STAGE_IDS:
         text = pattern.sub(replacement, text)
@@ -1812,6 +1856,31 @@ def allowlist_drift(entry, spark_record, sr_record):
         problems["starrocks"] = {"expected": entry["sr_expected"],
                                  "actual": actual_sr}
     return problems or None
+
+
+def prune_allowlist(path, indices):
+    """Delete the entries at `indices` (positions in load_allowlist order) from the file; the other lines, the
+    header and their order are kept byte for byte. Returns the deleted (probe, version, ansi, policy, side)."""
+    if not indices or not path.is_file():
+        return []
+    wanted = set(indices)
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    kept = [lines[0]]
+    deleted = []
+    position = 0
+    # one physical line per entry: the writer never puts a newline inside a cell (json.dumps escapes them)
+    for line in lines[1:]:
+        row = next(csv.reader([line]), [])
+        if not row or not row[0].strip():
+            kept.append(line)
+            continue
+        if position in wanted:
+            deleted.append(tuple(cell.strip() for cell in row[:5]))
+        else:
+            kept.append(line)
+        position += 1
+    path.write_text("".join(kept), encoding="utf-8")
+    return deleted
 
 
 def append_allowlist(path, entries, additions):
@@ -1880,7 +1949,7 @@ def build_report(probes, policies, spark_results, sr_results, schema_checks,
                 stats["info"] += 1
                 continue
             spark_record = spark.get(probe["tag"])
-            sr_record = sr_results.get(probe["tag"])
+            sr_record = sr_for(sr_results, policy).get(probe["tag"])
             outcome = compare_probe(probe, policy, spark_record, sr_record)
             outcomes[(policy, probe["tag"])] = outcome
             status = outcome["status"]
@@ -1940,6 +2009,8 @@ def build_report(probes, policies, spark_results, sr_results, schema_checks,
                                     "allowlisted": allowed}
     # A matched entry whose probe no longer differs (or only differs on the
     # other side) is stale: it would silently accept a future regression.
+    used_by_compare = set(used)
+    stale_policies = {}
     for entry_index, entry in enumerate(allowlist):
         if entry["side"] == "schema":
             # Schema-only entries are consumed by the schema check above; the
@@ -1979,12 +2050,20 @@ def build_report(probes, policies, spark_results, sr_results, schema_checks,
                 report["groups"][policy]["failures"].append({
                     "group": group, "probe": tag, "policy": policy,
                     "side": "stale",
+                    "entry_index": entry_index,
                     "reason": entry["reason"],
                     "sample": {"problem": f"stale allowlist entry #{entry_index}: "
                                           f"{detail}",
                                "entry": entry["reason"]},
                 })
                 used.add(entry_key)
+                stale_policies.setdefault(entry_index, set()).add(policy)
+    # --prune-allowlist (batch 29) deletes an entry only when it is stale under every policy of this run it covers
+    # and no comparison of this run used it
+    report["stale_entries"] = sorted(
+        index for index, stale in stale_policies.items()
+        if {policy for policy in policies if allowlist[index]["policy"] in ("*", "any", policy)} <= stale
+        and not any((id(allowlist[index]), policy) in used_by_compare for policy in policies))
     for tag, check in schema_checks.items():
         spark_record = spark_results[policies[0]].get(tag) if policies else None
         expected = parse_struct_schema(
@@ -2166,6 +2245,7 @@ def write_markdown(report, policies, path):
 # ---------------------------------------------------------------------------
 
 def main(argv=None):
+    global DEFAULT_DB
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--ansi", default=DEFAULT_ANSI, choices=ANSI_VALUES,
@@ -2194,11 +2274,17 @@ def main(argv=None):
     parser.add_argument("--sr-user", default="root")
     parser.add_argument("--sr-http-port", default=None, type=int,
                         help="FE HTTP port; auto-detected from SHOW FRONTENDS")
+    parser.add_argument("--sr-db", default=DEFAULT_DB,
+                        help="StarRocks database for the harness tables and views; give runs that "
+                             "overlap in time different databases (each load drops and recreates them)")
     parser.add_argument("--mysql-bin", default="mysql")
     parser.add_argument("--skip-load", action="store_true",
-                        help="reuse the existing spark_diff tables")
+                        help="reuse the existing tables in --sr-db")
     parser.add_argument("--update-allowlist", action="store_true",
                         help="append newly seen differences with a TODO reason")
+    parser.add_argument("--prune-allowlist", action="store_true",
+                        help="delete the allowlist entries this run reports as stale (under every policy of "
+                             "the run they cover); drifted entries are left for a manual decision")
     parser.add_argument("--sequential-spark", action="store_true",
                         help="run the two Spark policies one after another")
     parser.add_argument("--view-check", action="store_true",
@@ -2239,8 +2325,11 @@ def main(argv=None):
                          policies)
         return 0
 
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", args.sr_db):
+        raise SystemExit(f"--sr-db must be a lowercase identifier: {args.sr_db!r}")
+    DEFAULT_DB = args.sr_db
     sr = StarRocks(args.sr_host, args.sr_port, args.sr_user, DEFAULT_DB,
-                   args.mysql_bin, version, ansi)
+                   args.mysql_bin, version, ansi, policies[0] if policies else "LEGACY")
     sr.wait_ready()
     http_port = args.sr_http_port or fe_http_port(sr, 8030)
     if args.skip_load:
@@ -2257,14 +2346,23 @@ def main(argv=None):
         log("RESULT: view read-back check finished (informational)")
         return 0
 
-    sr_results_path = results_dir / sr_result_name(version, ansi)
-    sr_results = execute_sr_probes(sr, groups, sr_results_path)
+    # batch 29: one StarRocks run per policy, in the session policy of that run; the probes that cannot depend on
+    # the policy reuse the first run
+    sr_results = SrResultsByPolicy()
+    sr_results_paths = {}
+    for policy in policies:
+        sr.policy = policy
+        sr_results_paths[policy] = results_dir / sr_result_name(version, ansi, policy)
+        sr_results[policy] = execute_sr_probes(
+            sr, groups, sr_results_paths[policy],
+            None if policy == policies[0] else sr_results[policies[0]])
+    sr.policy = policies[0]
     schema_checks = execute_schema_checks(sr, groups)
     sr_types = None
     if args.strict:
         drop_harness_views(sr, (TYPE_VIEW_PREFIX,))
         try:
-            sr_types = execute_type_probes(sr, groups, sr_results)
+            sr_types = execute_type_probes(sr, groups, sr_results[policies[0]])
         finally:
             drop_harness_views(sr, (TYPE_VIEW_PREFIX,))
 
@@ -2282,7 +2380,7 @@ def main(argv=None):
     summary_md = results_dir / versioned("summary", version, ".md", ansi)
     report["results_files"] = {
         "spark": {policy: str(path) for policy, path in spark_paths.items()},
-        "starrocks": str(sr_results_path),
+        "starrocks": {policy: str(path) for policy, path in sr_results_paths.items()},
         "summary": str(summary_md),
     }
     results_json.write_text(
@@ -2330,7 +2428,7 @@ def main(argv=None):
                     "spark_expected": side_outcome(
                         spark_results[policy].get(failure["probe"])),
                     "sr_expected": side_outcome(
-                        sr_results.get(failure["probe"])),
+                        sr_results[policy].get(failure["probe"])),
                 })
             for tag, check in report["schema"].items():
                 if check["status"] == "fail":
@@ -2347,6 +2445,19 @@ def main(argv=None):
         log(f"Allowlist updated with {written} new TODO entr"
             f"{'y' if written == 1 else 'ies'}: {allowlist_path}")
         log("Review every TODO entry before relying on this run.")
+
+    if args.prune_allowlist:
+        deleted = prune_allowlist(allowlist_path, report.get("stale_entries", []))
+        log("")
+        log(f"Allowlist pruned: {len(deleted)} stale entr{'y' if len(deleted) == 1 else 'ies'} deleted "
+            f"from {allowlist_path}")
+        for key in deleted:
+            log("  - " + ",".join(key))
+        pruned = set(report.get("stale_entries", []))
+        for policy in policies:
+            report["groups"][policy]["failures"] = [
+                failure for failure in report["groups"][policy]["failures"]
+                if not (failure["side"] == "stale" and failure.get("entry_index") in pruned)]
 
     log("")
     log(f"Results: {results_json}")

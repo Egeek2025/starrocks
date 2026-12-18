@@ -430,6 +430,25 @@ class ErrorNormalizationTest(unittest.TestCase):
         self.assertEqual(harness.normalize_error(self.SPARK_TEXT),
                          harness.normalize_error(moved))
 
+    # cycle.sh harness 在 hpdev 对照容器的独立集群上跑:BE id 不同，库名带版本(--sr-db spark_diff_35)
+    ENCODE_TEXT = ("ERROR 1064 (HY000) at line 9: encode: the charset GBK is not supported in the Spark dialect, "
+                   "which supports only UTF-8, US-ASCII, ISO-8859-1, UTF-16, UTF-16BE, UTF-16LE and UTF-32 "
+                   "backend [id=10001] [")
+    MEDIAN_TEXT = ("ERROR 1064 (HY000) at line 9: Getting analyzing error. Detail message: Function "
+                   "'percentile_cont(`spark_diff_35`.`diff_t`.`g`, 0.5)' not supported with OVER clause..")
+
+    def testBackendBracketIdIsNormalized(self):
+        self.assertEqual(harness.normalize_error(self.ENCODE_TEXT),
+                         harness.normalize_error(self.ENCODE_TEXT.replace("[id=10001]", "[id=11001]")))
+
+    def testPerVersionDatabaseIsNormalized(self):
+        self.assertEqual(harness.normalize_error(self.MEDIAN_TEXT.replace("spark_diff_35", "spark_diff")),
+                         harness.normalize_error(self.MEDIAN_TEXT))
+        self.assertEqual(harness.normalize_error(self.MEDIAN_TEXT.replace("spark_diff_35", "spark_diff_42")),
+                         harness.normalize_error(self.MEDIAN_TEXT))
+        self.assertNotEqual(harness.normalize_error(self.MEDIAN_TEXT),
+                            harness.normalize_error(self.MEDIAN_TEXT.replace("diff_t", "diff_d38")))
+
     def testDifferentMessagesStayDifferent(self):
         self.assertNotEqual(
             harness.normalize_error(self.SR_TEXT),
@@ -438,3 +457,70 @@ class ErrorNormalizationTest(unittest.TestCase):
             harness.normalize_error(self.SPARK_TEXT),
             harness.normalize_error(self.SPARK_TEXT.replace(
                 "[CAST_OVERFLOW]", "[DIVIDE_BY_ZERO]")))
+
+
+class PolicyRunTest(unittest.TestCase):
+    """Batch 29: StarRocks runs once per time parser policy and is compared with Spark of the same policy."""
+
+    def testPreconnectSetsThePolicy(self):
+        self.assertIn("SET spark_time_parser_policy='LEGACY';", harness.preconnect_for("3.5"))
+        self.assertIn("SET spark_time_parser_policy='CORRECTED';",
+                      harness.preconnect_for("4.2", "true", "CORRECTED"))
+
+    def testResultNamesPerPolicy(self):
+        self.assertEqual("starrocks.jsonl", harness.sr_result_name("3.5", "false", "LEGACY"))
+        self.assertEqual("starrocks_CORRECTED.jsonl", harness.sr_result_name("3.5", "false", "CORRECTED"))
+        self.assertEqual("starrocks_CORRECTED_4.2_ansi.jsonl",
+                         harness.sr_result_name("4.2", "true", "CORRECTED"))
+
+    def testEachPolicyComparesItsOwnStarRocksRun(self):
+        policies = ["LEGACY", "CORRECTED"]
+        spark = {"LEGACY": {"p1": record([["1"]])}, "CORRECTED": {"p1": record([["2"]])}}
+        sr = harness.SrResultsByPolicy(LEGACY={"p1": record([["1"]])}, CORRECTED={"p1": record([["2"]])})
+        report = harness.build_report([probe("p1", "datetime")], policies, spark, sr, {}, [])
+        for policy in policies:
+            self.assertEqual([], report["groups"][policy]["failures"], policy)
+            self.assertEqual(1, report["groups"][policy]["stats"]["datetime"]["pass"])
+
+    def testCorrectedDifferenceIsStarRocksSide(self):
+        spark = {"CORRECTED": {"p1": record([["2"]])}}
+        sr = harness.SrResultsByPolicy(CORRECTED={"p1": record([["1"]])})
+        report = harness.build_report([probe("p1", "datetime")], ["CORRECTED"], spark, sr, {}, [])
+        self.assertEqual("sr", report["groups"]["CORRECTED"]["failures"][0]["side"])
+
+    def testPolicyDependentProbes(self):
+        self.assertTrue(harness.POLICY_DEPENDENT.search("select to_timestamp('x', 'yyyy') v"))
+        self.assertTrue(harness.POLICY_DEPENDENT.search("SELECT DATE_FORMAT(ts, 'S') v"))
+        self.assertFalse(harness.POLICY_DEPENDENT.search("select cast('2024-01-01' as timestamp) v"))
+        self.assertFalse(harness.POLICY_DEPENDENT.search("select unix_date(d) v"))
+
+    def testPruneDeletesOnlyEntriesStaleUnderEveryCoveredPolicy(self):
+        tmp = Path(tempfile.mkdtemp()) / "allowlist.csv"
+        rows = [
+            # stale under CORRECTED (the old spark-side entry of a date probe that now passes)
+            ["p1", "3.5", "false", "CORRECTED", "spark", "old", json.dumps({"rows": [["2"]]}),
+             json.dumps({"rows": [["1"]]})],
+            # still used under LEGACY
+            ["p2", "3.5", "false", "LEGACY", "sr", "kept", json.dumps({"rows": [["1"]]}),
+             json.dumps({"rows": [["9"]]})],
+            # a wildcard policy entry used under LEGACY and stale under CORRECTED: kept
+            ["p3", "3.5", "false", "*", "sr", "mixed", json.dumps({"rows": [["1"]]}),
+             json.dumps({"rows": [["9"]]})],
+        ]
+        with tmp.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle, lineterminator="\n")
+            writer.writerow(harness.ALLOWLIST_HEADER)
+            writer.writerows(rows)
+        allowlist = harness.load_allowlist(tmp)
+        policies = ["LEGACY", "CORRECTED"]
+        spark = {"LEGACY": {"p1": record([["1"]]), "p2": record([["1"]]), "p3": record([["1"]])},
+                 "CORRECTED": {"p1": record([["2"]]), "p2": record([["1"]]), "p3": record([["1"]])}}
+        sr = harness.SrResultsByPolicy(
+            LEGACY={"p1": record([["1"]]), "p2": record([["9"]]), "p3": record([["9"]])},
+            CORRECTED={"p1": record([["2"]]), "p2": record([["9"]]), "p3": record([["1"]])})
+        probes = [probe("p1", "datetime"), probe("p2"), probe("p3")]
+        report = harness.build_report(probes, policies, spark, sr, {}, allowlist)
+        self.assertEqual([0], report["stale_entries"])
+        deleted = harness.prune_allowlist(tmp, report["stale_entries"])
+        self.assertEqual([("p1", "3.5", "false", "CORRECTED", "spark")], deleted)
+        self.assertEqual(["p2", "p3"], [entry["probe"] for entry in harness.load_allowlist(tmp)])
