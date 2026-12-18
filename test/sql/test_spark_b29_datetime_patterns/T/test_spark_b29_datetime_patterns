@@ -1,0 +1,84 @@
+-- name: test_spark_b29_datetime_patterns
+-- Phase 2 batch 29 (batch29-datetime-patterns.md, audit-b29.md): the date pattern functions follow the session's
+-- spark_time_parser_policy, by default Spark's (EXCEPTION for 3.5, CORRECTED for 4.2: DateTimeFormatter patterns).
+-- Every expected value in a comment is the measured Spark 3.5.2 / 4.2.0 output of the same expression with
+-- spark.sql.legacy.timeParserPolicy and spark.sql.storeAssignmentPolicy=ANSI set explicitly and
+-- spark.sql.session.timeZone=UTC (audit-b29.md section 2); "error X" is the error class. Spark prints a timestamp with
+-- the fraction trimmed (10:11:12.1), StarRocks with six digits.
+set sql_dialect = 'starrocks';
+CREATE TABLE t29 (id INT, v VARCHAR(64), p VARCHAR(64), ts DATETIME) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+INSERT INTO t29 VALUES (1, '2024-01-05 10:11:12.1', 'yyyy-MM-dd HH:mm:ss.SSSSSS', '2024-01-05 10:11:12.123456'), (2, '2019-10-06 10:11:12.123UTC', 'yyyy-MM-dd HH:mm:ss.SSSSSS[zzz]', '2024-02-29 23:04:05.007000'), (3, '2019-10-06 10:11', 'yyyy-MM-dd HH:mm[:ss.SSSSSS]', '2024-05-29 00:04:05'), (4, '2024-02-30', 'yyyy-MM-dd', NULL), (5, NULL, 'yyyy-MM-dd', '0999-02-09 01:02:03');
+set sql_dialect = 'spark';
+set time_zone = 'UTC';
+-- Spark 3.5, spark.sql.ansi.enabled=false, the default policy (EXCEPTION)
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+set spark_time_parser_policy = 'default';
+-- K5/K3/optional: 1 2024-01-05 10:11:12.1 / 2 2019-10-06 10:11:12.123 / 3 2019-10-06 10:11:00 / 4 NULL / 5 NULL
+select id, to_timestamp(v, p) from t29 order by id;
+-- K4: 2019-10-06 10:11:12.12; K5 with a constant pattern: 2024-01-05 10:11:12.1
+select to_timestamp("2019-10-06 10:11:12'12", "yyyy-MM-dd HH:mm:ss''SSSS"), to_timestamp('2024-01-05 10:11:12.1', 'yyyy-MM-dd HH:mm:ss.SSSSSS');
+-- yy is 2000..2099: 2099-01-05; adjacent fields: 2024-01-05; a fraction of nine digits: 2024-01-05 10:11:12.123456
+select to_timestamp('99-01-05', 'yy-MM-dd'), to_timestamp('20240105', 'yyyyMMdd'), to_timestamp('2024-01-05 10:11:12.123456789', 'yyyy-MM-dd HH:mm:ss.SSSSSSSSS');
+-- zones: 2024-01-05 02:11:12 2024-01-05 15:11:12 2024-01-05 18:11:12 2024-01-05 02:11:12
+select to_timestamp('2024-01-05 10:11:12 +08:00', 'yyyy-MM-dd HH:mm:ss xxx'), to_timestamp('2024-01-05 10:11:12 America/New_York', 'yyyy-MM-dd HH:mm:ss VV'), to_timestamp('2024-01-05 10:11:12 PST', 'yyyy-MM-dd HH:mm:ss z'), to_timestamp('2024-01-05 10:11:12 GMT+8', 'yyyy-MM-dd HH:mm:ss O');
+-- STRICT resolution: NULL NULL NULL 2024-12-31 NULL 1970-03-01 (the LEGACY parser rejects 25:00 and 10 PM with HH too, so
+-- EXCEPTION gives NULL, not the upgrade error: audit-b29.md section 11)
+select to_timestamp('2024-01-05 25:00', 'yyyy-MM-dd HH:mm'), to_timestamp('2024-01-05 10 PM', 'yyyy-MM-dd HH a'), to_date('2024-02-29 200', 'yyyy-MM-dd DDD'), to_date('2024-366', 'yyyy-DDD'), to_date('2023-366', 'yyyy-DDD'), to_date('060', 'DDD');
+-- hour fields must agree: NULL 2024-01-05 22:00:00 NULL 2024-01-05 13:00:00 NULL NULL
+select to_timestamp('2024-01-05 10 11', 'yyyy-MM-dd HH hh'), to_timestamp('2024-01-05 22 10', 'yyyy-MM-dd HH hh'), to_timestamp('2024-01-05 24 PM', 'yyyy-MM-dd kk a'), to_timestamp('2024-01-05 13 PM', 'yyyy-MM-dd HH a'), to_date('2024-01-05 10 PM', 'yyyy-MM-dd HH a'), unix_timestamp('2024-01-05 10 PM', 'yyyy-MM-dd HH a');
+-- unix_timestamp: 1704449472 -1 0 (the cast keeps the statement from starting with "select unix_timestamp", whose result
+-- test/lib/skip.py does not record)
+select cast(unix_timestamp('2024-01-05 10:11:12.5', 'yyyy-MM-dd HH:mm:ss.S') as bigint), unix_timestamp('1969-12-31 23:59:59', 'yyyy-MM-dd HH:mm:ss'), unix_timestamp('1969-12-31 23:59:59.5', 'yyyy-MM-dd HH:mm:ss.S');
+-- EXCEPTION: the new parser rejects trailing text that the LEGACY parser accepts: error INCONSISTENT_BEHAVIOR_CROSS_VERSION.PARSE_DATETIME_BY_NEW_PARSER
+select to_timestamp('2024-01-05 xx', 'yyyy-MM-dd');
+-- error INCONSISTENT_BEHAVIOR_CROSS_VERSION.PARSE_DATETIME_BY_NEW_PARSER (a single digit month for MM)
+select to_date('2024-1-5', 'yyyy-MM-dd');
+-- try_to_timestamp raises it as well: error INCONSISTENT_BEHAVIOR_CROSS_VERSION.PARSE_DATETIME_BY_NEW_PARSER
+select try_to_timestamp('2024-01-05 xx', 'yyyy-MM-dd');
+-- the one argument unix_timestamp parses yyyy-MM-dd HH:mm:ss under the policy: error INCONSISTENT_BEHAVIOR_CROSS_VERSION.PARSE_DATETIME_BY_NEW_PARSER
+select cast(unix_timestamp('2024-1-5 10:11:12') as bigint);
+-- both parsers reject: NULL
+select to_timestamp('2024-02-30', 'yyyy-MM-dd');
+-- a pattern only SimpleDateFormat accepts: error INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_PATTERN_RECOGNITION
+select to_timestamp('2024-01-05 Fri', 'yyyy-MM-dd E');
+-- error INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_PATTERN_RECOGNITION (week-based letter)
+select date_format(ts, 'w') from t29 where id = 1;
+-- neither accepts: Illegal pattern character: Q (3.5 IllegalArgumentException)
+select to_timestamp('2024-01-05 1', 'yyyy-MM-dd Q');
+-- formatting: 1 2024-01-05 10:11:12.123456 1|12|123|123456000 / 2 2024-02-29 23:04:05.007000 0|00|007|007000000 / 3 2024-05-29 00:04:05.000000 0|00|000|000000000 / 4 NULL NULL / 5 0999-02-09 01:02:03.000000 0|00|000|000000000
+select id, date_format(ts, 'yyyy-MM-dd HH:mm:ss.SSSSSS'), date_format(ts, 'S|SS|SSS|SSSSSSSSS') from t29 order by id;
+-- 1 1|Q1|1st quarter|Fri|AD|Anno Domini / 2 1|Q1|1st quarter|Thu|AD|Anno Domini / 3 2|Q2|2nd quarter|Wed|AD|Anno Domini / 4 NULL / 5 1|Q1|1st quarter|Sat|AD|Anno Domini
+select id, date_format(ts, 'Q|QQQ|QQQQ|E|G|GGGG') from t29 order by id;
+-- F (JDK 17): 2024-02-29 is 1; zones in UTC: UTC|Coordinated Universal Time|+0000|GMT|Z|Z|+00|GMT|UTC
+select date_format(ts, 'F'), date_format(ts, 'z|zzzz|Z|ZZZZ|ZZZZZ|X|x|O|VV') from t29 where id = 2;
+-- optional sections print: 2024-02; from_unixtime with the policy: 2023-11-14 22:13:20.000 4
+select date_format(ts, '[yyyy][-MM]'), from_unixtime(1700000000, 'yyyy-MM-dd HH:mm:ss.SSS Q') from t29 where id = 2;
+-- Spark 4.2, spark.sql.ansi.enabled=true, the default policy (CORRECTED)
+set spark_version = '4.2';
+set spark_ansi_enabled = true;
+-- 1 2024-01-05 10:11:12.1 / 2 2019-10-06 10:11:12.123 / 3 2019-10-06 10:11:00 / then error CANNOT_PARSE_TIMESTAMP (row 4, 2024-02-30)
+select id, to_timestamp(v, p) from t29 order by id;
+-- error CANNOT_PARSE_TIMESTAMP (unparsed text found at index 10)
+select to_timestamp('2024-01-05 xx', 'yyyy-MM-dd');
+-- try_to_timestamp: NULL (CORRECTED does not raise the upgrade error)
+select try_to_timestamp('2024-01-05 xx', 'yyyy-MM-dd');
+-- the one argument form: error CANNOT_PARSE_TIMESTAMP (unparsed text found at index 19)
+select cast(unix_timestamp('2024-01-05 10:11:12 xx') as bigint);
+-- F (JDK 21): 5
+select date_format(ts, 'F') from t29 where id = 2;
+-- error INVALID_DATETIME_PATTERN.ILLEGAL_CHARACTER
+select to_timestamp('2024-01-05 1', 'yyyy-MM-dd Q');
+-- error INVALID_DATETIME_PATTERN.WITH_SUGGESTION
+select date_format(ts, 'b') from t29 where id = 1;
+-- to_char of a timestamp (4.2): 2024-01-05 1
+select to_char(ts, 'yyyy-MM-dd S') from t29 where id = 1;
+-- LEGACY is still SimpleDateFormat: 2024-01-05 10:11:12.001 / 2024-01-05 10:11:12.000123 / 2024-01-05 00:00:00
+set spark_time_parser_policy = 'LEGACY';
+set spark_ansi_enabled = false;
+select to_timestamp('2024-01-05 10:11:12.1', 'yyyy-MM-dd HH:mm:ss.SSSSSS'), date_format(ts, 'yyyy-MM-dd HH:mm:ss.SSSSSS'), to_timestamp('2024-01-05 xx', 'yyyy-MM-dd') from t29 where id = 1;
+-- not lenient: NULL NULL 2024-01-05 13:00:00 2024-01-05 22:00:00
+select to_timestamp('2024-01-05 10 PM', 'yyyy-MM-dd HH a'), to_timestamp('2024-01-05 10 11', 'yyyy-MM-dd HH hh'), to_timestamp('2024-01-05 13 PM', 'yyyy-MM-dd HH a'), to_timestamp('2024-01-05 22 10', 'yyyy-MM-dd HH hh');
+set spark_time_parser_policy = 'default';
+set sql_dialect = 'starrocks';
+DROP TABLE t29;

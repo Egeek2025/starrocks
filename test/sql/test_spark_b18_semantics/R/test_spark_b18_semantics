@@ -275,7 +275,7 @@ select id, cast(f + 1 as string), cast(-f as string) from t18v where id in (1, 2
 -- !result
 select cast(1.1 as float) + cast(2.2 as float), typeof(cast(1.1 as float) + cast(2.2 as float)), cast(3.4e38 as float) * cast(2 as float), cast(0.1 as float) * 3;
 -- result:
-3.3	float	inf	0.3
+3.3000002	float	inf	0.3
 -- !result
 select cast(-f as string) from t18v where id = 1;
 -- result:

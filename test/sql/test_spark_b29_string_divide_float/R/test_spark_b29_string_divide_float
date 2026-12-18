@@ -1,0 +1,115 @@
+-- name: test_spark_b29_string_divide_float
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+CREATE TABLE t29s (id INT, s VARCHAR(64), f FLOAT) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+INSERT INTO t29s VALUES (1, '1.5', 0.1), (2, ' 3 ', 16777217), (3, 'abc', 3.4e38), (4, NULL, NULL);
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set time_zone = 'UTC';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select '1.5' / 2;
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'1.5\' of the type "STRING" cannot be cast to "BIGINT" because it is malformed backend [id=11001] [')
+-- !result
+select s / 2 from t29s where id = 1;
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'1.5\' of the type "STRING" cannot be cast to "BIGINT" because it is malformed: BE:11001')
+-- !result
+select '3' / 2, typeof('3' / 2), 2 / ' 3 ';
+-- result:
+1.5	double	0.6666666666666666
+-- !result
+select '1.5' / 2.5, '1.5' / cast(2 as float), typeof('1.5' / 2.5);
+-- result:
+0.6	0.75	double
+-- !result
+select '3' / '2';
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve "(\'3\' / \'2\')" due to data type mismatch: the binary operator requires the input type ("DOUBLE" or "DECIMAL"), not "STRING"..')
+-- !result
+select try_divide('1.5', 2), try_add('1.5', 2), try_subtract('1.5', 2), try_multiply('1.5', 2), try_divide(' 3 ', 2), try_add('abc', 2.5D);
+-- result:
+None	None	None	None	1.5	None
+-- !result
+select id, try_divide(s, 2), try_add(s, 1) from t29s order by id;
+-- result:
+1	None	None
+2	1.5	4
+3	None	None
+4	None	None
+-- !result
+select cast(cast(0.1 as float) as double), cast(0.1 as float) + 0.1D, cast(0.1 as float) = 0.1D, cast(cast(0.1 as float) as decimal(20,18)), cast(cast(16777217 as float) as bigint), cast(cast(3.4e38 as float) as double);
+-- result:
+0.10000000149011612	0.20000000149011612	0	0.100000001490116120	16777216	3.3999999521443642e+38
+-- !result
+select cast(0.1 as float) * 3, typeof(cast(0.1 as float) * 3), typeof(1e-1), 1e-1 + 0D, 1e-1 * 3;
+-- result:
+0.30000000447034836	double	double	0.1	0.30000000000000004
+-- !result
+select cast(cast(0.1D as float) as double), cast(cast(16777216 + id as float) as double), cast(cast(16777216L + id as float) as bigint) from t29s where id = 1;
+-- result:
+0.10000000149011612	16777216.0	16777216
+-- !result
+select id, cast(f as double), f = 0.1D from t29s order by id;
+-- result:
+1	0.10000000149011612	0
+2	16777216.0	0
+3	3.3999999521443642e+38	0
+4	None	None
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+select 2 / '1.5';
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'1.5\' of the type "STRING" cannot be cast to "BIGINT" because it is malformed backend [id=11001] [')
+-- !result
+select try_mod('1.5', 2), try_mod(' 5 ', 2);
+-- result:
+None	1
+-- !result
+select '3' / null;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve "(\'3\' / NULL)" due to data type mismatch: the binary operator requires the input type ("DOUBLE" or "DECIMAL"), not "STRING"..')
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select '1.5' / 2, '3' / '2', try_divide('1.5', 2), try_add('1.5', 2), s / 2 from t29s where id = 1;
+-- result:
+0.75	1.5	0.75	3.5	0.75
+-- !result
+select cast(cast(0.1D as float) as double), cast(cast(16777216 + id as float) as double) from t29s where id = 1;
+-- result:
+0.10000000149011612	16777216.0
+-- !result
+select cast(cast(16777217 as float) as smallint), cast(cast(2.9999999D as float) as int), cast(16777217F as bigint), cast(cast(1e39 as float) as int), cast(cast(-1e39 as float) as bigint);
+-- result:
+0	3	16777216	2147483647	-9223372036854775808
+-- !result
+select cast(cast(0.1 as float) as double), cast(0.1 as float) * 3, typeof(cast(0.1 as float) * 3), typeof(1e-1), 1e-1 + 0D, 1e-1 * 3;
+-- result:
+0.10000000149011612	0.3	float	double	0.1	0.30000000000000004
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+DROP TABLE t29s;
+-- result:
+-- !result

@@ -131,7 +131,8 @@ select typeof(f + cast(1 as tinyint)), typeof(f * cast(id as bigint)), typeof(f 
 select f + 1, f * 2, f - 1, -f, f / 0.5D, f * cast(1.5 as float) from t18v where id = 4;
 -- b18_fl_values (derived for t18, f + 1 and -f): 1 1.0 -0.0, 2 1.0 0.0, 3 NaN NaN, 5 2.5 -1.5
 select id, cast(f + 1 as string), cast(-f as string) from t18v where id in (1, 2, 3, 5) order by id;
--- b18_fl_const: 3.3 float inf 0.3 (SR's text of the same FLOAT values; Spark writes 3.3000002 float Infinity 0.3)
+-- b18_fl_const: 3.3000002 float inf 0.3 (SR's text; Spark writes 3.3000002 float Infinity 0.3; batch 29 audit-b29.md section 13:
+-- the FLOAT constants 1.1 and 2.2 add with their FLOAT values, before it SR gave 3.3)
 select cast(1.1 as float) + cast(2.2 as float), typeof(cast(1.1 as float) + cast(2.2 as float)), cast(3.4e38 as float) * cast(2 as float), cast(0.1 as float) * 3;
 -- b18_fl_neg_zero: -0.0 (row 1); known difference: SR 0.0 for f * -1 (the native product, audit-b16.md 4.1)
 select cast(-f as string) from t18v where id = 1;

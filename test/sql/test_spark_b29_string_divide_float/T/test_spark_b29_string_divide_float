@@ -1,0 +1,56 @@
+-- name: test_spark_b29_string_divide_float
+-- Phase 2 batch 29, audit-b29.md section 13: with ANSI on a string operand of / is promoted like one of + - * %
+-- (BIGINT with an integral operand), the TRY arithmetic forms promote a string without raising, a FLOAT constant
+-- converts with its FLOAT value and an exponent literal is a DOUBLE. Every expected value in a comment is the
+-- measured Spark 3.5.2 and 4.2.0 output of the same expression (the two versions agree unless noted) with
+-- spark.sql.session.timeZone=UTC; "error X" is the error class. Spark prints 1.6777216E7, StarRocks 16777216.
+set sql_dialect = 'starrocks';
+CREATE TABLE t29s (id INT, s VARCHAR(64), f FLOAT) ENGINE=OLAP DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1");
+INSERT INTO t29s VALUES (1, '1.5', 0.1), (2, ' 3 ', 16777217), (3, 'abc', 3.4e38), (4, NULL, NULL);
+set sql_dialect = 'spark';
+set time_zone = 'UTC';
+-- Spark 3.5, spark.sql.ansi.enabled=true
+set spark_version = '3.5';
+set spark_ansi_enabled = true;
+-- error CAST_INVALID_INPUT (the value '1.5' cannot be cast to "BIGINT")
+select '1.5' / 2;
+-- error CAST_INVALID_INPUT (BIGINT)
+select s / 2 from t29s where id = 1;
+-- 1.5 double 0.6666666666666666
+select '3' / 2, typeof('3' / 2), 2 / ' 3 ';
+-- a fractional or DECIMAL operand is a DOUBLE division: 0.6 0.75 double
+select '1.5' / 2.5, '1.5' / cast(2 as float), typeof('1.5' / 2.5);
+-- error DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE (requires the input type ("DOUBLE" or "DECIMAL"), not "STRING")
+select '3' / '2';
+-- the TRY forms: NULL NULL NULL NULL 1.5 NULL
+select try_divide('1.5', 2), try_add('1.5', 2), try_subtract('1.5', 2), try_multiply('1.5', 2), try_divide(' 3 ', 2), try_add('abc', 2.5D);
+-- 1 NULL NULL / 2 1.5 4 / 3 NULL NULL / 4 NULL NULL
+select id, try_divide(s, 2), try_add(s, 1) from t29s order by id;
+-- FLOAT constants: 0.10000000149011612 0.20000000149011612 false 0.100000001490116120 16777216 3.3999999521443642E38
+select cast(cast(0.1 as float) as double), cast(0.1 as float) + 0.1D, cast(0.1 as float) = 0.1D, cast(cast(0.1 as float) as decimal(20,18)), cast(cast(16777217 as float) as bigint), cast(cast(3.4e38 as float) as double);
+-- 0.30000000447034836 double double 0.1 0.30000000000000004
+select cast(0.1 as float) * 3, typeof(cast(0.1 as float) * 3), typeof(1e-1), 1e-1 + 0D, 1e-1 * 3;
+-- the FLOAT between two casts is kept (section 13.5): 0.10000000149011612 16777216 16777216
+select cast(cast(0.1D as float) as double), cast(cast(16777216 + id as float) as double), cast(cast(16777216L + id as float) as bigint) from t29s where id = 1;
+-- the same values from a FLOAT column: 1 0.10000000149011612 false / 2 16777216 false / 3 3.3999999521443642E38 false / 4 NULL NULL
+select id, cast(f as double), f = 0.1D from t29s order by id;
+-- Spark 4.2, spark.sql.ansi.enabled=true
+set spark_version = '4.2';
+-- error CAST_INVALID_INPUT (BIGINT)
+select 2 / '1.5';
+-- try_mod (4.2): NULL 1
+select try_mod('1.5', 2), try_mod(' 5 ', 2);
+-- error DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE
+select '3' / null;
+-- ANSI off is unchanged (a string is a DOUBLE): 0.75 1.5 0.75 3.5 0.75
+set spark_ansi_enabled = false;
+select '1.5' / 2, '3' / '2', try_divide('1.5', 2), try_add('1.5', 2), s / 2 from t29s where id = 1;
+-- 0.10000000149011612 16777216
+select cast(cast(0.1D as float) as double), cast(cast(16777216 + id as float) as double) from t29s where id = 1;
+-- a FLOAT constant cast to an integer (section 13.6): 0 3 16777216 2147483647 -9223372036854775808
+select cast(cast(16777217 as float) as smallint), cast(cast(2.9999999D as float) as int), cast(16777217F as bigint), cast(cast(1e39 as float) as int), cast(cast(-1e39 as float) as bigint);
+-- 0.10000000149011612 0.3 float double 0.1 0.30000000000000004
+select cast(cast(0.1 as float) as double), cast(0.1 as float) * 3, typeof(cast(0.1 as float) * 3), typeof(1e-1), 1e-1 + 0D, 1e-1 * 3;
+set spark_version = '3.5';
+set sql_dialect = 'starrocks';
+DROP TABLE t29s;
