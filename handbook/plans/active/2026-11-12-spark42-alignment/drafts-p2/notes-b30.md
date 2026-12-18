@@ -12,3 +12,8 @@
    - Q5:spark-ref 重跑，不沿用 run7。
 4. 第 0 步重建后，`test_spark_b23_views` 等第 23 批用例的 R 是在带 U7 的构建上录的;若 C 里它们因 U7 撤回而失败,STOP 贴差异，不要自行重录。
 5. 并行纪律同 README「减少返工」第 5 条与 batch30 的顺序表;TPC-DS 计时期间 hpdev 不跑其他任何测试。全部完成后停在拆分提交前(本批若无代码改动，只有记录与报告提交)。
+
+## N2 需求负责人:A-sql 有 1 个文件没有结果行，要补查(2026-12-18)
+- s4 报告里 `runs without a summary: 1 test_extract_range_predicate_from_scalar_apply`(run.py 没打印 OK/FAILED),不能算通过。
+- 不打断 BE 主跑:找一个空档(BE 主跑不受 test/sql 影响，可以现在做)用 `cycle.sh sql test/sql/test_extract_range_predicate_from_scalar_apply/R/test_extract_range_predicate_from_scalar_apply`(分支 b30rc1,-c 1)单跑一次，贴出 rc、末尾 30 行;OK 就记入 A-sql 结论。
+- 仍无结果行或失败：贴日志定位原因(超时?用例被 skip?),STOP 等我;不要切集群到 v0。
