@@ -52,3 +52,31 @@
 2. 复核结果(b29fix2,`--tag b29-recheck2`,两轮各 3 分钟左右):3.5/4.2 ansi=false 都 `RESULT: PASS`;ansi=true 两组都只剩 `me_str_{nan,neginf,negzero,posinf}_div_{col,const}`(side=spark)与 `b18_fl_const`(side=sr)× LEGACY/CORRECTED 共 18 条，与 N4 期望一致;漂移、stale、harness 侧失败都是 0。与本机结果逐探针对照，只有执行顺序造成的浮点求和尾数、溢出报错先后，以及本机那轮被干扰的 3 个探针不同。
 3. 人定：这两个缺陷**发布前修**,并入第 29 批。审计代理在改，施工步骤写在 **N7**(构建名 b29fix3),请等 N7。
 4. 你 progress 里问的"本机干扰要不要做什么":不用;本机 `diff/results` 根目录下被改动的结果文件不要提交。
+
+## N7 需求负责人:§12.4 两个缺陷已修(审计代理，2026-12-18,audit-b29 §13),请构建 b29fix3
+1. 改动只在 FE(无 BE):
+   - `SparkFunctionRewriter`、`SparkExpressionAnalysis`、`SparkTypeCoercion`、`SparkExprBuilder`、`ConstantOperator`;
+   - 新单测类 `SparkB29StringDivideAndFloatConstantTest`;
+   - 撤改项 DT9、DT10(`toggle-fixes-dt.py`);
+   - test/sql 新 `test_spark_b29_string_divide_float`(只有 T),`test_spark_b18_semantics` 的 T/R 各改一行;
+   - allowlist 删 `b18_fl_const` 4 行;en/zh 文档各两处。
+2. 顺序(每步看 rc,失败贴前 30 行后 STOP):
+   1. `cycle.sh sync`,`sync --check`。
+   2. `cycle.sh fe-ut "<§13.4 的类列表>" b29-fe-green3`:全部通过。不存在的类名去掉，不要替换。
+   3. `cycle.sh revert "SparkB29StringDivideAndFloatConstantTest" DT9`、同类 DT10:各应 RED。
+      - DT9 失败的应是 testAnsiStringDividePromotesToBigintWithAnIntegral、testAnsiStringDivideWithoutANumericPromotionFails、
+        testTryArithmeticPromotesAStringWithoutRaising;
+      - DT10 失败的应是 testFloatConstantWidensWithTheFloatValue、testExponentLiteralIsADouble。
+   4. `cycle.sh checkstyle`。
+   5. `cycle.sh build b29fix3` → `deploy b29fix3`(会自动 compat-deploy 两个对照容器)→ `status`:sha 一致、进程晚于制品，只有 fe-core 变化。
+   6. test/sql:
+      - `sql-record test_spark_b29_string_divide_float`(新录),R 与 T 注释逐条对照(Spark 打 `1.6777216E7`,SR 打 `16777216`);
+      - 回放 `test_spark_b18_semantics` 应 `1 OK`(b18_fl_const 行已手工改为 `3.3000002	float	inf	0.3`,不一致就 STOP 贴差异);
+      - 回放 `test_spark_b29_datetime_patterns`、`test_spark_b15_leftovers`、`test_spark_b13_p0_functions` 应 `1 OK`。
+   7. harness 四组复核(不带 --update/--prune),先 false 后 true,每轮两路并行：
+      - `cycle.sh harness 3.5 false --tag b29fix3 &`
+      - `cycle.sh harness 4.2 false --tag b29fix3 &`
+      - `wait`
+      - 再 true 同样。
+      期望四组都 `RESULT: PASS`。STOP:任何失败、漂移或 stale(尤其 b18_fl_const、me_str_*_div、指数字面量的探针),贴 side 与样本。
+3. 然后停在拆分提交前，等我审查。

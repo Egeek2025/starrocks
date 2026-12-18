@@ -55,6 +55,19 @@
 6. Spark 自带测试全量移植(约 2–3 周)发布后持续做(2026-12-17 人定)。
 7. 不计入工期、由人定:push、sr-deploy 方案 A/B/C、第 12 批是否纳入本次发布。
 
+进度(2026-12-18):第 24–28 批已完成;第 29 批(日期模式)实施中，并入人定"发布前修"的两个既有缺陷(ANSI 下字符串参与 `/`、
+FLOAT 常量拓宽，audit-b29 §13,构建 b29fix3);第 30 批全量门禁待做。
+
+发布后做(不挡发布):
+- Spark 自带测试全量移植(上面第 6 条);原生 percentile 的 BE 崩溃修复;P2(`timestamp_seconds/millis/micros`、`to_timestamp(数值)`);
+  外部 Parquet STRUCT 统计含 NaN;`spark_unsupported_behavior` 删留。
+- LEGACY 旧差异两条:`G` 配 `BC`(Spark 有值,SR 为 NULL);`yyyy-MM-dd Y` 配 `'2024-01-05 2024'`(Spark 2023-12-31,SR 2024-01-05)。
+- ANSI 关时 `'1.5' div 2`:Spark 报 `BINARY_OP_DIFF_TYPES`,SR 返回 0(audit-b29 §13)。
+- 原生方言 FLOAT 常量折叠与 BE 不一致(`cast(cast(0.1 as float) as double)` 折成 0.1;第 29 批只修了 Spark 方言)。
+
+Spark 对照环境(2026-12-18 人定"并行时都使用独立的容器环境，独立资源"):harness 与回放只在 hpdev 的 `sr-sparkcompat-35/-42`
+两个容器里跑，每个容器自带单 FE + 单 BE,用法见 cycle/cycle.sh 头部"Spark 对照"一段;本机不再跑 `run.py`、`replay.py`。
+
 ## 每批共同的门禁
 
 - 语言纪律(2026-12-15 人定"默认使用中文回复，记录项目纪律"):需求负责人对人的所有汇报(含 cron 巡检的一句话汇报、后台
