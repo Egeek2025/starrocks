@@ -32,7 +32,9 @@
 #include "column/column_builder.h"
 #include "column/column_helper.h"
 #include "column/column_viewer.h"
+#include "column/const_column.h"
 #include "common/status.h"
+#include "exprs/spark_datetime_formatter.h"
 #include "exprs/spark_dialect_kernels.h"
 #include "exprs/spark_errors.h"
 #include "runtime/datetime_value.h"
@@ -1313,16 +1315,31 @@ bool resolve_civil_fields(const ParsedFields& fields, const CenturyDefaults& cen
 
     const bool pm = fields.has_am_pm && fields.am_pm == 1;
     int hour = 0;
-    if (fields.has_hour_of_day) {
-        if (fields.hour_of_day < 0 || fields.hour_of_day > 23) {
+    if (fields.has_hour_of_day || fields.has_hour_1_24) {
+        if (fields.has_hour_of_day) {
+            if (fields.hour_of_day < 0 || fields.hour_of_day > 23) {
+                return false;
+            }
+            hour = fields.hour_of_day;
+        } else {
+            if (fields.hour_1_24 < 1 || fields.hour_1_24 > 24) {
+                return false;
+            }
+            hour = fields.hour_1_24 == 24 ? 0 : fields.hour_1_24;
+        }
+        // The calendar is not lenient: HOUR_OF_DAY, AM_PM and HOUR must all agree with the time it resolves to.
+        // In Spark LEGACY `to_timestamp('2024-01-05 10 PM', 'yyyy-MM-dd HH a')` and '10 11' with 'HH hh' are
+        // NULL, while '13 PM' with 'HH a' is 13:00 and '22 10' with 'HH hh' is 22:00 (audit-b29 section 11).
+        if (fields.has_am_pm && fields.am_pm != (hour >= 12 ? 1 : 0)) {
             return false;
         }
-        hour = fields.hour_of_day;
-    } else if (fields.has_hour_1_24) {
-        if (fields.hour_1_24 < 1 || fields.hour_1_24 > 24) {
+        if (fields.has_hour_1_12 &&
+            (fields.hour_1_12 < 1 || fields.hour_1_12 > 12 || fields.hour_1_12 % 12 != hour % 12)) {
             return false;
         }
-        hour = fields.hour_1_24 == 24 ? 0 : fields.hour_1_24;
+        if (fields.has_hour_0_11 && (fields.hour_0_11 < 0 || fields.hour_0_11 > 11 || fields.hour_0_11 != hour % 12)) {
+            return false;
+        }
     } else if (fields.has_hour_1_12) {
         if (fields.hour_1_12 < 1 || fields.hour_1_12 > 12) {
             return false;
@@ -1453,6 +1470,219 @@ StatusOr<std::shared_ptr<const CompiledPattern>> compile_constant_pattern(const 
     return get_pattern(to_view(patterns.value(0)));
 }
 
+// ------------------------------------------------------------------------------------------------
+// Spark's default time parser policies (batch 29, audit-b29.md): DateTimeFormatter patterns
+// ------------------------------------------------------------------------------------------------
+
+// The constant TINYINT the FE adds to the pattern functions when the session's time parser policy is not LEGACY
+// (SparkDateTimeFunctions#patternPolicy): 1 CORRECTED, 2 EXCEPTION, plus 4 for Spark 4.2. Without it the call keeps
+// the LEGACY (SimpleDateFormat) code above.
+constexpr int8_t kPatternPolicyCorrected = 1;
+constexpr int8_t kPatternPolicyException = 2;
+constexpr int8_t kPatternPolicyV42 = 4;
+
+struct PatternPolicy {
+    // EXCEPTION: a value that the new parser rejects and the LEGACY parser accepts raises
+    // INCONSISTENT_BEHAVIOR_CROSS_VERSION.PARSE_DATETIME_BY_NEW_PARSER (DateTimeFormatterHelper.checkParsedDiff)
+    bool exception = false;
+    // Spark 4.2: its error classes, and F as the aligned week of month (JDK 21)
+    bool v42 = false;
+};
+
+StatusOr<PatternPolicy> read_pattern_policy(FunctionContext* context, const Columns& columns, size_t index) {
+    ColumnPtr constant;
+    if (index < columns.size() && columns[index] != nullptr && columns[index]->is_constant()) {
+        constant = columns[index];
+    } else if (context != nullptr) {
+        ColumnPtr from_context = context->get_constant_column(static_cast<int>(index));
+        if (from_context != nullptr && from_context->is_constant()) {
+            constant = std::move(from_context);
+        }
+    }
+    if (constant == nullptr) {
+        return Status::InternalError("spark time parser policy argument must be a constant column");
+    }
+    const ColumnPtr& data = down_cast<const ConstColumn*>(constant.get())->data_column();
+    if (data->only_null() || data->is_null(0)) {
+        return Status::InternalError("spark time parser policy argument must not be NULL");
+    }
+    const int8_t raw = data->get(0).get<int8_t>();
+    const int8_t policy = raw & 3;
+    if (policy != kPatternPolicyCorrected && policy != kPatternPolicyException) {
+        return Status::InternalError("unknown spark time parser policy " + std::to_string(raw));
+    }
+    return PatternPolicy{policy == kPatternPolicyException, (raw & kPatternPolicyV42) != 0};
+}
+
+Status spark_date_error(FunctionContext* context, const std::string& message) {
+    if (context != nullptr) {
+        context->set_error(message.c_str());
+    }
+    return Status::InvalidArgument(message);
+}
+
+constexpr std::string_view kPatternGuide =
+        "You can form a valid datetime pattern with the guide from "
+        "'https://spark.apache.org/docs/latest/sql-ref-datetime-pattern.html'.";
+
+// The error of a pattern that DateTimeFormatter rejects: when SimpleDateFormat accepts it, Spark reports the upgrade
+// (checkLegacyFormatter), otherwise the DateTimeFormatter error, with the 4.2 error classes.
+Status dtf_pattern_error(FunctionContext* context, std::string_view pattern, const spark_dtf::PatternError& error,
+                         bool v42) {
+    CompiledPattern legacy;
+    const std::string text(pattern);
+    if (compile_pattern(pattern, &legacy).ok()) {
+        return spark_date_error(
+                context,
+                "[INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_PATTERN_RECOGNITION] You may get a different result "
+                "due to the upgrading to Spark >= 3.0: Fail to recognize '" +
+                        text +
+                        "' pattern in the DateTimeFormatter. 1) You can set \"spark.sql.legacy.timeParserPolicy\" "
+                        "to \"LEGACY\" to restore the behavior before Spark 3.0. 2) " +
+                        std::string(kPatternGuide));
+    }
+    if (!v42) {
+        return spark_date_error(context, error.java_message);
+    }
+    switch (error.kind) {
+    case spark_dtf::PatternErrorKind::WEEK_BASED:
+        return spark_date_error(context,
+                                "[INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_WEEK_BASED_PATTERN] You may get a "
+                                "different result due to the upgrading to Spark >= 3.0: All week-based patterns are "
+                                "unsupported since Spark 3.0, detected week-based character: " +
+                                        error.detail + ". Please use the SQL function EXTRACT instead.");
+    case spark_dtf::PatternErrorKind::ILLEGAL_CHARACTER:
+        return spark_date_error(context, "[INVALID_DATETIME_PATTERN.ILLEGAL_CHARACTER] Unrecognized datetime "
+                                         "pattern: " +
+                                                 text + ". Illegal pattern character found in datetime pattern: " +
+                                                 error.detail + ". Please provide legal character.");
+    case spark_dtf::PatternErrorKind::LENGTH:
+        return spark_date_error(context, "[INVALID_DATETIME_PATTERN.LENGTH] Unrecognized datetime pattern: " +
+                                                 error.detail + ". Too many letters in datetime pattern: " +
+                                                 error.detail + ". Please reduce pattern length.");
+    default:
+        return spark_date_error(context, "[INVALID_DATETIME_PATTERN.WITH_SUGGESTION] Unrecognized datetime pattern: '" +
+                                                 text + "'. " + std::string(kPatternGuide));
+    }
+}
+
+StatusOr<std::shared_ptr<const spark_dtf::Pattern>> get_dtf_pattern(FunctionContext* context, std::string_view text,
+                                                                    bool parsing, bool v42) {
+    spark_dtf::PatternError error;
+    auto compiled = spark_dtf::compile_cached(text, parsing, &error);
+    if (compiled == nullptr) {
+        return dtf_pattern_error(context, text, error, v42);
+    }
+    return compiled;
+}
+
+// Compiles a constant pattern before any row (Spark builds and validates the formatter eagerly).
+StatusOr<std::shared_ptr<const spark_dtf::Pattern>> compile_constant_dtf_pattern(
+        FunctionContext* context, const ColumnPtr& pattern_column, const ColumnViewer<TYPE_VARCHAR>& patterns,
+        bool parsing, bool v42) {
+    if (!pattern_column->is_constant() || patterns.is_null(0)) {
+        return std::shared_ptr<const spark_dtf::Pattern>(nullptr);
+    }
+    return get_dtf_pattern(context, to_view(patterns.value(0)), parsing, v42);
+}
+
+// ANSI: DateTimeParseException wrapped as CANNOT_PARSE_TIMESTAMP (QueryExecutionErrors.ansiDateTimeParseError).
+Status dtf_unparseable_error(FunctionContext* context, const Slice& value, const spark_dtf::ParseResult& result,
+                             bool v42, bool date_function) {
+    std::string message = "[CANNOT_PARSE_TIMESTAMP] Text '" + value.to_string() + "' could not be parsed";
+    if (result.unparsed_text) {
+        message += ", unparsed text found at index " + std::to_string(result.error_index);
+    } else if (!result.resolve_failed) {
+        message += " at index " + std::to_string(result.error_index);
+    }
+    message += ". ";
+    if (v42) {
+        message += date_function ? "Use `try_to_date` to tolerate invalid input string and return NULL instead."
+                                 : "Use `try_to_timestamp` to tolerate invalid input string and return NULL instead.";
+    } else {
+        message += "If necessary set \"spark.sql.ansi.enabled\" to \"false\" to bypass this error.";
+    }
+    return spark_date_error(context, message);
+}
+
+// EXCEPTION: the new parser rejected `value`; Spark raises when the LEGACY parser (SimpleDateFormat, lenient off)
+// accepts it, whatever the ANSI mode (try_to_timestamp included).
+Status dtf_check_legacy(FunctionContext* context, std::string_view pattern, const Slice& value,
+                        const cctz::time_zone& timezone, const CenturyDefaults& century) {
+    auto legacy = get_pattern(pattern);
+    if (!legacy.ok()) {
+        return Status::OK();
+    }
+    ParseResult parsed;
+    if (!parse_datetime(to_view(value), *legacy.value(), timezone, century, &parsed)) {
+        return Status::OK();
+    }
+    return spark_date_error(
+            context,
+            "[INCONSISTENT_BEHAVIOR_CROSS_VERSION.PARSE_DATETIME_BY_NEW_PARSER] You may get a different result due "
+            "to the upgrading to Spark >= 3.0: Fail to parse '" +
+                    value.to_string() +
+                    "' in the new parser. You can set \"spark.sql.legacy.timeParserPolicy\" to \"LEGACY\" to restore "
+                    "the behavior before Spark 3.0, or set to \"CORRECTED\" and treat it as an invalid datetime "
+                    "string.");
+}
+
+enum class DtfOutput { DATE, DATETIME, SECONDS };
+
+// spark_to_date/spark_to_timestamp/spark_unix_timestamp(value, pattern, policy, eval_mode) under CORRECTED or
+// EXCEPTION. The mode only decides what a value the new parser rejects gives: NULL, or CANNOT_PARSE_TIMESTAMP.
+template <LogicalType ResultType, DtfOutput Output>
+StatusOr<ColumnPtr> dtf_parse_function(FunctionContext* context, const Columns& columns) {
+    ASSIGN_OR_RETURN(const PatternPolicy policy, read_pattern_policy(context, columns, 2));
+    ASSIGN_OR_RETURN(const SparkEvalMode mode, spark_eval_mode(context, columns, 3));
+    const cctz::time_zone timezone = session_timezone(context);
+    const CenturyDefaults century = current_century_defaults();
+    ColumnViewer<TYPE_VARCHAR> values(columns[0]);
+    ColumnViewer<TYPE_VARCHAR> patterns(columns[1]);
+    const auto [all_const, num_rows] = ColumnHelper::num_packed_rows(columns);
+
+    ASSIGN_OR_RETURN(auto constant_pattern,
+                     compile_constant_dtf_pattern(context, columns[1], patterns, true, policy.v42));
+
+    ColumnBuilder<ResultType> builder(num_rows);
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (values.is_null(row) || patterns.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        const std::string_view pattern_text = to_view(patterns.value(row));
+        std::shared_ptr<const spark_dtf::Pattern> pattern = constant_pattern;
+        if (pattern == nullptr) {
+            ASSIGN_OR_RETURN(pattern, get_dtf_pattern(context, pattern_text, true, policy.v42));
+        }
+        const Slice value = values.value(row);
+        spark_dtf::ParseResult parsed;
+        bool out_of_range = false;
+        if (!spark_dtf::parse(to_view(value), *pattern, timezone, &parsed, &out_of_range)) {
+            if (!out_of_range) {
+                if (policy.exception) {
+                    RETURN_IF_ERROR(dtf_check_legacy(context, pattern_text, value, timezone, century));
+                }
+                if (mode == SparkEvalMode::ANSI) {
+                    return dtf_unparseable_error(context, value, parsed, policy.v42, Output == DtfOutput::DATE);
+                }
+            }
+            // a value outside the DATETIME years has a value in Spark: NULL here (documented difference)
+            builder.append_null();
+            continue;
+        }
+        if constexpr (Output == DtfOutput::DATE) {
+            builder.append(DateValue::create(parsed.year, parsed.month, parsed.day));
+        } else if constexpr (Output == DtfOutput::DATETIME) {
+            builder.append(TimestampValue::create(parsed.year, parsed.month, parsed.day, parsed.hour, parsed.minute,
+                                                  parsed.second, parsed.microsecond));
+        } else {
+            // Spark parses to microseconds and divides by MICROS_PER_SECOND with Long division
+            builder.append((parsed.epoch_seconds * 1000000LL + parsed.microsecond) / 1000000LL);
+        }
+    }
+    return builder.build(all_const);
+}
 } // namespace
 
 // TimestampFormatter.defaultPattern, the pattern of the one argument unix_timestamp/to_unix_timestamp and of
@@ -1477,7 +1707,74 @@ int64_t spark_start_of_day_epoch_seconds(int year, int month, int day, const cct
 // DATETIME covers the years 1..9999; one day of margin on each side is more than any UTC offset.
 constexpr int64_t kMinFromUnixtimeSeconds = -62135596800LL - 86400;
 constexpr int64_t kMaxFromUnixtimeSeconds = 253402300799LL + 86400;
+// spark_date_format(DATETIME, pattern, policy) and spark_from_unixtime(BIGINT, pattern, policy) under CORRECTED or
+// EXCEPTION. Formatting a DATETIME never fails in DateTimeFormatter, so EXCEPTION formats like CORRECTED.
+template <LogicalType InputType>
+static StatusOr<ColumnPtr> dtf_format_function(FunctionContext* context, const Columns& columns) {
+    ASSIGN_OR_RETURN(const PatternPolicy policy, read_pattern_policy(context, columns, 2));
+    const cctz::time_zone timezone = session_timezone(context);
+    ColumnViewer<InputType> values(columns[0]);
+    ColumnViewer<TYPE_VARCHAR> patterns(columns[1]);
+    const auto [all_const, num_rows] = ColumnHelper::num_packed_rows(columns);
+
+    ASSIGN_OR_RETURN(auto constant_pattern,
+                     compile_constant_dtf_pattern(context, columns[1], patterns, false, policy.v42));
+
+    ColumnBuilder<TYPE_VARCHAR> builder(num_rows);
+    std::string text;
+    for (size_t row = 0; row < num_rows; ++row) {
+        if (values.is_null(row) || patterns.is_null(row)) {
+            builder.append_null();
+            continue;
+        }
+        std::shared_ptr<const spark_dtf::Pattern> pattern = constant_pattern;
+        if (pattern == nullptr) {
+            ASSIGN_OR_RETURN(pattern, get_dtf_pattern(context, to_view(patterns.value(row)), false, policy.v42));
+        }
+        int year = 0;
+        int month = 0;
+        int day = 0;
+        int hour = 0;
+        int minute = 0;
+        int second = 0;
+        int microsecond = 0;
+        if constexpr (InputType == TYPE_DATETIME) {
+            const TimestampValue timestamp = values.value(row);
+            if (!timestamp.is_valid()) {
+                builder.append_null();
+                continue;
+            }
+            timestamp.to_timestamp(&year, &month, &day, &hour, &minute, &second, &microsecond);
+        } else {
+            // from_unixtime: the instant in the session time zone, NULL outside the DATETIME years
+            const int64_t epoch_seconds = values.value(row);
+            if (epoch_seconds < kMinFromUnixtimeSeconds || epoch_seconds > kMaxFromUnixtimeSeconds) {
+                builder.append_null();
+                continue;
+            }
+            const cctz::civil_second civil =
+                    cctz::convert(cctz::time_point<cctz::seconds>(cctz::seconds(epoch_seconds)), timezone);
+            if (civil.year() < 1 || civil.year() > 9999) {
+                builder.append_null();
+                continue;
+            }
+            year = static_cast<int>(civil.year());
+            month = civil.month();
+            day = civil.day();
+            hour = civil.hour();
+            minute = civil.minute();
+            second = civil.second();
+        }
+        spark_dtf::format(*pattern, year, month, day, hour, minute, second, microsecond, timezone, policy.v42, &text);
+        builder.append(Slice(text.data(), text.size()));
+    }
+    return builder.build(all_const);
+}
+
 StatusOr<ColumnPtr> SparkDateFunctions::date_format(FunctionContext* context, const Columns& columns) {
+    if (columns.size() == 3) {
+        return dtf_format_function<TYPE_DATETIME>(context, columns);
+    }
     if (columns.size() != 2) {
         return Status::InvalidArgument("spark_date_format requires 2 arguments");
     }
@@ -1527,6 +1824,9 @@ StatusOr<ColumnPtr> SparkDateFunctions::date_format(FunctionContext* context, co
 }
 
 StatusOr<ColumnPtr> SparkDateFunctions::to_date(FunctionContext* context, const Columns& columns) {
+    if (columns.size() == 4) {
+        return dtf_parse_function<TYPE_DATE, DtfOutput::DATE>(context, columns);
+    }
     if (columns.size() != 2 && columns.size() != 3) {
         return Status::InvalidArgument("spark_to_date requires 2 or 3 arguments");
     }
@@ -1570,6 +1870,9 @@ StatusOr<ColumnPtr> SparkDateFunctions::to_date(FunctionContext* context, const 
 }
 
 StatusOr<ColumnPtr> SparkDateFunctions::to_timestamp(FunctionContext* context, const Columns& columns) {
+    if (columns.size() == 4) {
+        return dtf_parse_function<TYPE_DATETIME, DtfOutput::DATETIME>(context, columns);
+    }
     if (columns.size() != 2 && columns.size() != 3) {
         return Status::InvalidArgument("spark_to_timestamp requires 2 or 3 arguments");
     }
@@ -1614,6 +1917,9 @@ StatusOr<ColumnPtr> SparkDateFunctions::to_timestamp(FunctionContext* context, c
 }
 
 StatusOr<ColumnPtr> SparkDateFunctions::unix_timestamp(FunctionContext* context, const Columns& columns) {
+    if (columns.size() == 4) {
+        return dtf_parse_function<TYPE_BIGINT, DtfOutput::SECONDS>(context, columns);
+    }
     if (columns.size() != 2 && columns.size() != 3) {
         return Status::InvalidArgument("spark_unix_timestamp requires 2 or 3 arguments");
     }
@@ -1810,6 +2116,9 @@ StatusOr<ColumnPtr> SparkDateFunctions::unix_timestamp_default_format(FunctionCo
 // Outside the DATETIME years 1..9999 the result is NULL; Spark prints a 5 digit or BC year there (accepted
 // difference, to be documented).
 StatusOr<ColumnPtr> SparkDateFunctions::from_unixtime(FunctionContext* context, const Columns& columns) {
+    if (columns.size() == 3) {
+        return dtf_format_function<TYPE_BIGINT>(context, columns);
+    }
     if (columns.size() != 1 && columns.size() != 2) {
         return Status::InvalidArgument("spark_from_unixtime requires 1 or 2 arguments");
     }

@@ -52,6 +52,18 @@ namespace starrocks {
 // NULL input or NULL pattern yields NULL. A pattern that cannot be compiled fails the query with
 // Status::InvalidArgument, matching Spark's IllegalArgumentException for invalid patterns.
 //
+// Batch 29 (audit-b29.md): with a constant TINYINT time parser policy argument (CORRECTED or EXCEPTION, the defaults
+// of Spark 4.2 and 3.5) the functions follow java.time.format.DateTimeFormatter instead, see
+// spark_datetime_formatter.h:
+//
+//   spark_date_format(DATETIME, VARCHAR, TINYINT policy)
+//   spark_from_unixtime(BIGINT, VARCHAR, TINYINT policy)
+//   spark_to_date / spark_to_timestamp / spark_unix_timestamp(VARCHAR, VARCHAR, TINYINT policy, TINYINT eval_mode)
+//
+// policy is 1 (CORRECTED) or 2 (EXCEPTION), plus 4 for Spark 4.2. EXCEPTION raises
+// INCONSISTENT_BEHAVIOR_CROSS_VERSION.PARSE_DATETIME_BY_NEW_PARSER in every eval_mode when the new parser rejects a
+// value that the LEGACY parser accepts.
+//
 // Constant patterns are compiled once per evaluation through a thread-local last-pattern cache.
 // The current functions.py registration does not declare prepare/close callbacks, so the cache
 // (not a prepare step) is what makes constant and column patterns cheap. Nothing is cached by

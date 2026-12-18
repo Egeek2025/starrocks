@@ -94,6 +94,7 @@ set(EXPR_FILES
   regexp_split.cpp
   spark_array_access.cpp
   spark_date_functions.cpp
+  spark_datetime_formatter.cpp
   spark_dialect_hooks.cpp
   spark_encode.cpp
   spark_format_number.cpp

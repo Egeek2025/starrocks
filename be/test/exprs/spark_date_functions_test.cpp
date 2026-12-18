@@ -664,6 +664,36 @@ TEST_F(SparkDateFunctionsTest, legacyParsingRejectsGapsAndUsesTheStandardOffsetO
     expect_format(ts(1986, 9, 14, 1, 30), "yyyy-MM-dd HH:mm:ss Z", "1986-09-14 01:30:00 +0800");
     expect_format(ts(1986, 9, 14, 1, 30), "z", "CST");
 }
+
+// audit-b29 section 11: SimpleDateFormat is not lenient in to_timestamp/to_date/unix_timestamp, so an hour of day
+// that disagrees with the am/pm marker or the hour of am/pm is NULL. Spark 3.5.2 and 4.2.0 with
+// timeParserPolicy=LEGACY, ansi off (measured).
+TEST_F(SparkDateFunctionsTest, legacyParsingRejectsConflictingHourFields) {
+    for (const auto& [input, pattern] : std::vector<std::pair<std::string, std::string>>{
+                 {"2024-01-05 10 PM", "yyyy-MM-dd HH a"},
+                 {"2024-01-05 13 AM", "yyyy-MM-dd HH a"},
+                 {"2024-01-05 00 PM", "yyyy-MM-dd HH a"},
+                 {"2024-01-05 12 AM", "yyyy-MM-dd HH a"},
+                 {"PM 2024-01-05 10", "a yyyy-MM-dd HH"},
+                 {"2024-01-05 24 PM", "yyyy-MM-dd kk a"},
+                 {"2024-01-05 10 PM", "yyyy-MM-dd kk a"},
+                 {"2024-01-05 10 11", "yyyy-MM-dd HH hh"},
+                 {"2024-01-05 11 10", "yyyy-MM-dd hh HH"},
+                 {"2024-01-05 10 10 PM", "yyyy-MM-dd HH hh a"}}) {
+        expect_timestamp_null(input, pattern);
+    }
+    expect_date_null("2024-01-05 10 PM", "yyyy-MM-dd HH a");
+    expect_unix_null("2024-01-05 10 PM", "yyyy-MM-dd HH a");
+    // fields that agree
+    expect_timestamp("2024-01-05 13 PM", "yyyy-MM-dd HH a", ts(2024, 1, 5, 13));
+    expect_timestamp("2024-01-05 00 AM", "yyyy-MM-dd HH a", ts(2024, 1, 5, 0));
+    expect_timestamp("2024-01-05 12 PM", "yyyy-MM-dd HH a", ts(2024, 1, 5, 12));
+    expect_timestamp("2024-01-05 24 AM", "yyyy-MM-dd kk a", ts(2024, 1, 5, 0));
+    expect_timestamp("2024-01-05 22 PM", "yyyy-MM-dd kk a", ts(2024, 1, 5, 22));
+    expect_timestamp("2024-01-05 22 10", "yyyy-MM-dd HH hh", ts(2024, 1, 5, 22));
+    expect_timestamp("2024-01-05 22 10 PM", "yyyy-MM-dd HH hh a", ts(2024, 1, 5, 22));
+    expect_timestamp("2024-01-05 10 PM", "yyyy-MM-dd KK a", ts(2024, 1, 5, 22));
+}
 // CAST(TIMESTAMP AS integral), spark.sql.ansi.enabled=false, session time zone Asia/Shanghai. Expected values are
 // the Spark 3.5.2 (null_on_overflow=false) and Spark 4.2.0 (true) results of research/evidence-p1/expected.md V1
 // and of drafts-p1/be/harness (oracle-*.out); the harness compares the same kernel with 7030 more seconds values.
@@ -903,6 +933,328 @@ TEST_F(SparkDateFunctionsTest, unixTimestampUsesSessionTimezone) {
     expect_unix("1970-01-01 16:00:00 +0800", "yyyy-MM-dd HH:mm:ss Z", 28800);
     expect_unix("1970-01-01 08:00:00 +0000", "yyyy-MM-dd HH:mm:ss Z", 28800);
     expect_unix_null("bad", "yyyy-MM-dd");
+}
+
+
+// ------------------------------------------------------------------------------------------------
+// Batch 29 (audit-b29.md): Spark's default time parser policies, DateTimeFormatter patterns. The expected values
+// are Spark 3.5.2 (JDK 17) and 4.2.0 (JDK 21) results with spark.sql.legacy.timeParserPolicy and
+// spark.sql.storeAssignmentPolicy set explicitly; the fixture's session zone is Asia/Shanghai.
+// ------------------------------------------------------------------------------------------------
+
+namespace {
+
+constexpr int8_t kCorrected35 = 1;
+constexpr int8_t kException35 = 2;
+constexpr int8_t kCorrected42 = 5;
+constexpr int8_t kException42 = 6;
+constexpr int8_t kModeLegacy = 0;
+constexpr int8_t kModeAnsi = 1;
+constexpr int8_t kModeTry = 2;
+
+ColumnPtr tinyint_const(int8_t value) {
+    auto data = Int8Column::create();
+    data->append(value);
+    return ConstColumn::create(std::move(data), 1);
+}
+
+ColumnPtr bigint_column(const std::vector<int64_t>& values) {
+    auto data = Int64Column::create();
+    for (int64_t value : values) {
+        data->append(value);
+    }
+    return data;
+}
+
+} // namespace
+
+class SparkDateTimeFormatterTest : public SparkDateFunctionsTest {
+protected:
+    Columns parse_columns(const std::string& input, const std::string& pattern, int8_t policy, int8_t mode) {
+        Columns columns;
+        columns.emplace_back(string_column({input}));
+        columns.emplace_back(constant(string_column({pattern}), 1));
+        columns.emplace_back(tinyint_const(policy));
+        columns.emplace_back(tinyint_const(mode));
+        return columns;
+    }
+
+    StatusOr<ColumnPtr> to_timestamp_call(const std::string& input, const std::string& pattern, int8_t policy,
+                                          int8_t mode = kModeLegacy) {
+        return SparkDateFunctions::to_timestamp(ctx(), parse_columns(input, pattern, policy, mode));
+    }
+
+    // the parsed TIMESTAMP, or std::nullopt for NULL; the call must succeed
+    std::optional<TimestampValue> parse_ts(const std::string& input, const std::string& pattern,
+                                           int8_t policy = kCorrected35) {
+        auto result = to_timestamp_call(input, pattern, policy);
+        EXPECT_TRUE(result.ok()) << input << " / " << pattern << ": " << result.status();
+        if (!result.ok() || result.value()->is_null(0)) {
+            return std::nullopt;
+        }
+        return result.value()->get(0).get_timestamp();
+    }
+
+    std::optional<DateValue> parse_date(const std::string& input, const std::string& pattern,
+                                        int8_t policy = kCorrected35) {
+        auto result = SparkDateFunctions::to_date(ctx(), parse_columns(input, pattern, policy, kModeLegacy));
+        EXPECT_TRUE(result.ok()) << result.status();
+        if (!result.ok() || result.value()->is_null(0)) {
+            return std::nullopt;
+        }
+        return result.value()->get(0).get_date();
+    }
+
+    std::optional<int64_t> parse_unix(const std::string& input, const std::string& pattern) {
+        auto result =
+                SparkDateFunctions::unix_timestamp(ctx(), parse_columns(input, pattern, kCorrected35, kModeLegacy));
+        EXPECT_TRUE(result.ok()) << result.status();
+        if (!result.ok() || result.value()->is_null(0)) {
+            return std::nullopt;
+        }
+        return result.value()->get(0).get_int64();
+    }
+
+    StatusOr<ColumnPtr> format_call(const TimestampValue& value, const std::string& pattern, int8_t policy) {
+        Columns columns;
+        columns.emplace_back(datetime_column({value}));
+        columns.emplace_back(constant(string_column({pattern}), 1));
+        columns.emplace_back(tinyint_const(policy));
+        return SparkDateFunctions::date_format(ctx(), columns);
+    }
+
+    std::string format_dtf(const TimestampValue& value, const std::string& pattern, int8_t policy = kCorrected35) {
+        auto result = format_call(value, pattern, policy);
+        EXPECT_TRUE(result.ok()) << pattern << ": " << result.status();
+        if (!result.ok() || result.value()->is_null(0)) {
+            return "<NULL>";
+        }
+        return string_at(result.value(), 0);
+    }
+
+    static std::string message(const StatusOr<ColumnPtr>& result) {
+        return result.ok() ? std::string("<ok>") : std::string(result.status().message());
+    }
+};
+
+// K3-K5 of audit-b28: S is a fraction of the second, [ ] is optional, zzz parses a zone name, '' is an apostrophe
+TEST_F(SparkDateTimeFormatterTest, parsesTheFractionOptionalSectionsAndZoneNames) {
+    EXPECT_EQ(ts(2024, 1, 5, 10, 11, 12, 100000), parse_ts("2024-01-05 10:11:12.1", "yyyy-MM-dd HH:mm:ss.SSSSSS"));
+    EXPECT_EQ(ts(2024, 1, 5, 10, 11, 12, 123456),
+              parse_ts("2024-01-05 10:11:12.123456", "yyyy-MM-dd HH:mm:ss.SSSSSS"));
+    EXPECT_EQ(ts(2024, 1, 5, 10, 11, 12, 123000), parse_ts("2024-01-05 10:11:12.123", "yyyy-MM-dd HH:mm:ss.SSSSSS"));
+    // nanoseconds are truncated to microseconds
+    EXPECT_EQ(ts(2024, 1, 5, 10, 11, 12, 123456),
+              parse_ts("2024-01-05 10:11:12.123456789", "yyyy-MM-dd HH:mm:ss.SSSSSSSSS"));
+    // S takes at most its count of digits, at least one
+    EXPECT_EQ(std::nullopt, parse_ts("2024-01-05 10:11:12.12", "yyyy-MM-dd HH:mm:ss.S"));
+    EXPECT_EQ(std::nullopt, parse_ts("2024-01-05 10:11:12", "yyyy-MM-dd HH:mm:ss.SSS"));
+    // 10:11:12.123 UTC is 18:11:12.123 in Asia/Shanghai
+    EXPECT_EQ(ts(2019, 10, 6, 18, 11, 12, 123000),
+              parse_ts("2019-10-06 10:11:12.123UTC", "yyyy-MM-dd HH:mm:ss.SSSSSS[zzz]"));
+    EXPECT_EQ(ts(2019, 10, 6, 10, 11, 12), parse_ts("2019-10-06 10:11:12", "yyyy-MM-dd HH:mm:ss[.SSSSSS]"));
+    EXPECT_EQ(ts(2019, 10, 6, 10, 11), parse_ts("2019-10-06 10:11", "yyyy-MM-dd HH:mm[:ss.SSSSSS]"));
+    EXPECT_EQ(ts(2024, 1, 5, 10, 11), parse_ts("2024-01-05 10:11", "yyyy-MM-dd HH:mm[:ss[.SSS]]"));
+    EXPECT_EQ(ts(2019, 10, 6, 10, 11, 12, 120000),
+              parse_ts("2019-10-06 10:11:12'12", "yyyy-MM-dd HH:mm:ss''SSSS"));
+    // zone ids, offsets and names: 10:11:12 at -05:00 (New York in January) is 23:11:12 in Shanghai
+    EXPECT_EQ(ts(2024, 1, 5, 23, 11, 12),
+              parse_ts("2024-01-05 10:11:12 America/New_York", "yyyy-MM-dd HH:mm:ss VV"));
+    EXPECT_EQ(ts(2024, 1, 5, 10, 11, 12), parse_ts("2024-01-05 10:11:12+08:00", "yyyy-MM-dd HH:mm:ssXXX"));
+    EXPECT_EQ(ts(2024, 1, 5, 10, 11, 12), parse_ts("2024-01-05 10:11:12 +08:00", "yyyy-MM-dd HH:mm:ss xxx"));
+    EXPECT_EQ(ts(2024, 1, 5, 10, 11, 12), parse_ts("2024-01-05 10:11:12 GMT+8", "yyyy-MM-dd HH:mm:ss O"));
+    EXPECT_EQ(ts(2024, 1, 6, 2, 11, 12), parse_ts("2024-01-05 10:11:12 PST", "yyyy-MM-dd HH:mm:ss z"));
+    EXPECT_EQ(ts(2024, 1, 5, 14, 0), parse_ts("2024-01-05 CST", "yyyy-MM-dd z"));
+    EXPECT_EQ(ts(2024, 1, 5), parse_ts("2024-01-05 China Standard Time", "yyyy-MM-dd zzzz"));
+    EXPECT_EQ(ts(2024, 1, 5), parse_ts("2024-01-05 Asia/Shanghai", "yyyy-MM-dd z"));
+    // x does not take Z, X does
+    EXPECT_EQ(std::nullopt, parse_ts("2024-01-05 10:11:12 Z", "yyyy-MM-dd HH:mm:ss x"));
+    EXPECT_EQ(ts(2024, 1, 5, 18, 11, 12), parse_ts("2024-01-05T10:11:12Z", "yyyy-MM-dd'T'HH:mm:ssX"));
+}
+
+TEST_F(SparkDateTimeFormatterTest, parsesStrictlyAndWholly) {
+    // trailing text, a short field and a leading space are rejected
+    EXPECT_EQ(std::nullopt, parse_ts("2024-01-05 xx", "yyyy-MM-dd"));
+    EXPECT_EQ(std::nullopt, parse_ts("2024-1-5", "yyyy-MM-dd"));
+    EXPECT_EQ(std::nullopt, parse_ts(" 2024-01-05", "yyyy-MM-dd"));
+    EXPECT_EQ(std::nullopt, parse_ts("10000-01-01", "yyyy-MM-dd"));
+    EXPECT_EQ(ts(2024, 1, 5), parse_ts("2024-1-5", "yyyy-M-d"));
+    // adjacent value parsing reserves the fixed width fields
+    EXPECT_EQ(ts(2024, 1, 5), parse_ts("20240105", "yyyyMMdd"));
+    EXPECT_EQ(ts(2024, 1, 5, 10), parse_ts("2024010510", "yyyyMMddHH"));
+    EXPECT_EQ(ts(2024, 1, 5, 1, 11), parse_ts("2024-01-05 111", "yyyy-MM-dd Hmm"));
+    EXPECT_EQ(std::nullopt, parse_ts("2024-01-05 1:11", "yyyy-MM-dd Hmm"));
+    EXPECT_EQ(std::nullopt, parse_ts("202401051011121234", "yyyyMMddHHmmssSSSS"));
+    // yy is 2000..2099, y and yyy take more digits
+    EXPECT_EQ(ts(2099, 1, 5), parse_ts("99-01-05", "yy-MM-dd"));
+    EXPECT_EQ(ts(24, 1, 5), parse_ts("024-01-05", "yyy-MM-dd"));
+    // STRICT resolution: invalid dates, hours and conflicts
+    EXPECT_EQ(std::nullopt, parse_ts("2024-02-30", "yyyy-MM-dd"));
+    EXPECT_EQ(std::nullopt, parse_ts("2024-01-05 25:00", "yyyy-MM-dd HH:mm"));
+    EXPECT_EQ(ts(2024, 1, 5, 22), parse_ts("2024-01-05 10:00 PM", "yyyy-MM-dd hh:mm a"));
+    EXPECT_EQ(ts(2024, 1, 5, 0, 11), parse_ts("2024-01-05 12:11 AM", "yyyy-MM-dd hh:mm a"));
+    EXPECT_EQ(ts(2024, 1, 5, 10), parse_ts("2024-01-05 10:00", "yyyy-MM-dd hh:mm"));
+    EXPECT_EQ(ts(2024, 1, 5, 12), parse_ts("2024-01-05 PM", "yyyy-MM-dd a"));
+    EXPECT_EQ(std::nullopt, parse_ts("2024-01-05 10 PM", "yyyy-MM-dd HH a"));
+    EXPECT_EQ(ts(2024, 1, 5, 13, 11), parse_ts("2024-01-05 13:11 PM", "yyyy-MM-dd HH:mm a"));
+    // the hour of am/pm must agree with the hour of day (Parsed.crossCheck, audit-b29 section 11)
+    EXPECT_EQ(std::nullopt, parse_ts("2024-01-05 10 11", "yyyy-MM-dd HH hh"));
+    EXPECT_EQ(std::nullopt, parse_ts("2024-01-05 11 10", "yyyy-MM-dd hh HH"));
+    EXPECT_EQ(ts(2024, 1, 5, 22), parse_ts("2024-01-05 22 10", "yyyy-MM-dd HH hh"));
+    EXPECT_EQ(ts(2024, 1, 5, 22), parse_ts("2024-01-05 22 10 PM", "yyyy-MM-dd HH hh a"));
+    EXPECT_EQ(std::nullopt, parse_ts("2024-01-05 12:00", "yyyy-MM-dd KK:mm"));
+    EXPECT_EQ(std::nullopt, parse_ts("2024-01-05 00:00", "yyyy-MM-dd hh:mm"));
+    EXPECT_EQ(ts(2024, 1, 5, 0), parse_ts("2024-01-05 24", "yyyy-MM-dd kk"));
+    EXPECT_EQ(std::nullopt, parse_ts("2024-02-30", "yyyy-MM-dd"));
+    EXPECT_EQ(std::nullopt, parse_ts("2024-02-29 02", "yyyy-MM-dd MMM"));
+    EXPECT_EQ(ts(2024, 1, 5), parse_ts("jan 05 2024", "MMM dd yyyy"));
+    // missing fields default to 1970-01-01 00:00; a day of year is checked against the month and day
+    EXPECT_EQ(ts(1970, 1, 1, 12, 30), parse_ts("12:30", "HH:mm"));
+    EXPECT_EQ(DateValue::create(1970, 3, 1), parse_date("060", "DDD"));
+    EXPECT_EQ(DateValue::create(2024, 12, 31), parse_date("2024-366", "yyyy-DDD"));
+    EXPECT_EQ(std::nullopt, parse_date("2023-366", "yyyy-DDD"));
+    EXPECT_EQ(DateValue::create(2024, 2, 29), parse_date("2024-02-29 060", "yyyy-MM-dd DDD"));
+    EXPECT_EQ(std::nullopt, parse_date("2024-02-29 200", "yyyy-MM-dd DDD"));
+    EXPECT_EQ(std::nullopt, parse_date("2024-03 060", "yyyy-MM DDD"));
+    EXPECT_EQ(DateValue::create(2024, 1, 5), parse_date("2024-01-05 10:11", "yyyy-MM-dd HH:mm"));
+}
+
+TEST_F(SparkDateTimeFormatterTest, placesTheWallClockWithZonedDateTimeOf) {
+    // Asia/Shanghai 1986-05-04 02:30 is in the gap: the wall clock moves forward to 03:30
+    EXPECT_EQ(ts(1986, 5, 4, 3, 30), parse_ts("1986-05-04 02:30:00", "yyyy-MM-dd HH:mm:ss"));
+    // 1986-09-14 01:30 repeats: the earlier offset (+09:00)
+    EXPECT_EQ(527013000, parse_unix("1986-09-14 01:30:00", "yyyy-MM-dd HH:mm:ss"));
+    // 10:11:12.5 in Shanghai; a negative instant is truncated toward zero like Spark's Long division
+    EXPECT_EQ(1704420672, parse_unix("2024-01-05 10:11:12.5", "yyyy-MM-dd HH:mm:ss.S"));
+    EXPECT_EQ(-28800, parse_unix("1969-12-31 23:59:59.5", "yyyy-MM-dd HH:mm:ss.S"));
+}
+
+TEST_F(SparkDateTimeFormatterTest, exceptionPolicyRaisesWhenOnlyTheLegacyParserAccepts) {
+    for (int8_t policy : {kException35, kException42}) {
+        for (int8_t mode : {kModeLegacy, kModeAnsi, kModeTry}) {
+            auto trailing = to_timestamp_call("2024-01-05 xx", "yyyy-MM-dd", policy, mode);
+            EXPECT_NE(std::string::npos,
+                      message(trailing).find("INCONSISTENT_BEHAVIOR_CROSS_VERSION.PARSE_DATETIME_BY_NEW_PARSER"))
+                    << message(trailing);
+        }
+        // both parsers reject: NULL (not ANSI)
+        auto invalid = to_timestamp_call("2024-02-30", "yyyy-MM-dd", policy, kModeLegacy);
+        ASSERT_TRUE(invalid.ok()) << invalid.status();
+        EXPECT_TRUE(invalid.value()->is_null(0));
+        // the LEGACY parser is not lenient either: conflicting hour fields and hour 25 are NULL, not the upgrade
+        // error (Spark 3.5.2 EXCEPTION, audit-b29 section 11)
+        for (const auto& [input, pattern] : std::vector<std::pair<std::string, std::string>>{
+                     {"2024-01-05 10 PM", "yyyy-MM-dd HH a"},
+                     {"2024-01-05 10 11", "yyyy-MM-dd HH hh"},
+                     {"2024-01-05 24 PM", "yyyy-MM-dd kk a"},
+                     {"2024-01-05 25:00", "yyyy-MM-dd HH:mm"}}) {
+            auto conflict = to_timestamp_call(input, pattern, policy, kModeLegacy);
+            ASSERT_TRUE(conflict.ok()) << input << ": " << conflict.status();
+            EXPECT_TRUE(conflict.value()->is_null(0)) << input;
+        }
+        auto conflict_date = SparkDateFunctions::to_date(
+                ctx(), parse_columns("2024-01-05 10 PM", "yyyy-MM-dd HH a", policy, kModeLegacy));
+        ASSERT_TRUE(conflict_date.ok()) << conflict_date.status();
+        EXPECT_TRUE(conflict_date.value()->is_null(0));
+        auto conflict_unix = SparkDateFunctions::unix_timestamp(
+                ctx(), parse_columns("2024-01-05 10 PM", "yyyy-MM-dd HH a", policy, kModeLegacy));
+        ASSERT_TRUE(conflict_unix.ok()) << conflict_unix.status();
+        EXPECT_TRUE(conflict_unix.value()->is_null(0));
+        // the new parser accepts: its value, although LEGACY reads S as milliseconds
+        auto fraction = to_timestamp_call("2024-01-05 10:11:12.1", "yyyy-MM-dd HH:mm:ss.SSS", policy, kModeLegacy);
+        ASSERT_TRUE(fraction.ok()) << fraction.status();
+        EXPECT_EQ(ts(2024, 1, 5, 10, 11, 12, 100000), fraction.value()->get(0).get_timestamp());
+    }
+    // CORRECTED: NULL, or CANNOT_PARSE_TIMESTAMP with ANSI
+    auto corrected = to_timestamp_call("2024-01-05 xx", "yyyy-MM-dd", kCorrected42, kModeLegacy);
+    ASSERT_TRUE(corrected.ok());
+    EXPECT_TRUE(corrected.value()->is_null(0));
+    auto ansi = to_timestamp_call("2024-01-05 xx", "yyyy-MM-dd", kCorrected42, kModeAnsi);
+    EXPECT_NE(std::string::npos, message(ansi).find("[CANNOT_PARSE_TIMESTAMP]")) << message(ansi);
+    EXPECT_NE(std::string::npos, message(ansi).find("unparsed text found at index 10")) << message(ansi);
+}
+
+TEST_F(SparkDateTimeFormatterTest, patternErrorsFollowSpark) {
+    // DateTimeFormatter rejects, SimpleDateFormat accepts: DATETIME_PATTERN_RECOGNITION in both versions
+    for (int8_t policy : {kCorrected35, kCorrected42}) {
+        for (const char* pattern : {"yyyy-MM-dd E", "yyyy-MM-dd w", "yyyy-MM-ddd", "yyyy-MM-dd #"}) {
+            auto result = to_timestamp_call("2024-01-05", pattern, policy);
+            EXPECT_NE(std::string::npos,
+                      message(result).find("INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_PATTERN_RECOGNITION"))
+                    << pattern << ": " << message(result);
+        }
+        for (const char* pattern : {"u", "MMMMM", "yyyyyyy", "SSSSSSSSSS", "]", "ddd", "aa", "hhh"}) {
+            auto result = format_call(ts(2024, 2, 29, 23, 4, 5), pattern, policy);
+            EXPECT_NE(std::string::npos,
+                      message(result).find("INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_PATTERN_RECOGNITION"))
+                    << pattern << ": " << message(result);
+        }
+    }
+    // both reject: the DateTimeFormatter error of 3.5, the error classes of 4.2
+    EXPECT_EQ("Illegal pattern character: Q", message(to_timestamp_call("2024-01-05 1", "yyyy-MM-dd Q", kCorrected35)));
+    EXPECT_NE(std::string::npos, message(to_timestamp_call("2024-01-05 1", "yyyy-MM-dd Q", kCorrected42))
+                                         .find("[INVALID_DATETIME_PATTERN.ILLEGAL_CHARACTER]"));
+    EXPECT_EQ("Unknown pattern letter: b", message(format_call(ts(2024, 1, 5), "b", kCorrected35)));
+    EXPECT_NE(std::string::npos, message(format_call(ts(2024, 1, 5), "b", kCorrected42))
+                                         .find("[INVALID_DATETIME_PATTERN.WITH_SUGGESTION]"));
+    EXPECT_EQ("Too many pattern letters: Q", message(format_call(ts(2024, 1, 5), "QQQQQ", kCorrected35)));
+    EXPECT_NE(std::string::npos,
+              message(format_call(ts(2024, 1, 5), "QQQQQ", kCorrected42)).find("[INVALID_DATETIME_PATTERN.LENGTH]"));
+    EXPECT_NE(std::string::npos, message(format_call(ts(2024, 1, 5), "e", kCorrected35))
+                                         .find("All week-based patterns are unsupported since Spark 3.0, detected: e"));
+    EXPECT_NE(std::string::npos, message(format_call(ts(2024, 1, 5), "e", kCorrected42))
+                                         .find("[INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_WEEK_BASED_PATTERN]"));
+    EXPECT_EQ("Pattern letter count must be 2: V", message(format_call(ts(2024, 1, 5), "V", kCorrected35)));
+    EXPECT_EQ("Pattern letter count must be 1 or 4: O", message(format_call(ts(2024, 1, 5), "OO", kCorrected35)));
+}
+
+TEST_F(SparkDateTimeFormatterTest, formatsLikeDateTimeFormatter) {
+    const TimestampValue value = ts(2024, 1, 5, 10, 11, 12, 123456);
+    EXPECT_EQ("2024-01-05 10:11:12.123456", format_dtf(value, "yyyy-MM-dd HH:mm:ss.SSSSSS"));
+    EXPECT_EQ("1|12|123|123456000", format_dtf(value, "S|SS|SSS|SSSSSSSSS"));
+    const TimestampValue leap = ts(2024, 2, 29, 23, 4, 5, 7000);
+    // F: the aligned day of week in month with JDK 17 (3.5), the aligned week of month with JDK 21 (4.2)
+    EXPECT_EQ("1", format_dtf(leap, "F", kCorrected35));
+    EXPECT_EQ("5", format_dtf(leap, "F", kCorrected42));
+    EXPECT_EQ("2|02|Q2|2nd quarter|2|02", format_dtf(ts(2024, 5, 29, 23, 4, 5), "Q|QQ|QQQ|QQQQ|q|qq"));
+    EXPECT_EQ("Thu|Thu|Thu|Thursday", format_dtf(leap, "E|EE|EEE|EEEE"));
+    EXPECT_EQ("Feb|February|Feb|February|2|2", format_dtf(leap, "MMM|MMMM|LLL|LLLL|M|L"));
+    EXPECT_EQ("AM|12|0|24|12|00|24", format_dtf(ts(2024, 2, 29, 0, 4, 5), "a|h|K|k|hh|KK|kk"));
+    EXPECT_EQ("60|60|060", format_dtf(leap, "D|DD|DDD"));
+    EXPECT_EQ("AD|AD|AD|Anno Domini", format_dtf(leap, "G|GG|GGG|GGGG"));
+    EXPECT_EQ("2024|24|2024|2024|02024|002024", format_dtf(leap, "y|yy|yyy|yyyy|yyyyy|yyyyyy"));
+    EXPECT_EQ("0999|99|999", format_dtf(ts(999, 2, 9, 1, 2, 3), "yyyy|yy|y"));
+    EXPECT_EQ("2024-02-29T23 ' o'clock", format_dtf(leap, "yyyy-MM-dd'T'HH '' 'o''clock'"));
+    EXPECT_EQ("2024-02", format_dtf(leap, "[yyyy][-MM]"));
+    EXPECT_EQ("", format_dtf(leap, "["));
+    EXPECT_EQ("04:05 4:5", format_dtf(leap, "mm:ss m:s"));
+    // the zone letters in Asia/Shanghai
+    EXPECT_EQ("CST|China Standard Time|+0800|GMT+08:00|+08:00|+08|+0800|+08:00|+08|+0800|+08:00|GMT+8|GMT+08:00|"
+              "Asia/Shanghai",
+              format_dtf(leap, "z|zzzz|Z|ZZZZ|ZZZZZ|X|XX|XXX|x|xx|xxx|O|OOOO|VV"));
+    // EXCEPTION formats like CORRECTED
+    EXPECT_EQ("2024-01-05 10:11:12.123456", format_dtf(value, "yyyy-MM-dd HH:mm:ss.SSSSSS", kException35));
+}
+
+TEST_F(SparkDateTimeFormatterTest, fromUnixtimeFormatsTheInstant) {
+    Columns columns;
+    columns.emplace_back(bigint_column({1700000000}));
+    columns.emplace_back(constant(string_column({"yyyy-MM-dd HH:mm:ss.SSS Q|S"}), 1));
+    columns.emplace_back(tinyint_const(kCorrected42));
+    auto result = SparkDateFunctions::from_unixtime(ctx(), columns);
+    ASSERT_TRUE(result.ok()) << result.status();
+    EXPECT_EQ("2023-11-15 06:13:20.000 4|0", string_at(result.value(), 0));
+}
+
+TEST_F(SparkDateTimeFormatterTest, invalidConstantPatternFailsBeforeAnyRow) {
+    Columns columns;
+    columns.emplace_back(string_column({"x"}, {1}));
+    columns.emplace_back(constant(string_column({"yyyy-MM-dd E"}), 1));
+    columns.emplace_back(tinyint_const(kCorrected35));
+    columns.emplace_back(tinyint_const(kModeLegacy));
+    auto result = SparkDateFunctions::to_timestamp(ctx(), columns);
+    EXPECT_NE(std::string::npos,
+              message(result).find("INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_PATTERN_RECOGNITION"));
 }
 
 } // namespace starrocks

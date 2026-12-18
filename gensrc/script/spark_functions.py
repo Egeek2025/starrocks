@@ -457,4 +457,16 @@ vectorized_functions = [
      'ArrayFunctions::spark_array_remove<TYPE_FLOAT>'],
     [400212, 'spark_array_remove', True, False, 'ARRAY_DOUBLE', ['ARRAY_DOUBLE', 'DOUBLE'],
      'ArrayFunctions::spark_array_remove<TYPE_DOUBLE>'],
+    # Batch 29 (audit-b29.md): the date patterns of Spark's default time parser policies (DateTimeFormatter). The
+    # TINYINT before the eval_mode is the policy: 1 CORRECTED, 2 EXCEPTION, plus 4 for Spark 4.2.
+    [400213, 'spark_date_format', True, False, 'VARCHAR', ['DATETIME', 'VARCHAR', 'TINYINT'],
+     'SparkDateFunctions::date_format'],
+    [400214, 'spark_to_date', True, False, 'DATE', ['VARCHAR', 'VARCHAR', 'TINYINT', 'TINYINT'],
+     'SparkDateFunctions::to_date'],
+    [400215, 'spark_to_timestamp', True, False, 'DATETIME', ['VARCHAR', 'VARCHAR', 'TINYINT', 'TINYINT'],
+     'SparkDateFunctions::to_timestamp'],
+    [400216, 'spark_unix_timestamp', True, False, 'BIGINT', ['VARCHAR', 'VARCHAR', 'TINYINT', 'TINYINT'],
+     'SparkDateFunctions::unix_timestamp'],
+    [400217, 'spark_from_unixtime', True, False, 'VARCHAR', ['BIGINT', 'VARCHAR', 'TINYINT'],
+     'SparkDateFunctions::from_unixtime'],
 ]
