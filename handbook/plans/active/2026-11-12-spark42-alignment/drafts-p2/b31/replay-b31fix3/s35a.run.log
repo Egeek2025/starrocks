@@ -1,0 +1,6 @@
+SR-CLUSTER sr-sparkcompat-35 ip 172.31.41.35 fe-core 72c79795c92b2363 be ae04230dd247b47b alive true tz Etc/UTC
+replay s35a --files *: 日志 hpdev:/usr/local/devstack/workspaces/starrocks/port41/tools/spark-compat/sqltest/out/s35a-20261218-200117.log
+rc=0
+try_datetime_functions	5	1	0	0
+try_element_at	8	0	0	0
+TOTAL	619	134	512	15	match/sent=48.9%	match/all=48.4%

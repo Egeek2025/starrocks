@@ -219,3 +219,267 @@ total=17761, in-scope=13914, oos=3847; match=6696, P0=382, P1=427, P2=1481, P3 k
 - 下一步:按 N2 两个提交提交(显式路径,不 push)→ 开 R1(本轮目录与计数写入 progress,先修建表失败)
 - 需要决定:无
 - 已读 notes 到:N2
+## 2026-12-18 17:50 R0 两个提交完成,开 R1(查询语义 + range() + NATURAL JOIN)
+- 状态:进行中
+- 进度百分比:R1 开始(总进度约 35%)
+- 当前步骤:R1:先修挡住最多语句的建表/准备失败,再按 P0 → P1 → P2 顺序
+- 做了:按 N2 两个提交落地(未 push):
+  - `351dd51e21f` [Tool] spark-compat: replay expected files and replay-check gate(`tools/spark-compat/sqltest/` 工具、单测、expected/*.tsv)
+  - `be4833e7231` [Tool] Spark dialect: batch 31 R0 records(`P/cycle/cycle.sh`、`P/gate-b30/b-check.py`、`P/b31/`、`P/progress-b31.md`)
+- R1 目录(模式 s35 64 个 / s42a 86 个):`subquery/**`;join 系列 `using-join,natural-join,join-lateral,outer-join,inner-join,cross-join,join-empty-relation,join-nearest-by,join-resolution-edge-cases`;group-by 系列 `group-by*,grouping_set,grouping_set_grand_total_disabled,group-analytics,having,having-and-order-by-recursive-type-name-resolution`;`window,window-with-aggregates`;cte 系列 `cte,cte-command,cte-legacy,cte-nested,cte-nonlegacy,cte-with-multi-children-operators`(不含 oos 的 cte-recursion);集合运算 `union*,except,except-all,intersect-all`;`order-by*`(含 order-by-and-having-on-top-of-aggregate-with-join);`limit`;`table-valued-functions`(range() 相关)
+- R1 各类计数(s35 / s42a): match 565/891; P0 24/57; P1 4/34; P2 282/435; P3(error-class) 98/144; command-output 0/0; unsupported 393/610; blocked 176/267; tool 0/0; oos 0/0
+- R1 主要 blocked 来源(跨模式合计,错误): `float(decimal(3,1))` 类缺构造函数(多文件 subquery 建视图,合计约 300+ 条);`float(int(12))` 16; `double(decimal(5,2))` 5;`decimal(int(1))` 8;`create table ... using json` 约 29;`using parquet/csv` 若干;`CREATE TEMPORARY VIEW null_view(a,b)` 6(`CREATE_PERMANENT_VIEW_WITHOUT_ALIAS`)
+- 下一步:派 opus 子代理先修 Spark 数值构造器(含 bigint(varchar) 等)与核对建表失败;Python 工具侧评估 USING 重写;随后按 P0/P1/P2 分诊
+- 需要决定:无
+- 已读 notes 到:N2
+## 2026-12-18 17:51 R1 启动:审计子代理调用失败(Agent 工具 model_not_found),先做 R1 分诊等指示
+- 状态:进行中(需要决定)
+- 进度百分比:R1 初期(总进度约 36%)
+- 当前步骤:R1 分诊/聚类(先读结果写 audit-b31-R1.md),FE/BE 修复待子代理可用
+- 做了:提交两个 R0 提交(`351dd51e21f`、`be4833e7231`);按 N2 第 4 步开 R1,已写 R1 目录与各类计数;派审计子代理写数值构造函数修复时,Agent 工具两次调用(指定 model=opus 与省略 model)均立即失败:`Agent terminated early due to an API error: There's an issue with the selected model (kimi/kimi-k3.1-pro). It may not exist or you may not have access to it ... model_not_found, HTTP 404`;未产生任何 FE/BE 改动
+- 下一步:等待需求负责人指示子代理模型问题(可换模型/允许 fork/允许我直接写);同时先做 R1 非代码分诊(聚类报告 audit-b31-R1.md),不改 FE/BE 代码
+- 需要决定:R1 的 FE/BE 修复子代理因模型不可用(kimi/kimi-k3.1-pro 404)无法启动,请指示改用何模型或方式
+- 已读 notes 到:N2
+## 2026-12-18 17:56 读 N3:R1 问题清单 audit-b31-R1.md 已写完,STOP 等需求负责人交审计代理修复
+- 状态:暂停(STOP,等 N4+ 的审计代理修复)
+- 进度百分比:R1 分诊完成(总进度约 40%)
+- 当前步骤:R1 P0/P1/P2 清单与聚类已写 audit-b31-R1.md;不再派子代理、不改 FE/BE
+- 做了:读 N3(Agent 无 opus,不再派子代理,不改 FE/BE;需求负责人侧审计代理修 FE/BE/单测/test.sql/探针/撤改 toggle-fixes-p31.py;建表失败 blocked 已先派修);撤回了此前在 replay.py/test_expected.py 中未提交的 USING json/csv 重写实验(避免与审计代理 FE 修复冲突;工作树 tools/spark-compat/sqltest 回到 R0 已提交状态,38 单测绿)
+  - 生成 `P/audit-b31-R1.md`(17467 行/488KB):范围目录;每模式计数;blocked 建表/准备失败汇总表(s35 176 条/23 个失败语句,s42a 267 条/32 个);P0/P1/P2 逐条清单(每条:文件:序号、语句、Spark 期望原文、SR 实际、建议归类),按簇分组:
+    * s35:P0 24 条(13 簇)、P1 4 条(3 簇)、P2 282 条(30 簇)
+    * s42a:P0 57 条(30 簇)、P1 34 条(9 簇)、P2 435 条(50 簇)
+    * P0 主要簇:using-join `t.*` 缺 USING 列(columns 4 != 3,3+?);subquery in/not-in unit tests rows differ;subquery/in-joins/left outer/full outer rows differ;cte-legacy 嵌套 CTE;exists-count-bug;grouping_set_grand_total_disabled;order-by-nulls-ordering 行序
+    * P1 主要簇(应报错却执行):s42a AMBIGUOUS_ALIAS_IN_NESTED_CTE 8、UNSUPPORTED_EXPR_FOR_OPERATOR(window-with-aggregates) 8、UNRESOLVED_COLUMN 6、UNSUPPORTED_GROUPING_EXPRESSION 4、CAST_INVALID_INPUT(union map/array) 3、INVALID_AGGREGATE_FILTER.NOT_BOOLEAN 1、MISSING_GROUP_BY 1; s35 TABLE_OR_VIEW_NOT_FOUND(cte递归引用) 2、MISSING_AGGREGATION 1、UNRESOLVED_COLUMN 1
+    * P2 主要簇:s35 `Column ? cannot be resolved` 102、`float(int(N))` 26、`EXCEPT/INTERSECT does not support ALL qualifier` 25/21、`AMBIGUOUS_ALIAS_IN_NESTED_CTE` 16、`float(decimal(N,N))` 13、const quantified comparison 9; s42a `Column ? cannot be resolved` 148、`Not support the subquery!` 27、EXCEPT/INTERSECT ALL 26/23、float(int(N)) 26、PARSE_SYNTAX_ERROR(APPROX NEAREST) 15、Unknown error 13、float(decimal) 13、correlated predicate subquery 12 等;完整逐条见 audit 文件
+- 下一步:等需求负责人把 audit-b31-R1.md 交给审计代理修复,之后按 N 条目跑 cycle.sh 固定流程并更新期望文件
+- 需要决定:无
+- 已读 notes 到:N3
+## 2026-12-18 18:20 读 N4/N5:fix1 流程开始;N5 三项 Python 工具改动已写并单测绿
+- 状态:进行中
+- 进度百分比:R1 约 45%,当前步骤:N4 s2 fe-ut b31fix1 后台运行;N5 工具改动完成
+- 做了:
+  1. 读 N4、N5 与 audit-b31-fix1.md
+  2. N4 s1 `cycle.sh sync`/`sync --check`:files 172,`SYNC OK`
+  3. 启动 N4 s2 `fe-ut "<11类>" b31fix1`(后台)
+  4. N5 三项 Python 改动(未提交,`test_expected.py`+`test_classify.py` 43 测试全绿):
+     - `replay.py`:首列 FLOAT/DOUBLE/REAL/MAP/ARRAY 的 CREATE TABLE 改写为 `CREATE TABLE <name>__replay_base (__replay_id BIGINT, ...)` + `CREATE VIEW <name> AS SELECT <原列> FROM <base>`;同文件 INSERT INTO 原表改写为插入 base 并在每一 VALUES 行前补 `0, `(带显式列名则在列名表前补 `__replay_id`),DROP TABLE 相应改写 drop view+base
+     - `replay.py`:临时视图改写为永久视图时前后设置 `spark_allow_auto_generated_alias_for_view = true/false`(恢复 false)
+     - `classify.py`:conditional-functions:0 的 CTAS(以及被它挡住的跳过行)归 `known:ctas-type`;`expected.py` 相应支持 known:ctas-type 的 skipped/mismatch 两种原类别
+- 下一步:等 fe-ut 结果 → revert P31-1 P31-2 P31-3 → checkstyle → build b31fix1 → 报待部署确认 → deploy → sql-record test_spark_b31_blocked → replay-check-all + 重新分类/update-expected → harness 四组 → 停在拆分提交前
+- 需要决定:无
+- 已读 notes 到:N5
+## 2026-12-18 18:26 STOP(N4 s2):fe-ut b31fix1 失败(仅 BUILD FAILURE,无 Tests run 行;checkstyle 也失败)
+- 状态:暂停(STOP)
+- 进度百分比:R1 约 46%,当前步骤:N4 s2 fe-ut 失败,等待需求负责人
+- 做了:
+  1. N4 s1 `cycle.sh sync`/`sync --check` 通过(files 172,SYNC OK)
+  2. N4 s2 `cycle.sh fe-ut "<11类>" b31fix1` 输出原文:
+```
+fe-ut b31fix1 开始 2026-12-18 18:16:14,日志 hpdev:/usr/local/devstack/tpcds-ab/cycle/fe-ut-b31fix1.log
+rc=1
+BUILD FAILURE
+  mvn <args> -rf :fe-core
+```
+  3. 为定位同时跑了 `cycle.sh checkstyle`(N4 s4),输出原文:
+```
+rc=1
+[INFO] BUILD FAILURE
+```
+     (cycle.sh 的 grep 只打印 `Checkstyle violations` 复数行;单数/其他报错行不会显示;完整日志 hpdev:/usr/local/devstack/tpcds-ab/cycle/checkstyle.log)
+  4. N5 三项 Python 工具改动已写并单测绿(未提交):replay.py 首列 FLOAT/DOUBLE/REAL/MAP/ARRAY 改写(base+view+INSERT补列/DROP改写)、临时视图改写前后设 spark_allow_auto_generated_alias_for_view=true/false、classify.py conditional-functions:0 CTAS(及其 blocked 行)归 known:ctas-type;`test_expected.py`+`test_classify.py` 43 测试全绿
+- 下一步:等需求负责人查看 hpdev 上 fe-ut-b31fix1.log / checkstyle.log 并指示(改代码由审计代理做)
+- 需要决定:fe-ut 失败无 Tests run 行(疑似编译或 checkstyle 失败),请需求负责人看 hpdev 日志处理
+- 已读 notes 到:N5
+## 2026-12-18 18:27 读 N6:同意部署 b31fix1(后续 b31fixN 默认放行);仍停在 N4 s2 fe-ut 失败
+- 状态:暂停(STOP)
+- 进度百分比:R1 约 46%,当前步骤:等需求负责人处理 fe-ut b31fix1/checkstyle 失败
+- 做了:读 N6:同意部署 b31fix1;本批后续 b31fixN 构建在单测、撤改、checkstyle 通过后直接部署,无需再等确认;但 b31fix1 尚未构建成功(fe-ut 与 checkstyle 均 rc=1 BUILD FAILURE,已停在 N4 s2 等处理)
+- 下一步:等需求负责人对 fe-ut/checkstyle 失败的答复(N7+)
+- 需要决定:无
+- 已读 notes 到:N6
+## 2026-12-18 18:38 读 N7:checkstyle 1 处已改,从 sync 起按 N4 重跑
+- 状态:进行中
+- 进度百分比:R1 约 47%,当前步骤:N4 s1 sync → s2 fe-ut b31fix1
+- 做了:读 N7(fe-ut 失败是 SparkB31BlockedStatementsTest:106 `new String[][] {{` WhitespaceAround,已改;从 sync 起重跑;后续 BUILD FAILURE 先只读 ssh hpdev grep 日志)
+- 下一步:sync/sync --check → fe-ut b31fix1 → revert P31-1 P31-2 P31-3 → checkstyle → build/deploy b31fix1 → sql-record → replay-check-all 更新期望 → harness 四组
+- 需要决定:无
+- 已读 notes 到:N7
+## 2026-12-18 18:46 读 N8/N9:revert P31-1..3 RED 通过但因审计代理同时改树 sync 不一致 STOP;N5/N8 工具改动完成
+- 状态:暂停(STOP,等工作树稳定/N10)
+- 进度百分比:R1 约 48%,当前步骤:等待 fix2 最终交付(N10)后按 N9 合并流程跑 fe-ut b31fix2 等
+- 做了:
+  1. 读 N8(fix2 第一次交付:range/NATURAL JOIN/ctePrecedencePolicy/grouping key 语义与工具任务)、N9(合并 b31fix1+b31fix2,不再单独构建 b31fix1;fix2 定夺)
+  2. N4 s3 `revert "SparkB31BlockedStatementsTest" "P31-1 P31-2 P31-3"`:撤改后 RED 通过(9 个 error:castAlias*、decimalAlias、timestampLiteral*、viewOverTimestamps、usingJsonOrCsv 等),恢复 `P31 fixes on`;但收尾 `sync --check` 发现本地 vs hpdev 不一致(SparkGroupingClauses.java、SparkQueryExtTest.java;审计代理 18:39–18:46 正在写 fix2 第二次交付),返回 `STOP: toggle on 之后 hpdev 树和本机不一致`
+  3. N5 三项 + N8 step7 四项 Python 工具改动全部完成(本地 `test_expected.py`+`test_classify.py` 共 49 测试全绿,未提交):
+     - N5:首列 FLOAT/DOUBLE/REAL/MAP/ARRAY CREATE TABLE 改写(base `__replay_id` 表+同名视图,INSERT 补 0 列,DROP 改写);临时视图前后 `spark_allow_auto_generated_alias_for_view=true/false`;`conditional-functions:0` CTAS(及被挡行)归 `known:ctas-type`
+     - N8 step7:replay.py 追加 `"\n;"`(结尾注释不吞分号);result_lines 保留空串行(H 簇);ORDER BY 键在输出列时按相等键段内多重集比较,键不可映射的记 `row order (unverifiable key)`→classify 归 `tool:order-by-unverifiable-key`;classify 新增 `known:after-unsupported-conf`(同一文件在被拒语义 SET 后的语句,expected 相应 any 接受);新单测覆盖
+- 下一步:等需求负责人 N10(fix2 最终交付)后 `sync`/`sync --check` → 合并 fe-ut tag b31fix2 → revert P31-1..3 与 P31-4..7 → checkstyle → build/deploy b31fix2 → sql-record 两个用例 → replay-check-all 重新分类/update-expected → harness 四组 → 停拆分提交前
+- 需要决定:无(已 STOP 记录 sync 不一致原因)
+- 已读 notes 到:N9
+## 2026-12-18 18:53 读 N10:等 N11 合并构建 b31fix3;期间只做工具侧、不 sync
+- 状态:暂停(STOP,等 N11)
+- 进度百分比:R1 约 48%,当前步骤:等待审计代理 fix3(N11);只做 tools/spark-compat/sqltest 工具侧
+- 做了:读 N10(审计代理正在同一树写 fix3(R1 的 P2、Q-B/Q-C、I/J/K/M),不跑 b31fix2;等 N11 后按 N11 一次性构建 b31fix3,fe-ut 用 N4+N8+N11 类列表并集,revert 三组各 RED,sql-record 三批新用例,其余同 N9;等待期间只做工具侧、不 sync)
+  - H 簇核对:基线 group-by-alias:8 的 Spark 输出含一行空串;replay.py 原 `lines = [l for l in ... if l != ""]` 把 mysql -B 的空行丢掉,已改为 `result_lines` 保留空行并加单测(49 测试全绿;待 b31fix3 部署后验证)
+- 下一步:等 N11 → 按 N11 一次性跑 b31fix3 全流程
+- 需要决定:无
+- 已读 notes 到:N10
+## 2026-12-18 18:58 读 N11:fix3 已交回,开始合并构建 b31fix3
+- 状态:进行中
+- 进度百分比:R1 约 50%,当前步骤:N11 s1 sync → s2 fe-ut b31fix3(N4+N8+N11 并集)
+- 做了:读 N11 与 audit-b31-fix3.md(fix3 改动 P31-8..14、docs en/zh/ja 已同步、工具任务);按 N11 步骤执行
+- 下一步:sync → fe-ut 并集(tag b31fix3) → 三组 revert → checkstyle → build/deploy b31fix3 → sql-record 三个新用例 → 工具任务/重分类 → replay-check-all → harness 四组 → 停拆分提交前
+- 需要决定:无
+- 已读 notes 到:N11
+## 2026-12-18 19:03 STOP(N11 s2):fe-ut b31fix3 失败,1 处 checkstyle(SparkDialectHooks.java:726 LineLength)
+- 状态:暂停(STOP)
+- 进度百分比:R1 约 52%,当前步骤:N11 s2 fe-ut 失败,等需求负责人
+- 做了:`cycle.sh sync`/`sync --check` 通过(179 文件);`fe-ut "<19 类并集>" b31fix3`:rc=1,输出仅 `BUILD FAILURE`(无 Tests run 行);按 N7 指示只读 ssh hpdev grep 日志得到:
+```
+[ERROR] /workspace/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkDialectHooks.java:726: Line is longer than 130 characters (found 158). [LineLength]
+```
+  (line 726 是 P31-9 的 javadoc 注释行)
+- 下一步:等需求负责人修正该 checkstyle 违规后再重跑 N11
+- 需要决定:请需求负责人修 SparkDialectHooks.java:726 的超长注释行
+- 已读 notes 到:N11
+## 2026-12-18 19:04 读 N12:审查通过但 checkstyle 行仍超长(158),继续 STOP;工具侧按 N12 更名
+- 状态:暂停(STOP)
+- 进度百分比:R1 约 52%,当前步骤:等需求负责人修 SparkDialectHooks.java:726 后重跑 N11
+- 做了:读 N12(fix3 审查通过;Q-C 只在 4.2 正确;两行 QueryAnalyzer#visitJoin 钩子认可;K 本轮归 known;M 未覆盖路径写已知差异;`only found column statistics` 改归 `open:native-column-statistics` 记入 open-native.md;fix4 在单独 worktree);已把 classify.py/test 与 P/b31/open-native.md 的类别名更新为 `open:native-column-statistics`(51 测试绿);但检查工作树 SparkDialectHooks.java:726 仍是 158 列超长行,fe-ut 仍会失败
+- 下一步:等需求负责人修正该 checkstyle 行后从 sync 重跑 N11
+- 需要决定:SparkDialectHooks.java:726 超长注释行(158>130)仍需修
+- 已读 notes 到:N12
+## 2026-12-18 19:08 读 N13:SparkDialectHooks 超长注释已改,从 sync 重跑 N11(b31fix3)
+- 状态:进行中
+- 进度百分比:R1 约 53%,当前步骤:N11 s1 sync → s2 fe-ut b31fix3
+- 做了:读 N13(第 724–731 行 javadoc 已折行最长 120;其余文件已查;P31-9 撤改正常);按 N11 从 sync 重跑
+- 下一步:sync → fe-ut 19 类并集(tag b31fix3) → 三组 revert → checkstyle → build/deploy/status b31fix3 → sql-record 三个用例 → 工具/重分类/update-expected → replay-check-all → harness 四组 → 停拆分提交前
+- 需要决定:无
+- 已读 notes 到:N13
+## 2026-12-18 19:11 STOP(N11 s2 重跑):fe-ut b31fix3 有 2 Failures + 4 Errors
+- 状态:暂停(STOP)
+- 进度百分比:R1 约 53%,当前步骤:N11 s2 fe-ut 失败,等待需求负责人
+- 做了:`sync`/`sync --check` 通过(179 文件);`fe-ut "<19 类并集>" b31fix3`:rc=1,310 tests,2 Failures,4 Errors;其余类全过(SparkB31BlockedStatementsTest 12、SparkB31QueryFixesTest 11 中有 2 error、SparkB31Fix3Test 13 中有 2 failure+1 error、SparkVersion42ParserTest 27 中有 1 error)
+- 原始输出(容器 rc=1,日志 hpdev:/usr/local/devstack/tpcds-ab/cycle/fe-ut-b31fix3.log):
+```
+Tests run: 13, Failures: 2, Errors: 1, Skipped: 0, Time elapsed: 3.616 s <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkB31Fix3Test
+Tests run: 27, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 2.591 s <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkVersion42ParserTest
+Tests run: 11, Failures: 0, Errors: 2, Skipped: 0, Time elapsed: 3.325 s <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkB31QueryFixesTest
+Failures: 
+  SparkB31Fix3Test.emptyGroupingSetsRejectAColumnOutsideAnAggregate:193->SparkTestBase.analyzeFail:127 Miss an exception for: SELECT c1 FROM VALUES (1, 2), (3, 2) t(c1, c2) GROUP BY GROUPING SETS (())
+  SparkB31Fix3Test.existsOfAnAggregateWithoutGroupByIsTrue:135 NOT EXISTS (SELECT spark_add(count(*), CAST(1 AS BIGINT), 1) FROM test.t1 WHERE test.t1.v4 = test.t0.v1) ==> expected: <BoolLiteral{type=BOOLEAN}> but was: <ExistsPredicate{type=BOOLEAN}>
+Errors: 
+  SparkB31Fix3Test.groupingDoubleUnderscoreIdIsGroupingId:241->SparkTestBase.analyzeSuccess:119 » Semantic Getting analyzing error at line 1, column 67. Detail message: ORDER BY clause cannot contain grouping.
+  SparkB31QueryFixesTest.rangeAliasRenamesTheColumn:82->select:62->SparkTestBase.analyzeSuccess:119 » Unsupported Table function must be used with lateral join
+  SparkB31QueryFixesTest.rangeIsOneBigintColumnNamedId:73->select:62->SparkTestBase.analyzeSuccess:119 » Unsupported Table function must be used with lateral join
+  SparkVersion42ParserTest.testGroupingIdIsZeroInTheGlobalAggregate:426->select:76->parse:72 » Semantic Getting analyzing error from line 1, column 61 to line 1, column 73. Detail message: [UNSUPPORTED_GROUPING_EXPRESSION] grouping()/grouping_id() can only be used with GroupingSets/Cube/Rollup..
+Tests run: 310, Failures: 2, Errors: 4, Skipped: 0
+BUILD FAILURE
+  mvn <args> -rf :fe-core
+```
+- 下一步:未继续 revert/checkstyle/build;等需求负责人处理这些失败
+- 需要决定:以上 2 Failure + 4 Error 由需求负责人/审计代理修
+- 已读 notes 到:N13
+## 2026-12-18 19:28 读 N14:2 失败 4 错误已修,从 sync 起按 N11 重跑 b31fix3
+- 状态:进行中
+- 进度百分比:R1 约 54%,当前步骤:按 N11 从 sync 重跑(N11 s1 sync → s2 fe-ut)
+- 做了:读 N14(改 QueryAnalyzer/SparkDialectHooks/SparkRelationBuilder/SparkExprBuilder/SparkB31Fix3Test/test_spark_b31_fix3 T/toggle P31-11;从 sync 起按 N11 重跑第 2–10 步)
+- 下一步:sync → fe-ut 19 类并集(tag b31fix3) → 三组 revert → checkstyle → build/deploy/status b31fix3 → sql-record 三个用例 → 工具/重分类/update-expected → replay-check-all → harness 四组 → 停拆分提交前
+- 需要决定:无
+- 已读 notes 到:N14
+## 2026-12-18 19:42 N11 s2–s4 完成:fe-ut b31fix3 全绿,三组 revert RED 通过,checkstyle 通过;开始 build b31fix3
+- 状态:进行中
+- 进度百分比:R1 约 60%,当前步骤:N11 s5 build b31fix3(后台)
+- 做了:
+  1. `fe-ut "<N4+N8+N11 19 类并集>" b31fix3`:rc=0,`Tests run: 310, Failures: 0, Errors: 0, Skipped: 0`,BUILD SUCCESS(SparkB31Fix3Test 13、SparkB31QueryFixesTest 11、SparkB31BlockedStatementsTest 12、SparkVersion42ParserTest 27 等全过)
+  2. 三组 revert 全 `REVERT OK` + SYNC OK: P31-1..3(SparkB31BlockedStatementsTest 9 Errors)、P31-4..7(SparkB31QueryFixesTest 4F+4E)、P31-8..14(SparkB31Fix3Test 7F+2E),均恢复 on 后与本机一致
+  3. `checkstyle`:rc=0,`You have 0 Checkstyle violations.`,BUILD SUCCESS
+  4. 启动 `build b31fix3`(后台)
+- 下一步:build 完成 → deploy b31fix3(N6 默认放行) → status → sql-record 三个新用例 → 工具重分类/update-expected → replay-check-all → harness 四组 → 停拆分提交前
+- 需要决定:无
+- 已读 notes 到:N14
+## 2026-12-18 19:49 STOP(N11 s6):sql-record test_spark_b31_blocked 失败(tearDown 保存 R 时 dialect 仍是 spark)
+- 状态:暂停(STOP)
+- 进度百分比:R1 约 66%,当前步骤:N11 s6 sql-record 第一个新用例失败,等待需求负责人
+- 做了:`deploy b31fix3` 完成(共享集群 FE_CORE 72c79795c92b2363/BE ae04230dd247b47b;sr-sparkcompat-35/42 同为 72c79795c92b2363,alive UTC;status 一致);`sql-record sql/test_spark_b31_blocked`:rc=1,`1 FAILED (errors=1)`,`STOP: 没有生成 R`;后两个用例未执行
+- 原始日志(/tmp/r5b-final-sql/cycle-record-test_spark_b31_blocked.log 末尾):
+```
+[SQL]: set spark_version = '4.2';
+[SQL]: set spark_ansi_enabled = true;
+[SQL]: select float(15.0), double('  0.0 '), bigint(trim('  123   ')), decimal(1.5), int(12.7), boolean('f');
+[SQL]: select bigint('abc');
+Failed to create DB/Table to save the results, please check the env!
+...
+  File ".../test/lib/sr_sql_lib.py", line 1791, in save_r_into_file
+    tools.assert_true(results["status"], "select from table: [%s] error: %s" % (T_R_TABLE, results))
+AssertionError: False is not true : select from table: [t_r_table] error: {'status': False, 'msg': (5502, "Getting analyzing error. Detail message: Unknown table 't_r_db.t_r_table'.")}
+```
+- 定位原因(未改 T):T 末尾停在 Spark 方言(`set spark_version='4.2'`/`spark_ansi_enabled=true`),tearDown 用当前 dialect 访问结果表 `t_r_db.t_r_table` 失败;batch28 曾用 T 末尾加 `set sql_dialect = 'starrocks';` 修复
+- 下一步:等需求负责人修改 T 后重新 sql-record 三个用例
+- 需要决定:请需求负责人在 test/sql/test_spark_b31_blocked/T 末尾恢复 `set sql_dialect = 'starrocks';`(或指示处理方式)
+- 已读 notes 到:N14
+## 2026-12-18 19:54 N11 s6 sql-record 三用例成功;R 与 T 注释逐条对照一致;开始 b31fix3 四模式全量重放以重分类
+- 状态:进行中
+- 进度百分比:R1 约 70%,当前步骤:b31fix3 四模式全量 replay(`P/b31/replay-b31fix3/`,后台)
+- 做了:
+  1. 按 N15 重跑三个 `sql-record`:`test_spark_b31_blocked`、`test_spark_b31_range_natural`、`test_spark_b31_fix3` 均 rc=0、`1 OK`,R 已生成
+  2. 逐条对照 T 注释:R 与注释语义一致;仅呈现/格式差异:布尔 false/true 在 R 为 0/1、NULL 在 R 为 None、timestamp 小数位显示 `.123000` vs 注释 `.123`、错误类/文本类型一致;`rejected`(P31-8 Q-B、P31-14 grouping 函数在 ORDER BY)按要求为明确拒绝;ctePrecedencePolicy LEGACY 按要求拒绝
+  3. 启动四模式全量 replay(s35/s42a 一轮,s35a/s42 一轮)到 `P/b31/replay-b31fix3/`
+- 下一步:重放完成 → 用更新后的 classify.py 重新生成四模式 expected(并核对新 unsupported/open 规则)→ `cycle.sh replay-check-all` 四模式 PASS → harness 四组 `--tag b31fix3`(与 b30rc1 对比无新增失败)→ 停拆分提交前
+- 需要决定:无
+- 已读 notes 到:N15
+## 2026-12-18 20:21 N11 s7–s8:重分类期望文件并修 replay-check 映射/无序 LIMIT 工具项;replay-check-all 重跑中
+- 状态:进行中
+- 进度百分比:R1 约 78%,当前步骤:`cycle.sh replay-check-all`(b31fix3,更新后的 expected)后台运行
+- 做了:
+  1. b31fix3 四模式全量 replay 完成(TOTAL s35 match 6644、s35a 619、s42 714、s42a 8019);用 classify.py 重新生成期望文件
+  2. expected.py 修复:`unsupported:docs-unsupported` 行 kind 为 mismatch 时按 mismatch 比较(planner 原生报错类);新增 `tool:nondeterministic-limit` 规则(顶层 LIMIT 无顶层 ORDER BY 的语句结果跨引擎可不同,如 subquery/in-subquery/in-limit:3/15;check 接受任意结果,避免门禁抖动)
+  3. 最新分类计数(s35/s35a/s42/s42a): match 6357/619/699/7492;P0 157/20/24/195;P1 419/49/39/426;P2 524/20/22/1069;P3 known 799/52/84/1152;unsupported 1894/512/651/3132;blocked 63/0/0/138;tool 129/8/4/296;oos 837/0/0/3847;另 open:native-column-statistics s35=1、s42a=14
+  4. 工具单测 54 个全绿
+- 下一步:replay-check-all 四模式 PASS → harness 四组 `--tag b31fix3` → 停拆分提交前
+- 需要决定:无
+- 已读 notes 到:N15
+## 2026-12-18 20:27 N11 s8 完成:replay-check-all 四模式 PASS;harness 四组运行中
+- 状态:进行中
+- 进度百分比:R1 约 82%,当前步骤:N11 s9 harness 四组 `--tag b31fix3`(两轮并行,后台)
+- 做了:
+  1. `cycle.sh replay-check-all`(b31fix3,更新后的 expected,不带 update/prune):四模式全 `RESULT: PASS`
+     - s35: CHECK passed=10343 oos=837 failed=0 stale=0 drift=0
+     - s35a: passed=1280 oos=0 failed=0 stale=0 drift=0
+     - s42: passed=1523 oos=0 failed=0 stale=0 drift=0
+     - s42a: passed=13914 oos=3847 failed=0 stale=0 drift=0
+  2. 工具额外处理:`subquery/in-subquery/in-limit` 等顶层 `LIMIT` 无 `ORDER BY` 的语句跨引擎行序不稳定(基线与复核间 match↔rows differ),新增 `tool:nondeterministic-limit` 分类并在 expected 中接受任意结果;`expected.py` 修正 `unsupported:docs-unsupported` 对 mismatch kind 的比较;工具单测 54 全绿
+  3. 新分类计数(s35/s35a/s42/s42a):match 6357/619/699/7492; P0 157/20/24/195; P1 419/49/39/426; P2 524/20/22/1069; P3 known 799/52/84/1152; unsupported 1894/512/651/3132; blocked 63/0/0/138; tool 129/8/4/296; oos 837/0/0/3847; open:native-column-statistics 1/0/0/14
+  4. range/NATURAL 两组 match 数(按含 `range(` / `natural ... join` 的语句统计):s35 range 60/106、NATURAL 29/59;s42a range 65/122、NATURAL 73/218;s35a/s42 无此类语句
+- 下一步:harness 四组结果与 b30rc1 对比无新增失败 → 停在拆分提交前
+- 需要决定:无
+- 已读 notes 到:N15
+## 2026-12-18 20:34 STOP(N11 s9):harness 四组均 RESULT: FAIL — NATURAL JOIN 相关 stale/drift(allowlist 待清理 + 4.2 大小写差异)
+- 状态:暂停(STOP)
+- 进度百分比:R1 约 83%,当前步骤:N11 s9 harness 四组失败,停在拆分提交前等需求负责人
+- 做了:按 N11 s9 跑 harness 四组(两轮并行,`--tag b31fix3`),四组都 `RESULT: FAIL (4 drifted/stale/harness failures need a manual decision; --update-allowlist cannot absorb them)`;结果在 `tools/spark-compat/diff/results/hp-35/b31fix3/`、`hp-42/b31fix3/`:
+  - 3.5 ansi=false(LEGACY/CORRECTED 各 2 条 stale):allowlist #440/#441、#456/#457 = `v42_natural_join_case`、`v42_natural_join_same_case` 两侧现在相等(旧条目"NATURAL JOIN not supported"过期)
+  - 3.5 ansi=true:allowlist #502/#503、#505/#506 同上(x2)
+  - 4.2 ansi=false(LEGACY/CORRECTED 各 2 条):`v42_natural_join_same_case` allowlist #479/#501 stale;`v42_natural_join_case` allowlist 记录漂移(expected error,actual rows),且实际 Spark 4.2 输出 `struct<A:int,b:int,c:int>` rows [1,2,3](3 列),SR 输出 [1,2,1,3](4 列)-> 4.2 NATURAL JOIN 对 `A`/`a` 合并、SR 按大小写敏感保留 4 列,属新差异
+  - 4.2 ansi=true:同 4.2 false(#508/#511 stale + natural_join_case drift);无其他 side=sr/spark 新增失败
+- 下一步:等需求负责人对 stale allowlist 清理与 4.2 `v42_natural_join_case` 差异定性(修 NATURAL JOIN 4.2 大小写策略或归 known/allowlist);修复/放行后再停在拆分提交前
+- 需要决定:1) 3.5/4.2 stale allowlist 条目是否授权 `--prune-allowlist` 清理;2) Spark 4.2 NATURAL JOIN 大小写敏感差异如何处理(verify `A`/`a`: Spark 4.2 合并 3 列,SR 4 列)
+- 已读 notes 到:N15
+## 2026-12-18 20:43 读 N16:授权 prune allowlist 四组串行,4.2 natural_join_case 手工改 allowlist,之后 5 个提交
+- 状态:进行中
+- 进度百分比:R1 约 85%,当前步骤:四组 `harness --tag b31fix3 --prune-allowlist` 串行(后台)
+- 做了:读 N16(过期条目授权四组串行 prune;4.2 `v42_natural_join_case` 定为缺陷 fix4 修,本次先手工改 allowlist 为当前行为 4.2 两组、reason `open: NATURAL JOIN column match is case-sensitive, Spark 4.2 merges A/a; fix in b31fix4`;改完重跑 4.2 两组不带 update/prune 应 PASS;四组 PASS 后按 5 提交落地;提交后 STOP 等 fix4,之前不要 sync);启动 prune 串行
+- 下一步:prune 完成 → 手工改 allowlist 4.2 natural_join_case → 重跑 4.2 两组确认 PASS → 提交 5 个提交 → 贴提交号并 STOP 等 fix4
+- 需要决定:无
+- 已读 notes 到:N16
+## 2026-12-18 21:00 N16 完成:prune allowlist、4.2 natural_join_case 手工改、四组 harness PASS;5 个提交落地后 STOP 等 fix4
+- 状态:暂停(STOP,等 fix4;不再 sync)
+- 进度百分比:R1 约 92%,当前步骤:5 个提交完成后等 fix4
+- 做了:
+  1. 四组串行 `cycle.sh harness <3.5|4.2> <false|true> --tag b31fix3 --prune-allowlist`:共删 12 条过期 allowlist(3.5 两组各 4 条:natural_join_case/same_case 旧"不支持"条目;4.2 两组各 2 条 same_case)
+  2. 按 N16 手工改 4.2 四行 `v42_natural_join_case`:reason `open: NATURAL JOIN column match is case-sensitive, Spark 4.2 merges A/a; fix in b31fix4`,side=sr,spark_expected 3 列 `{"rows":[["1","2","3"]],"schema":"struct<A:int,b:int,c:int>"}`,sr_expected `{"rows":[["1","2","1","3"]]}`
+  3. 四组 harness 重跑(不带 update/prune,`--tag b31fix3`):3.5 ansi=false/true、4.2 ansi=false/true 均 `RESULT: PASS`
+  4. N16 5 个提交(显式路径,不 push;前 4 个已建:`b7a344c591a` Feature、`5e7d14922d6` UT、`c7cb0a35804` Doc、`d2b240ef983` Tool tools/allowlist;第 5 个含 cycle/toggle/audit/open-native/b31 replay-check与replay-b31fix3(已 gzip -9)/progress)
+- 下一步:提交后 STOP 等 fix4(N 条目;审计代理会三方合并进本树,构建名 b31fix4);之前不 sync
+- 需要决定:无
+- 已读 notes 到:N16

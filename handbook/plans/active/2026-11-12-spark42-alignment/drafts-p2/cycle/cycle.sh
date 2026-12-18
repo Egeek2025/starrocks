@@ -67,7 +67,7 @@ W=/usr/local/devstack/tpcds-ab; CY=$W/cycle                  # 日志;stage 目�
 C=r5b-ut-branch
 SETTINGS=/m2/repository/.r5b-settings.xml
 LIMIT_MB=50
-PREFIXES='^(fe/|gensrc/|java-extensions/|be/src/|be/test/|contrib/od-runtime-collector/|'"$PLAN"'/plan-audit/toggle-fixes(-[bcefghijklmnpqrstuvwyz]|-dt)?\.py$)'   # test/sql 与文档在 dev03 上用,不传
+PREFIXES='^(fe/|gensrc/|java-extensions/|be/src/|be/test/|contrib/od-runtime-collector/|'"$PLAN"'/plan-audit/toggle-fixes(-[bcefghijklmnpqrstuvwyz]|-dt|-p31)?\.py$)'   # test/sql 与文档在 dev03 上用,不传
 PM=contrib/od-runtime-collector; PN=od_runtime_collector     # 插件模块目录、插件名(plugin.properties 的 name)
 # hpdev 树对应的提交(12.P 之前的 HEAD):sync 传它之后改过的文件,所以 HEAD 之上新增的提交(git am 的补丁)也会传过去。
 # 只有在 hpdev 树整体换到另一个提交之后才改它;它不是 HEAD 的祖先就 STOP
@@ -231,7 +231,7 @@ case "$cmd" in
     ;;
   revert)
     classes=${1:?类列表}; items=${2:-}
-    [[ $items =~ ^((DT|[BEFGHJLMNPQRTUVWYZ])[0-9]+[a-d]?( (DT|[BEFGHJLMNPQRTUVWYZ])[0-9]+[a-d]?)*)?$ ]] || stop "项只能是 B0a B1 DT1 E1 F2 G3 H4 J5 L1 M1 N1 P1 Q1 R1 T6 U1 V4 W1 Y1 Z1 这样的名字,多项用空格分开"
+    [[ $items =~ ^((DT|P31-|[BEFGHJLMNPQRTUVWYZ])[0-9]+[a-d]?( (DT|P31-|[BEFGHJLMNPQRTUVWYZ])[0-9]+[a-d]?)*)?$ ]] || stop "项只能是 B0a B1 DT1 E1 F2 G3 H4 J5 L1 M1 N1 P1 P31-1 Q1 R1 T6 U1 V4 W1 Y1 Z1 这样的名字,多项用空格分开"
     eitems=$(tr ' ' '\n' <<< "$items" | grep '^E' | tr '\n' ' ' | sed 's/ $//')
     fitems=$(tr ' ' '\n' <<< "$items" | grep '^F' | tr '\n' ' ' | sed 's/ $//')
     gitems=$(tr ' ' '\n' <<< "$items" | grep '^G' | tr '\n' ' ' | sed 's/ $//')
@@ -240,7 +240,8 @@ case "$cmd" in
     litems=$(tr ' ' '\n' <<< "$items" | grep '^L' | tr '\n' ' ' | sed 's/ $//')
     mitems=$(tr ' ' '\n' <<< "$items" | grep '^M' | tr '\n' ' ' | sed 's/ $//')
     nitems=$(tr ' ' '\n' <<< "$items" | grep '^N' | tr '\n' ' ' | sed 's/ $//')
-    pitems=$(tr ' ' '\n' <<< "$items" | grep '^P' | tr '\n' ' ' | sed 's/ $//')
+    pitems=$(tr ' ' '\n' <<< "$items" | grep '^P' | grep -v '^P31-' | tr '\n' ' ' | sed 's/ $//')
+    p31items=$(tr ' ' '\n' <<< "$items" | grep '^P31-' | tr '\n' ' ' | sed 's/ $//')
     qitems=$(tr ' ' '\n' <<< "$items" | grep '^Q' | tr '\n' ' ' | sed 's/ $//')
     ritems=$(tr ' ' '\n' <<< "$items" | grep '^R' | tr '\n' ' ' | sed 's/ $//')
     titems=$(tr ' ' '\n' <<< "$items" | grep '^T' | tr '\n' ' ' | sed 's/ $//')
@@ -271,11 +272,13 @@ case "$cmd" in
         if [ -n "$zitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-z.py off $zitems" || stop "toggle off 失败"; fi
         if [ -n "$bitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-b.py off $bitems" || stop "toggle off 失败"; fi
         if [ -n "$dtitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-dt.py off $dtitems" || stop "toggle off 失败"; fi
+        if [ -n "$p31items" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-p31.py off $p31items" || stop "toggle off 失败"; fi
     else
         hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes.py off && python3 $PLAN/plan-audit/toggle-fixes-c.py off && python3 $PLAN/plan-audit/toggle-fixes-e.py off && python3 $PLAN/plan-audit/toggle-fixes-f.py off && python3 $PLAN/plan-audit/toggle-fixes-g.py off && python3 $PLAN/plan-audit/toggle-fixes-h.py off && python3 $PLAN/plan-audit/toggle-fixes-j.py off && python3 $PLAN/plan-audit/toggle-fixes-l.py off && python3 $PLAN/plan-audit/toggle-fixes-m.py off && python3 $PLAN/plan-audit/toggle-fixes-n.py off && python3 $PLAN/plan-audit/toggle-fixes-p.py off && python3 $PLAN/plan-audit/toggle-fixes-q.py off && python3 $PLAN/plan-audit/toggle-fixes-r.py off" || stop "toggle off 失败"
     fi
     FE_UT_EXTRA=-Dcheckstyle.skip "$0" fe-ut "$classes" revert   # 撤改状态下 import 未使用会被 checkstyle 拦住，红跑跳过 checkstyle(与 C 轮口径一致)
     if [ -n "$items" ]; then
+        if [ -n "$p31items" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-p31.py on $p31items" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
         if [ -n "$witems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-w.py on $witems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
         if [ -n "$zitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-z.py on $zitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
         if [ -n "$bitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-b.py on $bitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
@@ -311,14 +314,15 @@ case "$cmd" in
     ;;
   revert-be)
     filter=${1:?gtest_filter}; beitems=${2:?F、H、I、L、N、P、Q、R、S、T 或 V 项}
-    [[ $beitems =~ ^(DT|[FHILNPQRSTV])[0-9]+( (DT|[FHILNPQRSTV])[0-9]+)*$ ]] || stop "只能是 DT2、F6、H8、I1、L1、N7、P3、Q1、R1、S1、T1、V1 这样的 DT、F、H、I、L、N、P、Q、R、S、T 或 V 项,多项用空格分开"
+    [[ $beitems =~ ^(DT|P31-|[FHILNPQRSTV])[0-9]+( (DT|P31-|[FHILNPQRSTV])[0-9]+)*$ ]] || stop "只能是 DT2、F6、H8、I1、L1、N7、P3、P31-1、Q1、R1、S1、T1、V1 这样的 DT、F、H、I、L、N、P、P31-、Q、R、S、T 或 V 项,多项用空格分开"
     dtbeitems=$(tr ' ' '\n' <<< "$beitems" | grep '^DT' | tr '\n' ' ' | sed 's/ $//')
     fitems=$(tr ' ' '\n' <<< "$beitems" | grep '^F' | tr '\n' ' ' | sed 's/ $//')
     hitems=$(tr ' ' '\n' <<< "$beitems" | grep '^H' | tr '\n' ' ' | sed 's/ $//')
     iitems=$(tr ' ' '\n' <<< "$beitems" | grep '^I' | tr '\n' ' ' | sed 's/ $//')
     litems=$(tr ' ' '\n' <<< "$beitems" | grep '^L' | tr '\n' ' ' | sed 's/ $//')
     nitems=$(tr ' ' '\n' <<< "$beitems" | grep '^N' | tr '\n' ' ' | sed 's/ $//')
-    pitems=$(tr ' ' '\n' <<< "$beitems" | grep '^P' | tr '\n' ' ' | sed 's/ $//')
+    pitems=$(tr ' ' '\n' <<< "$beitems" | grep '^P' | grep -v '^P31-' | tr '\n' ' ' | sed 's/ $//')
+    p31beitems=$(tr ' ' '\n' <<< "$beitems" | grep '^P31-' | tr '\n' ' ' | sed 's/ $//')
     qitems=$(tr ' ' '\n' <<< "$beitems" | grep '^Q' | tr '\n' ' ' | sed 's/ $//')
     ritems=$(tr ' ' '\n' <<< "$beitems" | grep '^R' | tr '\n' ' ' | sed 's/ $//')
     sitems=$(tr ' ' '\n' <<< "$beitems" | grep '^S' | tr '\n' ' ' | sed 's/ $//')
@@ -336,7 +340,9 @@ case "$cmd" in
     if [ -n "$titems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-t.py off $titems" || stop "toggle off 失败"; fi
     if [ -n "$vitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-v.py off $vitems" || stop "toggle off 失败"; fi
     if [ -n "$dtbeitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-dt.py off $dtbeitems" || stop "toggle off 失败"; fi
+    if [ -n "$p31beitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-p31.py off $p31beitems" || stop "toggle off 失败"; fi
     "$0" be-ut "$filter" revert-be
+    if [ -n "$p31beitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-p31.py on $p31beitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
     if [ -n "$dtbeitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-dt.py on $dtbeitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
     if [ -n "$vitems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-v.py on $vitems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi
     if [ -n "$titems" ]; then hp "cd $HT && python3 $PLAN/plan-audit/toggle-fixes-t.py on $titems" || stop "toggle on 失败,hpdev 树可能停在撤改状态,立刻报告"; fi

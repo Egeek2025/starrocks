@@ -1,4 +1,4 @@
-array	52	11	21	4
+array	59	8	21	0
 cast	82	0	82	0
 conditional-functions	6	1	4	7
 date	56	14	32	0
@@ -14,11 +14,11 @@ map	8	2	0	0
 math	73	0	0	0
 parse-schema-string	0	0	4	0
 string-functions	146	28	79	0
-timestamp	55	19	67	0
+timestamp	56	16	69	0
 try_aggregates	20	0	12	0
-try_arithmetic	36	8	29	0
+try_arithmetic	40	4	29	0
 try_datetime_functions	5	1	0	0
 try_element_at	8	0	0	0
-TOTAL	702	161	645	15	match/sent=46.6%	match/all=46.1%
+TOTAL	714	151	647	11	match/sent=47.2%	match/all=46.9%
 CHECK passed=1523 oos=0 failed=0 stale=0 drift=0
 RESULT: PASS

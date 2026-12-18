@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Revert (off) or restore (on) the batch 31 fixes (audit-b31-fix1.md) for the revert-must-fail check. Items P31-<n>.
+
+Usage: toggle-fixes-p31.py on|off [P31-1 ...]   (no item: all of them).
+P31-1 (FE) the cast aliases of Spark's FunctionRegistry (float(x), bigint(x), decimal(x) ...) are CAST
+    (SparkExprBuilder#visitFunctionCall, #castAliasType), named like their argument (SparkOutputNaming#isCastAlias,
+    also SparkRelationBuilder#generatesAlias). off: they are unknown functions (UNRESOLVED_ROUTINE). Red:
+    SparkB31BlockedStatementsTest#castAliasIsTheCast, #decimalAliasIsDecimalTenZero, #castAliasIsNamedLikeItsArgument,
+    #castAliasOfAColumnIsNotAGeneratedAliasOfAView, #castAliasInValuesOfAView.
+P31-2 (FE) a TIMESTAMP literal with a zone after the seconds is that instant in the session zone, TIMESTAMP_NTZ drops
+    the zone (SparkExprBuilder#parseTimestamp). off: the strict parser only (an invalid literal, or the offset read as
+    UTC). Red: SparkB31BlockedStatementsTest#timestampLiteralWithAZone,
+    #timestampLiteralWithAZoneFollowsTheSessionZone, #viewOverTimestampsWithZones.
+P31-3 (FE) USING json / USING csv of a table in the StarRocks catalog are ignored like USING parquet
+    (SparkStatementBuilder#fileFormat). off: unsupported. Red: SparkB31BlockedStatementsTest#usingJsonOrCsvIsANativeTable.
+P31-4 (FE) the table valued function range() (SparkRelationBuilder#buildRange, Q2). off: unsupported. Red:
+    SparkB31QueryFixesTest#rangeIsOneBigintColumnNamedId, #rangeAliasRenamesTheColumn, #rangeArgumentErrors.
+P31-5 (FE) NATURAL JOIN as a USING join on the common columns (SparkRelationBuilder#buildJoin,
+    SparkNaturalJoin#resolve from QueryAnalyzer#visitJoin, Q2). off: unsupported. Red:
+    SparkB31QueryFixesTest#naturalJoinUsesTheCommonColumnsAsWritten, #naturalSemiAntiAndCrossJoinAreErrors,
+    #naturalJoinWithoutACommonColumnIsACrossProduct.
+P31-6 (FE) spark_cte_precedence_policy / spark.sql.legacy.ctePrecedencePolicy decides the check of nested CTE names
+    (SparkRelationBuilder#raisesOnNestedCteNames). off: the version decides (EXCEPTION in 3.5, CORRECTED in 4.2). Red:
+    SparkB31QueryFixesTest#ctePrecedencePolicyExceptionAndCorrected.
+P31-7 (FE) spark.sql.analyzer.lowerEmptyGroupingSetToGlobalAggregate.enabled=false is refused (SparkConfMapper
+    SEMANTIC_DEFAULTS). off: an unknown key, ignored. Red: SparkB31QueryFixesTest#groupingSetGrandTotalKillSwitchIsRefused.
+P31-8 (FE) an IN/NOT IN/EXISTS subquery in the ON condition of an outer or anti join that refers to the kept side
+    is rejected (SparkJoinConditionSubqueries, from QueryAnalyzer#visitJoin, Q-B). off: accepted (wrong rows). Red:
+    SparkB31Fix3Test#subqueryOnTheKeptSideOfAnOuterJoinIsRejected.
+P31-9 (FE) EXISTS of an aggregate without GROUP BY/HAVING/LIMIT 0/OFFSET is TRUE after analysis
+    (SparkDialectHooks#existsOfOneRow, Q-C). off: the semi join. Red: SparkB31Fix3Test#existsOfAnAggregateWithoutGroupByIsTrue.
+P31-10 (FE) commutative grouping set expressions are unified (SparkGroupingClauses#unifyCommutative). off: as written.
+    Red: SparkB31Fix3Test#groupingSetsCompareCommutativeExpressionsAsSpark.
+P31-11 (FE) GROUPING SETS of empty sets: MISSING_AGGREGATION/MISSING_GROUP_BY (SparkGroupingClauses
+    #checkEmptyGroupingSets) and grouping_id() in HAVING/ORDER BY UNSUPPORTED_GROUPING_EXPRESSION
+    (SparkExprBuilder#groupingCall). off: accepted. Red: SparkB31Fix3Test#emptyGroupingSetsRejectAColumnOutsideAnAggregate,
+    #groupingIdOfNoColumnIsRejectedInHavingAndOrderBy.
+P31-12 (FE) FILTER (WHERE non-boolean) of an aggregate is an error (SparkFilterCaseExpr, SparkDialectHooks#afterVisit).
+    off: cast to BOOLEAN. Red: SparkB31Fix3Test#aggregateFilterMustBeBoolean.
+P31-13 (FE) an outer/semi/anti join without a condition is ON TRUE (SparkRelationBuilder#buildJoin). off: "Join condition
+    is missing". Red: SparkB31Fix3Test#joinWithoutAConditionIsOnTrue.
+P31-14 (FE) grouping__id is grouping_id() under ROLLUP/CUBE/GROUPING SETS (SparkExprBuilder#visitColumnReference).
+    off: a column. Red: SparkB31Fix3Test#groupingDoubleUnderscoreIdIsGroupingId.
+The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
+skipped.
+"""
+import os
+import sys
+
+WT = os.path.abspath(os.path.join(os.path.dirname(__file__), *[".."] * 6))
+SPARK = "fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/"
+BUILDER = os.path.join(WT, SPARK + "SparkExprBuilder.java")
+NAMING = os.path.join(WT, SPARK + "SparkOutputNaming.java")
+STATEMENT = os.path.join(WT, SPARK + "SparkStatementBuilder.java")
+RELATION = os.path.join(WT, SPARK + "SparkRelationBuilder.java")
+HOOKS = os.path.join(WT, SPARK + "SparkDialectHooks.java")
+GROUPING = os.path.join(WT, SPARK + "SparkGroupingClauses.java")
+JOINSUB = os.path.join(WT, SPARK + "SparkJoinConditionSubqueries.java")
+CONF = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/qe/SparkConfMapper.java")
+
+EDITS = {
+    "P31-1": [
+        (BUILDER, "            if (aliasType != null) {\n",
+         "            if (false && aliasType != null) { // REVERTED P31-1\n"),
+        (NAMING, "        return rawName != null && CAST_ALIASES.contains(rawName) && ctx.argument.size() == 1\n",
+         "        return false && rawName != null && CAST_ALIASES.contains(rawName) && ctx.argument.size() == 1 // REVERTED P31-1\n"),
+    ],
+    "P31-2": [
+        (BUILDER, "        if (!zoned.matches()) {\n",
+         "        if (true || !zoned.matches()) { // REVERTED P31-2\n"),
+    ],
+    "P31-3": [
+        (STATEMENT, "                    && (external || !NATIVE_ONLY_IGNORED_PROVIDERS.contains(provider))) {\n",
+         "                    && (true || !NATIVE_ONLY_IGNORED_PROVIDERS.contains(provider))) { // REVERTED P31-3\n"),
+    ],
+    "P31-4": [
+        (RELATION, '        if (function.funcName.getText().equalsIgnoreCase("range")) {\n',
+         '        if (false && function.funcName.getText().equalsIgnoreCase("range")) { // REVERTED P31-4\n'),
+    ],
+    "P31-5": [
+        (RELATION, "        boolean natural = ctx.NATURAL() != null;\n",
+         '        if (ctx.NATURAL() != null) {\n            throw unsupported("NATURAL JOIN"); // REVERTED P31-5\n'
+         "        }\n        boolean natural = false;\n"),
+    ],
+    "P31-6": [
+        (RELATION, "        ConnectContext context = ConnectContext.get();\n",
+         "        ConnectContext context = null; // REVERTED P31-6\n"),
+    ],
+    "P31-7": [
+        (CONF, 'Map.entry("spark.sql.analyzer.loweremptygroupingsettoglobalaggregate.enabled", "true"));\n',
+         'Map.entry("spark.sql.analyzer.loweremptygroupingsettoglobalaggregate.reverted", "true")); // REVERTED P31-7\n'),
+    ],
+    "P31-8": [
+        (JOINSUB, "        if (on == null || !(join.getDialectContext() instanceof SparkSemantics)) {\n",
+         "        if (true || on == null) { // REVERTED P31-8\n"),
+    ],
+    "P31-9": [
+        (HOOKS, "            Expr constant = existsOfOneRow(exists);\n",
+         "            Expr constant = null; // REVERTED P31-9\n"),
+    ],
+    "P31-10": [
+        (GROUPING, "                Expr earlier = first.putIfAbsent(canonicalKey(expr), expr);\n",
+         "                Expr earlier = null; // REVERTED P31-10\n"),
+    ],
+    "P31-11": [
+        (GROUPING, "        if (!EMPTY_GROUPING_SETS.contains(relation) || relation.getOutputExpression() == null) {\n",
+         "        if (true) { // REVERTED P31-11\n"),
+        (BUILDER, "                if (inHavingOrOrderBy(ctx) && !SparkGroupingClauses.isSingleEmptyGroupingSet(scope.clause())) {\n",
+         "                if (false && inHavingOrOrderBy(ctx)) { // REVERTED P31-11\n"),
+    ],
+    "P31-12": [
+        (HOOKS, "        if (expr instanceof SparkFilterCaseExpr && !expr.getChild(0).getType().isBoolean()\n",
+         "        if (false && expr instanceof SparkFilterCaseExpr && !expr.getChild(0).getType().isBoolean() // REVERTED P31-12\n"),
+    ],
+    "P31-13": [
+        (RELATION, "            predicate = new BoolLiteral(true);\n",
+         '            throw new ParsingException("Join condition is missing for " + type.getText() + " JOIN", pos(ctx));'
+         " // REVERTED P31-13\n"),
+    ],
+    "P31-14": [
+        (BUILDER, '        if (name.equalsIgnoreCase("grouping__id") && aggregation != null',
+         '        if (false && name.equalsIgnoreCase("grouping__id") && aggregation != null /* REVERTED P31-14 */'),
+    ],
+}
+mode = sys.argv[1] if len(sys.argv) > 1 else ""
+assert mode in ("on", "off"), __doc__
+items = sys.argv[2:] or list(EDITS)
+for item in items:
+    assert item in EDITS, (item, sorted(EDITS))
+    for path, on, off in EDITS[item]:
+        assert on not in off, (item, "on is a substring of off")
+        s = open(path).read()
+        src, dst = (off, on) if mode == "on" else (on, off)
+        if dst in s:
+            continue
+        assert s.count(src) == 1, (item, path, src, s.count(src))
+        open(path, "w").write(s.replace(src, dst))
+print("P31 fixes", mode, " ".join(items))
