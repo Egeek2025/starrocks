@@ -1,0 +1,14 @@
+# 第 30 批 notes(需求负责人 → 实施会话)
+
+## N1 需求负责人：开工(2026-12-18)
+1. 按 `batch30-release-gate.md` 执行，脚本在 `gate-b30/`(参数在 `gate-b30/conf.sh`),审计说明见 `audit-b30.md`。进度写 `progress-b30.md`(格式同 progress-b29),每 5 分钟巡检本文件。
+2. 放行(人与需求负责人已定，下面三句原文即授权):
+   - **同意部署 b30rc1**(第 0 步：b29fix4 带着已撤回的第 23 批 U7 `AST2SQLVisitor` 改动，不能当发布候选，见 audit-b30 第 2 节)。
+   - **同意建容器 r30-ut-base**(人 2026-12-18 同意)。
+   - **同意部署 v0**:只用于 A-sql 第 3 步在基线上复核第 2 步仍失败的文件，且 B、C 已结束;复核完立即 `cycle.sh deploy b30rc1` 切回并 `status` 核对。
+3. 审计 Q3–Q5 的决定:
+   - Q3(人定):门禁 D 用三个版本 v0 / merge1 / v3(=b30rc1),按 `tpcds/config.sh` 现状。Spark 方言模式 merge1 与 v3 之间有 DIFF 时 STOP,逐条列出(语句、两版结果、与真 Spark 的对比),由我判断是否第 13–29 批有意的语义变化;与真 Spark 的结果对比照常出报告。
+   - Q4:FE 全量离线跑;冒烟报缺依赖时，允许那一侧用 `cycle.sh` 现有的 nexus settings 补一次依赖，在 progress 里记下补了什么。
+   - Q5:spark-ref 重跑，不沿用 run7。
+4. 第 0 步重建后，`test_spark_b23_views` 等第 23 批用例的 R 是在带 U7 的构建上录的;若 C 里它们因 U7 撤回而失败,STOP 贴差异，不要自行重录。
+5. 并行纪律同 README「减少返工」第 5 条与 batch30 的顺序表;TPC-DS 计时期间 hpdev 不跑其他任何测试。全部完成后停在拆分提交前(本批若无代码改动，只有记录与报告提交)。

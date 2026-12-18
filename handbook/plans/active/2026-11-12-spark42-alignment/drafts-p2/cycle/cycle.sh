@@ -73,6 +73,7 @@ SYNC_RESTORED=(
     be/src/exprs/spark_math_functions.h
     be/test/exprs/spark_ansi_functions_test.cpp
     fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkConstantFunctions.java
+    fe/fe-core/src/main/java/com/starrocks/sql/formatter/AST2SQLVisitor.java   # 第 23 批 U7 撤回后本机回到原样，hpdev 一直留着 quote() 版(第 30 批门禁查出,audit-b30.md 第 2 节)
 )
 # 发布版需要 starcache 4.1.7,镜像里是 4.1.4,一次性构建容器用这个目录覆盖
 STARCACHE=/usr/local/devstack/workspaces/starrocks/starcache-4.1.7

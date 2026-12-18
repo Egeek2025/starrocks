@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""门禁 B 的判定,dev03(只读):harness 四组与回放两组的结果。
+
+usage: b-check.py <s35 回放前缀> <s42a 回放前缀>
+  harness:tools/spark-compat/diff/results/hp-35|hp-42/<B_TAG>/cycle-harness-<3.5|4.2>-<false|true>.log 四个日志都在，
+           每个日志至少一行 RESULT,且全部是 "RESULT: PASS"(cycle.sh harness 拉回本机的日志)。
+  回放:<前缀>.summary.tsv 的 TOTAL 行第 2 列(匹配数)不低于 conf.sh 的下限(3.5 B_REPLAY_MIN_35,4.2 B_REPLAY_MIN_42);
+        另与第 29 批 b29fix 的 summary 逐文件比较，列出匹配数下降的文件(总数达标时只提示，由需求负责人看)。
+最后一行 "GATE B PASS" 或 "GATE B FAIL"。
+"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from b30conf import conf
+
+c = conf("REPO", "B_TAG", "B_REPLAY_MIN_35", "B_REPLAY_MIN_42", "B_REPLAY_REF_35", "B_REPLAY_REF_42")
+RES = os.environ.get("B30_RESULTS") or f"{c['REPO']}/tools/spark-compat/diff/results"
+
+
+def summary(path):
+    """-> ({file: match}, total match) from a replay .summary.tsv"""
+    per, total = {}, None
+    for line in open(path):
+        f = line.rstrip("\n").split("\t")
+        if len(f) < 2 or not f[1].isdigit():
+            continue
+        if f[0] == "TOTAL":
+            total = int(f[1])
+        else:
+            per[f[0]] = int(f[1])
+    return per, total
+
+
+def main(argv):
+    if len(argv) != 3:
+        sys.exit(__doc__)
+    bad = 0
+    print("== harness")
+    for v in ("3.5", "4.2"):
+        for a in ("false", "true"):
+            log = f"{RES}/hp-{v.replace('.', '')}/{c['B_TAG']}/cycle-harness-{v}-{a}.log"
+            if not os.path.exists(log):
+                print(f"FAIL {v} ansi={a}: no {log}"); bad = 1; continue
+            rs = [l.strip() for l in open(log, errors="replace") if l.startswith("RESULT")]
+            ok = bool(rs) and all(r == "RESULT: PASS" for r in rs)
+            print(f"{'ok  ' if ok else 'FAIL'} {v} ansi={a}: {len(rs)} RESULT lines: {', '.join(sorted(set(rs))) or 'none'}")
+            bad |= not ok
+    print("== replay")
+    for key, prefix in (("35", argv[1]), ("42", argv[2])):
+        s = f"{prefix}.summary.tsv"
+        if not os.path.exists(s):
+            print(f"FAIL {key}: no {s}"); bad = 1; continue
+        per, total = summary(s)
+        lo = int(c[f"B_REPLAY_MIN_{key}"])
+        ok = total is not None and total >= lo
+        print(f"{'ok  ' if ok else 'FAIL'} {key}: TOTAL match {total} (minimum {lo})")
+        bad |= not ok
+        ref = c[f"B_REPLAY_REF_{key}"]
+        if os.path.exists(ref):
+            rper, rtot = summary(ref)
+            down = sorted((f, rper[f], per.get(f, 0)) for f in rper if per.get(f, 0) < rper[f])
+            up = sum(1 for f in per if per[f] > rper.get(f, 0))
+            print(f"     vs b29fix ({rtot}): {len(down)} files lower, {up} files higher")
+            for f, a, b in down:
+                print(f"     lower: {f} {a} -> {b}")
+    print("GATE B PASS" if not bad else "GATE B FAIL")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

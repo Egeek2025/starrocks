@@ -12,7 +12,10 @@ Performance: median of the measured passes per statement and total; ratios BASEL
 ratio > FLAG_RATIO, the median gap > FLAG_GAP_S and the fastest pass of the slower version is slower than the slowest of the faster.
 Reference: the real Spark of each mode (MODE_REF) vs the StarRocks Spark-dialect mode, per version, first measured pass.
 Gate: native total ratio BASELINE/other <= GATE_RATIO and Spark-mode ratio BASELINE/other <= GATE_RATIO, consistency DIFF = 0,
-every flagged statement explained.
+every flagged statement explained. A mode with only one version (e.g. a Spark-dialect mode when only BASELINE has the dialect) has no
+ratio: its gate is "not decided" (未判定), never passed (batch 30: run7 printed an empty ratio and "通过" for legacy/ansi).
+The last line of report.md is the overall verdict: "GATE: PASS", "GATE: FAIL" (some mode failed) or "GATE: INCOMPLETE" (no mode
+failed, but some mode had nothing to compare with).
 """
 import collections, os, statistics, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -102,7 +105,10 @@ for mode, vs in MODES.items():
     L += ["", f"### {sec}.2 性能", "", "| 版本 | 各语句中位数之和 (s) | 各轮总耗时 (s) |", "|---|---|---|"]
     L += [f"| {v} | {tot[v]:.1f} | {', '.join(f'{x:.1f}' for x in passtot[v])} |" for v in vs]
     rp = [(BASE, o) for o in others] + [(a, b) for i, a in enumerate(others) for b in others[:i]]
-    L += [""] + [f"- {a}/{b} = {ratio(a, b):.4f}" for a, b in rp] + [f"- 门禁:{BASE}/其他版本 均 <= {GATE}"]
+    if others:
+        L += [""] + [f"- {a}/{b} = {ratio(a, b):.4f}" for a, b in rp] + [f"- 门禁:{BASE}/其他版本 均 <= {GATE}"]
+    else:
+        L += ["", f"- 本模式只有 {BASE} 一个版本，没有对照版本：总耗时比不适用，门禁未判定"]
     failing = {q for (m, v, q) in status if m == mode}
     if failing:
         tot2 = {v: sum(t for q, t in med[v].items() if q not in failing) for v in vs}
@@ -165,14 +171,25 @@ if any(os.path.exists(f"{OUTD}/res/spark{k}/status.tsv") for _, k, _ in refs):
         L += [f"| {q} | {cn[c]} | {d.replace('|', '/')} |" for q, c, d in rows]
         L.append("")
 L += ["## 门禁结论", ""]
+verdicts = []
 for mode, nd, r, left in gate:
-    ok = nd == 0 and all(x <= GATE for x in r.values())
-    L.append(f"- {mode}: 版本间 DIFF = {nd};总耗时比 " + ", ".join(f"{k} = {x:.4f}" for k, x in r.items())
-             + (f"(不含报错的 {', '.join(left)})" if left else "") + f";门禁 {'通过' if ok else '未通过(见上)'}"
-             + (f";{BASE} 单条较慢且超出噪声:{', '.join(flagged.get(mode, []))}" if flagged.get(mode) else ""))
+    if not r:      # only one version in this mode: nothing to compare with, the gate is not decided (never passed)
+        verdict = "nocompare" if nd == 0 else "fail"
+        L.append(f"- {mode}: 版本间 DIFF = {nd};总耗时比 不适用(没有对照版本，本模式只有 {BASE})"
+                 + f";门禁 {'未判定' if nd == 0 else '未通过(见上)'}")
+    else:
+        # a ratio that is not a number (a version without times) fails: nan <= GATE is False
+        verdict = "pass" if nd == 0 and all(x <= GATE for x in r.values()) else "fail"
+        L.append(f"- {mode}: 版本间 DIFF = {nd};总耗时比 " + ", ".join(f"{k} = {x:.4f}" for k, x in r.items())
+                 + (f"(不含报错的 {', '.join(left)})" if left else "") + f";门禁 {'通过' if verdict == 'pass' else '未通过(见上)'}"
+                 + (f";{BASE} 单条较慢且超出噪声:{', '.join(flagged.get(mode, []))}" if flagged.get(mode) else ""))
+    verdicts.append((mode, verdict))
 L.append("")
 nf = os.path.join(os.path.dirname(os.path.abspath(__file__)), "report-notes.md")
 if os.path.exists(nf):
     L += [open(nf).read()]
+fails = [m for m, v in verdicts if v == "fail"]; open_ = [m for m, v in verdicts if v == "nocompare"]
+L += ["", "GATE: " + ("FAIL (" + ", ".join(fails) + ")" if fails else "INCOMPLETE (没有对照版本:" + ", ".join(open_) + ")"
+                      if open_ else "PASS" if verdicts else "INCOMPLETE (没有计时数据)")]
 open(f"{OUTD}/report.md", "w").write("\n".join(L) + "\n")
 print("\n".join(L[-8:])); print("report", f"{OUTD}/report.md")
