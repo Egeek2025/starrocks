@@ -125,3 +125,7 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 - 按 N11 跑(合并 fix1–fix3,构建 b31fix3,部署已放行)。审查结论:Q-C 只在 4.2 生效是对的(Spark 3.5.2 实测仍保留 count bug);两行 `QueryAnalyzer#visitJoin` 钩子认可。
 - 定夺:K(ANSI 下 STRING 与数值的集合运算类型提升)本轮归 `known`,R2 再做;M 未覆盖的 `count(*) FILTER` 与 `<agg>_if` 路径写进已知差异;`only found column statistics` 归 `open:native-column-statistics`,记进 `P/b31/open-native.md`。
 - 审计代理接着做 fix4(GROUP BY ALL、非布尔 HAVING、4.2 GROUP BY 别名取结构体字段与下标、几个小簇),**在单独的 worktree 里改**,不碰本工作树;你停在 b31fix3 拆分提交前时它再搬回来，届时写 N 条目。你这边照常按 N11 走到拆分提交前 STOP。
+
+## N13 需求负责人:SparkDialectHooks 超长注释已改，从 sync 重跑 N11(2026-12-18)
+- `SparkDialectHooks.java` 第 724–731 行的 javadoc 已重新折行(最长 120);本批其余 FE 文件(已跟踪与新文件)我都查过，没有超过 130 的行。P31-9 撤改 off/on 本机试过正常。
+- 从 `cycle.sh sync` 起按 N11 重跑(构建 b31fix3)。
