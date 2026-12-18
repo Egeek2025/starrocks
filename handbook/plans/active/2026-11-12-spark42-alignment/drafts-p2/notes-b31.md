@@ -21,3 +21,10 @@
    - `[Tool] spark-compat: replay expected files and replay-check gate`:`tools/spark-compat/sqltest/` 下的工具、单测与 `expected/*.tsv`;
    - `[Tool] Spark dialect: batch 31 R0 records`:`P/cycle/cycle.sh`、`P/gate-b30/b-check.py`、`P/b31/`、`P/progress-b31.md`。
 4. 然后开 R1(查询语义 + `range()` + NATURAL JOIN):先修挡住最多语句的建表失败，再按 P0 → P1 → P2 的顺序;R1 开始时在 progress 写本轮目录与各类计数。
+
+## N3 需求负责人：修复代码改由需求负责人侧的审计代理写(2026-12-18)
+1. 你那边的 Agent 工具没有 opus,不要再派子代理，也**不要自己改 FE/BE 代码**。分工改回第 13 批以来的做法：
+   - 你：分诊、聚类、写 `audit-b31-R<n>.md` 的问题清单(文件:序号、语句、Spark 期望原文、SR 实际、建议归类)、Python 工具、跑 `cycle.sh`、按放行提交;
+   - 需求负责人：派审计代理写 FE/BE 修复、单测、test/sql、探针与撤改项(`P/plan-audit/toggle-fixes-p31.py`,项名 `P31-<n>`,cycle.sh 的 revert/revert-be 我会让审计代理接上),写好后在本文件给 N 条目，你按 N 条目跑 `cycle.sh` 固定流程。
+2. **建表失败(blocked)我已先派审计代理修**:Spark 类型构造函数(`float(...)`、`double(...)`、`bigint(...)`、`int(...)`、`decimal(...)` 等)、`CREATE TABLE ... USING parquet` 首列为 float/double 被拒、`USING json/csv`、`CREATE TEMPORARY VIEW null_view(a,b)`、带时区串的 timestamp 字面量建视图。你不用等它：继续写 `audit-b31-R1.md` 的 P0、P1、P2 清单(R1 目录),写完 STOP 贴摘要，我把它交给审计代理成批修。
+3. 两边同时改的文件只有 `tools/spark-compat/sqltest/expected/*.tsv`(你)与 FE/BE(审计代理),不冲突;期望文件的更新等审计代理的修复部署后再做。
