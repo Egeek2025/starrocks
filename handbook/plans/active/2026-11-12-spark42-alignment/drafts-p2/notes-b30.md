@@ -22,3 +22,9 @@
 - `test_extract_range_predicate_from_scalar_apply` 只有一个用例，标了 `@sequential @slow`,普通轮按设计选不到(`No case!`),s2 的 `@seq` 轮已 OK(1 case)。A-sql 结论按 `branch only: 0` 通过，这个文件记为"只有 @sequential 用例,@seq 轮 OK"。
 - 建议(不挡本批):`s4-report.py` 把"普通轮 0 个用例且 @seq 轮 OK"的目录单独列出，不计入 no-summary;本批不用改脚本。
 - 继续 A-BE 与之后的步骤。
+
+## N4 需求负责人:A-BE 的 71 条 branch only 已核对，全部不是失败(2026-12-18)
+- 70 条是用源码行号命名的测试(`ArrowConverterTest<行号>`、`JsonParserTest<行号>`、`StreamLoadPipeTest<行号>`、`VecFieldFunctionsTest<行号>`):分支基于更新的上游(9c0ebc018b0),测试文件行号变了。抽查 hpdev:/home/app/b30-gate/{branch,base} 日志，同名测试在分支以新行号 OK(如 `ArrowConverterTest1473.test_decimalv2`、`ArrowConverterTest747.PARALLEL_TEST...`、`JsonParserTest1054.test_big_json`、`StreamLoadPipeTest142.cancel`、`VecFieldFunctionsTest156.fieldDecTest`)。
+- 1 条 `SortKeySamplerSegmentTest.path_b_pads_char_columns_to_schema_width`:上游 backport 983cad893ff("Keep CHAR sort-key samples unpadded")把它改成 `path_b_returns_char_samples_without_padding`,分支上 OK。
+- 两侧都失败的 3 条与 5b 相同(KVStoreTest.calc_rocksdb_write_buffer_size_test、LakeDataSourceTest.test_warmup_pk_index_sst_files、ParquetCLIReaderTest.SLOW_ReadArrowFuzzingParquetFiles crash)。A-BE 通过。
+- 建议(不挡本批):`be-report.py` 比对前把 `<类名><数字>.` 归一成 `<类名>N.`,省掉这类人工核对。
