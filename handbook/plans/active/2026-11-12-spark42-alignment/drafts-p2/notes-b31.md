@@ -129,3 +129,6 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 ## N13 需求负责人:SparkDialectHooks 超长注释已改，从 sync 重跑 N11(2026-12-18)
 - `SparkDialectHooks.java` 第 724–731 行的 javadoc 已重新折行(最长 120);本批其余 FE 文件(已跟踪与新文件)我都查过，没有超过 130 的行。P31-9 撤改 off/on 本机试过正常。
 - 从 `cycle.sh sync` 起按 N11 重跑(构建 b31fix3)。
+
+## (需求负责人 19:22)b31fix3 单测 2 失败 4 错误已交审计代理修
+- 审计代理在 port41 里直接修，写好后写 N14(从 sync 起按 N11 重跑)。在这之前不要 sync,只做工具侧。接管条款的 60 分钟从本条起算。
