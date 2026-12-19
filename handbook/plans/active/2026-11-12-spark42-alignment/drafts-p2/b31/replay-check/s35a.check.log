@@ -9,19 +9,19 @@ double-quoted-identifiers-disabled	18	5	2	4
 double-quoted-identifiers-enabled	setup errors: ['ERROR 1064 (HY000) at line 18: Spark SQL syntax is not supported yet: spark.sql.ansi.doubleQuotedIdentifiers=true, the Spark dialect always runs with the default false']
 double-quoted-identifiers-enabled	5	18	2	4
 higher-order-functions	15	7	13	0
-interval	6	11	268	0
+interval	8	9	268	0
 keywords	setup errors: ['ERROR 1064 (HY000) at line 18: Spark SQL syntax is not supported yet: spark.sql.ansi.enforceReservedKeywords=true, the Spark dialect always runs with the default false']
 keywords	0	0	2	0
-literals	35	18	2	0
+literals	41	12	2	0
 map	8	2	0	0
 math	62	0	0	0
 parse-schema-string	0	0	4	0
-string-functions	120	28	48	0
-timestamp	50	16	36	0
+string-functions	133	15	48	0
+timestamp	54	12	36	0
 try_aggregates	20	0	12	0
 try_arithmetic	40	0	29	0
-try_datetime_functions	5	1	0	0
+try_datetime_functions	6	0	0	0
 try_element_at	8	0	0	0
-TOTAL	619	134	512	15	match/sent=48.9%	match/all=48.4%
+TOTAL	645	108	512	15	match/sent=51.0%	match/all=50.4%
 CHECK passed=1280 oos=0 failed=0 stale=0 drift=0
 RESULT: PASS

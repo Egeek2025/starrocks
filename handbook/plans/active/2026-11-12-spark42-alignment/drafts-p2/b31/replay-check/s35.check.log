@@ -3,7 +3,7 @@ bitwise	4	2	26	0
 cast	64	0	40	0
 ceil-floor-with-scale-param	22	6	0	0
 change-column	4	9	13	2
-charvarchar	25	46	17	0
+charvarchar	26	45	17	0
 column-resolution-aggregate	4	6	1	0
 column-resolution-sort	4	1	0	0
 columnresolution	10	29	1	15
@@ -24,7 +24,7 @@ date	57	14	31	0
 datetime-formatting	30	1	0	0
 datetime-formatting-invalid	22	15	0	0
 datetime-formatting-legacy	20	11	0	0
-datetime-legacy	113	24	67	0
+datetime-legacy	117	20	67	0
 datetime-parsing	25	0	0	0
 datetime-parsing-invalid	26	1	1	0
 datetime-parsing-legacy	24	1	0	0
@@ -59,7 +59,7 @@ ilike-any	13	0	1	0
 inline-table	19	4	1	0
 inner-join	7	0	0	0
 intersect-all	9	16	1	0
-interval	10	7	268	0
+interval	12	5	268	0
 join-empty-relation	24	0	0	0
 join-lateral	12	0	131	0
 json-functions	19	19	35	0
@@ -68,7 +68,7 @@ like-all	13	0	1	0
 like-any	13	0	1	0
 limit	7	0	7	0
 linear-regression	9	0	24	0
-literals	35	18	2	0
+literals	41	12	2	0
 map	8	2	0	0
 mask-functions	0	0	57	0
 math	62	0	0	0
@@ -130,7 +130,7 @@ show-tblproperties	2	1	8	2
 show-views	4	2	9	5
 show_columns	4	16	0	5
 sql-compatibility-functions	13	1	0	0
-string-functions	124	24	48	0
+string-functions	137	11	48	0
 struct	5	0	4	0
 subexp-elimination	2	0	8	0
 subquery/exists-subquery/exists-aggregate	11	0	0	0
@@ -145,7 +145,7 @@ subquery/in-subquery/in-basic	3	0	4	0
 subquery/in-subquery/in-group-by	11	7	1	0
 subquery/in-subquery/in-having	9	3	0	0
 subquery/in-subquery/in-joins	27	1	6	0
-subquery/in-subquery/in-limit	16	2	0	0
+subquery/in-subquery/in-limit	17	1	0	0
 subquery/in-subquery/in-multiple-columns	3	0	5	0
 subquery/in-subquery/in-null-semantics	19	10	0	0
 subquery/in-subquery/in-nullability	5	4	0	0
@@ -170,38 +170,38 @@ subquery/subquery-in-from	3	0	3	0
 table-aliases	10	3	2	0
 table-valued-functions	8	2	61	0
 tablesample-negative	1	0	2	3
-timestamp	56	10	36	0
+timestamp	60	6	36	0
 timestamp-ltz	4	1	3	0
 timestamp-ntz	11	1	7	0
 timestampNTZ/datetime-special	0	3	1	0
 timestampNTZ/datetime-special-ansi	0	3	1	0
-timestampNTZ/timestamp	52	14	36	0
-timestampNTZ/timestamp-ansi	46	20	36	0
+timestampNTZ/timestamp	54	12	36	0
+timestampNTZ/timestamp-ansi	48	18	36	0
 timezone	3	1	8	0
 transform	7	0	45	0
 try-string-functions	0	0	35	0
 try_aggregates	20	0	12	0
 try_arithmetic	40	0	29	0
 try_cast	27	0	2	0
-try_datetime_functions	5	1	0	0
+try_datetime_functions	6	0	0	0
 try_element_at	8	0	0	0
-typeCoercion/native/arrayJoin	8	3	0	0
-typeCoercion/native/binaryComparison	261	4	0	0
-typeCoercion/native/booleanEquality	73	24	0	0
-typeCoercion/native/caseWhenCoercion	143	2	0	0
+typeCoercion/native/arrayJoin	11	0	0	0
+typeCoercion/native/binaryComparison	265	0	0	0
+typeCoercion/native/booleanEquality	97	0	0	0
+typeCoercion/native/caseWhenCoercion	145	0	0	0
 typeCoercion/native/concat	13	1	0	0
-typeCoercion/native/dateTimeOperations	10	30	0	0
-typeCoercion/native/decimalPrecision	893	252	0	0
+typeCoercion/native/dateTimeOperations	40	0	0	0
+typeCoercion/native/decimalPrecision	1077	68	0	0
 typeCoercion/native/division	130	15	0	0
 typeCoercion/native/elt	6	0	0	0
-typeCoercion/native/ifCoercion	142	3	0	0
-typeCoercion/native/implicitTypeCasts	39	5	0	0
-typeCoercion/native/inConversion	132	157	0	0
+typeCoercion/native/ifCoercion	144	1	0	0
+typeCoercion/native/implicitTypeCasts	44	0	0	0
+typeCoercion/native/inConversion	278	11	0	0
 typeCoercion/native/mapZipWith	0	16	0	0
 typeCoercion/native/mapconcat	0	8	0	0
-typeCoercion/native/promoteStrings	295	18	3	0
-typeCoercion/native/stringCastAndExpressions	23	5	4	0
-typeCoercion/native/widenSetOperationTypes	71	74	0	0
+typeCoercion/native/promoteStrings	305	8	3	0
+typeCoercion/native/stringCastAndExpressions	24	4	4	0
+typeCoercion/native/widenSetOperationTypes	145	0	0	0
 typeCoercion/native/windowFrameCoercion	1	24	0	0
 udaf/udaf	1	3	2	2
 udaf/udaf-group-analytics	2	0	0	37
@@ -240,6 +240,6 @@ unpivot	2	0	6	0
 url-functions	13	2	0	0
 using-join	18	23	0	0
 window	18	16	29	0
-TOTAL	6686	1949	1799	746	match/sent=64.1%	match/all=59.8%
+TOTAL	7207	1428	1799	746	match/sent=69.1%	match/all=64.5%
 CHECK passed=10343 oos=837 failed=0 stale=0 drift=0
 RESULT: PASS

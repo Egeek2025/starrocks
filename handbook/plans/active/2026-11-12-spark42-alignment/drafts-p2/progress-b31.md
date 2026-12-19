@@ -516,3 +516,125 @@ AssertionError: False is not true : select from table: [t_r_table] error: {'stat
 - 下一步:完成第 5 个提交；等待需求负责人恢复后安排 R2（或按接管条款继续）
 - 需要决定:无
 - 已读 notes 到:N17
+## 2026-12-20 01:46 读 N18:R1 验收通过，开 R2（类型与转换）分诊
+- 状态:进行中
+- 进度百分比:R1 100%；第 31 批 R2 分诊约 2%
+- 当前步骤:R2 分诊，准备写 `P/audit-b31-R2.md`（问题清单 + 聚类）
+- 做了:读 N18（R1/fix1–fix4 9 个提交认可；开 R2：typeCoercion/**、cast、try_*、decimal*、literals、charvarchar、ansi 相关、string-functions 类型转换簇；必含遗留 K 与 R1 已知类型项复核；聚类先于逐条、每簇 3 样本；写完 STOP 贴摘要等审计代理修；大改动不自己做，≤30 行小改动+单测可按接管条款做）
+- 下一步:基于 b31fix4 全量 replay/期望文件生成 R2 目录清单与分类计数 → 聚类 P0/P1/P2 → 写 `audit-b31-R2.md` → 写 progress 并 STOP
+- 需要决定:无
+- 已读 notes 到:N18
+## 2026-12-20 01:53 R2 分诊完成:写出 audit-b31-R2.md 与 R2-p0p1.tsv，STOP 等审计代理
+- 状态:暂停(STOP,等审计代理修 R2)
+- 进度百分比:R1 100%；第 31 批 R2 分诊完成（约 10%）
+- 当前步骤:R2 分诊完成，停在审计代理修复前
+- 做了:
+  1. 基于 b31fix4 全量 replay（`P/b31/replay-b31fix4/`）和当前 expected/classify 生成 R2 分诊
+  2. 范围：`typeCoercion/**`、`type-coercion-edge-cases`、`cast`、`try_cast`、`try_arithmetic`、`try_aggregates`、`try_datetime_functions`、`try_element_at`、`try_reflect`、`try-string-functions`、`decimalArithmeticOperations`、`literals`、`charvarchar`、`timestampNTZ/timestamp-ansi`、`timestampNTZ/datetime-special-ansi`、`string-functions` 类型转换簇；K 单列
+  3. 分类计数（不含 string-functions 的 match；含 timestamp-ansi）：s35 match=2538 P0=84 P1=306 P2=59 known=329 unsupported=230 tool=1；s42a 2579/77/302/55/351/356/1；s35a 194/16/23/0/10/131；s42 228/18/17/4/35/205
+  4. 聚类：P0 48 簇 195 条；P1 13 簇 648 条（前几：BINARY_OP_DIFF_TYPES 272、DATA_DIFF_TYPES 179、UNEXPECTED_INPUT_TYPE 62、INCOMPATIBLE_COLUMN_TYPE 56、CONVERSION_INVALID_INPUT 36、CAST_INVALID_INPUT 22）；P2 20 簇 118 条（PARTITION BY 常量误报 40、Unknown table various_maps 27、VectorizedInPredicate 11、timediff 单位 4、VARBINARY->DECIMAL 4、encode 字符集 8 等）
+  5. 产出 `P/audit-b31-R2.md`（2169 行，每簇 3 条样本+全部位置+建议归类；含第 4 节 K、第 5 节 R1 known 类型项复核）和 `P/b31/R2-p0p1.tsv`（847 行全部 P0/P1 明细，含 K 的 union:4/10/11）
+  6. K 已知具体行：s42a `union:4,10,11` 为 open:P1，Spark 报 CAST_INVALID_INPUT 而方言执行；相关簇见 P1 CAST_INVALID_INPUT/INCOMPATIBLE_COLUMN_TYPE/widenSetOperationTypes/inConversion
+  7. R1 known 类型项复核：R2 范围内 known:error-class 606、known:after-unsupported-conf 75、known:command-output 44，无需改判；K 完成后可再对齐成组错误类
+  8. 未改 FE/BE（N18：大改动等审计代理）；timestampNTZ/*-ansi 因文件名含 ansi 列入 R2，报告注明可移 R3
+- 下一步:等需求负责人交审计代理修 R2（按 audit-b31-R2.md）；收到 N 条目后按固定流程 sync/fe-ut/revert/checkstyle/build/deploy/sql-record/replay-check/harness
+- 需要决定:无
+- 已读 notes 到:N18
+## 2026-12-20 03:13 读 N19+N20:fix5（b31fix5）已交付并审查通过，按 N19 流程运行
+- 状态:进行中
+- 进度百分比:R2 修复约 50%（fix5 运行中）
+- 当前步骤:按 N19 步骤 1 起跑 b31fix5（sync → fe-ut → revert → checkstyle → build/deploy → sql-record → replay-check-all → harness 四组 → 停拆分提交前）
+- 做了:读 N19（fix5 P31-25..37：P0 全部簇、K、P1 前三簇；新文件 SparkSetOperations/SparkB31Fix5Test/test_spark_b31_fix5；原生文件仅 QueryAnalyzer#analyzeSetOperation 两行钩子；步骤 1-9）与 N20（审查通过、部署放行；VARBINARY 常量比较原生缺陷不改、记 open-native；P31-29 覆盖范围；fix6 在单独 worktree 做、交回前只做 b31fix5）
+- 下一步:sync → fe-ut 37 类 b31fix5 → revert P31-25..37 应 REVERT OK → checkstyle → build/deploy b31fix5 → sql-record test/sql/test_spark_b31_fix5 对照 T → replay-check-all 重新分类/update-expected 到四模式 PASS → harness 四组 --tag b31fix5 → 停拆分提交前贴结论
+- 需要决定:无
+- 已读 notes 到:N20
+## 2026-12-20 03:14 STOP(N19 s2):b31fix5 fe-ut 在 checkstyle 阶段失败（缩进 6 处）
+- 状态:暂停(STOP,等需求负责人修复 b31fix5 的 checkstyle)
+- 进度百分比:R2 修复约 52%,当前步骤:N19 s2 fe-ut 失败,停在 sync 后
+- 做了:
+  1. 读 N19+N20;`cycle.sh sync` → 184 文件 SYNC OK
+  2. `cycle.sh fe-ut "<N19 37 类>" b31fix5` → rc=1、`BUILD FAILURE`、`mvn <args> -rf :fe-core`,未进入 Tests run(validate/checkstyle 阶段失败)
+  3. 读 hpdev 日志 `/usr/local/devstack/tpcds-ab/cycle/fe-ut-b31fix5.log` 的 ERROR 行(只读 grep),原文如下:
+```
+[ERROR] /workspace/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkSetOperations.java:192:21: 'case' child has incorrect indentation level 20, expected level should be 12. [Indentation]
+[ERROR] /workspace/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkSetOperations.java:193:21: 'case' child has incorrect indentation level 20, expected level should be 12. [Indentation]
+[ERROR] /workspace/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkSetOperations.java:194:21: 'case' child has incorrect indentation level 20, expected level should be 12. [Indentation]
+[ERROR] /workspace/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkSetOperations.java:195:21: 'case' child has incorrect indentation level 20, expected level should be 12. [Indentation]
+[ERROR] /workspace/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkSetOperations.java:196:17: 'switch rcurly' has incorrect indentation level 16, expected level should be 8. [Indentation]
+[ERROR] /workspace/fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkB31Fix5Test.java:224:13: '"array(1, 2)"' has incorrect indentation level 12, expected level should be 16. [Indentation]
+```
+- 下一步:等需求负责人/审计代理修复上述 checkstyle 后,从 `cycle.sh sync` 起按 N19 重跑 b31fix5
+- 需要决定:请审计代理修 `SparkSetOperations.java:192-196` 与 `SparkB31Fix5Test.java:224` 缩进(未自己改代码,按 N19 要求 STOP)
+- 已读 notes 到:N20
+## 2026-12-20 03:48 读 N21:b31fix5 checkstyle 缩进已改，从 sync 重跑 N19
+- 状态:进行中
+- 进度百分比:R2 修复约 55%,当前步骤:按 N19 从 sync 重跑 b31fix5
+- 做了:读 N21（SparkSetOperations.java#ordinal 改用 suffixes[] 查表行为不变；SparkB31Fix5Test.java:224 缩进 12→16；从 cycle.sh sync 重跑 N19；以后 STOP 后每 5 分钟看 notes-b31）
+- 下一步:sync → fe-ut 37 类 b31fix5 → revert P31-25..37 → checkstyle → build/deploy b31fix5 → sql-record test/sql/test_spark_b31_fix5 → replay-check-all 重新分类/update-expected → harness 四组 --tag b31fix5 → 停拆分提交前贴结论
+- 需要决定:无
+- 已读 notes 到:N21
+## 2026-12-20 03:51 STOP(N19 s2 重跑):b31fix5 fe-ut 2 失败 3 错误
+- 状态:暂停(STOP,等需求负责人/审计代理修 b31fix5)
+- 进度百分比:R2 修复约 58%,当前步骤:N19 s2 fe-ut 失败,停在 sync 后
+- 做了:
+  1. 读 N21;`cycle.sh sync` → 184 文件 SYNC OK
+  2. `cycle.sh fe-ut "<N19 37 类>" b31fix5` → rc=1、`Tests run: 455, Failures: 2, Errors: 3, Skipped: 0`、`BUILD FAILURE`
+  3. hpdev 日志 `/usr/local/devstack/tpcds-ab/cycle/fe-ut-b31fix5.log` 失败原文:
+```
+Failures:
+  SparkB31Fix5Test.defaultPadOfABinaryIsAZeroByte:247 expected: <true> but was: <false>
+  SparkFunctionAlignmentTest.testCastToStringOfOtherTypesKeepsTheStarRocksCast:783 select cast(th as string) from tall ==> expected: <true> but was: <false>
+Errors:
+  SparkB31Fix5Test.inSubqueryComparesAtTheWiderType:191->SparkTestBase.getFragmentPlan:134->SparkTestBase.getPlanAndFragment:145 » UnsupportedOperation
+  SparkB31Fix5Test.setOperationColumnsTakeTheSparkWiderType:165->setOperation:77->SparkTestBase.analyzeSuccess:119 » UnsupportedOperation
+  SparkB31Fix5Test.setOperationOfASelectStarKeepsTheSourceTypes:183->SparkTestBase.getFragmentPlan:134->SparkTestBase.getPlanAndFragment:145 » UnsupportedOperation
+```
+  4. 3 个 UnsupportedOperationException 栈首(三个用例相同):
+```
+java.lang.UnsupportedOperationException
+	at com.google.common.collect.ImmutableList.set(ImmutableList.java:546)
+	at com.starrocks.connector.parser.spark.SparkSetOperations.castColumn(SparkSetOperations.java:143)
+	at com.starrocks.connector.parser.spark.SparkSetOperations.coerce(SparkSetOperations.java:90)
+```
+     `inSubqueryComparesAtTheWiderType` 经 `SparkExpressionAnalysis.analyzeInSubquery:255` 调同一 `castColumn:143`。
+- 下一步:等审计代理修复上述 2 失败 3 错误后,从 `cycle.sh sync` 起按 N19 重跑 b31fix5
+- 需要决定:请审计代理修 `SparkSetOperations.castColumn` 对不可变 output 列表的 `set`（UnsupportedOperationException）以及 `defaultPadOfABinaryIsAZeroByte`/`testCastToStringOfOtherTypesKeepsTheStarRocksCast` 断言（未自己改代码,按 N19 要求 STOP）
+- 已读 notes 到:N21
+## 2026-12-20 04:23 读 N22:b31fix5 fe-ut 2 失败 3 错误已修，从 sync 重跑 N19
+- 状态:进行中
+- 进度百分比:R2 修复约 60%,当前步骤:按 N19 从 sync 重跑 b31fix5
+- 做了:读 N22（SparkSetOperations.castColumn 复制 ArrayList 后 setOutputExpr、VALUES 行复制；SparkStringFunctions unhex/to_binary(base64) 改 CASE、hex_decode_binary 返回 VARBINARY，P31-34 on 串同步；SparkFunctionAlignmentTest 按实测去掉 cast(th as string)；本机 checkstyle 预检 0 违规；从 sync 重跑 N19 1–9）
+- 下一步:sync → fe-ut 37 类 b31fix5 → revert P31-25..37 → checkstyle → build/deploy b31fix5 → sql-record test/sql/test_spark_b31_fix5 → replay-check-all 重新分类/update-expected → harness 四组 --tag b31fix5 → 停拆分提交前贴结论
+- 需要决定:无
+- 已读 notes 到:N22
+## 2026-12-20 05:00 N19/N22 完成:b31fix5 全流程通过，停在拆分提交前
+- 状态:暂停(STOP,停在拆分提交前等需求负责人审查放行)
+- 进度百分比:R2 fix5 100%（b31fix5 验证完成）；第 31 批 R2 约 60%
+- 当前步骤:N19 步骤 1–9 完成，停在拆分提交前
+- 做了:
+  1. `cycle.sh sync` → 185 文件 SYNC OK；`fe-ut` N19 37 类 → 455 测试全绿（含 N22 三项修复）
+  2. `revert "SparkB31Fix5Test" "P31-25..P31-37"` → `REVERT OK`（16F+1E 全红，恢复后与本机一致）
+  3. `checkstyle` → 0 violations / BUILD SUCCESS
+  4. `build b31fix5` → FE `df15c62b57edc588`、grammar `8b410cf24b0e9baf`、BE `ae04230dd247b47b`；`deploy b31fix5` 两个集群一致且 alive
+  5. `sql-record sql/test_spark_b31_fix5` → `1 OK`，R 与 T 注释逐条一致（占位符/显示格式除外）
+  6. 四模式全量 replay（`P/b31/replay-b31fix5/`）完成：TOTAL s35 match 7206、s35a 645、s42 744、s42a 8611
+  7. classify 增加 fix5 残余规则并加单测（58 Python 测试绿）：charvarchar P0→`known:char-padding`；`timestampNTZ/timestamp-ansi` P0→`known:timestamp-ntz-timezone`；`typeCoercion/native/concat` P0→`known:complex-float-display`；literals:31→`tool:control-character-output`；string-functions `to_binary('  ','utf8')`→`tool:whitespace-only-output`；literals:59,60→`known:after-unsupported-conf`；重新生成 expected
+  8. `cycle.sh replay-check-all` 四模式全 PASS（passed/oos：s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847，failed=0 stale=0 drift=0）
+  9. 最新计数（expected/classify）：s35 match=6920 P0=63 P1=127 P2=499 P3=675 unsupported=1864 blocked=63 tool=131 oos=837（另 open:native-column-statistics 1）；s35a 645/1/41/19/52/512/0/10/0；s42 729/2/31/22/86/647/0/6/0；s42a 8083/110/146/999/1049/3075/138/300/3847（另 open:native-column-statistics 14）；**R2 范围 P0 剩余 0**
+  10. harness 四组 `--tag b31fix5` 全 PASS：3.5 false/true（21/20 schema pass, 0 fail）、4.2 false/true（21/20 pass, 0 fail），与 b31fix4 相比无新增失败
+  11. 发现新回归 4 行待定夺：`timestampNTZ/timestamp` 与 `timestampNTZ/timestamp-ansi` 的 `select to_timestamp(1)`（s35 idx36、s42a idx69）由 match 变 open:P0/P1，源于 P31-36 数值按纪元秒；audit-b31-fix5 第 3 节未列，已保留 `open:P0`/`open:P1`（未擅自改 known）
+- 下一步:等需求负责人审查放行后按特征拆分提交（Feature/UT/Doc/Tool 工具与期望文件/Tool 记录），并处理 timestampNTZ 4 行回归（fix6 或定 known）
+- 需要决定:1) timestampNTZ `to_timestamp(1)` 4 行新回归归 fix6 还是 known（需更新 docs 已知差异）；2) 放行 b31fix5 拆分提交
+- 已读 notes 到:N22
+## 2026-12-20 05:16 读 N23:b31fix5 审查通过，按 5 个提交落地后 STOP 等 fix6
+- 状态:暂停(STOP,提交完成;不 sync,等 fix6/N24)
+- 进度百分比:R2 fix5 100%（b31fix5 已提交）；第 31 批 R2 约 60%，余 fix6
+- 当前步骤:完成 b31fix5 拆分提交，停止
+- 做了:
+  1. 读 N23（b31fix5 审查通过；R2 P0 剩余 0、s35 P0 145→63、P1 419→127；按 5 个提交落地，显式路径、不 push，trailer 用 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`；timestampNTZ 4 行保留 open 交 fix6；提交完 STOP 不 sync）
+  2. 前 4 个提交已建：`a221a4b154f` Feature、`10845b272ef` UT、`0c0a6f89a80` Doc、`bd4469e24ac` Tool tools/expected
+  3. `P/b31/replay-b31fix5/` 四模式 jsonl 已 `gzip -9`（281K/31K/36K/473K）
+  4. 第 5 个提交含 toggle-fixes-p31、audit-b31-R2、audit-b31-fix5、R2-p0p1.tsv、replay-b31fix5 全部、replay-check 四模式日志、progress-b31（notes-b31 已由需求负责人在 `05cb9101542` 单独提交，无改动可加）
+- 下一步:提交后 STOP，不 sync；等审计代理三方合并 fix6 并写 N24，构建名 b31fix6
+- 需要决定:无（timestampNTZ 4 行按 N23 保留 open 归 fix6）
+- 已读 notes 到:N23

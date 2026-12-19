@@ -9,7 +9,7 @@ bitwise	18	2	26	0
 cast	80	2	82	0
 ceil-floor-with-scale-param	26	2	0	0
 change-column	4	9	13	2
-charvarchar	25	46	19	0
+charvarchar	26	45	19	0
 collations-aliases	0	3	1	28
 collations-basic	11	0	66	60
 collations-padding-trim	0	0	35	34
@@ -38,7 +38,7 @@ date	56	14	32	0
 datetime-formatting	32	2	0	0
 datetime-formatting-invalid	37	0	0	0
 datetime-formatting-legacy	23	11	0	0
-datetime-legacy	106	36	101	0
+datetime-legacy	110	32	101	0
 datetime-parsing	26	0	0	0
 datetime-parsing-invalid	27	1	1	0
 datetime-parsing-legacy	25	1	0	0
@@ -85,7 +85,7 @@ ilike-any	13	0	1	0
 inline-table	22	4	1	0
 inner-join	7	0	0	0
 intersect-all	9	16	1	0
-interval	6	11	269	0
+interval	8	9	269	0
 join-empty-relation	24	0	0	0
 join-lateral	12	0	146	0
 join-nearest-by	8	21	0	0
@@ -101,7 +101,7 @@ limit	7	0	7	0
 linear-regression	9	0	26	0
 listagg	2	33	16	0
 listagg-collations	0	4	11	0
-literals	40	20	2	0
+literals	46	14	2	0
 map	8	2	0	0
 mask-functions	0	0	57	0
 math	72	1	0	0
@@ -158,7 +158,7 @@ postgreSQL/select_implicit	32	6	0	0
 postgreSQL/strings	100	17	7	0
 postgreSQL/text	19	1	22	0
 postgreSQL/timestamp	11	16	3	0
-postgreSQL/union	60	12	0	0
+postgreSQL/union	61	11	0	0
 postgreSQL/window_part1	33	9	0	1
 postgreSQL/window_part2	6	25	0	0
 postgreSQL/window_part3	14	15	1	0
@@ -188,7 +188,7 @@ sql-udf	33	166	198	173
 sql-udf-name-precedence	3	11	14	12
 sql-udf-name-precedence-legacy	2	12	14	12
 st-functions	4	0	103	0
-string-functions	142	32	79	0
+string-functions	155	19	79	0
 struct	7	3	4	0
 subexp-elimination	2	0	8	0
 subquery/exists-subquery/exists-aggregate	16	2	0	0
@@ -206,7 +206,7 @@ subquery/in-subquery/in-count-bug	5	16	0	0
 subquery/in-subquery/in-group-by	16	11	0	0
 subquery/in-subquery/in-having	9	3	0	0
 subquery/in-subquery/in-joins	27	1	6	0
-subquery/in-subquery/in-limit	18	20	0	0
+subquery/in-subquery/in-limit	20	18	0	0
 subquery/in-subquery/in-multiple-columns	3	0	5	0
 subquery/in-subquery/in-null-semantics	24	10	0	0
 subquery/in-subquery/in-nullability	5	4	0	0
@@ -240,13 +240,13 @@ tablesample-negative	1	0	2	3
 thetasketch	24	3	80	9
 time	1	4	279	0
 time-bucket	2	0	72	0
-timestamp	50	22	69	0
+timestamp	54	18	69	0
 timestamp-ltz	4	1	17	0
 timestamp-ntz	15	2	17	0
 timestampNTZ/datetime-special	0	3	1	0
 timestampNTZ/datetime-special-ansi	0	3	1	0
-timestampNTZ/timestamp	52	20	69	0
-timestampNTZ/timestamp-ansi	46	26	69	0
+timestampNTZ/timestamp	54	18	69	0
+timestampNTZ/timestamp-ansi	48	24	69	0
 timezone	6	1	8	0
 to_from_avro	0	2	7	1
 transform	7	0	45	0
@@ -254,28 +254,28 @@ try-string-functions	0	0	35	0
 try_aggregates	20	0	12	0
 try_arithmetic	44	0	29	0
 try_cast	27	0	2	0
-try_datetime_functions	5	1	0	0
+try_datetime_functions	6	0	0	0
 try_element_at	8	0	0	0
 try_reflect	0	0	12	0
 tuplesketch	27	3	271	0
 type-coercion-edge-cases	2	3	0	0
-typeCoercion/native/arrayJoin	8	3	0	0
-typeCoercion/native/binaryComparison	261	4	0	0
-typeCoercion/native/booleanEquality	73	24	0	0
+typeCoercion/native/arrayJoin	11	0	0	0
+typeCoercion/native/binaryComparison	265	0	0	0
+typeCoercion/native/booleanEquality	97	0	0	0
 typeCoercion/native/caseWhenCoercion	145	0	0	0
 typeCoercion/native/concat	13	1	0	0
-typeCoercion/native/dateTimeOperations	10	30	0	0
-typeCoercion/native/decimalPrecision	909	236	0	0
+typeCoercion/native/dateTimeOperations	40	0	0	0
+typeCoercion/native/decimalPrecision	1077	68	0	0
 typeCoercion/native/division	126	19	0	0
 typeCoercion/native/elt	6	0	0	0
 typeCoercion/native/ifCoercion	142	3	0	0
-typeCoercion/native/implicitTypeCasts	39	5	3	0
-typeCoercion/native/inConversion	151	138	0	0
+typeCoercion/native/implicitTypeCasts	44	0	3	0
+typeCoercion/native/inConversion	289	0	0	0
 typeCoercion/native/mapZipWith	0	16	3	0
 typeCoercion/native/mapconcat	0	8	0	0
-typeCoercion/native/promoteStrings	277	36	3	0
-typeCoercion/native/stringCastAndExpressions	19	9	4	0
-typeCoercion/native/widenSetOperationTypes	74	71	0	0
+typeCoercion/native/promoteStrings	287	26	3	0
+typeCoercion/native/stringCastAndExpressions	20	8	4	0
+typeCoercion/native/widenSetOperationTypes	145	0	0	0
 typeCoercion/native/windowFrameCoercion	1	24	0	0
 udaf/udaf	1	3	2	2
 udaf/udaf-group-analytics	2	0	0	37
@@ -309,7 +309,7 @@ udf/udf-udaf	1	0	2	5
 udf/udf-union	10	0	0	6
 udf/udf-window	1	0	0	22
 udtf/udtf	6	16	42	9
-union	20	3	0	0
+union	23	0	0	0
 union-per-child-output-deduplication	14	0	0	0
 union-resolution-edge-cases	10	1	1	0
 unpivot	2	0	6	0
@@ -330,6 +330,6 @@ view-with-default-collation	28	14	20	58
 window	22	19	30	0
 window-with-aggregates	9	13	0	0
 xml-functions	3	0	53	0
-TOTAL	8116	3519	4743	1383	match/sent=49.6%	match/all=45.7%
+TOTAL	8611	3024	4743	1383	match/sent=52.6%	match/all=48.5%
 CHECK passed=13914 oos=3847 failed=0 stale=0 drift=0
 RESULT: PASS
