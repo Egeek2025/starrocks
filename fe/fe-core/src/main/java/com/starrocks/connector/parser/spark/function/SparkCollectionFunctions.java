@@ -15,16 +15,22 @@
 package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.collect.Lists;
+import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.BinaryType;
 import com.starrocks.sql.ast.expression.BoolLiteral;
+import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.LambdaFunctionExpr;
 import com.starrocks.sql.ast.expression.MapExpr;
+import com.starrocks.sql.ast.expression.TypeDef;
 import com.starrocks.type.IntegerType;
+import com.starrocks.type.VarcharType;
+
+import java.util.List;
 
 import static com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.alias;
 import static com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.register;
@@ -69,7 +75,32 @@ final class SparkCollectionFunctions {
         return new IntLiteral(value, IntegerType.INT);
     }
 
+    /**
+     * Batch 31 P31-37 (R2 P0-06/P0-47/P0-48): Spark's array_join casts the elements to STRING, so a BOOLEAN, DOUBLE,
+     * FLOAT or TIMESTAMP element is written as Spark writes it ({@code array_join(array(true, false), ', ')} is
+     * {@code true, false}, {@code array_join(array(2.0D, 1.0D), ', ')} is {@code 2.0, 1.0}); the native function
+     * wrote 1, 0 and 2, 1. Each element goes through the Spark CAST to STRING (the analysis time marker
+     * SparkFunctionRewriter#CAST_STRING_SOURCE_MARKER, an identity for a string element) in an array_map.
+     */
+    private static Expr sparkStringElements(Expr array) {
+        return fn("array_map", lambda(LAMBDA_ARG, v -> {
+            CastExpr cast = new CastExpr(new TypeDef(VarcharType.VARCHAR), v);
+            cast.setDialectContext(SparkSemantics.current());
+            return sparkFn(SparkFunctionRewriter.CAST_STRING_SOURCE_MARKER, Lists.newArrayList(cast), v.getPos());
+        }), array);
+    }
+
     private static void registerHigherOrder() {
+        register("array_join", c -> {
+            if (c.size() != 2 && c.size() != 3) {
+                return null;
+            }
+            List<Expr> args = Lists.newArrayList(sparkStringElements(c.arg(0)), c.arg(1));
+            if (c.size() == 3) {
+                args.add(c.arg(2));
+            }
+            return fn("array_join", args);
+        });
         // trap 18: transform/filter/exists take the array first, the StarRocks functions the lambda first
         register("transform", c -> {
             if (c.size() != 2) {

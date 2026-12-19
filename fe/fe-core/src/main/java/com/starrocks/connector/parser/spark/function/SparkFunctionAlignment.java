@@ -71,8 +71,8 @@ public final class SparkFunctionAlignment {
      * resolved by the analyzer), so they are outside a FunctionSet enumeration.
      */
     public static final Set<String> PROVEN_EQUIVALENT = names(
-            "array_append", "array_join",
-            "array_repeat", "ascii", "assert_true", "bin",
+            "array_append",
+            "array_repeat", "assert_true", "bin",
             "character_length", "char_length", "coalesce", "corr", "count_if",
             "covar_pop", "covar_samp", "crc32", "cume_dist", "curdate", "current_date", "current_timezone",
             "dayofweek", "dayofyear", "degrees", "e",
@@ -82,8 +82,11 @@ public final class SparkFunctionAlignment {
             "percent_rank", "pi", "quarter", "radians", "raise_error",
             "regexp_count", "repeat", "reverse", "right", "sha2",
             "space", "stddev_pop", "stddev_samp",
-            "translate", "unhex", "url_decode", "url_encode",
+            "translate", "url_decode", "url_encode",
             "uuid", "var_pop", "var_samp", "weekday", "weekofyear");
+    // Batch 31 (audit-b31-fix5.md P31-34, P31-35, P31-37): unhex and ascii left this set for the rewrites of
+    // SparkStringFunctions (odd digits and invalid digits of unhex, the code point of ascii), array_join for the Spark
+    // string of its elements (SparkCollectionFunctions).
     // Batch 18 (audit-b18.md): year, month, day, dayofmonth, hour, minute, second, row_number, rank, dense_rank, ntile
     // and grouping left this set for the result type casts of SparkResultTypes, negative and positive for the type
     // checks of SparkFunctionRewriter; max, min, array_max and array_min for ACCEPT_DOCUMENTED (NaN), and batch 21

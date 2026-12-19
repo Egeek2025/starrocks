@@ -399,10 +399,26 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
                 negate.setDialectUnaryMinus(true);
                 return sparkArithmetic(negate);
             case SparkSqlBaseLexer.PLUS:
-                return child;
+                return unaryPlus(child, pos);
             default:
                 return new ArithmeticExpr(ArithmeticExpr.Operator.BITNOT, child, null, pos);
         }
+    }
+
+    /**
+     * Batch 31 P31-31 (R2 P1-03): Spark's UnaryPositive takes a number or an interval; {@code +DATE '1999-01-01'},
+     * {@code +TIMESTAMP '...'}, {@code +map(1, 2)}, {@code +array(1, 2)}, {@code +named_struct(...)}, {@code +X'1'} and
+     * {@code +true} are UNEXPECTED_INPUT_TYPE (literals.sql of 3.5.2 and 4.2.0), where the dialect dropped the sign.
+     * For those literal and constructor forms the sign becomes the Spark call {@code positive(x)}, whose operand
+     * check raises at analysis (SparkFunctionRewriter#rewriteNegativePositive); any other operand keeps the sign
+     * dropped, as before (a column of such a type is a known difference).
+     */
+    private static Expr unaryPlus(Expr child, NodePosition pos) {
+        boolean rejected = child instanceof DateLiteral || child instanceof BoolLiteral
+                || child instanceof VarBinaryLiteral || child instanceof MapExpr || child instanceof ArrayExpr
+                || (child instanceof FunctionCallExpr call
+                && Set.of("named_struct", "struct", "row").contains(call.getFunctionName().toLowerCase(Locale.ROOT)));
+        return rejected ? SparkExprs.sparkFn("positive", Lists.newArrayList(child), pos) : child;
     }
 
     @Override
@@ -637,7 +653,10 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         Expr result = left instanceof SparkInterval ? right : left;
         ArithmeticExpr.Operator op = add ? ArithmeticExpr.Operator.ADD : ArithmeticExpr.Operator.SUBTRACT;
         for (IntervalPart part : interval.parts) {
-            result = new TimestampArithmeticExpr(op, result, new IntLiteral(part.amount), part.unit, false, pos);
+            // batch 31 P31-30: every unit of the chain carries the statement semantics, so the analysis checks the
+            // operand and keeps a DATE a DATE (SparkDialectHooks#beforeVisit)
+            result = SparkExprs.sparkSnapshot(
+                    new TimestampArithmeticExpr(op, result, new IntLiteral(part.amount), part.unit, false, pos));
         }
         return result;
     }

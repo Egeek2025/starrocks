@@ -22,6 +22,8 @@ import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.BinaryType;
 import com.starrocks.sql.ast.expression.BoolLiteral;
+import com.starrocks.sql.ast.expression.CaseExpr;
+import com.starrocks.sql.ast.expression.CaseWhenClause;
 import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.IntLiteral;
@@ -142,8 +144,11 @@ final class SparkStringFunctions {
                 if (c.size() != 2 && c.size() != 3) {
                     return null;
                 }
-                Expr pad = c.size() == 3 ? c.arg(2) : str(" ");
-                Expr padded = fn(name, c.arg(0), c.arg(1), pad);
+                // batch 31 P31-33 (R2 P0-02/04/13/18): without a pad Spark pads a BINARY with 0x00 bytes
+                // (hex(lpad(unhex('aabb'), 5)) is 000000AABB) and a string with spaces; the type is known at analysis
+                // only, so the two argument call stays a Spark call that SparkFunctionRewriter completes
+                Expr padded = c.size() == 3 ? fn(name, c.arg(0), c.arg(1), c.arg(2))
+                        : SparkExprs.sparkFn(name, Lists.newArrayList(c.arg(0), c.arg(1)), c.pos());
                 return iff(cmp(BinaryType.LT, c.copy(1), lit(0)), str(""), padded);
             });
         }
@@ -221,7 +226,64 @@ final class SparkStringFunctions {
         }
     }
 
+    /**
+     * The hex digits of the first argument with a leading 0 when their number is odd, as Spark's Hex.unhex reads them.
+     */
+    private static Expr evenHexDigits(Call c) {
+        return iff(cmp(BinaryType.EQ, arith(ArithmeticExpr.Operator.MOD, fn("length", c.copy(0)), lit(2)), lit(1)),
+                fn("concat", str("0"), c.copy(0)), c.copy(0));
+    }
+
+    /**
+     * Batch 31 P31-34 (R2 P0-38, P0-09): Spark's unhex reads an odd number of digits with a leading 0
+     * ({@code unhex('123')} is 0x0123) and returns NULL for a character that is not a hex digit
+     * ({@code unhex('-123')}, {@code unhex(' 12')}); StarRocks returns an empty value for both. A valid string of
+     * {@code 2n} digits gives {@code n} bytes, so a shorter result marks an invalid digit:
+     * {@code CASE WHEN length(unhex(p)) * 2 = length(p) THEN hex_decode_binary(p) END} with {@code p} the digits
+     * made even. The value is a BINARY as in Spark (hex_decode_binary is the VARBINARY form of the native unhex,
+     * which returns a VARCHAR), so lpad(unhex('aabb'), 5) pads with 0x00 (P31-33). It is a CASE, not an if: the
+     * native if has no VARBINARY signature and resolved to DECIMALV2 ("Not support cast VARBINARY to DECIMALV2").
+     */
+    private static Expr sparkUnhex(Call c) {
+        Expr valid = cmp(BinaryType.EQ, arith(ArithmeticExpr.Operator.MULTIPLY,
+                fn("length", fn("unhex", evenHexDigits(c))), lit(2)), fn("length", evenHexDigits(c)));
+        return SparkExprs.caseWhen(valid, fn("hex_decode_binary", evenHexDigits(c)), nul());
+    }
+
+    /**
+     * Batch 31 P31-35 (R2 P0-26): Spark's ascii is the code point of the first character ({@code ascii('§')} is
+     * 167), StarRocks returns its first byte (194). The UTF-8 bytes of the first character, read as a number
+     * {@code v} by {@code conv(hex(c), 16, 10)}, are decoded by their count: two bytes are
+     * {@code (v >> 8 & 31) * 64 + (v & 63)}, three and four bytes likewise; one byte or none keeps the native ascii.
+     */
+    private static Expr sparkAscii(Call c) {
+        List<CaseWhenClause> clauses = new ArrayList<>();
+        for (int bytes = 2; bytes <= 4; bytes++) {
+            Expr code = null;
+            for (int i = bytes - 1; i >= 0; i--) {
+                int mask = i == bytes - 1 ? (bytes == 2 ? 31 : bytes == 3 ? 15 : 7) : 63;
+                Expr part = fn("bitand", i == 0 ? utf8Value(c) : fn("bit_shift_right", utf8Value(c), lit(8L * i)),
+                        lit(mask));
+                Expr shifted = i == 0 ? part : arith(ArithmeticExpr.Operator.MULTIPLY, part, lit(1L << (6 * i)));
+                code = code == null ? shifted : arith(ArithmeticExpr.Operator.ADD, code, shifted);
+            }
+            clauses.add(new CaseWhenClause(cmp(BinaryType.EQ, fn("length", firstChar(c)), lit(bytes)), code));
+        }
+        CaseExpr decoded = new CaseExpr(null, clauses, fn("ascii", c.arg(0)));
+        return SparkExprs.cast(IntegerType.INT, decoded);
+    }
+
+    private static Expr firstChar(Call c) {
+        return fn("substring", c.copy(0), lit(1), lit(1));
+    }
+
+    private static Expr utf8Value(Call c) {
+        return SparkExprs.cast(IntegerType.BIGINT, fn("conv", fn("hex", firstChar(c)), lit(16), lit(10)));
+    }
+
     private static void registerMisc() {
+        register("unhex", c -> c.size() == 1 ? sparkUnhex(c) : null);
+        register("ascii", c -> c.size() == 1 ? sparkAscii(c) : null);
         // Spark accepts hex, utf-8 and base64 (case insensitive); StarRocks spells base64 "encode64" and treats
         // every other unknown format as hex
         register("to_binary", c -> {
@@ -234,12 +296,17 @@ final class SparkStringFunctions {
             }
             switch (format.toLowerCase(Locale.ROOT)) {
                 case "hex":
-                    return fn("to_binary", c.arg(0), str("hex"));
+                    // batch 31 P31-34 (R2 P0-09/10/11/21): an odd number of digits has a leading 0 in Spark
+                    // (to_binary('123', 'hex') is 0x0123), where StarRocks returned an empty value
+                    return fn("to_binary", evenHexDigits(c), str("hex"));
                 case "utf-8":
                 case "utf8":
                     return fn("to_binary", c.arg(0), str("utf8"));
                 case "base64":
-                    return fn("to_binary", c.arg(0), str("encode64"));
+                    // batch 31 P31-34 (R2 P0-05): the empty string is the empty BINARY in Spark, NULL in StarRocks;
+                    // a CASE, because the native if has no VARBINARY signature (see sparkUnhex)
+                    return SparkExprs.caseWhen(cmp(BinaryType.EQ, c.copy(0), str("")),
+                            fn("to_binary", str(""), str("utf8")), fn("to_binary", c.arg(0), str("encode64")));
                 default:
                     return c.unsupported("to_binary format '" + format + "' is not supported, Spark accepts hex, "
                             + "utf-8 and base64");

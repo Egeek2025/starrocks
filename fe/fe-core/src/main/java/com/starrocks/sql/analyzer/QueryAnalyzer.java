@@ -49,6 +49,7 @@ import com.starrocks.connector.parser.spark.SparkDialectHooks;
 import com.starrocks.connector.parser.spark.SparkGenerators;
 import com.starrocks.connector.parser.spark.SparkJoinConditionSubqueries;
 import com.starrocks.connector.parser.spark.SparkNaturalJoin;
+import com.starrocks.connector.parser.spark.SparkSetOperations;
 import com.starrocks.connector.parser.spark.SparkTemporalClause;
 import com.starrocks.connector.parser.spark.SparkViewDefinition;
 import com.starrocks.qe.ConnectContext;
@@ -1743,6 +1744,8 @@ public class QueryAnalyzer {
                     Type commonType = TypeManager.getCommonSuperType(outputTypes[fieldIdx],
                             relation.getRelationFields().getFieldByIndex(fieldIdx).getType());
                     if (!commonType.isValid()) {
+                        // Spark dialect (batch 31): Spark's INCOMPATIBLE_COLUMN_TYPE where Spark has no wider type
+                        SparkSetOperations.checkWider(node, fieldIdx, i, outputTypes[fieldIdx], fieldType);
                         throw new SemanticException(String.format("Incompatible return types '%s' and '%s'",
                                 outputTypes[fieldIdx],
                                 relation.getRelationFields().getFieldByIndex(fieldIdx).getType()));
@@ -1751,6 +1754,9 @@ public class QueryAnalyzer {
                     nullables.set(fieldIdx, nullables.get(fieldIdx) | field.isNullable());
                 }
             }
+
+            // Spark dialect (batch 31): Spark's column types of a set operation and the Spark cast of the operands
+            SparkSetOperations.coerce(node, outputTypes);
 
             ArrayList<Field> fields = new ArrayList<>();
             for (int fieldIdx = 0; fieldIdx < outputSize; ++fieldIdx) {

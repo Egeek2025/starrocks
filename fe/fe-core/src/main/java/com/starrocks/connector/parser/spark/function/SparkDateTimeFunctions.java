@@ -305,8 +305,10 @@ final class SparkDateTimeFunctions {
             register(name, c -> {
                 boolean tryForm = name.startsWith("try_");
                 if (c.size() == 1) {
-                    return fn("spark_string_to_timestamp", c.arg(0),
-                            evalMode(SparkSemantics.current(), tryForm));
+                    // batch 31 P31-36: a number is seconds since the epoch (try_to_timestamp(1)); the type is known at
+                    // analysis only (SparkFunctionRewriter#rewriteSecondsMarker)
+                    return sparkFn(SparkFunctionRewriter.SECONDS_TO_TIMESTAMP_MARKER,
+                            list(c.arg(0), evalMode(SparkSemantics.current(), tryForm)), c.pos());
                 }
                 if (c.size() != 2) {
                     return null;
@@ -496,8 +498,9 @@ final class SparkDateTimeFunctions {
         register("date_from_unix_date", c -> c.size() == 1
                 ? parseDateAdd(epochDate(), c.arg(0)) : null);
         register("unix_date", c -> c.size() == 1 ? fn("datediff", c.arg(0), epochDate()) : null);
+        // batch 31 P31-36: the fraction and the seconds before 1970 (SparkFunctionRewriter#rewriteSecondsMarker)
         register("timestamp_seconds", c -> c.size() == 1
-                ? cast(DateType.DATETIME, fn("from_unixtime", c.arg(0))) : null);
+                ? sparkFn(SparkFunctionRewriter.SECONDS_TO_TIMESTAMP_MARKER, list(c.arg(0)), c.pos()) : null);
         register("unix_seconds", c -> c.size() == 1 ? fn("unix_timestamp", c.arg(0)) : null);
     }
 

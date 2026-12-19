@@ -16,19 +16,24 @@ package com.starrocks.connector.parser.spark;
 
 import com.google.common.collect.Lists;
 import com.starrocks.catalog.Function;
+import com.starrocks.catalog.FunctionSet;
 import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
 import com.starrocks.sql.analyzer.SemanticException;
+import com.starrocks.sql.ast.QueryRelation;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.BinaryPredicate;
 import com.starrocks.sql.ast.expression.BinaryType;
 import com.starrocks.sql.ast.expression.CaseExpr;
+import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.CompoundPredicate;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.ExprUtils;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.InPredicate;
+import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.MapExpr;
+import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.ast.expression.Subquery;
 import com.starrocks.type.ArrayType;
 import com.starrocks.type.BooleanType;
@@ -52,6 +57,9 @@ import java.util.stream.Collectors;
  * methods reads the visitor state.
  */
 public final class SparkExpressionAnalysis {
+    /** The trailing zeros of the fraction of a StarRocks DATETIME string, see {@link #timestampString}. */
+    public static final String TIMESTAMP_FRACTION_ZEROS = "(\\.[0-9]*[1-9])0+$|\\.0+$";
+
 
     private SparkExpressionAnalysis() {
     }
@@ -141,8 +149,17 @@ public final class SparkExpressionAnalysis {
         Type right = node.getChild(1).getType();
         Optional<Type> common = SparkTypeCoercion.comparison(left, right, semantics.ansi());
         if (common.isPresent()) {
-            node.setChild(0, sparkCast(node.getChild(0), common.get(), semantics.ansi()));
-            node.setChild(1, sparkCast(node.getChild(1), common.get(), semantics.ansi()));
+            node.setChild(0, sparkCast(node.getChild(0), common.get(), semantics));
+            node.setChild(1, sparkCast(node.getChild(1), common.get(), semantics));
+            if (common.get().isBinaryType() && allConstant(node)) {
+                // batch 31 P31-26 (R2 P0-01/P0-03): BINARY compares byte by byte in Spark (' ' > X'001F' is true,
+                // CAST('1' AS BINARY) = '1' is true). The StarRocks constant folding of two VARBINARY constants is
+                // wrong (ConstantOperator#compareTo answers -1 for any VARBINARY pair, so X'31' = X'31' folds to
+                // false; a column compares right), so a comparison of constants reads hex() of both sides: the order
+                // of the upper case hex text is the byte order. Native defect, reported in audit-b31-fix5.md
+                node.setChild(0, hexOf(node.getChild(0)));
+                node.setChild(1, hexOf(node.getChild(1)));
+            }
             return;
         }
         boolean leftBoolean = left.isBoolean();
@@ -165,6 +182,17 @@ public final class SparkExpressionAnalysis {
         if (left.isStringType() || right.isStringType()) {
             throw sparkBinaryOpDiffTypes(node, left, right);
         }
+        // batch 31 P31-25 (R2 P1-01): the operands have no common type in Spark, where StarRocks casts one of them
+        // (a number or a BOOLEAN with a DATE/TIMESTAMP/BINARY, a DATE/TIMESTAMP with a BINARY, a BOOLEAN with a
+        // number for an ordering comparison). Measured on 3.5.2 and 4.2.0 with and without ANSI: CAST(1 AS INT) =
+        // DATE, CAST(1 AS BIGINT) < TIMESTAMP, X'01' = CAST(1 AS INT), true = DATE, CAST(1 AS INT) < true
+        Family leftFamily = family(left);
+        Family rightFamily = family(right);
+        boolean sparkMismatch = incompatible(leftFamily, rightFamily, false, semantics.ansi())
+                || pair(leftFamily, rightFamily, Family.NUMERIC, Family.BOOLEAN);
+        if (sparkMismatch) {
+            throw sparkBinaryOpDiffTypes(node, left, right);
+        }
     }
 
     /** InTypeCoercion (TypeCoercionHelper.scala:261-305) casts the value and the list to their wider type. */
@@ -172,17 +200,130 @@ public final class SparkExpressionAnalysis {
         List<Expr> subqueries = Lists.newArrayList();
         node.collect(arg -> arg instanceof Subquery, subqueries);
         if (!subqueries.isEmpty()) {
-            // an IN subquery is resolved by the StarRocks rule
+            analyzeInSubquery(node, semantics);
             return;
         }
         List<Type> types = node.getChildren().stream().map(Expr::getType).collect(Collectors.toList());
         Optional<Type> common = SparkTypeCoercion.widerCommon(types, semantics.ansi(), semantics.version());
         if (common.isEmpty()) {
+            // batch 31 P31-25 (R2 P1-02): Spark's In requires one type; without a wider type it is DATA_DIFF_TYPES
+            // (measured: CAST(1 AS INT) IN (true), IN (DATE), X'01' IN ('a') without ANSI, 'a' IN (true) without
+            // ANSI). Other pairs keep the StarRocks rule.
+            for (int i = 1; i < types.size(); i++) {
+                if (incompatible(family(types.get(0)), family(types.get(i)), true, semantics.ansi())) {
+                    throw sparkInDataDiffTypes(node, types);
+                }
+            }
             return;
         }
+        boolean hex = common.get().isBinaryType() && allConstant(node);
         for (int i = 0; i < node.getChildren().size(); i++) {
-            node.setChild(i, sparkCast(node.getChild(i), common.get(), semantics.ansi()));
+            node.setChild(i, sparkCast(node.getChild(i), common.get(), semantics));
+            if (hex) {
+                // batch 31 P31-26: as in a comparison, BINARY values are compared through their hex text
+                node.setChild(i, hexOf(node.getChild(i)));
+            }
         }
+    }
+
+    /**
+     * Batch 31 P31-29 (R1/R2 item K): {@code x IN (SELECT c ...)} compares at the wider type of x and c, as a list
+     * does (InSubquery of InTypeCoercion): with ANSI a STRING column of the subquery and a number are a BIGINT or a
+     * DOUBLE, so {@code 1 IN (SELECT '1.0')} raises CAST_INVALID_INPUT; without ANSI a number and a STRING compare as
+     * strings, a DOUBLE written as Spark writes it ({@code CAST(1 AS DOUBLE) IN (SELECT '1')} is false; measured on
+     * 4.2.0). The subquery column gets the Spark cast when its query block can take it
+     * ({@link SparkSetOperations#castColumn}); otherwise the StarRocks rule stays, as before.
+     */
+    private static void analyzeInSubquery(InPredicate node, SparkSemantics semantics) {
+        if (node.getChildren().size() != 2 || !(node.getChild(1) instanceof Subquery subquery)) {
+            return;
+        }
+        QueryRelation query = subquery.getQueryStatement().getQueryRelation();
+        if (query.getRelationFields().size() != 1) {
+            return;
+        }
+        Type left = node.getChild(0).getType();
+        Type right = query.getRelationFields().getFieldByIndex(0).getType();
+        Optional<Type> common = SparkTypeCoercion.widerCommon(List.of(left, right), semantics.ansi(),
+                semantics.version());
+        if (common.isEmpty() || (common.get().equals(right) && common.get().equals(left))) {
+            return;
+        }
+        Type target = common.get();
+        boolean columnHasTarget = right.equals(target) || (right.isStringType() && target.isStringType());
+        if (!columnHasTarget) {
+            if (!SparkSetOperations.castColumn(query, 0, target, semantics)) {
+                return;
+            }
+            subquery.setType(target);
+        }
+        node.setChild(0, sparkCast(node.getChild(0), target, semantics));
+    }
+
+    /** The type families of the Spark type checks of P31-25. */
+    enum Family { NUMERIC, BOOLEAN, DATE, TIMESTAMP, BINARY, STRING, OTHER }
+
+    static Family family(Type type) {
+        if (type == null || type.isNull()) {
+            return Family.OTHER;
+        }
+        if (type.isBoolean()) {
+            return Family.BOOLEAN;
+        }
+        if (type.isNumericType()) {
+            return Family.NUMERIC;
+        }
+        if (type.isDatetime()) {
+            return Family.TIMESTAMP;
+        }
+        if (type.isDate()) {
+            return Family.DATE;
+        }
+        if (type.isBinaryType()) {
+            return Family.BINARY;
+        }
+        if (type.isStringType()) {
+            return Family.STRING;
+        }
+        return Family.OTHER;
+    }
+
+    /**
+     * Two families that Spark cannot bring to one type in a comparison or an IN list. A BOOLEAN with a number is an
+     * IN error in every mode (In has no boolean equality rule); for a comparison the caller decides. Without ANSI a
+     * string has no wider type with a BOOLEAN or a BINARY (TypeCoercion.stringPromotion), which only In checks.
+     */
+    static boolean incompatible(Family a, Family b, boolean in, boolean ansi) {
+        if (a == Family.OTHER || b == Family.OTHER || a == b) {
+            return false;
+        }
+        if (in && !ansi && (pair(a, b, Family.STRING, Family.BOOLEAN) || pair(a, b, Family.STRING, Family.BINARY))) {
+            return true;
+        }
+        if (in && pair(a, b, Family.NUMERIC, Family.BOOLEAN)) {
+            return true;
+        }
+        boolean aScalar = a == Family.NUMERIC || a == Family.BOOLEAN;
+        boolean bScalar = b == Family.NUMERIC || b == Family.BOOLEAN;
+        boolean aTemporal = a == Family.DATE || a == Family.TIMESTAMP;
+        boolean bTemporal = b == Family.DATE || b == Family.TIMESTAMP;
+        return (aScalar && (bTemporal || b == Family.BINARY)) || (bScalar && (aTemporal || a == Family.BINARY))
+                || (aTemporal && b == Family.BINARY) || (bTemporal && a == Family.BINARY);
+    }
+
+    private static boolean pair(Family a, Family b, Family x, Family y) {
+        return (a == x && b == y) || (a == y && b == x);
+    }
+
+    private static boolean allConstant(Expr node) {
+        return node.getChildren().stream().allMatch(Expr::isConstant);
+    }
+
+    /** hex(value) of a VARBINARY value, resolved (P31-26). */
+    private static Expr hexOf(Expr value) {
+        FunctionCallExpr hex = new FunctionCallExpr("hex", Lists.newArrayList(value));
+        hex.setType(VarcharType.VARCHAR);
+        return resolved(hex);
     }
 
     /**
@@ -193,6 +334,50 @@ public final class SparkExpressionAnalysis {
      */
     private static Expr sparkCast(Expr child, Type target, boolean ansi) {
         return resolved(SparkTypeCoercion.castTo(child, target, ansi));
+    }
+
+    /**
+     * The conversion of {@link #sparkCast(Expr, Type, boolean)}, where a BOOLEAN, DOUBLE or FLOAT that becomes a
+     * string is rendered as Spark renders it ({@code 1.0}, {@code true}; batch 31 P31-27, R2 P0-06/P0-03: CASE
+     * WHEN true THEN CAST(1 AS FLOAT) ELSE '2' END is 1.0, CAST(1 AS FLOAT) IN ('1') is false without ANSI). The
+     * StarRocks cast renders 1 and 1/0.
+     */
+    static Expr sparkCast(Expr child, Type target, SparkSemantics semantics) {
+        Type source = child.getType();
+        if (target.isStringType() && source != null && source.isDatetime()) {
+            return timestampString(child);
+        }
+        if (target.isStringType() && source != null && !source.isStringType()) {
+            String function = source.isBoolean() ? FunctionSet.SPARK_BOOL_TO_STRING
+                    : source.isDouble() ? FunctionSet.SPARK_DOUBLE_TO_STRING
+                    : source.isFloat() ? FunctionSet.SPARK_FLOAT_TO_STRING : null;
+            if (function != null) {
+                List<Expr> args = Lists.newArrayList(child);
+                if (!source.isBoolean()) {
+                    args.add(new IntLiteral(semantics.digitMode().code(), IntegerType.TINYINT));
+                }
+                FunctionCallExpr rendered = new FunctionCallExpr(function, args);
+                rendered.setType(VarcharType.VARCHAR);
+                return resolved(rendered);
+            }
+        }
+        return sparkCast(child, target, semantics.ansi());
+    }
+
+    /**
+     * Batch 31 P31-32 (R2 P0-22/P0-34): the STRING of a TIMESTAMP as Spark writes it, with the trailing zeros of
+     * the fraction removed ({@code 1996-09-09 10:11:12.4}; Spark's TimestampFormatter uses the fraction pattern
+     * {@code [.SSSSSS]} with optional digits), where the StarRocks cast writes six digits. The StarRocks cast already
+     * leaves out a zero fraction, so the expression only removes trailing zeros after the point:
+     * {@code regexp_replace(CAST(ts AS STRING), '(\.[0-9]*[1-9])0+$|\.0+$', '\1')}.
+     */
+    public static Expr timestampString(Expr timestamp) {
+        Expr text = timestamp.getType().isStringType() ? timestamp : new CastExpr(VarcharType.VARCHAR, timestamp);
+        text.setType(VarcharType.VARCHAR);
+        FunctionCallExpr trimmed = new FunctionCallExpr("regexp_replace", Lists.newArrayList(text,
+                new StringLiteral(TIMESTAMP_FRACTION_ZEROS), new StringLiteral("\\1")));
+        trimmed.setType(VarcharType.VARCHAR);
+        return resolved(trimmed);
     }
 
     /** Binds the backend functions of the spark_string_to_* calls a conversion added. */
@@ -273,6 +458,16 @@ public final class SparkExpressionAnalysis {
             case "abs":
                 analyzeSparkAbs(node);
                 return;
+            case "hour":
+            case "minute":
+            case "second":
+                // batch 31 P31-28 (R2 P0-23..25): Spark casts a string argument to TIMESTAMP, so a time of day
+                // ('10:11:12') is today at that time and hour('10:11:12') is 10; the StarRocks function read 0
+                if (node.getChildren().size() == 1 && node.getChild(0).getType().isStringType()) {
+                    SparkSemantics semantics = SparkSemantics.of(node);
+                    node.setChild(0, sparkCast(node.getChild(0), DateType.DATETIME, semantics.ansi()));
+                }
+                return;
             default:
         }
     }
@@ -286,7 +481,7 @@ public final class SparkExpressionAnalysis {
             throw sparkDataDiffTypes(node, types);
         }
         for (int i = 0; i < node.getChildren().size(); i++) {
-            node.setChild(i, sparkCast(node.getChild(i), common.get(), semantics.ansi()));
+            node.setChild(i, sparkCast(node.getChild(i), common.get(), semantics));
         }
     }
 
@@ -311,8 +506,8 @@ public final class SparkExpressionAnalysis {
         if (common.isEmpty()) {
             throw sparkDataDiffTypes(node, Lists.newArrayList(left, right));
         }
-        node.setChild(1, sparkCast(node.getChild(1), common.get(), semantics.ansi()));
-        node.setChild(2, sparkCast(node.getChild(2), common.get(), semantics.ansi()));
+        node.setChild(1, sparkCast(node.getChild(1), common.get(), semantics));
+        node.setChild(2, sparkCast(node.getChild(2), common.get(), semantics));
     }
 
     /**
@@ -333,7 +528,8 @@ public final class SparkExpressionAnalysis {
                     || type.isBinaryType()) {
                 continue;
             }
-            node.setChild(i, sparkCast(node.getChild(i), VarcharType.VARCHAR, semantics.ansi()));
+            // batch 31 P31-32: a TIMESTAMP is written as Spark writes it ('$' || TIMESTAMP '... 10:11:12.4')
+            node.setChild(i, sparkCast(node.getChild(i), VarcharType.VARCHAR, semantics));
         }
     }
 
@@ -371,7 +567,7 @@ public final class SparkExpressionAnalysis {
             throw sparkDataDiffTypes(node, types);
         }
         for (int i = 0; i < node.getChildren().size(); i++) {
-            node.setChild(i, sparkCast(node.getChild(i), common.get(), semantics.ansi()));
+            node.setChild(i, sparkCast(node.getChild(i), common.get(), semantics));
         }
         node.setType(new ArrayType(common.get()));
     }
@@ -400,7 +596,7 @@ public final class SparkExpressionAnalysis {
         }
         for (int i = 0; i < node.getChildren().size(); i++) {
             Type target = (i % 2 == 0) ? keyType.get() : valueType.get();
-            node.setChild(i, sparkCast(node.getChild(i), target, semantics.ansi()));
+            node.setChild(i, sparkCast(node.getChild(i), target, semantics));
         }
         node.setType(new MapType(keyType.get(), valueType.get()));
     }
@@ -424,16 +620,16 @@ public final class SparkExpressionAnalysis {
             throw sparkDataDiffTypes(node, types);
         }
         for (int i = start + 1; i < end; i += 2) {
-            node.setChild(i, sparkCast(node.getChild(i), common.get(), semantics.ansi()));
+            node.setChild(i, sparkCast(node.getChild(i), common.get(), semantics));
         }
         if (elseExpr != null) {
             // end was decremented past the ELSE value, so it is the index of that value
-            node.setChild(end, sparkCast(elseExpr, common.get(), semantics.ansi()));
+            node.setChild(end, sparkCast(elseExpr, common.get(), semantics));
         }
     }
 
     /** The type name of Spark's data type mismatch messages (the same table as SparkFunctionRewriter). */
-    private static String sparkTypeName(Type type) {
+    static String sparkTypeName(Type type) {
         if (type == null || type.isNull()) {
             return "VOID";
         }
@@ -466,6 +662,13 @@ public final class SparkExpressionAnalysis {
         return new SemanticException("[DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve \"%s\" due to "
                 + "data type mismatch: the binary operator requires the input type %s, not \"%s\".",
                 SparkErrorText.sql(node), required, actual);
+    }
+
+    /** Spark's In of values without one type (P31-25). */
+    private static SemanticException sparkInDataDiffTypes(Expr node, List<Type> types) {
+        return new SemanticException("[DATATYPE_MISMATCH.DATA_DIFF_TYPES] Cannot resolve \"%s\" due to data "
+                + "type mismatch: Input to `in` should all be the same type, but it's [%s].", SparkErrorText.sql(node),
+                types.stream().map(t -> "\"" + sparkTypeName(t) + "\"").collect(Collectors.joining(", ")));
     }
 
     /** The error of the functions whose arguments have no common type (measured: greatest(1,'2')). */

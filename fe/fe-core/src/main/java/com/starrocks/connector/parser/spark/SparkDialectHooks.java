@@ -20,6 +20,7 @@ import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.AnalysisException;
 import com.starrocks.connector.parser.spark.function.SparkAggregatePushDownGuard;
 import com.starrocks.connector.parser.spark.function.SparkConstructorSize;
+import com.starrocks.connector.parser.spark.function.SparkExprs;
 import com.starrocks.connector.parser.spark.function.SparkFloatingComparisons;
 import com.starrocks.connector.parser.spark.function.SparkFunctionAlignment;
 import com.starrocks.connector.parser.spark.function.SparkFunctionNames;
@@ -52,11 +53,13 @@ import com.starrocks.sql.ast.expression.MapExpr;
 import com.starrocks.sql.ast.expression.SlotRef;
 import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.ast.expression.SubfieldExpr;
+import com.starrocks.sql.ast.expression.TimestampArithmeticExpr;
 import com.starrocks.sql.optimizer.operator.scalar.CallOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ScalarOperator;
 import com.starrocks.sql.optimizer.rule.tree.pdagg.AggregatePushDownContext;
 import com.starrocks.sql.plan.ExecPlan;
 import com.starrocks.type.ArrayType;
+import com.starrocks.type.DateType;
 import com.starrocks.type.IntegerType;
 import com.starrocks.type.MapType;
 import com.starrocks.type.PrimitiveType;
@@ -65,6 +68,7 @@ import com.starrocks.type.StructType;
 import com.starrocks.type.Type;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * The one entry point of the Spark dialect into the native frontend analysis and planning files (phase 2 batch 5a,
@@ -203,6 +207,26 @@ public final class SparkDialectHooks {
             // Spark resolves an unparenthesized current_user, current_date, ... as a column first and as the
             // function only when no column of that name resolves (former ExpressionAnalyzer#sparkFallback)
             return bridge.analyzeBottomUp(slot.getSparkFallback().clone());
+        }
+        if (expr instanceof TimestampArithmeticExpr interval && SparkSemantics.of(interval) != null
+                && interval.getFuncName() == null) {
+            // batch 31 P31-30 (R2 P1-03): value +/- INTERVAL takes a DATE, a TIMESTAMP or a string in Spark; a number
+            // or a BOOLEAN is UNEXPECTED_INPUT_TYPE (measured: CAST(1 AS TINYINT) + INTERVAL 2 DAY), where the
+            // StarRocks cast to DATETIME gave NULL
+            checkIntervalOperand(interval);
+            Type operand = interval.getChild(0).getType();
+            if (operand != null && operand.isDate() && DATE_UNITS.contains(interval.getTimeUnitIdent())) {
+                // batch 31 P31-30 (R2 P0-16, P0-31): DATE +/- an INTERVAL of days, weeks, months or years is a DATE in
+                // Spark (2017-12-13); the StarRocks function adds to the DATETIME and returned 2017-12-13 00:00:00. The
+                // time of day stays midnight, so the cast to DATE is exact. Each unit of a chain is checked on its own:
+                // a DATE + INTERVAL '1' DAY + 2 HOURS ends as a TIMESTAMP, as in Spark. The operand type is read here,
+                // before the native visit casts it to DATETIME (a DATE literal becomes a DATETIME literal there). The
+                // cast is explicit, so the definition of a view keeps it (SparkExprs#cast).
+                bridge.analyze(interval);
+                CastExpr date = SparkExprs.cast(DateType.DATE, interval);
+                bridge.analyze(date);
+                return date;
+            }
         }
         if (expr instanceof ArithmeticExpr arithmetic && arithmetic.getDialectContext() != null) {
             // Spark: the meaning of +, -, *, / on a DATE or TIMESTAMP depends on the operand types
@@ -738,6 +762,25 @@ public final class SparkDialectHooks {
         if (node.getFnCall().getFn() == null
                 && (SparkSemantics.of(node) != null || node.getFnCall().isSparkDialect())) {
             node.syncWithChildren();
+        }
+    }
+
+    // the units that keep a DATE a DATE (P31-30)
+    private static final Set<String> DATE_UNITS = Set.of("YEAR", "QUARTER", "MONTH", "WEEK", "DAY");
+
+    private static void checkIntervalOperand(TimestampArithmeticExpr interval) {
+        Expr operand = interval.getChild(0);
+        Type type = operand.getType();
+        if (type == null || type.isNull() || type.isStringType() || type.isDateType()) {
+            return;
+        }
+        if (type.isNumericType() || type.isBoolean() || type.isBinaryType() || type.isComplexType()) {
+            boolean v42 = SparkSemantics.of(interval).isV42();
+            throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"%s\" due to data "
+                    + "type mismatch: %s requires the \"(TIMESTAMP OR TIMESTAMP WITHOUT TIME ZONE)\" type, however "
+                    + "\"%s\" has the type \"%s\".%s", SparkErrorText.sql(interval),
+                    v42 ? "The first parameter" : "Parameter 1", SparkErrorText.sql(operand),
+                    SparkExpressionAnalysis.sparkTypeName(type), v42 ? " SQLSTATE: 42K09" : "");
         }
     }
 

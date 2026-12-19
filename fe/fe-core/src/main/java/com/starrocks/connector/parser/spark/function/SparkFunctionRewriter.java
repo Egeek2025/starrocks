@@ -19,6 +19,7 @@ import com.google.common.collect.MapMaker;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.connector.parser.spark.SparkErrorText;
 import com.starrocks.connector.parser.spark.SparkEvalMode;
+import com.starrocks.connector.parser.spark.SparkExpressionAnalysis;
 import com.starrocks.connector.parser.spark.SparkRaisingFunctions;
 import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.connector.parser.spark.SparkTypeCoercion;
@@ -112,6 +113,13 @@ public final class SparkFunctionRewriter {
      */
     public static final String EXTRACT_SECOND_MARKER = "spark_extract_second";
 
+    /**
+     * Batch 31 (audit-b31-fix5.md P31-36): the parse time marker of {@code timestamp_seconds(x)} and of the one
+     * argument {@code to_timestamp(x)}/{@code try_to_timestamp(x)}, {@code spark_seconds_to_timestamp(x, mode)}:
+     * a number is seconds since the epoch, anything else the string conversion. See {@link #rewriteSecondsMarker}.
+     */
+    public static final String SECONDS_TO_TIMESTAMP_MARKER = "spark_seconds_to_timestamp";
+
     /** The parse time marker of a Spark {@code CAST(x AS INT)} of a source whose type is known at analysis time. */
     private static final String CAST_SOURCE_INT_MARKER = "spark_cast_int_source";
 
@@ -170,7 +178,10 @@ public final class SparkFunctionRewriter {
             // batch 28 (audit-b28.md): the BOOLEAN aggregates (B1), the string operands of the string predicates (B3)
             "bool_or", "any", "some", "bool_and", "every", "instr", "starts_with", "ends_with",
             // and any_value as a window function (B7), the literal parameter of a native percentile aggregate (B0d)
-            "any_value", FunctionSet.PERCENTILE_APPROX_WEIGHTED)));
+            "any_value", FunctionSet.PERCENTILE_APPROX_WEIGHTED,
+            // batch 31 (audit-b31-fix5.md P31-33, P31-36): the default pad of lpad/rpad depends on the type of the
+            // value, a number is seconds since the epoch for timestamp_seconds and to_timestamp
+            "lpad", "rpad", SECONDS_TO_TIMESTAMP_MARKER)));
 
     /**
      * The names with an analysis time rewrite: the switch of {@link #rewriteInPlace} and the result type casts of
@@ -227,7 +238,10 @@ public final class SparkFunctionRewriter {
             case "concat_ws":
                 return rewriteConcatWs(node, args, ctx);
             case "length":
-                return rewriteLength(node, args);
+                return rewriteLength(node, args, ctx);
+            case "lpad":
+            case "rpad":
+                return rewriteDefaultPad(node, name, args, ctx);
             case "if":
                 return checkIfCondition(node, args);
             case "nullif":
@@ -251,6 +265,8 @@ public final class SparkFunctionRewriter {
                 return rewriteNegativePositive(node, name, args, ctx);
             case EXTRACT_SECOND_MARKER:
                 return rewriteExtractSecond(node, args, ctx);
+            case SECONDS_TO_TIMESTAMP_MARKER:
+                return rewriteSecondsMarker(node, args, ctx);
             case FunctionSet.SPARK_UNIX_TIMESTAMP:
                 return rewriteUnixTimestamp(node, args, ctx);
             case "avg":
@@ -1215,6 +1231,10 @@ public final class SparkFunctionRewriter {
             String function = sparkToStringFunction(source.getType());
             if (function != null) {
                 return replace(node, function, sparkToStringArgs(function, source, ctx));
+            }
+            if (source.getType() != null && source.getType().isDatetime()) {
+                // batch 31 P31-32: a TIMESTAMP without the trailing zeros of its fraction, as Spark writes it
+                return replace(node, FunctionSet.COALESCE, Lists.newArrayList(timestampString(cast, ctx)));
             }
         }
         return replace(node, FunctionSet.COALESCE, args);
@@ -2789,6 +2809,10 @@ public final class SparkFunctionRewriter {
      * returned unchanged and keeps the StarRocks implicit cast.
      */
     private static Expr sparkString(Expr arg, Context ctx) {
+        if (arg.getType() != null && arg.getType().isDatetime()) {
+            // batch 31 P31-32: Spark writes a TIMESTAMP without the trailing zeros of its fraction
+            return timestampString(arg, ctx);
+        }
         String function = sparkToStringFunction(arg.getType());
         if (function == null) {
             return arg;
@@ -3310,11 +3334,99 @@ public final class SparkFunctionRewriter {
     }
 
     // trap 13: length counts characters in Spark, bytes in StarRocks (the bytes of a binary are the same in both)
-    private static boolean rewriteLength(FunctionCallExpr node, List<Expr> args) {
+    private static boolean rewriteLength(FunctionCallExpr node, List<Expr> args, Context ctx) {
         if (args.size() != 1 || args.get(0).getType().isBinaryType()) {
             return false;
         }
+        if (args.get(0).getType().isDatetime()) {
+            // batch 31 P31-32: the length of the string Spark writes for the TIMESTAMP (length(TIMESTAMP
+            // '1996-09-10 10:11:12.4') is 21)
+            return replace(node, "char_length", Lists.newArrayList(timestampString(args.get(0), ctx)));
+        }
         return replace(node, "char_length", args);
+    }
+
+    /**
+     * The Spark string of a TIMESTAMP (or of the StarRocks string of one), analyzed: see
+     * {@link SparkExpressionAnalysis#timestampString}.
+     */
+    private static Expr timestampString(Expr timestamp, Context ctx) {
+        Expr text = timestamp.getType().isStringType() ? timestamp : castTo(VarcharType.VARCHAR, timestamp, ctx);
+        return analyzedCall("regexp_replace", Lists.newArrayList(text,
+                new StringLiteral(SparkExpressionAnalysis.TIMESTAMP_FRACTION_ZEROS), new StringLiteral("\\1")), ctx);
+    }
+
+    /**
+     * Batch 31 P31-36 (R2 P0-14, P0-27..29): {@code spark_seconds_to_timestamp(x[, mode])}. A number is the seconds
+     * since the epoch, with the fraction down to the microsecond and before 1970 too (Spark's SecondsToTimestamp and
+     * the cast of a number to TIMESTAMP: timestamp_seconds(-1230219000), timestamp_seconds(1.23) is ...:01.23,
+     * try_to_timestamp(1)); the native from_unixtime dropped the fraction and returned NULL before the epoch, and
+     * the string conversion of a number was NULL. The value is the UTC wall time of the epoch plus the
+     * microseconds {@code m = CAST(CAST(x AS DECIMAL(27, 9)) * 1000000 AS BIGINT)} (truncated as Spark's
+     * {@code (x * 1000000).toLong}), added as days, seconds and microseconds because the native functions take an
+     * INT (to_datetime and from_unixtime are NULL before 1970), and converted to the session time zone with
+     * {@code convert_tz(..., '+00:00', current_timezone())}. Any other type keeps
+     * {@code spark_string_to_timestamp(x, mode)};
+     * the marker of timestamp_seconds has no mode and leaves the other types to the native resolution error.
+     */
+    private static boolean rewriteSecondsMarker(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        Expr value = args.get(0);
+        Type type = value.getType();
+        if (type.isNumericType() || (args.size() == 1 && (type.isStringType() || type.isNull()))) {
+            // DECIMAL(27, 9) times the INT 1000000 is a DECIMAL(37, 9): no precision above 38
+            Expr seconds = castTo(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, 27, 9), value, ctx);
+            ArithmeticExpr scaled = new ArithmeticExpr(ArithmeticExpr.Operator.MULTIPLY, seconds,
+                    new IntLiteral(1000000, IntegerType.INT));
+            ctx.analyze(scaled);
+            Expr micros = castTo(IntegerType.BIGINT, scaled, ctx);
+            // the native days_add/seconds_add/microseconds_add take an INT, so the microseconds are split into the
+            // days, the second of the day and the microsecond of the second, each non negative but the days
+            Expr microOfSecond = analyzedCall("pmod", Lists.newArrayList(micros, bigintLit(1000000)), ctx);
+            Expr wholeSeconds = analyzedArith(ArithmeticExpr.Operator.INT_DIVIDE, analyzedArith(
+                    ArithmeticExpr.Operator.SUBTRACT, ctx.copyOf(micros), ctx.copyOf(microOfSecond), ctx),
+                    bigintLit(1000000), ctx);
+            Expr secondOfDay = analyzedCall("pmod", Lists.newArrayList(wholeSeconds, bigintLit(86400)), ctx);
+            Expr days = analyzedArith(ArithmeticExpr.Operator.INT_DIVIDE, analyzedArith(
+                    ArithmeticExpr.Operator.SUBTRACT, ctx.copyOf(wholeSeconds), ctx.copyOf(secondOfDay), ctx),
+                    bigintLit(86400), ctx);
+            Expr epoch = castTo(DateType.DATETIME, new StringLiteral("1970-01-01 00:00:00"), ctx);
+            Expr utc = analyzedCall("days_add", Lists.newArrayList(epoch, castTo(IntegerType.INT, days, ctx)), ctx);
+            utc = analyzedCall("seconds_add", Lists.newArrayList(utc, castTo(IntegerType.INT, secondOfDay, ctx)), ctx);
+            utc = analyzedCall("microseconds_add",
+                    Lists.newArrayList(utc, castTo(IntegerType.INT, microOfSecond, ctx)), ctx);
+            Expr zone = analyzedCall("current_timezone", Lists.newArrayList(), ctx);
+            return replace(node, "convert_tz", Lists.newArrayList(utc, new StringLiteral("+00:00"), zone));
+        }
+        if (args.size() == 1) {
+            throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "
+                    + "\"timestamp_seconds(%s)\" due to data type mismatch: %s requires the \"NUMERIC\" type, however "
+                    + "\"%s\" has the type \"%s\".", sqlOf(value), parameterLabel(1, ctx.semantics().isV42()),
+                    sqlOf(value), sparkTypeName(type));
+        }
+        return replace(node, "spark_string_to_timestamp", args);
+    }
+
+    private static IntLiteral bigintLit(long value) {
+        return new IntLiteral(value, IntegerType.BIGINT);
+    }
+
+    private static Expr analyzedArith(ArithmeticExpr.Operator op, Expr left, Expr right, Context ctx) {
+        ArithmeticExpr arithmetic = new ArithmeticExpr(op, left, right);
+        ctx.analyze(arithmetic);
+        return arithmetic;
+    }
+
+    /**
+     * Batch 31 P31-33: the two argument lpad/rpad of the Spark dialect (SparkStringFunctions). Spark pads a BINARY
+     * with 0x00 bytes and anything else with spaces; the call gets the pad as its third argument.
+     */
+    private static boolean rewriteDefaultPad(FunctionCallExpr node, String name, List<Expr> args, Context ctx) {
+        if (args.size() != 2) {
+            return false;
+        }
+        Expr pad = args.get(0).getType().isBinaryType()
+                ? analyzedCall("unhex", Lists.newArrayList(new StringLiteral("00")), ctx) : new StringLiteral(" ");
+        return replace(node, name, Lists.newArrayList(args.get(0), args.get(1), pad));
     }
 
     // Spark requires the condition of if() to be BOOLEAN; StarRocks accepts any type and converts it, so an
@@ -3756,7 +3868,9 @@ public final class SparkFunctionRewriter {
      */
     private static void checkNumericOperand(Expr node, String sparkSql, Expr operand, String required, Context ctx) {
         Type type = operand.getType();
-        if (type != null && (type.isBoolean() || isDateOrTimestamp(type))) {
+        // batch 31 P31-31: a BINARY, an ARRAY, a MAP or a STRUCT is rejected too (+map(1, 2), +X'1')
+        if (type != null && (type.isBoolean() || isDateOrTimestamp(type) || type.isBinaryType()
+                || type.isComplexType())) {
             throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"%s\" due to data "
                     + "type mismatch: %s requires the %s type, however \"%s\" has the type \"%s\".", sparkSql,
                     parameterLabel(1, ctx.semantics().isV42()), required, sqlOf(operand), sparkTypeName(type));
