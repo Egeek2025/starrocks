@@ -1,0 +1,62 @@
+-- name: test_spark_b31_fix4
+-- Phase 2 batch 31, audit-b31-fix4.md: P31-15 .. P31-24. Every expected value in a comment is the Spark 3.5.2 and 4.2.0
+-- output of the same statement (golden files group-by-all, having, join-empty-relation, cte, order-by and
+-- having-and-order-by-recursive-type-name-resolution, and local runs of both versions); "error X" is the error class.
+set sql_dialect = 'spark';
+set spark_version = '4.2';
+-- P31-15 GROUP BY ALL: China 2 / Korea 1 / UK 1 / USA 3
+select country, count(*) from values ('USA', 1), ('USA', 2), ('USA', 3), ('China', 4), ('China', 5), ('Korea', 6), ('UK', 7) as data(country, id) group by ALL order by 1;
+-- 7
+select count(id) from values ('USA', 1), ('China', 4), ('Korea', 6), ('UK', 7), ('USA', 2), ('USA', 3), ('China', 5) as data(country, id) group by all;
+-- one row: 0
+select count(*) from (select * from values ('USA', 1) as data(country, id) where country = 'DNS') group by all;
+-- a column named all wins: 1 / 1 / 1
+SELECT count(1) FROM VALUES (1), (2), (3) AS T(all) GROUP BY all;
+-- error UNRESOLVED_ALL_IN_GROUP_BY
+select id + count(*) from values ('USA', 1) as data(country, id) group by all;
+-- P31-16: 12
+SELECT SUM(v) + 1 FROM VALUES (1), (2), (8) t(v) HAVING SUM(v) + 1;
+-- a 1
+SELECT k, SUM(v) FROM VALUES ('a', 1), ('b', 0) t(k, v) GROUP BY k HAVING SUM(v) ORDER BY 1;
+-- error DATATYPE_MISMATCH.FILTER_NOT_BOOLEAN (rejected as a non-boolean HAVING)
+SELECT k FROM VALUES ('a', 1) t(k, v) GROUP BY k HAVING k;
+-- P31-17: no row
+SELECT * FROM (SELECT 1 AS a WHERE false) e INNER JOIN (SELECT 1 AS a WHERE false) f;
+-- P31-18: 1 / 2
+SELECT * FROM ( ( WITH cte AS (SELECT 1) SELECT * FROM cte ) UNION ALL ( WITH cte AS (SELECT 2) SELECT * FROM cte ) ) ORDER BY 1;
+-- P31-19: 1
+SELECT col1 FROM VALUES (1, named_struct('f1', 1)) ORDER BY col2.f1;
+-- {"a":1} {"a":1}
+SELECT named_struct('a', 1) AS col1, col1 FROM values(named_struct('a', 1)) GROUP BY col1 HAVING col1.a > 0;
+-- P31-20: {"a":1}
+SELECT NAMED_STRUCT('a', 1) AS col1 FROM VALUES ('a') t (col1) GROUP BY col1 ORDER BY col1.a;
+-- {"a":1}
+SELECT NAMED_STRUCT('a', 1) AS col1 FROM VALUES ('a') t (col1) GROUP BY col1 HAVING col1.a > 0;
+-- the column has field a, the alias field b: {"b":1}
+SELECT NAMED_STRUCT('b', 1) AS col1 FROM VALUES (NAMED_STRUCT('a', 0)) t (col1) GROUP BY col1 HAVING col1.b > 0 ORDER BY col1.b;
+-- the column wins: no row
+SELECT NAMED_STRUCT('a', 1) AS col1 FROM VALUES (NAMED_STRUCT('a', 0)) t (col1) GROUP BY col1 HAVING col1.a > 0;
+-- a
+SELECT 'a' AS col1 FROM VALUES (ARRAY(1)) t (col1) GROUP BY col1 ORDER BY col1[0];
+-- a
+SELECT 'a' AS col1 FROM VALUES (MAP('key', 1)) t (col1) GROUP BY col1 ORDER BY col1['key'];
+-- P31-21: a
+SELECT 'a' AS col1 FROM VALUES (NAMED_STRUCT('a', 1)) t (col1) GROUP BY col1 ORDER BY col1.a;
+-- 30
+SELECT col1.nums[0] + col1.nums[1] AS sum_val FROM VALUES (NAMED_STRUCT('nums', ARRAY(10, 20))) t (col1) GROUP BY col1 HAVING col1.nums[0] + col1.nums[1] > 25 ORDER BY col1.nums[0];
+-- P31-22, 4.2: 1 NULL 0 0 / 2 2 1 1 / 3 5 2 2
+SELECT v, sum(v) FILTER (WHERE v > 1) OVER (ORDER BY v) s, count(v) FILTER (WHERE v > 1) OVER (ORDER BY v) c, count(*) FILTER (WHERE v > 1) OVER (ORDER BY v) cs FROM VALUES (1),(2),(3) t(v) ORDER BY 1;
+-- P31-24, 4.2: A b c / 1 2 3
+select * from (select 1 A, 2 b) x natural join (select 1 a, 3 c) y;
+-- P31-23: rejected (the dialect always runs with the default true)
+set spark.sql.prioritizeOrdinalResolutionInSort.enabled = false;
+set spark_version = '3.5';
+-- P31-22 in 3.5: error "Window aggregate function with filter predicate is not supported yet."
+SELECT v, sum(v) FILTER (WHERE v > 1) OVER (ORDER BY v) s FROM VALUES (1),(2),(3) t(v);
+-- P31-15 in 3.5: USA 3
+select country, count(*) from values ('USA', 1), ('USA', 2), ('USA', 3) as data(country, id) group by all;
+-- P31-20 in 3.5: {"a":1}
+SELECT NAMED_STRUCT('a', 1) AS col1 FROM VALUES ('a') t (col1) GROUP BY col1 HAVING col1.a > 0;
+-- P31-24 in 3.5: A b a c / 1 2 1 3
+select * from (select 1 A, 2 b) x natural join (select 1 a, 3 c) y;
+set sql_dialect = 'starrocks';
