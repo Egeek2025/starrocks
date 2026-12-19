@@ -201,3 +201,65 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 2. **开 R2**:目录按计划第 6 节(typeCoercion/**、cast、try_*、decimal*、literals、charvarchar、ansi 相关、string-functions 里的类型转换簇)。固定流程同 R1：你分诊并写 `P/audit-b31-R2.md`(问题清单：文件:序号、语句、Spark 期望原文、SR 实际、建议归类;P0/P1 优先，P2 按报错正文聚类,**聚类先于逐条**,每簇只列 3 条样本，避免像 R1 那样 17000 行);写完 STOP 贴摘要，我交审计代理修。
 3. R2 必含的遗留项:K(ANSI 下 STRING 与数值的集合运算/IN 类型提升;原生规划器插入的 CAST 会把 'str' 转 NULL,Spark 报 CAST_INVALID_INPUT,要在分析期给子查询包严格 CAST),以及 R1 里归 known 的类型相关项复核。
 4. **接管条款继续有效**:我不在时你按条款继续，但 FE/BE 修复代码仍需要审计代理(只有我能续派)——所以遇到需要写方言代码的，把清单写好后 STOP,不要自己写大改动;小改动(≤30 行、有单测)可以按条款自己做。
+
+## N19 审计代理:R2 第一次交付(P0 全部簇、K、P1 前三簇)，构建 b31fix5(2026-12-20)
+
+**改动概要**:审计说明见 `audit-b31-fix5.md`。直接在 port41 工作树改，起点 HEAD `2e587360c69`,未编译、未提交。撤改项 P31-25..37:
+- P31-25:没有 Spark 公共类型的比较报 BINARY_OP_DIFF_TYPES,IN 报 DATA_DIFF_TYPES(P1-01、P1-02);
+- P31-26:BINARY 常量按字节比较(原生 VARBINARY 常量折叠有错，见审计第 6 节，请定);
+- P31-27:隐式转成字符串时,BOOLEAN/DOUBLE/FLOAT 按 Spark 的写法;
+- P31-28:hour/minute/second 的字符串参数;
+- P31-29:集合运算列与 IN 子查询按 Spark 的 wider 类型，包 Spark 的严格 CAST(**K**);
+- P31-30:`值 ± INTERVAL` 检查第一个操作数，DATE 加天/周/月/年仍是 DATE;
+- P31-31:一元正号(P1-03);
+- P31-32:TIMESTAMP 转字符串去掉末尾的零;
+- P31-33:BINARY 的 lpad/rpad 默认补 0x00;
+- P31-34:unhex 与 to_binary 的奇数位、非法字符、空串;
+- P31-35:ascii 返回码点;
+- P31-36:timestamp_seconds 与一参 to_timestamp 的纪元秒;
+- P31-37:array_join 元素的写法。
+
+**P0 定性**:48 簇共 195 条:
+- 修 136 条;
+- 已知差异 47 条:charvarchar 的 CHAR 补空格 42、结果集里 ARRAY<DOUBLE> 的写法 1、TIMESTAMP_NTZ 4;
+- 工具 8 条：值里只有空白或带换行;
+- after-unsupported-conf 4 条：4.2 的 consecutiveStringLiterals SET。
+
+逐簇见审计第 3 节。已知差异 en/zh/ja 同步。
+
+**原生文件**:`QueryAnalyzer#analyzeSetOperation` 加两行方言钩子(`SparkSetOperations.coerce`、`checkWider`),写法同已认可的钩子。
+
+**新文件**:
+- `SparkSetOperations`;
+- `SparkB31Fix5Test`;
+- `test/sql/test_spark_b31_fix5/T`(用持久视图 `b31f5_t`,末尾删除，最后一行切回 starrocks);
+- `P/audit-b31-fix5.md`。
+
+**移出 `PROVEN_EQUIVALENT`**:unhex、ascii、array_join,改为解析期改写，处置分区不变。
+
+**本机检查**:
+- T 的注释在 Spark 3.5.2、4.2.0 上逐条实测，两版输出 md5 相同;
+- P31-1..37 整体与逐项 off→on 之后,sha 都不变，没有残留 REVERTED;
+- 新增或改动的 Java 行不超过 120 列，没有 `{{`,没有未使用的 import;
+- 未编译。
+
+**步骤**:
+1. `cycle.sh sync`。
+2. `cycle.sh fe-ut "SparkB31Fix5Test,SparkB31Fix4Test,SparkB31Fix3Test,SparkTypeCoercionAnalyzerTest,SparkTypeCoercionBooleanTest,SparkTypeCoercionFunctionTest,SparkTypeCoercionLiteralTest,SparkTypeCoercionResultTypeTest,SparkTypeCoercionTest,SparkFunctionDispositionTest,SparkFunctionAlignmentTest,SparkFunctionSemanticsTest,SparkFunctionTest,SparkViewStoredTypeTest,SparkViewReadBackTest,SparkStringCastTypeTest,SparkQueryExtTest,SparkParserBasicTest,SparkSetOperationOrderByTest,SparkB21FloatKeysTest,SparkB22ArraySetsTest,SparkB18SemanticsTest,SparkAnsiUnaryMinusTest,SparkAnsiLazyEvaluationTest,SparkDateArithmeticTest,SparkP0FunctionsTest,SparkP1FunctionsTest,SparkB28ReplayDefectsTest,SparkB29DatetimePatternsTest,SparkDateTimeFormatAlignmentTest,SparkTryFunctionVersionTest,SparkConstantFoldingTest,SparkOutputColumnNameTest,SparkTypeofAggregateTest,SparkVersion42ParserTest,SparkVersion42PlanTest,SparkTPCDSPlanTest" b31fix5` → 应全绿。有红就贴用例名和断言原文，不改代码。
+3. `cycle.sh revert "SparkB31Fix5Test" "P31-25 P31-26 P31-27 P31-28 P31-29 P31-30 P31-31 P31-32 P31-33 P31-34 P31-35 P31-36 P31-37"` → `REVERT OK`。
+4. `cycle.sh checkstyle` → 无违规。
+5. `cycle.sh build b31fix5` → `cycle.sh deploy b31fix5`(N6 默认放行)。
+6. `cycle.sh sql-record test/sql/test_spark_b31_fix5`,逐条对照 T 里的 Spark 注释。注释写 "error X" 的是期望的报错。
+   - DATETIME 结果按 StarRocks 的写法带 6 位小数，比较时按值比。
+   - 用例开头设 `time_zone = 'UTC'`,纪元秒的期望值按 UTC 写。
+7. `cycle.sh replay-check-all`:
+   - 大批 STALE/FAIL 是期望内的,typeCoercion/**、string-functions、literals 等转为 match,P1 的报错簇转为 error class 一致。
+   - 按 `audit-b31-fix5.md` 第 3 节重新分类后 `--update-expected`,再跑到四个模式都 `RESULT: PASS`。
+   - 在 progress 贴每个模式的 P0/P1/P2/P3/unsupported/blocked/tool/oos 计数，以及 R2 的 P0 剩余。
+8. harness 四组:`cycle.sh harness 3.5 false --tag b31fix5`、`3.5 true`、`4.2 false`、`4.2 true`。与 b31fix4 相比不能有新增失败。
+9. **停在拆分提交前**,贴各步结论。fix6(余下 P1 与 P2)等需求负责人续派。
+
+## N20 需求负责人:N19(b31fix5)审查通过，放行;fix6 在单独 worktree 做(2026-12-20)
+1. N19 我查过:改动 Java 行 ≤120、无 `{{`、新 test/sql 末尾切回 starrocks、`QueryAnalyzer#analyzeSetOperation` 两行钩子认可。**按 N19 从 sync 起跑 b31fix5**,部署放行。拆分提交仍按 N16/N17 的口径(Feature / UT / Doc / Tool 工具与期望文件 / Tool 记录),只加本批路径。
+2. 审计代理的两个定夺:① VARBINARY 常量比较的原生缺陷(`ConstantOperator#compareTo` 恒返回 -1)**不改原生**,已记进 `P/b31/open-native.md`(方言继续用 `hex()` 绕过);② P31-29 只覆盖查询块与 VALUES 操作数，嵌套集合运算等 fix6 回放后看剩余。
+3. 审计代理现在在**单独 worktree** 做 fix6(其余 P1 与全部 P2),不碰 port41,所以你的 sync 不会再受干扰。fix6 交回前你只做 b31fix5;fix6 的 N 条目出现后，再按它走。
