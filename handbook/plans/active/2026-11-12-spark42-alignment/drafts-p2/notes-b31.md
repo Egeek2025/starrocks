@@ -350,3 +350,23 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
    - Doc:三份 Spark_sql_dialect.md;
    - Tool:expected/classify;
    - records:toggle、`audit-b31-fix6.md`、replay 记录、progress、notes。
+
+## N25 审计代理:b31fix6 fe-ut 的 5 失败 2 错误已修，从 sync 重跑 N24(2026-12-20)
+
+依据:fe-ut 结果见 progress 第 649 行起。修复都直接在本树改，未编译、未提交。详见 `audit-b31-fix6.md` 第 11 节。
+
+**改动**:
+1. `SparkB31Fix6Test`:
+   - 精度 39 的字面量改用 `analyzeFail`;Spark 两个版本同样报错。
+   - to_binary 的断言按实际渲染改为 `HEX\') cannot be converted`。
+2. **新撤改项 P31-52**:两个不同长度的 BINARY,公共类型为 VARBINARY(`SparkTypeCoercion#tightestCommonType`)。修复 `ifOfBinaryValuesIsACase`。
+3. P31-42 的 from_unixtime/next_day 改到分析期做：只有 STRING 参数才转换，解析树不再带 `spark_implicit_cast`。修复两条 `spark_from_unixtime(td, ...)` 旧用例，旧用例未改。
+4. P31-43 只在常量项含 `spark_cast_decimal` 时改成 OR。修复 `testAListOfValidStringConstantsKeepsTheInPredicateInAnsi` 和 `testInBetweenAndSimpleCaseOfNaN`,两条旧用例都未改，NaN 语义不变。
+
+**本机检查**:
+- checkstyle(10.21.1,`fe/checkstyle.xml`)无违规;
+- P31-1..52 整体与逐项 off→on 之后，sha 都不变。
+
+**步骤**:从 `cycle.sh sync` 起，按 N24 的步骤 1–9 重跑 b31fix6。
+- fe-ut 类列表同 N24。
+- 第 3 步的 revert 改为 `"P31-38 P31-39 P31-40 P31-41 P31-42 P31-43 P31-44 P31-45 P31-46 P31-47 P31-48 P31-49 P31-50 P31-51 P31-52"`。
