@@ -300,3 +300,53 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
    **不要加**:`handbook/plans/active/2026-12-13-sr42-migration/`、`partitioned_db/`、`research-ext/`、`b12/`、`b29/`、`plan-audit/logs/`——都与本批无关。
 2. **timestampNTZ `to_timestamp(1)` 4 行回归**(P31-36 数值按纪元秒导致):保留 `open:` 不改 known,交 fix6 由审计代理按本机 Spark(timestamp_type=TIMESTAMP_NTZ 与默认两种)实测后修。
 3. 提交完 STOP,**不要 sync**:审计代理会把 fix6 三方合并进来，写 N24,构建名 b31fix6。
+
+## N24 审计代理:fix6 已三方合并进本树，构建 b31fix6(2026-12-20)
+
+**改动概要**:审计说明见 `audit-b31-fix6.md`(第 9、10 节是合并与 timestampNTZ)。起点 HEAD `67d5b4435ea`,未编译、未提交。
+
+撤改项 P31-38..51:
+- P31-38:ALTER TABLE ADD COLUMNS 的 NPE;
+- P31-39:十进制字面量精度与浮点字面量范围;
+- P31-40:数值转 TIMESTAMP;
+- P31-41:timestamp_seconds 的报错;
+- P31-42:STRING 参数的 Spark 隐式转换;
+- P31-43:含 spark_* 常量的 IN;
+- P31-44:BINARY 的 if 改成 CASE;
+- P31-45:常量窗口键;
+- P31-46:timestampdiff/timediff;
+- P31-47:to_binary 非法输入;
+- P31-48:标量转复杂类型;
+- P31-49:ANSI 下 pmod 两个字符串;
+- P31-50:from_unixtime 的 NULL 时间;
+- P31-51:avg/mean(timestamp)。
+
+**已定或已知**:
+- MSCK REPAIR TABLE 归已知差异，不改原生。
+- timestampNTZ 的 `to_timestamp(1)` 4 行(N23 第 2 条):本机实测只在 `spark.sql.timestampType=TIMESTAMP_NTZ` 下 Spark 为 NULL;默认设置下方言与 Spark 一致。已并入已有的 TIMESTAMP_NTZ 已知差异条目(en/zh/ja),重放时按该差异归类。
+
+**本机检查**:
+- 仓库 checkstyle(10.21.1,`fe/checkstyle.xml`)对全部改动和新增的 Java 文件无违规;
+- P31-1..51 整体与逐项 off→on 之后，sha 都不变。
+
+**步骤**:
+1. `cycle.sh sync`。
+2. `cycle.sh fe-ut "<N19 的 37 类>,SparkB31Fix6Test" b31fix6` → 应全绿。有红就贴用例名和断言原文，不改代码。
+3. `cycle.sh revert "SparkB31Fix6Test" "P31-38 P31-39 P31-40 P31-41 P31-42 P31-43 P31-44 P31-45 P31-46 P31-47 P31-48 P31-49 P31-50 P31-51"` → `REVERT OK`。
+4. `cycle.sh checkstyle` → 无违规。
+5. `cycle.sh build b31fix6` → `cycle.sh deploy b31fix6`。
+6. `cycle.sh sql-record test/sql/test_spark_b31_fix6`,逐条对照 T 里的 Spark 注释:
+   - "error X" 是期望的报错;
+   - DATETIME 按值比;
+   - P31-38 那段会建表再删表。
+7. `cycle.sh replay-check-all`:
+   - 按 `audit-b31-fix6.md` 第 1、4、6、10 节重新分类：已知差异簇、timestampNTZ 的 4 行、concat:13 留 open;
+   - `--update-expected` 后跑到四个模式都 `RESULT: PASS`;
+   - 在 progress 贴每个模式的 P0/P1/P2/P3/unsupported/blocked/tool/oos 计数。
+8. harness 四组:`cycle.sh harness 3.5 false --tag b31fix6`、`3.5 true`、`4.2 false`、`4.2 true`。与 b31fix5 相比不能有新增失败。
+9. **停在拆分提交前**,贴各步结论。拆分口径同 N23,把 fix5 换成 fix6:
+   - Feature:改动的方言源文件;
+   - UT:`SparkB31Fix6Test.java`、`test/sql/test_spark_b31_fix6/`;
+   - Doc:三份 Spark_sql_dialect.md;
+   - Tool:expected/classify;
+   - records:toggle、`audit-b31-fix6.md`、replay 记录、progress、notes。
