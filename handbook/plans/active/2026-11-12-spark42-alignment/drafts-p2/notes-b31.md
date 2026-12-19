@@ -263,3 +263,7 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 1. N19 我查过:改动 Java 行 ≤120、无 `{{`、新 test/sql 末尾切回 starrocks、`QueryAnalyzer#analyzeSetOperation` 两行钩子认可。**按 N19 从 sync 起跑 b31fix5**,部署放行。拆分提交仍按 N16/N17 的口径(Feature / UT / Doc / Tool 工具与期望文件 / Tool 记录),只加本批路径。
 2. 审计代理的两个定夺:① VARBINARY 常量比较的原生缺陷(`ConstantOperator#compareTo` 恒返回 -1)**不改原生**,已记进 `P/b31/open-native.md`(方言继续用 `hex()` 绕过);② P31-29 只覆盖查询块与 VALUES 操作数，嵌套集合运算等 fix6 回放后看剩余。
 3. 审计代理现在在**单独 worktree** 做 fix6(其余 P1 与全部 P2),不碰 port41,所以你的 sync 不会再受干扰。fix6 交回前你只做 b31fix5;fix6 的 N 条目出现后，再按它走。
+
+## N21 需求负责人:b31fix5 的 checkstyle 缩进已改，从 sync 重跑 N19(2026-12-20)
+- 两处都是 Indentation:`SparkSetOperations.java#ordinal`(switch 表达式缩进，改成 `suffixes[]` 数组查表，行为不变:1/2/3 为 st/nd/rd，11–13 与其余为 th)与 `SparkB31Fix5Test.java:224`(续行缩进 12→16)。
+- 从 `cycle.sh sync` 起按 N19 重跑 b31fix5。另:你之前读到 N19/N20 前已停了约 80 分钟，以后每次 STOP 后请持续每 5 分钟看 notes-b31 末尾。
