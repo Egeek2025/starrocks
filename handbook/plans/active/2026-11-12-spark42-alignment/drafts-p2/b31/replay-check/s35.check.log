@@ -4,7 +4,7 @@ cast	64	0	40	0
 ceil-floor-with-scale-param	22	6	0	0
 change-column	4	9	13	2
 charvarchar	25	46	17	0
-column-resolution-aggregate	3	7	1	0
+column-resolution-aggregate	4	6	1	0
 column-resolution-sort	4	1	0	0
 columnresolution	10	29	1	15
 columnresolution-negative	9	14	0	15
@@ -43,9 +43,9 @@ explain-cbo	6	1	0	0
 extract	0	70	59	0
 group-analytics	15	15	22	0
 group-by	52	14	22	0
-group-by-all	3	20	0	0
-group-by-all-duckdb	1	9	0	0
-group-by-all-mosha	1	10	0	0
+group-by-all	22	1	0	0
+group-by-all-duckdb	9	1	0	0
+group-by-all-mosha	8	3	0	0
 group-by-filter	33	4	39	0
 group-by-ordinal	21	10	2	0
 grouping_set	16	4	0	0
@@ -60,7 +60,7 @@ inline-table	19	4	1	0
 inner-join	7	0	0	0
 intersect-all	9	16	1	0
 interval	10	7	268	0
-join-empty-relation	17	7	0	0
+join-empty-relation	24	0	0	0
 join-lateral	12	0	131	0
 json-functions	19	19	35	0
 keywords	0	0	2	0
@@ -118,7 +118,7 @@ postgreSQL/window_part1	33	9	0	1
 postgreSQL/window_part2	6	25	0	0
 postgreSQL/window_part3	15	14	1	0
 postgreSQL/window_part4	38	1	0	0
-postgreSQL/with	44	3	4	0
+postgreSQL/with	45	2	4	0
 pred-pushdown	4	0	0	0
 predicate-functions	53	0	0	0
 query_regex_column	7	26	1	0
@@ -145,7 +145,7 @@ subquery/in-subquery/in-basic	3	0	4	0
 subquery/in-subquery/in-group-by	11	7	1	0
 subquery/in-subquery/in-having	9	3	0	0
 subquery/in-subquery/in-joins	27	1	6	0
-subquery/in-subquery/in-limit	17	1	0	0
+subquery/in-subquery/in-limit	16	2	0	0
 subquery/in-subquery/in-multiple-columns	3	0	5	0
 subquery/in-subquery/in-null-semantics	19	10	0	0
 subquery/in-subquery/in-nullability	5	4	0	0
@@ -240,6 +240,6 @@ unpivot	2	0	6	0
 url-functions	13	2	0	0
 using-join	18	23	0	0
 window	18	16	29	0
-TOTAL	6644	1991	1799	746	match/sent=63.7%	match/all=59.4%
+TOTAL	6686	1949	1799	746	match/sent=64.1%	match/all=59.8%
 CHECK passed=10343 oos=837 failed=0 stale=0 drift=0
 RESULT: PASS

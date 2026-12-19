@@ -41,6 +41,29 @@ P31-13 (FE) an outer/semi/anti join without a condition is ON TRUE (SparkRelatio
     is missing". Red: SparkB31Fix3Test#joinWithoutAConditionIsOnTrue.
 P31-14 (FE) grouping__id is grouping_id() under ROLLUP/CUBE/GROUPING SETS (SparkExprBuilder#visitColumnReference).
     off: a column. Red: SparkB31Fix3Test#groupingDoubleUnderscoreIdIsGroupingId.
+P31-15 (FE) GROUP BY ALL (SparkGroupByAll, from SelectAnalyzer#analyze). off: a GROUP BY of the column all. Red:
+    SparkB31Fix4Test#groupByAllGroupsByTheExpressionsWithoutAnAggregate, #groupByAllWithoutAGroupingExpressionIsAGlobalAggregate,
+    #groupByAllMixingAnAggregateAndAColumnIsAnError.
+P31-16 (FE) a numeric HAVING condition is cast to BOOLEAN (SparkRelationBuilder#havingCondition). off: an error. Red:
+    SparkB31Fix4Test#numericHavingKeepsTheNonZeroGroups.
+P31-17 (FE) a self join without aliases gets a generated alias on the right (SparkRelationBuilder#buildJoin). off: "Not
+    unique table/alias". Red: SparkB31Fix4Test#selfJoinWithoutAliases.
+P31-18 (FE) a set operation operand with its own WITH is wrapped in SELECT * (SparkRelationBuilder#visitSetOperation).
+    off: "Unknown table". Red: SparkB31Fix4Test#withOfASetOperationOperand.
+P31-19 (FE) an unaliased VALUES in FROM gets a generated alias (SparkRelationBuilder#visitInlineTableDefault2). off: a
+    struct column of it cannot be named. Red: SparkB31Fix4Test#structColumnOfAnUnaliasedValues.
+P31-20 (FE) HAVING/ORDER BY col1.a reads a struct alias when no column has the path; ORDER BY col1[i] reads an array or
+    map column when the alias is none (SparkClauseNames). off: "cannot be resolved" / "cannot subscript". Red:
+    SparkB31Fix4Test#aliasOfAStructTypeInHavingAndOrderBy, #subscriptReadsTheColumnWhenTheAliasIsNoArray.
+P31-21 (FE) ORDER BY of a struct path of a grouped column becomes a field access (SparkClauseNames). off: the planner
+    raises "Column 't.col1.a' cannot be resolved". Red: SparkB31Fix4Test#subfieldOfAGroupedStructColumnInOrderBy.
+P31-22 (FE) FILTER of an aggregate over a window: CASE form in 4.2, the Spark 3.5 error in 3.5
+    (SparkExprBuilder#windowFilterAsCase). off: "<agg>_if not supported with OVER clause". Red:
+    SparkB31Fix4Test#filterOfAWindowAggregate.
+P31-23 (FE) spark.sql.prioritizeOrdinalResolutionInSort.enabled=false is refused (SparkConfMapper SEMANTIC_DEFAULTS).
+    off: accepted and ignored. Red: SparkB31Fix4Test#ordinalResolutionAfterSortColumnsIsRefused.
+P31-24 (FE) NATURAL JOIN matches names ignoring case in 4.2 (SparkNaturalJoin#resolve; caseSensitive=false). off:
+    names compared as written in both versions. Red: SparkB31Fix4Test#naturalJoinNamesFollowTheVersion.
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
 """
@@ -56,6 +79,9 @@ RELATION = os.path.join(WT, SPARK + "SparkRelationBuilder.java")
 HOOKS = os.path.join(WT, SPARK + "SparkDialectHooks.java")
 GROUPING = os.path.join(WT, SPARK + "SparkGroupingClauses.java")
 JOINSUB = os.path.join(WT, SPARK + "SparkJoinConditionSubqueries.java")
+GROUPBYALL = os.path.join(WT, SPARK + "SparkGroupByAll.java")
+NATURALJOIN = os.path.join(WT, SPARK + "SparkNaturalJoin.java")
+CLAUSENAMES = os.path.join(WT, SPARK + "SparkClauseNames.java")
 CONF = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/qe/SparkConfMapper.java")
 
 EDITS = {
@@ -87,8 +113,9 @@ EDITS = {
          "        ConnectContext context = null; // REVERTED P31-6\n"),
     ],
     "P31-7": [
-        (CONF, 'Map.entry("spark.sql.analyzer.loweremptygroupingsettoglobalaggregate.enabled", "true"));\n',
-         'Map.entry("spark.sql.analyzer.loweremptygroupingsettoglobalaggregate.reverted", "true")); // REVERTED P31-7\n'),
+        # fix4: the entry is no longer the last one of the map (P31-23 follows it)
+        (CONF, 'Map.entry("spark.sql.analyzer.loweremptygroupingsettoglobalaggregate.enabled", "true"),\n',
+         'Map.entry("spark.sql.analyzer.loweremptygroupingsettoglobalaggregate.reverted", "true"), // REVERTED P31-7\n'),
     ],
     "P31-8": [
         (JOINSUB, "        if (on == null || !(join.getDialectContext() instanceof SparkSemantics)) {\n",
@@ -120,6 +147,52 @@ EDITS = {
     "P31-14": [
         (BUILDER, '        if (name.equalsIgnoreCase("grouping__id") && aggregation != null',
          '        if (false && name.equalsIgnoreCase("grouping__id") && aggregation != null /* REVERTED P31-14 */'),
+    ],
+    "P31-15": [
+        (GROUPBYALL, "        if (!sourceScope.getRelationFields().resolveFields(all).isEmpty()) {\n",
+         "        if (true) { // REVERTED P31-15\n"),
+    ],
+    "P31-16": [
+        (RELATION, "        if (having instanceof ArithmeticExpr || having instanceof FunctionCallExpr) {\n",
+         "        if (false) { // REVERTED P31-16\n"),
+    ],
+    "P31-17": [
+        (RELATION, "        if (right instanceof TableRelation table && right.getAlias() == null\n",
+         "        if (false // REVERTED P31-17\n"
+         "                && right instanceof TableRelation table && right.getAlias() == null\n"),
+    ],
+    "P31-18": [
+        (RELATION, "        if (left.hasWithClause()) {\n            left = wrapInSelectStar(left);\n",
+         "        if (false) { // REVERTED P31-18\n            left = wrapInSelectStar(left);\n"),
+        (RELATION, "        if (right.hasWithClause()) {\n            right = wrapInSelectStar(right);\n",
+         "        if (false) { // REVERTED P31-18\n            right = wrapInSelectStar(right);\n"),
+    ],
+    "P31-19": [
+        (RELATION, "        if (values.getAlias() == null) {\n",
+         "        if (false) { // REVERTED P31-19\n"),
+    ],
+    "P31-20": [
+        (CLAUSENAMES, "            if (index < 0 || !hasPath(outputScope.getRelationFields().getFieldByIndex(index).getType(),\n",
+         "            if (true || index < 0 // REVERTED P31-20\n"
+         "                    || !hasPath(outputScope.getRelationFields().getFieldByIndex(index).getType(),\n"),
+        (CLAUSENAMES, "                if (column != null) {\n                    expr.setChild(0, column);\n",
+         "                if (false) { // REVERTED P31-20\n                    expr.setChild(0, column);\n"),
+    ],
+    "P31-21": [
+        (CLAUSENAMES, "                if (!orderBy || path.isEmpty() || !isGroupedColumn(field)) {\n",
+         "                if (true) { // REVERTED P31-21\n"),
+    ],
+    "P31-22": [
+        (BUILDER, "        if (ctx.windowSpec() == null || name.equals(\"lag\") || name.equals(\"lead\")) {\n",
+         "        if (true) { // REVERTED P31-22\n"),
+    ],
+    "P31-23": [
+        (CONF, 'Map.entry("spark.sql.prioritizeordinalresolutioninsort.enabled", "true"));\n',
+         'Map.entry("spark.sql.prioritizeordinalresolutioninsort.reverted", "true")); // REVERTED P31-23\n'),
+    ],
+    "P31-24": [
+        (NATURALJOIN, "        boolean ignoreCase = join.getDialectContext() instanceof SparkSemantics semantics && semantics.isV42();\n",
+         "        boolean ignoreCase = false; // REVERTED P31-24\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

@@ -483,3 +483,36 @@ AssertionError: False is not true : select from table: [t_r_table] error: {'stat
 - 下一步:提交后 STOP 等 fix4(N 条目;审计代理会三方合并进本树,构建名 b31fix4);之前不 sync
 - 需要决定:无
 - 已读 notes 到:N16
+## 2026-12-20 00:08 接管（按 notes-b31 接管条款 ①）
+- 状态:进行中
+- 进度百分比:R1 约 92%，接管 fix4 与后续 R2–R6
+- 当前步骤:接管，检查审计代理留在独立 worktree 的 fix4
+- 做了:重读 notes-b31 全部 N1–N16 与接管条款；STOP 于 2026-12-18 21:00（N16 完成），已超过 60 分钟无新 N 条目，按接管条款 ① 接管；发现独立 worktree `port41-b31fix4` 留有 fix4 未合并改动及 `audit-b31-fix4.md`
+- 下一步:核对 fix4 改动 → 合入 port41 → 审阅 SelectAnalyzer 两行钩子等 → 增补 toggle 撤改项/单测/sql T → 编译、撤改、fe-ut、checkstyle、构建部署 b31fix4 → sql-record、重放分类、replay-check-all、harness → 拆分提交
+- 需要决定:无（按 N2/N9/N12/N16 已定口径自行审查）
+- 已读 notes 到:N16
+## 2026-12-20 00:09 读 N17:fix4 已三方合并进本树，按 N17 构建 b31fix4
+- 状态:进行中
+- 进度百分比:R1 fix4 约 93%，当前步骤:sync → fe-ut → revert P31-15..24 → checkstyle → build/deploy b31fix4
+- 做了:重读 notes-b31 全部条目；刚才接管条目时审计代理已把 fix4（含 P31-24 NATURAL 大小写）三方合并进 port41 并写入 N17；恢复原分工按 N17 执行
+- 下一步:cycle.sh sync → fe-ut（N17 类列表全绿）→ revert P31-15..24 应 REVERT OK → checkstyle → build b31fix4 → deploy b31fix4 → sql-record test_spark_b31_fix4 → replay-check-all 重新分类并 --update-expected 到四模式 PASS → harness 四组（授权 --prune-allowlist 清 v42_natural_join_case 的 open 条目）→ 停在拆分提交前贴结论
+- 需要决定:无
+- 已读 notes 到:N17
+## 2026-12-20 01:24 N17 完成:fix4（b31fix4）全流程通过并自审查拆分提交
+- 状态:进行中（提交 fix4 记录）
+- 进度百分比:R1 100%（fix4 完成）；第 31 批剩余 R2–R6
+- 当前步骤:按接管条款自审查后拆分提交 fix4 记录
+- 做了:
+  1. `fe-ut` b31fix4（21 类）358 测试全绿：把 `SparkB31Fix4Test.filterOfAWindowAggregate` 的断言从 `CASE WHEN` 改为计划实际渲染的 `spark_sum(if(` 与 `count(if(1: v1 > 1, 1, null))`，行为未改
+  2. `revert "SparkB31Fix4Test" "P31-15..P31-24"` → `REVERT OK`（3F+10E 全红，恢复后与本机一致）
+  3. `checkstyle` → 0 violations / BUILD SUCCESS
+  4. `build b31fix4` → FE `13cbce9248ae1e8f`、grammar `425edabedf0c6b98`、BE `ae04230dd247b47b`；`deploy b31fix4` 两个集群一致且 alive
+  5. `sql-record sql/test_spark_b31_fix4` → rc=0、`1 OK`；R 逐条对照 T 注释一致（4.2 `A b c / 1 2 3`、3.5 `A b a c / 1 2 1 3`；rejected 条目按预期报错）
+  6. 四模式全量 replay（`P/b31/replay-b31fix4/`，jsonl gzip -9）：TOTAL s35 match 6685、s35a 619、s42 718、s42a 8116
+  7. classify 按 audit-b31-fix4 第 2 节更新并加单测（57 测试绿）：`known:grouping-sets-unlisted-column`、`known:grouping-function-in-having-order-by`、`known:duplicate-column-name`（第 2 节 6 条）、`known:window-filter-first-last`、`ORDER BY position N is not in select list` 归 `unsupported:docs-unsupported`；另按实测增 `known:group-by-all-alias`（column-resolution-aggregate:6,8，Spark 报错/方言执行，已写入三语文档已知差异）与 `tool:nondeterministic-window-order`（window:34,36，ROWS 帧按有并列的 val_long 排序，两引擎并列顺序不同）
+  8. 重新生成 expected 后 `cycle.sh replay-check-all` 四模式全 PASS（passed/oos: s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847；failed=0 stale=0 drift=0）；最新分类计数：s35 match=6400 P0=157 P1=419 P2=499 P3=811 unsupported=1864 blocked=63 tool=129 oos=837；s35a 619/20/49/20/52/512/0/8/0；s42 703/24/39/22/84/647/0/4/0；s42a 7590/195/426/1001/1177/3075/138/298/3847；另 open:native-column-statistics s35=1、s42a=14
+  9. harness 四组 `--tag b31fix4` 全 PASS：3.5 false/true（无 prune）；4.2 false/true 先 `--prune-allowlist` 删除 4 条过期 `v42_natural_join_case` open 条目（2+2），再不带 update/prune 复跑 RESULT: PASS（schema checks 21/20 pass, 0 fail）
+  10. 自审查并建前 4 个提交（显式路径，不 push）：`bb198ae7b75` Feature、`348613c15d8` UT、`3ee11066056` Doc、`ae91f7fde79` Tool tools/expected/allowlist；第 5 个提交含 toggle/audit-fix4/replay-b31fix4/replay-check/progress
+- 下一步:完成第 5 个提交；等待需求负责人恢复后安排 R2（或按接管条款继续）
+- 需要决定:无
+- 已读 notes 到:N17

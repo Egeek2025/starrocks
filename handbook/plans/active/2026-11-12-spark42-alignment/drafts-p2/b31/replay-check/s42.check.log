@@ -16,9 +16,9 @@ parse-schema-string	0	0	4	0
 string-functions	146	28	79	0
 timestamp	56	16	69	0
 try_aggregates	20	0	12	0
-try_arithmetic	40	4	29	0
+try_arithmetic	44	0	29	0
 try_datetime_functions	5	1	0	0
 try_element_at	8	0	0	0
-TOTAL	714	151	647	11	match/sent=47.2%	match/all=46.9%
+TOTAL	718	147	647	11	match/sent=47.5%	match/all=47.1%
 CHECK passed=1523 oos=0 failed=0 stale=0 drift=0
 RESULT: PASS
