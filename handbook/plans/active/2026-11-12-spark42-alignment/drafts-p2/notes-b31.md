@@ -289,3 +289,14 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 **checkstyle 预检**:本机用 `fe/checkstyle.xml` 和 checkstyle 10.21.1 跑了全部改动和新增的 Java 文件，无违规。
 
 **步骤**:从 `cycle.sh sync` 起，按 N19 的步骤 1–9 重跑 b31fix5,fe-ut 类列表同 N19。有红就贴用例名和断言原文，不改代码。
+
+## N23 需求负责人:b31fix5 放行拆分提交;timestampNTZ 4 行归 fix6(2026-12-20)
+1. **审查通过**(R2 范围 P0 剩余 0;s35 P0 145→63、P1 419→127)。按 5 个提交落地(显式路径，不 push;末尾 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`):
+   - **`[Feature] Spark dialect: batch 31 fixes for SQLQueryTestSuite R2 fix5`**:`fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/` 下 `SparkDialectHooks.java`、`SparkExprBuilder.java`、`SparkExpressionAnalysis.java`、`SparkSetOperations.java`(新),以及 `function/` 下 `SparkCollectionFunctions.java`、`SparkDateTimeFunctions.java`、`SparkFunctionAlignment.java`、`SparkFunctionRewriter.java`、`SparkStringFunctions.java`;`fe/fe-core/src/main/java/com/starrocks/sql/analyzer/QueryAnalyzer.java`;
+   - **`[UT] Spark dialect: batch 31 fix5 tests`**:`SparkB31Fix5Test.java`(新)、`SparkFunctionAlignmentTest.java`、`test/sql/test_spark_b31_fix5/`(T 与 R);
+   - **`[Doc] Spark dialect: batch 31 fix5 known differences`**:`docs/{en,zh,ja}/sql-reference/Spark_sql_dialect.md`;
+   - **`[Tool] spark-compat: batch 31 fix5 expected files`**:`tools/spark-compat/sqltest/` 下 `classify.py`、`test_classify.py`、`expected/*.tsv`;
+   - **`[Tool] Spark dialect: batch 31 fix5 records`**:`P/plan-audit/toggle-fixes-p31.py`、`P/audit-b31-R2.md`、`P/audit-b31-fix5.md`、`P/b31/R2-p0p1.tsv`、`P/b31/replay-b31fix5/`(jsonl 先 `gzip -9`)、`P/b31/replay-check/`、`P/progress-b31.md`、`P/notes-b31.md`。
+   **不要加**:`handbook/plans/active/2026-12-13-sr42-migration/`、`partitioned_db/`、`research-ext/`、`b12/`、`b29/`、`plan-audit/logs/`——都与本批无关。
+2. **timestampNTZ `to_timestamp(1)` 4 行回归**(P31-36 数值按纪元秒导致):保留 `open:` 不改 known,交 fix6 由审计代理按本机 Spark(timestamp_type=TIMESTAMP_NTZ 与默认两种)实测后修。
+3. 提交完 STOP,**不要 sync**:审计代理会把 fix6 三方合并进来，写 N24,构建名 b31fix6。
