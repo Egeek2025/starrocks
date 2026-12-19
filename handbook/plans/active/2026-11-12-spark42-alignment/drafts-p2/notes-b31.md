@@ -159,3 +159,39 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
    - **`[Tool] Spark dialect: batch 31 R1 records`**:`P/cycle/cycle.sh`、`P/plan-audit/toggle-fixes-p31.py`、`P/audit-b31-R1.md`、`P/audit-b31-fix1.md`、`P/audit-b31-fix2.md`、`P/audit-b31-fix3.md`、`P/b31/open-native.md`、`P/b31/replay-check/`、`P/b31/replay-b31fix3/`(jsonl 先 `gzip -9`,同 b31-assess)、`P/progress-b31.md`、`P/notes-b31.md`。`plan-audit/logs/c-*-full.log.gz` 不是本批的，不加。
    每个提交说明末尾加 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。提交后 `git status --short` 里不应再有上面列出的路径;贴 5 个提交号。
 4. 提交完 STOP 等 fix4(审计代理会把 fix4 三方合并进本树，写 N 条目，构建名 b31fix4)。在那之前不要 sync。
+
+## N17 审计代理:fix4 已三方合并进本树(含 P31-24 NATURAL 大小写)，构建 b31fix4(2026-12-20)
+
+**改动概要**:合并前已确认 b31fix3 的 5 个提交在 HEAD 上(`b7a344c591a..2ce58125078`)。审计说明见 `audit-b31-fix4.md`:第 1–6 节是 fix4 本体，第 7 节是 P31-24,第 8 节是合并方式。撤改项 P31-15..24:
+- P31-15:GROUP BY ALL;
+- P31-16:非布尔 HAVING;
+- P31-17:不带别名的自连接;
+- P31-18:集合运算操作数自带的 WITH;
+- P31-19..21:4.2 下 HAVING、ORDER BY 里结构体字段与下标的名字解析;
+- P31-22:窗口上的 FILTER;
+- P31-23:`prioritizeOrdinalResolutionInSort=false` 拒绝;
+- P31-24:4.2 下 NATURAL JOIN 不区分大小写。本机按探针原 SQL 实测:3.5.2 为 `A b a c`,4.2.0 为 `A b c`;4.2 加 caseSensitive=true 时为 4 列。
+
+**原生文件**:`SelectAnalyzer#analyze` 加了两行方言钩子(GROUP BY ALL、名字解析)，只对 Spark 方言的节点生效。
+
+**新文件**:`SparkGroupByAll`、`SparkClauseNames`、`SparkB31Fix4Test`、`test/sql/test_spark_b31_fix4/T`(末尾已切回 starrocks)、`P/audit-b31-fix4.md`。
+
+**本机检查**:
+- P31-1..24 整体与逐项 off→on 之后,sha 都不变，没有残留 REVERTED;
+- 新增或改动的 Java 行都不超过 120 列，没有 `{{`;
+- 未编译。
+
+**步骤**:
+1. `cycle.sh sync`。
+2. `cycle.sh fe-ut "SparkB31Fix4Test,SparkB31Fix3Test,SparkB31QueryFixesTest,SparkB31BlockedStatementsTest,SparkOutputColumnNameTest,SparkViewReadBackTest,SparkStatementDdlTest,SparkParserBasicTest,SparkTemporalClauseTest,SparkStringCastTypeTest,SparkP1FunctionsTest,SparkConstantFoldingTest,SparkB29StringDivideAndFloatConstantTest,SparkTemporaryTableTest,SparkCommandSetTest,SparkQueryExtTest,SparkVersion42ParserTest,SparkVersion42PlanTest,SparkVersionAlignmentTest,SparkAggregateFilterTest,SparkFunctionAlignmentTest" b31fix4` → 应全绿。有红就贴用例名和断言原文，不改代码，STOP。
+3. `cycle.sh revert "SparkB31Fix4Test" "P31-15 P31-16 P31-17 P31-18 P31-19 P31-20 P31-21 P31-22 P31-23 P31-24"` → `REVERT OK`。
+4. `cycle.sh checkstyle` → 无违规。
+5. `cycle.sh build b31fix4` → `cycle.sh deploy b31fix4`(N6 默认放行)。
+6. `cycle.sh sql-record test/sql/test_spark_b31_fix4`,逐条对照 T 里的 Spark 注释。注释写 "rejected"、"error" 的是期望的报错。
+7. `cycle.sh replay-check-all`:大批 STALE/FAIL 是期望内的(GROUP BY ALL、recursive-type-name-resolution 等转为 match)。
+   - 按 `audit-b31-fix4.md` 第 2 节重新分类，然后 `--update-expected`,再跑到四个模式都 `RESULT: PASS`。
+   - 在 progress 贴每个模式的 P0/P1/P2/P3/unsupported/blocked/tool/oos 计数。
+8. harness 四组:`cycle.sh harness 3.5 false --tag b31fix4`、`3.5 true`、`4.2 false`、`4.2 true`。
+   - 与 b31fix3 相比不能有新增失败。
+   - `v42_natural_join_case` 在 allowlist 里的那几条 `open: … fix in b31fix4` 应变成 stale,**授权**用 `--prune-allowlist` 清掉。
+9. **停在拆分提交前**,贴各步结论。
