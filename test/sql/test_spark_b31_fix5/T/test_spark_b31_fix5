@@ -1,0 +1,83 @@
+-- name: test_spark_b31_fix5
+-- Phase 2 batch 31, audit-b31-fix5.md: P31-25 .. P31-37 (R2 of the type coercion files and item K). Every expected
+-- value in a comment is the Spark 3.5.2 and 4.2.0 output of the same statement (golden files typeCoercion/native/*,
+-- literals, string-functions, timestamp-ansi, try_datetime_functions, and local runs of both versions); "error X" is
+-- the error class.
+set sql_dialect = 'spark';
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+set time_zone = 'UTC';
+create view b31f5_t as select * from values (1, '1', date'2017-12-11', timestamp'1996-09-09 10:11:12.4', X'31') as v(i, s, d, ts, b);
+-- P31-25: error DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES (each)
+select i = d from b31f5_t;
+select i < ts from b31f5_t;
+select b = i from b31f5_t;
+select i < true from b31f5_t;
+-- true
+select i = true from b31f5_t;
+-- error DATATYPE_MISMATCH.DATA_DIFF_TYPES (each)
+select i in (true) from b31f5_t;
+select i in (d) from b31f5_t;
+select s in (true) from b31f5_t;
+-- P31-26: true true false true
+select cast('1' as binary) = '1', ' ' > X'001F', '1' < cast('1' as binary), X'31' in (X'31', X'32');
+-- P31-27: 1.0 / 1.0 / false / 1.0
+select case when true then cast(1 as float) else cast(2 as string) end;
+select if(true, cast(1 as double), cast(2 as string));
+select cast(1 as float) in ('1');
+select coalesce(cast(1 as double), 'x');
+-- P31-28: 10 11 12
+select hour('10:11:12'), minute('10:11:12'), second('10:11:12');
+-- P31-29 without ANSI: 1.0 / 2 (any order)
+select c from (select cast(1 as double) c union all select '2') order by c;
+-- error INCOMPATIBLE_COLUMN_TYPE (each)
+select i from b31f5_t union select d from b31f5_t;
+select 'true' union all select true;
+-- P31-30: 2017-12-13 / 2017-12-09 / 2018-01-11 / 2017-12-12 02:00:00
+select d + interval 2 day, d - interval 2 day, d + interval 1 month, d + interval '1 2' day to hour from b31f5_t;
+-- error DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE
+select cast(1 as tinyint) + interval 2 day;
+-- P31-31: error DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE (each)
+select +date '1999-01-01';
+select +map(1, 2);
+select +array(1, 2);
+select +X'01';
+-- P31-32: $1996-09-09 10:11:12.4$ 21 1996-09-09 10:11:12.4
+select '$' || ts || '$', length(ts), cast(ts as string) from b31f5_t;
+-- P31-33: 000000AABB AABB000000 20206162
+select hex(lpad(unhex('aabb'), 5)), hex(rpad(unhex('aabb'), 5)), hex(lpad('ab', 4));
+-- P31-34: 0123 true 0123 (empty) false 0123 (empty) false 2020
+select hex(unhex('123')), unhex('-123') is null, hex(unhex(123)), hex(unhex('')), unhex('') is null, hex(to_binary('123', 'hex')), hex(to_binary('', 'base64')), to_binary('', 'base64') is null, hex(to_binary('  ', 'utf8'));
+-- 0123 0123
+select hex(lpad(unhex('123'), 2)), hex(rpad(unhex('12345'), 2));
+-- P31-35: 167 247 215 97 0
+select ascii('§'), ascii('÷'), ascii('×10'), ascii('a'), ascii('');
+-- P31-36: 2008-12-25 15:30:00 / 1931-01-07 08:30:00 / NULL
+select timestamp_seconds(1230219000), timestamp_seconds(-1230219000), timestamp_seconds(null);
+-- 1970-01-01 00:00:01.23 / 1970-01-01 00:00:01.23 / 1969-12-31 23:59:58.5 / 1970-01-01 00:00:00.123456
+select timestamp_seconds(1.23), timestamp_seconds(1.23d), timestamp_seconds(-1.5), timestamp_seconds(0.1234567d);
+-- 1970-01-01 00:00:01 / 1970-01-01 00:00:01.5
+select try_to_timestamp(1), to_timestamp(1.5);
+-- P31-37: true, false / 2.0, 1.0 / 2.0
+select array_join(array(true, false), ', '), array_join(array(2.0D, 1.0D), ', '), array_join(array(float(2.0)), ',');
+set spark_ansi_enabled = true;
+-- P31-29 with ANSI (item K): error CAST_INVALID_INPUT (each)
+SELECT array(1, 2), 'str' UNION ALL SELECT array(1, 2, 3, NULL), 1;
+select 'str' union all select 1;
+select i from b31f5_t where i in (select '1.0' from b31f5_t);
+-- bigint / double
+select typeof(c) from (select '1' c union all select 1);
+select typeof(c) from (select '1.5' c union all select 1.0BD);
+-- 1 (the string 1 is the number 1)
+select i from b31f5_t where i in (select s from b31f5_t);
+-- P31-27 with ANSI: true
+select cast(1 as float) in ('1');
+-- P31-28 with ANSI: error CAST_INVALID_INPUT
+select hour('abc');
+set spark_version = '4.2';
+-- P31-25 in 4.2 with ANSI: error DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES
+select i = true from b31f5_t;
+-- P31-30 in 4.2: 2017-12-13
+select d + interval 2 day from b31f5_t;
+drop view b31f5_t;
+set sql_dialect = 'starrocks';

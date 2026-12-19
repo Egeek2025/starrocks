@@ -774,10 +774,12 @@ public class SparkFunctionAlignmentTest extends SparkTestBase {
     @Test
     public void testCastToStringOfOtherTypesKeepsTheStarRocksCast() throws Exception {
         // any other source keeps the StarRocks cast under an identity coalesce of the cast itself, which has a
-        // string type for every source (a coalesce of a VARBINARY source does not resolve)
+        // string type for every source (a coalesce of a VARBINARY source does not resolve). A TIMESTAMP source is
+        // Spark's text since batch 31 P31-32 (trailing zeros of the fraction dropped: CAST(TIMESTAMP
+        // '1996-09-09 10:11:12.4' AS STRING) is 1996-09-09 10:11:12.4 on 3.5.2 and 4.2.0 with ANSI on and off, the
+        // StarRocks cast writes 10:11:12.400000), see SparkB31Fix5Test#timestampStringDropsTheTrailingZerosOfTheFraction
         for (String sql : new String[] {"select cast(tc as string) from tall", "select cast(tj as string) from tall",
-                "select cast(th as string) from tall", "select cast(tk as string) from tall",
-                "select cast(ta as varchar(10)) from tall"}) {
+                "select cast(tk as string) from tall", "select cast(ta as varchar(10)) from tall"}) {
             FunctionCallExpr marker = outputCall(sql);
             Assertions.assertEquals(FunctionSet.COALESCE, marker.getFunctionName(), sql);
             Assertions.assertTrue(marker.getChild(0) instanceof CastExpr, sql);

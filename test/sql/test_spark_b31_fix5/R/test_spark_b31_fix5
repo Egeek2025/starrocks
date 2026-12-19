@@ -1,0 +1,199 @@
+-- name: test_spark_b31_fix5
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+set time_zone = 'UTC';
+-- result:
+-- !result
+create view b31f5_t as select * from values (1, '1', date'2017-12-11', timestamp'1996-09-09 10:11:12.4', X'31') as v(i, s, d, ts, b);
+-- result:
+-- !result
+select i = d from b31f5_t;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve "(i = d)" due to data type mismatch: the left and right operands of the binary operator have incompatible types ("INT" and "DATE")..')
+-- !result
+select i < ts from b31f5_t;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve "(i < ts)" due to data type mismatch: the left and right operands of the binary operator have incompatible types ("INT" and "TIMESTAMP")..')
+-- !result
+select b = i from b31f5_t;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve "(b = i)" due to data type mismatch: the left and right operands of the binary operator have incompatible types ("VARBINARY" and "INT")..')
+-- !result
+select i < true from b31f5_t;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve "(i < true)" due to data type mismatch: the left and right operands of the binary operator have incompatible types ("INT" and "BOOLEAN")..')
+-- !result
+select i = true from b31f5_t;
+-- result:
+1
+-- !result
+select i in (true) from b31f5_t;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.DATA_DIFF_TYPES] Cannot resolve "i IN (true)" due to data type mismatch: Input to `in` should all be the same type, but it\'s ["INT", "BOOLEAN"]..')
+-- !result
+select i in (d) from b31f5_t;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.DATA_DIFF_TYPES] Cannot resolve "i IN (d)" due to data type mismatch: Input to `in` should all be the same type, but it\'s ["INT", "DATE"]..')
+-- !result
+select s in (true) from b31f5_t;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.DATA_DIFF_TYPES] Cannot resolve "s IN (true)" due to data type mismatch: Input to `in` should all be the same type, but it\'s ["STRING", "BOOLEAN"]..')
+-- !result
+select cast('1' as binary) = '1', ' ' > X'001F', '1' < cast('1' as binary), X'31' in (X'31', X'32');
+-- result:
+1	1	0	1
+-- !result
+select case when true then cast(1 as float) else cast(2 as string) end;
+-- result:
+1.0
+-- !result
+select if(true, cast(1 as double), cast(2 as string));
+-- result:
+1.0
+-- !result
+select cast(1 as float) in ('1');
+-- result:
+0
+-- !result
+select coalesce(cast(1 as double), 'x');
+-- result:
+1.0
+-- !result
+select hour('10:11:12'), minute('10:11:12'), second('10:11:12');
+-- result:
+10	11	12
+-- !result
+select c from (select cast(1 as double) c union all select '2') order by c;
+-- result:
+1.0
+2
+-- !result
+select i from b31f5_t union select d from b31f5_t;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [INCOMPATIBLE_COLUMN_TYPE] UNION can only be performed on inputs with compatible column types. The first column of the second table is "DATE" type which is not compatible with "INT" at the same column of the first table. Hint: Further types coercion may be needed..')
+-- !result
+select 'true' union all select true;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [INCOMPATIBLE_COLUMN_TYPE] UNION can only be performed on inputs with compatible column types. The first column of the second table is "BOOLEAN" type which is not compatible with "STRING" at the same column of the first table. Hint: Further types coercion may be needed..')
+-- !result
+select d + interval 2 day, d - interval 2 day, d + interval 1 month, d + interval '1 2' day to hour from b31f5_t;
+-- result:
+2017-12-13	2017-12-09	2018-01-11	2017-12-12 02:00:00
+-- !result
+select cast(1 as tinyint) + interval 2 day;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "1 + INTERVAL 2 DAY" due to data type mismatch: Parameter 1 requires the "(TIMESTAMP OR TIMESTAMP WITHOUT TIME ZONE)" type, however "1" has the type "TINYINT"..')
+-- !result
+select +date '1999-01-01';
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "(+ \'1999-01-01\')" due to data type mismatch: Parameter 1 requires the ("NUMERIC" or "INTERVAL DAY TO SECOND" or "INTERVAL YEAR TO MONTH" or "INTERVAL") type, however "\'1999-01-01\'" has the type "DATE"..')
+-- !result
+select +map(1, 2);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "(+ spark_map_from_arrays([1], [2], 0, true))" due to data type mismatch: Parameter 1 requires the ("NUMERIC" or "INTERVAL DAY TO SECOND" or "INTERVAL YEAR TO MONTH" or "INTERVAL") type, however "spark_map_from_arrays([1], [2], 0, true)" has the type "MAP<INT(11),INT(11)>"..')
+-- !result
+select +array(1, 2);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "(+ [1,2])" due to data type mismatch: Parameter 1 requires the ("NUMERIC" or "INTERVAL DAY TO SECOND" or "INTERVAL YEAR TO MONTH" or "INTERVAL") type, however "[1,2]" has the type "ARRAY<INT(11)>"..')
+-- !result
+select +X'01';
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "(+ \'01\')" due to data type mismatch: Parameter 1 requires the ("NUMERIC" or "INTERVAL DAY TO SECOND" or "INTERVAL YEAR TO MONTH" or "INTERVAL") type, however "\'01\'" has the type "VARBINARY"..')
+-- !result
+select '$' || ts || '$', length(ts), cast(ts as string) from b31f5_t;
+-- result:
+$1996-09-09 10:11:12.4$	21	1996-09-09 10:11:12.4
+-- !result
+select hex(lpad(unhex('aabb'), 5)), hex(rpad(unhex('aabb'), 5)), hex(lpad('ab', 4));
+-- result:
+000000AABB	AABB000000	20206162
+-- !result
+select hex(unhex('123')), unhex('-123') is null, hex(unhex(123)), hex(unhex('')), unhex('') is null, hex(to_binary('123', 'hex')), hex(to_binary('', 'base64')), to_binary('', 'base64') is null, hex(to_binary('  ', 'utf8'));
+-- result:
+0123	1	0123		0	0123		0	2020
+-- !result
+select hex(lpad(unhex('123'), 2)), hex(rpad(unhex('12345'), 2));
+-- result:
+0123	0123
+-- !result
+select ascii('§'), ascii('÷'), ascii('×10'), ascii('a'), ascii('');
+-- result:
+167	247	215	97	0
+-- !result
+select timestamp_seconds(1230219000), timestamp_seconds(-1230219000), timestamp_seconds(null);
+-- result:
+2008-12-25 15:30:00	1931-01-07 08:30:00	None
+-- !result
+select timestamp_seconds(1.23), timestamp_seconds(1.23d), timestamp_seconds(-1.5), timestamp_seconds(0.1234567d);
+-- result:
+1970-01-01 00:00:01.230000	1970-01-01 00:00:01.230000	1969-12-31 23:59:58.500000	1970-01-01 00:00:00.123456
+-- !result
+select try_to_timestamp(1), to_timestamp(1.5);
+-- result:
+1970-01-01 00:00:01	1970-01-01 00:00:01.500000
+-- !result
+select array_join(array(true, false), ', '), array_join(array(2.0D, 1.0D), ', '), array_join(array(float(2.0)), ',');
+-- result:
+true, false	2.0, 1.0	2.0
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+SELECT array(1, 2), 'str' UNION ALL SELECT array(1, 2, 3, NULL), 1;
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'str\' of the type "STRING" cannot be cast to "BIGINT" because it is malformed: BE:11001')
+-- !result
+select 'str' union all select 1;
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'str\' of the type "STRING" cannot be cast to "BIGINT" because it is malformed: BE:11001')
+-- !result
+select i from b31f5_t where i in (select '1.0' from b31f5_t);
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'1.0\' of the type "STRING" cannot be cast to "BIGINT" because it is malformed: BE:11001')
+-- !result
+select typeof(c) from (select '1' c union all select 1);
+-- result:
+bigint
+bigint
+-- !result
+select typeof(c) from (select '1.5' c union all select 1.0BD);
+-- result:
+double
+double
+-- !result
+select i from b31f5_t where i in (select s from b31f5_t);
+-- result:
+1
+-- !result
+select cast(1 as float) in ('1');
+-- result:
+1
+-- !result
+select hour('abc');
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'abc\' of the type "STRING" cannot be cast to "TIMESTAMP" because it is malformed backend [id=11001] [')
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+select i = true from b31f5_t;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve "(i = true)" due to data type mismatch: the left and right operands of the binary operator have incompatible types ("INT" and "BOOLEAN")..')
+-- !result
+select d + interval 2 day from b31f5_t;
+-- result:
+2017-12-13
+-- !result
+drop view b31f5_t;
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
