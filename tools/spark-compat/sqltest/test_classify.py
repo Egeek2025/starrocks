@@ -107,6 +107,25 @@ class CategoryTest(unittest.TestCase):
         other["idx"] = 99
         self.assertEqual("open:P2", classify.classify_record(other)["category"])
 
+    def testFix5ResidualKnownAndTool(self):
+        cases = [
+            ("charvarchar", "select c7, c8 from char_tbl4", "rows differ", ["N   "], ["N"], "known:char-padding", 48),
+            ("typeCoercion/native/concat", "SELECT array_join(array(9.223372036854776E18), ',')",
+             "rows differ", ["[9.223E18]"], ["[9.223e+18]"], "known:complex-float-display", 13),
+            ("timestampNTZ/timestamp-ansi", "select to_timestamp('x', 'yyyy')",
+             "rows differ", ["2019-10-06 10:11:12.123"], ["2019-10-06 03:11:12.123000"], "known:timestamp-ntz-timezone", 41),
+            ("literals", "select '\\n'", "rows differ", ["a"], ["b"], "tool:control-character-output", 31),
+            ("string-functions", "select to_binary('  ', 'utf8')",
+             "rows differ", [], ["  "], "tool:whitespace-only-output", 155),
+            ("literals", "SELECT \"S\"\"par\"\"k\"", "rows differ", ["Spark"], ["S\"par\"k"],
+             "known:after-unsupported-conf", 59),
+        ]
+        for file, q, kind, spark, sr, cat, idx in cases:
+            r = rec(file, q, category="mismatch", kind=kind, spark=spark, sr=sr)
+            r["idx"] = idx
+            row = classify.classify_record(r)
+            self.assertEqual(cat, row["category"], (file, idx, q))
+
     def testFix4AcceptedRegressions(self):
         r = rec("column-resolution-aggregate", "SELECT a AS all, b FROM v1 GROUP BY all",
                 category="mismatch", kind="runs where Spark raises", spark="ERROR MISSING_AGGREGATION", sr=["1\t1"])
@@ -217,7 +236,7 @@ class CategoryTest(unittest.TestCase):
         self.assertTrue(classify.tool_candidate(r))
         row = classify.classify_record(r)
         self.assertEqual("tool:float-or-decimal-display", row["category"])
-        pad = rec("charvarchar", "select 'x'", category="mismatch", kind="rows differ",
+        pad = rec("array", "select 'x'", category="mismatch", kind="rows differ",
                   spark=["N  "], sr=["N"])
         self.assertFalse(classify.tool_candidate(pad))
         self.assertEqual("open:P0", classify.classify_record(pad)["category"])

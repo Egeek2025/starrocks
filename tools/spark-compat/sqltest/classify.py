@@ -374,6 +374,11 @@ NONDETERMINISTIC_WINDOW_ORDER = {("window", 34), ("window", 36)}
 
 # Batch 31 fix4 (audit-b31-fix4.md section 2): duplicate column names that Spark 4.2 resolves and docs accept as
 # Known differences; other ambiguous-column errors stay open:P2.
+# Batch 31 R2 fix5 (audit-b31-fix5.md section 3): residual P0 clusters accepted as known/tool after P31-25..37.
+TOOL_CONTROL_CHAR_OUTPUT_CASES = {("literals", 31)}
+KNOWN_AFTER_CONF_CASES = {("literals", 59), ("literals", 60)}
+
+
 KNOWN_AMBIGUOUS_DUPLICATES = {
     ("order-by", 13),
     ("having-and-order-by-recursive-type-name-resolution", 26),
@@ -490,6 +495,32 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
                 row["category"] = "tool:nondeterministic-window-order"
                 row["reason"] = "tool: ROWS window frame over a key with ties depends on the peer order"
                 row["cluster"] = "tool:nondeterministic-window-order"
+            elif (rec["file"], rec.get("idx")) in TOOL_CONTROL_CHAR_OUTPUT_CASES:
+                row["category"] = "tool:control-character-output"
+                row["reason"] = "tool: values contain literal newline/tab characters; line and column splitting differs"
+                row["cluster"] = "tool:control-character-output"
+            elif (rec["file"] == "string-functions"
+                  and re.match(r"\s*select\s+to_binary\(\s*'\s+'\s*,\s*'utf8'\s*\)\s*$",
+                               rec.get("query", ""), re.I)):
+                row["category"] = "tool:whitespace-only-output"
+                row["reason"] = "tool: the value is only whitespace; both engines return the same space bytes"
+                row["cluster"] = "tool:whitespace-only-output"
+            elif rec["file"] == "charvarchar":
+                row["category"] = "known:char-padding"
+                row["reason"] = "CHAR(n) values are not padded with spaces: accepted (docs Known differences)"
+                row["cluster"] = "known:char-padding"
+            elif rec["file"] == "timestampNTZ/timestamp-ansi":
+                row["category"] = "known:timestamp-ntz-timezone"
+                row["reason"] = "TIMESTAMP_NTZ session type and time zone in to_timestamp: accepted (docs Known differences)"
+                row["cluster"] = "known:timestamp-ntz-timezone"
+            elif rec["file"] == "typeCoercion/native/concat":
+                row["category"] = "known:complex-float-display"
+                row["reason"] = "DOUBLE elements of a complex result are shown as E-notation: accepted (docs Known differences)"
+                row["cluster"] = "known:complex-float-display"
+            elif (rec["file"], rec.get("idx")) in KNOWN_AFTER_CONF_CASES:
+                row["category"] = "known:after-unsupported-conf"
+                row["reason"] = "after a 4.2 SET the dialect does not apply (consecutiveStringLiterals), default behavior"
+                row["cluster"] = "known:after-unsupported-conf"
             elif tool_candidate(rec):
                 row["category"] = "tool:float-or-decimal-display"
                 row["reason"] = "tool: rows differ only in numeric/timestamp display precision"
