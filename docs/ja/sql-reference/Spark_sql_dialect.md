@@ -71,7 +71,7 @@ ANSI モードがオンの場合:
 
 次の文は変換されて実行されます。
 
-- クエリ: CTE、結合（`LEFT SEMI JOIN` と `LEFT ANTI JOIN` を含む）、集合演算、サブクエリ、ウィンドウ関数と名前付きウィンドウ、`explode`、`posexplode`、`json_tuple`、`stack` を使う `LATERAL VIEW [OUTER]`、SELECT リスト内のジェネレーター関数、`SORT BY` / `CLUSTER BY` / `DISTRIBUTE BY`、`TABLESAMPLE (n ROWS)`、`PIVOT`、`NATURAL [INNER | LEFT | RIGHT | FULL] JOIN`（Spark と同じく、書かれたとおりに比較した同名の列で結合）、テーブル値関数 `range([start, ]end[, step[, numPartitions]])`（`BIGINT` の列 `id` が 1 つ）、INTERVAL 演算、ラムダ、`TRY_CAST`、`CAST` 内の Spark 型名、および StarRocks が時点指定で参照できるテーブル型でのタイムトラベル `[FOR] VERSION AS OF` / `[FOR] TIMESTAMP AS OF` を含む `SELECT`。
+- クエリ: CTE、結合（`LEFT SEMI JOIN` と `LEFT ANTI JOIN` を含む）、集合演算、サブクエリ、ウィンドウ関数と名前付きウィンドウ、`explode`、`posexplode`、`json_tuple`、`stack` を使う `LATERAL VIEW [OUTER]`、SELECT リスト内のジェネレーター関数、`SORT BY` / `CLUSTER BY` / `DISTRIBUTE BY`、`TABLESAMPLE (n ROWS)`、`PIVOT`、`NATURAL [INNER | LEFT | RIGHT | FULL] JOIN`（Spark と同じく同名の列で結合。3.5 モードでは書かれたとおりに比較し、`spark_version = 4.2` では大文字小文字を区別せず、`A` と `a` は左側の名前の 1 列になります）、テーブル値関数 `range([start, ]end[, step[, numPartitions]])`（`BIGINT` の列 `id` が 1 つ）、INTERVAL 演算、ラムダ、`TRY_CAST`、`CAST` 内の Spark 型名、および StarRocks が時点指定で参照できるテーブル型でのタイムトラベル `[FOR] VERSION AS OF` / `[FOR] TIMESTAMP AS OF` を含む `SELECT`。
 - DML: `INSERT INTO` と `INSERT OVERWRITE [TABLE]`（オプションの `PARTITION (...)` 句と列リスト、`INSERT ... BY NAME` を含む）、および主キーテーブルに対する `UPDATE` と `DELETE`。4.1 ブランチは `MERGE INTO` をサポートせず、明示的なエラーで拒否します。
   - `INSERT INTO t PARTITION (dt = '2026-12-02') SELECT id, name FROM s` のような静的パーティション値は、Spark と同じくパーティション列に書き込まれ、その他の列はクエリ（または列リスト）が与えます。StarRocks のテーブルでは、すべてのパーティション列に値が必要です。静的な値と値のない列を混ぜた句は拒否されます。`INSERT INTO` は行を追加し、テーブルが自動パーティション化されている場合はパーティションを作成します。`INSERT OVERWRITE` はその値のパーティションだけを置き換えます。これには、パーティション列による自動リストパーティション化（`PARTITION BY (dt)`。Spark の `CREATE TABLE ... PARTITIONED BY (dt)` が作成するもの）が必要です。パーティションが値の範囲を持つテーブル（`PARTITION BY RANGE`、`date_trunc`）では拒否されます。パーティションを置き換えると他の値の行も削除されるためです。Hive と Iceberg のテーブルは StarRocks の動作を維持します。
   - 値のない `PARTITION (dt)` 句は、句がないのと同じです。パーティション列はクエリの最後の列です。この場合、`INSERT OVERWRITE` は `spark_partition_overwrite_mode` に従います。
@@ -82,6 +82,8 @@ ANSI モードがオンの場合:
 - 結果セットの列名: 別名のない式は Spark 3.5 と同じ名前になります（例: `(tc + 1)`、`count(1)`、`CASE WHEN (tc > 0) THEN 1 ELSE 0 END`）。CTAS とビューの列にも同じ名前が使われます。
 - データ型のエラー（`[DATATYPE_MISMATCH.*] Cannot resolve "..."`）は Spark と同じように式を出力します。列はデータベース名とテーブル名なしの列名で、二項演算子は括弧で囲みます（例: `Cannot resolve "(b + 1)"`、`Cannot resolve "(true / true)"`）。
 - `percentile_cont(p) WITHIN GROUP (ORDER BY x [ASC | DESC] [NULLS FIRST | NULLS LAST]) [FILTER (WHERE cond)]`: 線形補間による連続パーセンタイルで、`DOUBLE` として、ネイティブの `percentile_cont` が `CAST(x AS DOUBLE)` に対して計算します。`DESC` は、Spark の逆順の並びと同じく、昇順での `1 - p` のパーセンタイルを取り（`percentile_cont(0.25) WITHIN GROUP (ORDER BY g DESC)` は `0.75` パーセンタイル）、`NULLS FIRST` / `NULLS LAST` は結果を変えません。数値の `x`（`DECIMAL` を含む）と文字列の `x`（Spark の文字列から `DOUBLE` へのキャストで変換）を受け付けます。`DATE`、`TIMESTAMP`、`BOOLEAN` の `x` は `[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE]` を、定数でない `p` は `[DATATYPE_MISMATCH.NON_FOLDABLE_INPUT]` を報告します。定数の `p` は、Spark と同じく文の解析時に評価されます。リテラル、キャスト、定数の算術（`0.5 + 0.6`、`1 / 4`）、文字列（`'0.5'`。Spark の文字列から `DOUBLE` へのキャストで変換）を受け付けます。無限大を含め `[0, 1]` の外の `p` は `[DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE]`（`current value = 1.1D`、`current value = Infinity`）を、`NULL` の `p` は `[DATATYPE_MISMATCH.UNEXPECTED_NULL]` を報告し、`NaN` の `p` は Spark と同じく並びの最初の値（`ASC` では最小、`DESC` では最大）を返します。`pi()` と `e()`、およびそれらの算術（`pi() / 4`）も同じように畳み込まれ、チェックされます。`sqrt(0.25)` のように方言が畳み込めない定数の `p` は、`Spark SQL syntax is not supported yet: percentile_cont with a percentage that is a constant expression the Spark dialect cannot fold at analysis time` で拒否されます（[既知の違い](#known-differences)を参照）。パーセンテージがチェックされずにバックエンドに渡されることはありません。`percentile(x, p)` も同じ経路を通ります。別名のない列は Spark と同じ名前になり、たとえば `percentile_cont(0.5) WITHIN GROUP (ORDER BY g DESC)` です（`ASC` と `NULLS FIRST` / `NULLS LAST` は表示されません）。`percentile(g, 0.5)` の名前は `percentile(g, 0.5, 1)` です。`ORDER BY` の項目は 1 つだけ受け付けます（2 つの項目を、Spark 4.2 は `INVALID_WITHIN_GROUP_EXPRESSION`、方言は構文エラーとして報告します）。関数形式の `percentile_cont(x, p)` と `percentile_disc(x, p)` は Spark のエラー（`spark_version` が 3.5 では `[UNRESOLVED_ROUTINE]`、4.2 では `[WRONG_NUM_ARGS]`）を報告します。`percentile(x, p)` と `median(x)` は引き続きネイティブの `percentile_cont` を実行します。ウィンドウ形式と `percentile_disc` はサポートされません。[サポートされない機能](#unsupported)を参照してください。
+- `GROUP BY ALL` は、選択リストのうち集約を含まない式でグループ化し、すべての式が集約を含む場合はグローバル集約になります。`FROM` 句の `all` という名前の列が優先されます。集約と集約外の列を混ぜた式（`id + count(*)` など）は `UNRESOLVED_ALL_IN_GROUP_BY` を報告します。
+- 数値の `HAVING` 条件は、Spark と同様に値がゼロでないグループを残します（`HAVING SUM(v) + 1`）。ウィンドウ上の `FILTER` 付き集約（`sum(v) FILTER (WHERE c) OVER (...)` など）は `spark_version = 4.2` で実行でき、3.5 モードでは Spark 3.5 のメッセージで拒否されます。
 
 ### 位置、CHAR/VARCHAR へのキャスト、パーティショニングだけを変える句 \{#positions-casts-to-charvarchar-and-clauses-that-change-only-the-partitioning}
 
@@ -151,7 +153,7 @@ Databricks との既知の違い:
 - 日付とタイムスタンプの加減算以外の `INTERVAL` 値: `date ± INTERVAL ...` と `timestamp ± INTERVAL ...` はサポートされますが、`SELECT INTERVAL 10 YEAR 20 MONTH`、`extract(YEAR FROM INTERVAL ...)`、`VALUES` テーブルのインターバル列のように、値や列がインターバルになるクエリは、StarRocks にインターバル型がないため拒否されます。
 - `FILTER` 句を持つ `DISTINCT` 集約（`count(DISTINCT x) FILTER (WHERE c)` など）: フィルターを無視して実行せず、拒否します。`DISTINCT` でない集約の `FILTER` 句はサポートされます。
 - `spark.sql.legacy.ctePrecedencePolicy = LEGACY`（外側の CTE 定義が内側の同名の定義より優先される）: `CORRECTED` と `EXCEPTION` はサポートされます。[セッション変数と設定](#session-variables-and-configuration)を参照してください。
-- StarRocks のプランナーが実行できないクエリの形は、プランナー自身のメッセージで拒否されます: `EXCEPT ALL` と `INTERSECT ALL`、`GROUP BY ALL`、相関条件が等値でない（`Not support Non-EQ correlated predicate`）、相関列が `WHERE` 句の外にある、集合演算の下にある（2 つの相関クエリの `UNION`）、定数を量化比較する（`1 = ANY (SELECT ... WHERE t.c = ...)`）、または集約を含む `IN` サブクエリ（`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`）である相関サブクエリ、`ORDER BY ... LIMIT` やウィンドウ関数を含む `EXISTS` サブクエリ、`ORDER BY` 内のサブクエリ、両端が有界オフセットの `RANGE` ウィンドウフレーム、`STRUCT` の `max`/`min`、`ARRAY` または `STRUCT` をキーとする `MAP` の `GROUP BY` キー、そして Spark 4.2 の `JOIN ... APPROX NEAREST n BY SIMILARITY`。
+- StarRocks のプランナーが実行できないクエリの形は、プランナー自身のメッセージで拒否されます: `EXCEPT ALL` と `INTERSECT ALL`、相関条件が等値でない（`Not support Non-EQ correlated predicate`）、相関列が `WHERE` 句の外にある、集合演算の下にある（2 つの相関クエリの `UNION`）、定数を量化比較する（`1 = ANY (SELECT ... WHERE t.c = ...)`）、または集約を含む `IN` サブクエリ（`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`）である相関サブクエリ、`ORDER BY ... LIMIT` やウィンドウ関数を含む `EXISTS` サブクエリ、`ORDER BY` 内のサブクエリ、両端が有界オフセットの `RANGE` ウィンドウフレーム、`STRUCT` の `max`/`min`、`ARRAY` または `STRUCT` をキーとする `MAP` の `GROUP BY` キー、そして Spark 4.2 の `JOIN ... APPROX NEAREST n BY SIMILARITY`。
 - `LEFT`、`RIGHT`、`FULL OUTER JOIN` または `LEFT ANTI JOIN` の `ON` 条件で、結合が行を保持する側を参照するサブクエリ（`x LEFT JOIN y ON x1 = y1 AND x2 IN (SELECT ...)`、`... AND EXISTS (SELECT ... WHERE z2 = x2)`）、および `LEFT SEMI` または `LEFT ANTI JOIN` の `ON` 条件で右側を参照するサブクエリ。[既知の違い](#known-differences)を参照してください。
 - `TRANSFORM ... USING`。
 - `INSERT OVERWRITE [LOCAL] DIRECTORY`: StarRocks の `INSERT INTO FILES(...)` はアンロードであり、上書き（ディレクトリのクリーンアップ）のセマンティクスがなく、TEXTFILE/JSON 形式にも対応していません。
@@ -414,6 +416,52 @@ StarRocks に同等機能があるものの動作が同一でない場合、こ�
   *適用範囲*: `spark_version = 4.2` の Spark 方言。
   *原因*: Spark 4.2 のアナライザーの制限で、方言はそれを再現しません。
   *回避策*: 不要です。
+- **`BOOLEAN` かどうかを検査しない `FILTER` 条件。**
+  *症状*: `count(*) FILTER (WHERE c)` と、`FILTER` に StarRocks の `<agg>_if` コンビネーターを残す集約（`first`、
+  `last`、`any_value`、`collect_list`、`collect_set` など）は、条件が `BOOLEAN` でなくても Spark の
+  `INVALID_AGGREGATE_FILTER.NOT_BOOLEAN`（3.5: `FILTER expression is not of type boolean`）を報告しません。条件は
+  変換されるか、StarRocks のメッセージで拒否されます。その他の集約は Spark のエラーを報告します。
+  *適用範囲*: Spark 方言。
+  *原因*: コンビネーターは条件を通常の引数として受け取ります。
+  *回避策*: `c = 'true'` のように `BOOLEAN` の条件を書きます。
+- **`GROUP BY a, b GROUPING SETS (...)` で、どのグループ化セットにも含まれない列。**
+  *症状*: `SELECT a, b, c, count(d) FROM t GROUP BY a, b, c GROUPING SETS ((a))` は
+  `... must be an aggregate expression or appear in GROUP BY` で拒否されます。Spark は `b` と `c` に `NULL` を返します。
+  *適用範囲*: Spark 方言。
+  *原因*: StarRocks はグループ化セットの列だけでグループ化します。
+  *回避策*: どのグループ化セットにも含まれない列は `CAST(NULL AS <type>) AS b` として選択します。
+- **`HAVING` または `ORDER BY` の `GROUPING` と `GROUPING_ID`。**
+  *症状*: `... GROUP BY CUBE(course, year) HAVING GROUPING(year) = 1`、`ORDER BY GROUPING(course)`、および `grouping__id`
+  の同じ使い方は、それぞれ
+  `HAVING clause cannot contain grouping`、`ORDER BY clause cannot contain grouping` で拒否されます。
+  *適用範囲*: Spark 方言とデフォルト方言。
+  *原因*: StarRocks のアナライザーはグループ化関数を選択リストでのみ受け付けます。
+  *回避策*: 派生テーブルでグループ化関数を選択し、その外側で絞り込みや並べ替えを行います。
+- **Spark 4.2 が解決できる重複した列名。**
+  *症状*: `SELECT 1 AS col1, col1 FROM VALUES (10) ORDER BY col1`、`SELECT col1 AS a, col2 AS a ... GROUP BY col2, a`、
+  および同じ列を大文字小文字だけが異なる名前で 2 回選択し、名前で再び読む CTE は `Column '...' is ambiguous` を報告
+  します。Spark 4.2.0 はこれらを解決します。
+  *適用範囲*: Spark 方言。
+  *原因*: StarRocks は出力列をそれぞれ別の列として扱います。Spark は 2 つの名前が同じ列を指すことを知っています。
+  *回避策*: 列に異なる別名を付けます。
+- **4.2 の拡張のうち、まれな形。**
+  *症状*: `spark_version = 4.2` では、`first_value`、`last_value` など `<agg>_if` コンビネーターを残す集約は、
+  ウィンドウ上の `FILTER` で拒否されます（sum、count、avg、min、max など `NULL` を無視する集約は実行できます）。
+  グループ化した列だけの数値関数を `HAVING` 条件にした場合（`HAVING abs(k)` など）は、
+  `DATATYPE_MISMATCH.FILTER_NOT_BOOLEAN` を報告せず非ゼロとして受け付けます。テーブルを別名なしで自己結合した後
+  （`t JOIN t`）、`t.c` は左側を読みますが、Spark は曖昧と報告します。
+  *適用範囲*: Spark 方言。
+  *原因*: 方言はこれらの形を再現しません。
+  *回避策*: 不要です。
+
+- **`all` という名前の選択別名や横方向の列別名を伴う `GROUP BY ALL`。**
+  *症状*: `SELECT a AS all, b FROM v1 GROUP BY all` は実行され `a` と `b` でグループ化されますが、Spark は選択別名
+  `all` を `GROUP BY ALL` より先に解決し、`b` に対して `MISSING_AGGREGATION` を報告します。
+  `SELECT k AS lca, lca + 1 AS col FROM v1 GROUP BY all` は実行されますが、Spark は
+  `UNSUPPORTED_FEATURE.LATERAL_COLUMN_ALIAS_IN_GROUP_BY` を報告します。
+  *適用範囲*: Spark 方言、両バージョン。
+  *原因*: 方言は解析後の選択リストから `GROUP BY ALL` を展開し、`all` という名前の選択別名や横方向の列別名を検査しません。
+  *回避策*: 不要です。
 
 ## セッション変数と設定 \{#session-variables-and-configuration}
 
@@ -440,7 +488,7 @@ Spark 方言での `SET key = value` のその他のキー:
 - `spark.sql.session.timeZone` は `time_zone` を設定します。
 - 負の値の `spark.sql.autoBroadcastJoinThreshold` は `broadcast_row_limit = -1`（ブロードキャスト結合なし）を設定します。その他の値は無視されます。StarRocks はコストで結合の方式を選び、ブロードキャストするテーブルを行数で制限するためです。
 - `spark.sql.parser.escapedStringLiterals = true` は拒否され、`false` は無視されます。
-- 方言が Spark のデフォルトでのみ実装している、クエリの意味を変えるキーは、そのデフォルトでは受け付けて無視され、それ以外の値は `Spark SQL syntax is not supported yet: <key>=<value>, the Spark dialect always runs with the default <default>` で拒否されます: `spark.sql.groupByOrdinal`（`true`）、`spark.sql.orderByOrdinal`（`true`）、`spark.sql.groupByAliases`（`true`）、`spark.sql.legacy.setopsPrecedence.enabled`（`false`）、`spark.sql.decimalOperations.allowPrecisionLoss`（`true`）、`spark.sql.legacy.parser.havingWithoutGroupByAsWhere`（`false`）、`spark.sql.legacy.allowParameterlessCount`（`false`）、`spark.sql.legacy.exponentLiteralAsDecimal.enabled`（`false`）、`spark.sql.ansi.enforceReservedKeywords`（`false`）、`spark.sql.ansi.doubleQuotedIdentifiers`（`false`）、`spark.sql.analyzer.lowerEmptyGroupingSetToGlobalAggregate.enabled`（`true`）。この文は StarRocks パーサーに渡されません。
+- 方言が Spark のデフォルトでのみ実装している、クエリの意味を変えるキーは、そのデフォルトでは受け付けて無視され、それ以外の値は `Spark SQL syntax is not supported yet: <key>=<value>, the Spark dialect always runs with the default <default>` で拒否されます: `spark.sql.groupByOrdinal`（`true`）、`spark.sql.orderByOrdinal`（`true`）、`spark.sql.groupByAliases`（`true`）、`spark.sql.legacy.setopsPrecedence.enabled`（`false`）、`spark.sql.decimalOperations.allowPrecisionLoss`（`true`）、`spark.sql.legacy.parser.havingWithoutGroupByAsWhere`（`false`）、`spark.sql.legacy.allowParameterlessCount`（`false`）、`spark.sql.legacy.exponentLiteralAsDecimal.enabled`（`false`）、`spark.sql.ansi.enforceReservedKeywords`（`false`）、`spark.sql.ansi.doubleQuotedIdentifiers`（`false`）、`spark.sql.analyzer.lowerEmptyGroupingSetToGlobalAggregate.enabled`（`true`）、`spark.sql.prioritizeOrdinalResolutionInSort.enabled`（`true`）。この文は StarRocks パーサーに渡されません。
 - `spark.executor.*`、`spark.driver.*`、`spark.sql.adaptive.*`、`spark.sql.shuffle.partitions`、`spark.sql.parquet.*`、`spark.hadoop.*`、`hive.exec.dynamic.partition*`、`mapreduce.*` など、StarRocks に効果のないキーは、`spark_strict_conf = true` でも受け付けて無視されます。未知のキーも、`spark_strict_conf` がオンでない限り無視されます。4.1 ブランチには `SHOW WARNINGS` のチャネルがないため、無視したキーの通知は FE ログに書き込まれます。
 - ドットを含まないキーは StarRocks の変数なので、Spark 方言でも `SET query_timeout = 600` と `SET spark_version = '4.2'` は動作します。
 

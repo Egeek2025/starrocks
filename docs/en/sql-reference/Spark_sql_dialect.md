@@ -109,7 +109,7 @@ The following boundaries are known and accepted (phase 2 continues):
 
 The following statements are translated and executed:
 
-- Queries: `SELECT` with CTEs, joins (including `LEFT SEMI JOIN` and `LEFT ANTI JOIN`), set operations, subqueries, window functions and named windows, `LATERAL VIEW [OUTER]` with `explode`, `posexplode`, `json_tuple`, or `stack`, generator functions in the select list, `SORT BY` / `CLUSTER BY` / `DISTRIBUTE BY`, `TABLESAMPLE (n ROWS)`, `PIVOT`, `NATURAL [INNER | LEFT | RIGHT | FULL] JOIN` (the columns with the same name, compared as written, as in Spark), the table-valued function `range([start, ]end[, step[, numPartitions]])` (one `BIGINT` column `id`), interval arithmetic, lambdas, `TRY_CAST`, Spark type names in `CAST`, and time travel `[FOR] VERSION AS OF` / `[FOR] TIMESTAMP AS OF` on a table type that StarRocks can query at a point in time.
+- Queries: `SELECT` with CTEs, joins (including `LEFT SEMI JOIN` and `LEFT ANTI JOIN`), set operations, subqueries, window functions and named windows, `LATERAL VIEW [OUTER]` with `explode`, `posexplode`, `json_tuple`, or `stack`, generator functions in the select list, `SORT BY` / `CLUSTER BY` / `DISTRIBUTE BY`, `TABLESAMPLE (n ROWS)`, `PIVOT`, `NATURAL [INNER | LEFT | RIGHT | FULL] JOIN` (the columns with the same name, as in Spark: compared as written in the 3.5 mode, and ignoring case with `spark_version = 4.2`, where `A` and `a` are one column named as on the left), the table-valued function `range([start, ]end[, step[, numPartitions]])` (one `BIGINT` column `id`), interval arithmetic, lambdas, `TRY_CAST`, Spark type names in `CAST`, and time travel `[FOR] VERSION AS OF` / `[FOR] TIMESTAMP AS OF` on a table type that StarRocks can query at a point in time.
 - DML: `INSERT INTO` and `INSERT OVERWRITE [TABLE]` with an optional `PARTITION (...)` clause and column list, including `INSERT ... BY NAME`, and `UPDATE` and `DELETE` on primary key tables. `MERGE INTO` is not supported on the 4.1 line and is rejected with an explicit error.
   - A static partition value, such as `INSERT INTO t PARTITION (dt = '2026-12-02') SELECT id, name FROM s`, is written into the partition column, and the query (or the column list) gives the other columns, as in Spark. On a StarRocks table every partition column needs a value: a clause that mixes static values with columns without a value is rejected. `INSERT INTO` adds the rows and creates the partition when the table has automatic partitioning. `INSERT OVERWRITE` replaces only the partition of the value, which needs automatic list partitioning by the partition columns (`PARTITION BY (dt)`, which a Spark `CREATE TABLE ... PARTITIONED BY (dt)` creates); on a table whose partitions hold a range of values (`PARTITION BY RANGE`, `date_trunc`) it is rejected, because replacing the partition would also drop the rows of other values. Hive and Iceberg tables keep the StarRocks behavior.
   - A `PARTITION (dt)` clause without values is the same as no clause: the partition columns are the last columns of the query. `INSERT OVERWRITE` then follows `spark_partition_overwrite_mode`.
@@ -120,6 +120,8 @@ The following statements are translated and executed:
 - Result-set column names: an unaliased expression is named the way Spark 3.5 names it, for example `(tc + 1)`, `count(1)`, or `CASE WHEN (tc > 0) THEN 1 ELSE 0 END`. The same name is used for the columns of a CTAS or a view.
 - Data type errors (`[DATATYPE_MISMATCH.*] Cannot resolve "..."`) print the expression the way Spark does: a column by its name without database or table, and a binary operator in parentheses, for example `Cannot resolve "(b + 1)"` and `Cannot resolve "(true / true)"`.
 - `percentile_cont(p) WITHIN GROUP (ORDER BY x [ASC | DESC] [NULLS FIRST | NULLS LAST]) [FILTER (WHERE cond)]`: the continuous percentile with linear interpolation, as a `DOUBLE`, computed by the native `percentile_cont` on `CAST(x AS DOUBLE)`. `DESC` takes the percentile `1 - p` of the ascending order, as Spark's reversed ordering does (`percentile_cont(0.25) WITHIN GROUP (ORDER BY g DESC)` is the `0.75` percentile), and `NULLS FIRST` / `NULLS LAST` do not change the result. A numeric `x` (including `DECIMAL`) and a string `x` (converted with Spark's string to `DOUBLE` cast) are accepted; a `DATE`, `TIMESTAMP`, or `BOOLEAN` `x` raises `[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE]`, a `p` that is not a constant raises `[DATATYPE_MISMATCH.NON_FOLDABLE_INPUT]`. A constant `p` is evaluated when the statement is analyzed, as Spark does: a literal, a cast, arithmetic of constants (`0.5 + 0.6`, `1 / 4`), and a string (`'0.5'`, converted with Spark's string to `DOUBLE` cast) are accepted; a `p` outside `[0, 1]`, including the infinities, raises `[DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE]` (`current value = 1.1D`, `current value = Infinity`), a `NULL` `p` raises `[DATATYPE_MISMATCH.UNEXPECTED_NULL]`, and a `NaN` `p` returns the first value of the order, the smallest with `ASC` and the largest with `DESC`, as Spark does. `pi()` and `e()`, and arithmetic of them (`pi() / 4`), are folded and checked in the same way. A constant `p` that the dialect cannot fold, such as `sqrt(0.25)`, is rejected with `Spark SQL syntax is not supported yet: percentile_cont with a percentage that is a constant expression the Spark dialect cannot fold at analysis time` (see [Known differences](#known-differences)); a percentage is never passed to the backend unchecked. `percentile(x, p)` takes the same path. The unaliased column is named as in Spark, such as `percentile_cont(0.5) WITHIN GROUP (ORDER BY g DESC)` (`ASC` and `NULLS FIRST` / `NULLS LAST` are not shown), and `percentile(g, 0.5)` is named `percentile(g, 0.5, 1)`. Only one `ORDER BY` item is accepted (Spark 4.2 reports two items as `INVALID_WITHIN_GROUP_EXPRESSION`, the dialect as a syntax error). The function forms `percentile_cont(x, p)` and `percentile_disc(x, p)` raise Spark's errors (`[UNRESOLVED_ROUTINE]` with `spark_version` 3.5, `[WRONG_NUM_ARGS]` with 4.2); `percentile(x, p)` and `median(x)` keep running the native `percentile_cont`. The window form and `percentile_disc` are not supported, see [Unsupported](#unsupported).
+- `GROUP BY ALL` groups by the select-list expressions without an aggregate, and is a global aggregate when every expression has one; a column named `all` of the `FROM` clause takes precedence. An expression that mixes an aggregate with a column outside it, such as `id + count(*)`, raises `UNRESOLVED_ALL_IN_GROUP_BY`.
+- A numeric `HAVING` condition keeps the groups where it is not zero, as in Spark (`HAVING SUM(v) + 1`). `FILTER` of an aggregate over a window, such as `sum(v) FILTER (WHERE c) OVER (...)`, runs with `spark_version = 4.2` and is rejected with Spark 3.5's message in the 3.5 mode.
 
 ### Positions, casts to CHAR/VARCHAR, and clauses that change only the partitioning
 
@@ -189,7 +191,7 @@ The following Spark features are rejected with an explicit error. They are not e
 - `INTERVAL` values outside date and timestamp arithmetic: `date ± INTERVAL ...` and `timestamp ± INTERVAL ...` are supported, while a query whose value or column is an interval, such as `SELECT INTERVAL 10 YEAR 20 MONTH`, `extract(YEAR FROM INTERVAL ...)`, or an interval column of a `VALUES` table, is rejected because StarRocks has no interval type.
 - A `DISTINCT` aggregate with a `FILTER` clause, such as `count(DISTINCT x) FILTER (WHERE c)`: rejected instead of being planned without the filter. A `FILTER` clause of a non-`DISTINCT` aggregate is supported.
 - `spark.sql.legacy.ctePrecedencePolicy = LEGACY` (an outer CTE definition takes precedence over an inner one of the same name): `CORRECTED` and `EXCEPTION` are supported, see [Session variables and configuration](#session-variables-and-configuration).
-- Query forms that the StarRocks planner cannot run, rejected with its own message: `EXCEPT ALL` and `INTERSECT ALL`; `GROUP BY ALL`; a correlated subquery whose correlation is not an equality (`Not support Non-EQ correlated predicate`), is outside its `WHERE` clause, is under a set operation (`UNION` of two correlated queries), compares a constant with a quantifier (`1 = ANY (SELECT ... WHERE t.c = ...)`), or is an `IN` subquery with an aggregate (`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`); an `EXISTS` subquery with `ORDER BY ... LIMIT` or a window function; a subquery in `ORDER BY`; a `RANGE` window frame with two bounded offsets; `max`/`min` of a `STRUCT`; a `MAP` with `ARRAY` or `STRUCT` keys as a `GROUP BY` key; and Spark 4.2's `JOIN ... APPROX NEAREST n BY SIMILARITY`.
+- Query forms that the StarRocks planner cannot run, rejected with its own message: `EXCEPT ALL` and `INTERSECT ALL`; a correlated subquery whose correlation is not an equality (`Not support Non-EQ correlated predicate`), is outside its `WHERE` clause, is under a set operation (`UNION` of two correlated queries), compares a constant with a quantifier (`1 = ANY (SELECT ... WHERE t.c = ...)`), or is an `IN` subquery with an aggregate (`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`); an `EXISTS` subquery with `ORDER BY ... LIMIT` or a window function; a subquery in `ORDER BY`; a `RANGE` window frame with two bounded offsets; `max`/`min` of a `STRUCT`; a `MAP` with `ARRAY` or `STRUCT` keys as a `GROUP BY` key; and Spark 4.2's `JOIN ... APPROX NEAREST n BY SIMILARITY`.
 - A subquery in the `ON` condition of a `LEFT`, `RIGHT`, or `FULL OUTER JOIN` or a `LEFT ANTI JOIN` that refers to the side whose rows the join keeps (`x LEFT JOIN y ON x1 = y1 AND x2 IN (SELECT ...)`, `... AND EXISTS (SELECT ... WHERE z2 = x2)`), and a subquery in the `ON` condition of a `LEFT SEMI` or `LEFT ANTI JOIN` that refers to the right side. See [Known differences](#known-differences).
 - `TRANSFORM ... USING`.
 - `INSERT OVERWRITE [LOCAL] DIRECTORY`: StarRocks `INSERT INTO FILES(...)` is an unload and has no overwrite (directory cleanup) semantics, and it does not support the TEXTFILE/JSON formats.
@@ -524,6 +526,55 @@ mode, are not repeated here.
   *Applies to*: the Spark dialect with `spark_version = 4.2`.
   *Cause*: a restriction of the Spark 4.2 analyzer that the dialect does not reproduce.
   *Workaround*: none needed.
+- **`FILTER` conditions that are not checked for `BOOLEAN`.**
+  *Symptom*: `count(*) FILTER (WHERE c)` and the aggregates that keep the StarRocks `<agg>_if` combinator for `FILTER`
+  (such as `first`, `last`, `any_value`, `collect_list`, and `collect_set`) do not raise Spark's
+  `INVALID_AGGREGATE_FILTER.NOT_BOOLEAN` (3.5: `FILTER expression is not of type boolean`) for a condition that is not
+  a `BOOLEAN`: the condition is converted or rejected with a StarRocks message. The other aggregates raise Spark's
+  error.
+  *Applies to*: the Spark dialect.
+  *Cause*: the combinator takes the condition as an ordinary argument.
+  *Workaround*: write a `BOOLEAN` condition, such as `c = 'true'`.
+- **Columns of `GROUP BY a, b GROUPING SETS (...)` that no grouping set contains.**
+  *Symptom*: `SELECT a, b, c, count(d) FROM t GROUP BY a, b, c GROUPING SETS ((a))` is rejected with
+  `... must be an aggregate expression or appear in GROUP BY`; Spark returns `NULL` for `b` and `c`.
+  *Applies to*: the Spark dialect.
+  *Cause*: StarRocks groups by the columns of the grouping sets only.
+  *Workaround*: select `CAST(NULL AS <type>) AS b` for a column that no grouping set contains.
+- **`GROUPING` and `GROUPING_ID` in `HAVING` or `ORDER BY`.**
+  *Symptom*: `... GROUP BY CUBE(course, year) HAVING GROUPING(year) = 1`, `ORDER BY GROUPING(course)`, and the same
+  uses of `grouping__id` are rejected with `HAVING clause cannot contain grouping` or
+  `ORDER BY clause cannot contain grouping`.
+  *Applies to*: the Spark dialect and the default dialect.
+  *Cause*: the StarRocks analyzer accepts grouping functions in the select list only.
+  *Workaround*: select the grouping function in a derived table and filter or order outside it.
+- **Duplicate column names that Spark 4.2 still resolves.**
+  *Symptom*: `SELECT 1 AS col1, col1 FROM VALUES (10) ORDER BY col1`, `SELECT col1 AS a, col2 AS a ... GROUP BY col2, a`,
+  and a CTE that selects the same column twice under names that differ only in case, and is read again by name, raise
+  `Column '...' is ambiguous`; Spark 4.2.0 resolves them.
+  *Applies to*: the Spark dialect.
+  *Cause*: StarRocks treats every output column as a separate column; Spark knows that both names stand for the same
+  column.
+  *Workaround*: give the columns distinct aliases.
+- **Rarer forms of the 4.2 extensions.**
+  *Symptom*: with `spark_version = 4.2`, `first_value`, `last_value`, and the other aggregates that keep the
+  `<agg>_if` combinator are rejected with `FILTER` over a window (sum, count, avg, min, max, and the other aggregates
+  that ignore `NULL` run); a `HAVING` condition that is a numeric function of grouped columns only, such as
+  `HAVING abs(k)`, is accepted as non-zero instead of raising `DATATYPE_MISMATCH.FILTER_NOT_BOOLEAN`; and after a join
+  of a table with itself without aliases (`t JOIN t`), `t.c` reads the left side where Spark reports it as ambiguous.
+  *Applies to*: the Spark dialect.
+  *Cause*: forms that the dialect does not reproduce.
+  *Workaround*: none needed.
+
+- **`GROUP BY ALL` with a select alias named `all` or a lateral column alias.**
+  *Symptom*: `SELECT a AS all, b FROM v1 GROUP BY all` runs and groups by `a` and `b`, where Spark resolves the
+  select alias `all` before `GROUP BY ALL` and raises `MISSING_AGGREGATION` for `b`;
+  `SELECT k AS lca, lca + 1 AS col FROM v1 GROUP BY all` runs, where Spark raises
+  `UNSUPPORTED_FEATURE.LATERAL_COLUMN_ALIAS_IN_GROUP_BY`.
+  *Applies to*: the Spark dialect, both versions.
+  *Cause*: the dialect expands `GROUP BY ALL` from the analyzed select list without checking select aliases named
+  `all` or lateral column aliases.
+  *Workaround*: none needed.
 
 ## Session variables and configuration
 
@@ -555,7 +606,7 @@ Other keys of `SET key = value` in the Spark dialect:
 - `spark.sql.session.timeZone` sets `time_zone`.
 - `spark.sql.autoBroadcastJoinThreshold` with a negative value sets `broadcast_row_limit = -1` (no broadcast join); another value is ignored, because StarRocks chooses the join strategy by cost and limits a broadcast table by rows.
 - `spark.sql.parser.escapedStringLiterals = true` is rejected; `false` is ignored.
-- Keys that change the meaning of a query, which the dialect implements only at the Spark default, are accepted at that default and ignored; another value is rejected with `Spark SQL syntax is not supported yet: <key>=<value>, the Spark dialect always runs with the default <default>`: `spark.sql.groupByOrdinal` (`true`), `spark.sql.orderByOrdinal` (`true`), `spark.sql.groupByAliases` (`true`), `spark.sql.legacy.setopsPrecedence.enabled` (`false`), `spark.sql.decimalOperations.allowPrecisionLoss` (`true`), `spark.sql.legacy.parser.havingWithoutGroupByAsWhere` (`false`), `spark.sql.legacy.allowParameterlessCount` (`false`), `spark.sql.legacy.exponentLiteralAsDecimal.enabled` (`false`), `spark.sql.ansi.enforceReservedKeywords` (`false`), `spark.sql.ansi.doubleQuotedIdentifiers` (`false`), and `spark.sql.analyzer.lowerEmptyGroupingSetToGlobalAggregate.enabled` (`true`). The statement is not handed to the StarRocks parser.
+- Keys that change the meaning of a query, which the dialect implements only at the Spark default, are accepted at that default and ignored; another value is rejected with `Spark SQL syntax is not supported yet: <key>=<value>, the Spark dialect always runs with the default <default>`: `spark.sql.groupByOrdinal` (`true`), `spark.sql.orderByOrdinal` (`true`), `spark.sql.groupByAliases` (`true`), `spark.sql.legacy.setopsPrecedence.enabled` (`false`), `spark.sql.decimalOperations.allowPrecisionLoss` (`true`), `spark.sql.legacy.parser.havingWithoutGroupByAsWhere` (`false`), `spark.sql.legacy.allowParameterlessCount` (`false`), `spark.sql.legacy.exponentLiteralAsDecimal.enabled` (`false`), `spark.sql.ansi.enforceReservedKeywords` (`false`), `spark.sql.ansi.doubleQuotedIdentifiers` (`false`), `spark.sql.analyzer.lowerEmptyGroupingSetToGlobalAggregate.enabled` (`true`), and `spark.sql.prioritizeOrdinalResolutionInSort.enabled` (`true`). The statement is not handed to the StarRocks parser.
 - Keys that have no effect on StarRocks, such as `spark.executor.*`, `spark.driver.*`, `spark.sql.adaptive.*`, `spark.sql.shuffle.partitions`, `spark.sql.parquet.*`, `spark.hadoop.*`, `hive.exec.dynamic.partition*`, and `mapreduce.*`, are accepted and ignored, also with `spark_strict_conf = true`. An unknown key is ignored too, unless `spark_strict_conf` is on. The notice of an ignored key goes to the FE log, because the 4.1 line has no `SHOW WARNINGS` channel.
 - A key without a dot is a StarRocks variable, so `SET query_timeout = 600` and `SET spark_version = '4.2'` work in the Spark dialect.
 

@@ -71,7 +71,7 @@ SET sql_dialect = 'spark';
 
 以下语句会被转换并执行：
 
-- 查询：带 CTE 的 `SELECT`、连接（包括 `LEFT SEMI JOIN` 和 `LEFT ANTI JOIN`）、集合运算、子查询、窗口函数和命名窗口、带 `explode`、`posexplode`、`json_tuple` 或 `stack` 的 `LATERAL VIEW [OUTER]`、SELECT 列表中的生成器函数、`SORT BY` / `CLUSTER BY` / `DISTRIBUTE BY`、`TABLESAMPLE (n ROWS)`、`PIVOT`、`NATURAL [INNER | LEFT | RIGHT | FULL] JOIN`（与 Spark 相同，按原样比较列名，取同名列）、表值函数 `range([start, ]end[, step[, numPartitions]])`（一个 `BIGINT` 列 `id`）、INTERVAL 运算、lambda、`TRY_CAST`、`CAST` 中的 Spark 类型名，以及在 StarRocks 支持时间点查询的表类型上使用 `[FOR] VERSION AS OF` / `[FOR] TIMESTAMP AS OF` 时间旅行。
+- 查询：带 CTE 的 `SELECT`、连接（包括 `LEFT SEMI JOIN` 和 `LEFT ANTI JOIN`）、集合运算、子查询、窗口函数和命名窗口、带 `explode`、`posexplode`、`json_tuple` 或 `stack` 的 `LATERAL VIEW [OUTER]`、SELECT 列表中的生成器函数、`SORT BY` / `CLUSTER BY` / `DISTRIBUTE BY`、`TABLESAMPLE (n ROWS)`、`PIVOT`、`NATURAL [INNER | LEFT | RIGHT | FULL] JOIN`（与 Spark 相同，取同名列:3.5 模式下按原样比较列名,`spark_version = 4.2` 下不区分大小写,`A` 与 `a` 是同一列，列名取左侧的写法）、表值函数 `range([start, ]end[, step[, numPartitions]])`（一个 `BIGINT` 列 `id`）、INTERVAL 运算、lambda、`TRY_CAST`、`CAST` 中的 Spark 类型名，以及在 StarRocks 支持时间点查询的表类型上使用 `[FOR] VERSION AS OF` / `[FOR] TIMESTAMP AS OF` 时间旅行。
 - DML：`INSERT INTO` 和 `INSERT OVERWRITE [TABLE]`，可带 `PARTITION (...)` 子句和列清单，包括 `INSERT ... BY NAME`；以及主键表上的 `UPDATE` 和 `DELETE`。4.1 分支不支持 `MERGE INTO`，会显式报错。
   - 静态分区值，例如 `INSERT INTO t PARTITION (dt = '2026-12-02') SELECT id, name FROM s`，与 Spark 一样写入分区列，其他列由查询（或列清单）给出。在 StarRocks 表上，每个分区列都需要一个值：混用静态值和不带值的列的子句会被拒绝。`INSERT INTO` 追加行，表是自动分区时创建该分区。`INSERT OVERWRITE` 只替换该值所在的分区，这要求表按分区列做自动 List 分区（`PARTITION BY (dt)`，Spark 的 `CREATE TABLE ... PARTITIONED BY (dt)` 建出的就是这种）；在一个分区包含一段取值范围的表上（`PARTITION BY RANGE`、`date_trunc`）会被拒绝，因为替换分区也会删掉其他值的行。Hive 和 Iceberg 表保持 StarRocks 的行为。
   - 不带值的 `PARTITION (dt)` 子句等同于没有子句：分区列是查询的最后几列。此时 `INSERT OVERWRITE` 按 `spark_partition_overwrite_mode` 执行。
@@ -82,6 +82,8 @@ SET sql_dialect = 'spark';
 - 结果集列名：未起别名的表达式按 Spark 3.5 的方式命名，例如 `(tc + 1)`、`count(1)` 或 `CASE WHEN (tc > 0) THEN 1 ELSE 0 END`。CTAS 和视图的列名也使用同一个名字。
 - 数据类型错误（`[DATATYPE_MISMATCH.*] Cannot resolve "..."`）与 Spark 一样打印表达式：列只打列名，不带库名和表名，二元运算加括号，例如 `Cannot resolve "(b + 1)"` 和 `Cannot resolve "(true / true)"`。
 - `percentile_cont(p) WITHIN GROUP (ORDER BY x [ASC | DESC] [NULLS FIRST | NULLS LAST]) [FILTER (WHERE cond)]`：按线性插值计算的连续百分位，类型为 `DOUBLE`，由原生 `percentile_cont` 对 `CAST(x AS DOUBLE)` 计算。`DESC` 取升序下 `1 - p` 的百分位，与 Spark 反转排序的做法相同（`percentile_cont(0.25) WITHIN GROUP (ORDER BY g DESC)` 是 `0.75` 百分位），`NULLS FIRST` / `NULLS LAST` 不影响结果。接受数值 `x`（包括 `DECIMAL`）和字符串 `x`（按 Spark 的字符串转 `DOUBLE` 规则转换）；`DATE`、`TIMESTAMP` 或 `BOOLEAN` 的 `x` 报 `[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE]`，不是常量的 `p` 报 `[DATATYPE_MISMATCH.NON_FOLDABLE_INPUT]`。与 Spark 一样，常量 `p` 在分析语句时求值：接受字面量、类型转换、常量算术（`0.5 + 0.6`、`1 / 4`）和字符串（`'0.5'`，按 Spark 的字符串转 `DOUBLE` 规则转换）；`[0, 1]` 之外的 `p`（包括正负无穷）报 `[DATATYPE_MISMATCH.VALUE_OUT_OF_RANGE]`（`current value = 1.1D`、`current value = Infinity`），`NULL` 的 `p` 报 `[DATATYPE_MISMATCH.UNEXPECTED_NULL]`，`NaN` 的 `p` 与 Spark 一样返回排序中的第一个值，`ASC` 时为最小值，`DESC` 时为最大值。`pi()`、`e()` 及其四则运算（`pi() / 4`）同样在分析时折叠和检查。方言折叠不了的常量 `p`，例如 `sqrt(0.25)`，报 `Spark SQL syntax is not supported yet: percentile_cont with a percentage that is a constant expression the Spark dialect cannot fold at analysis time`（见[已知差异](#已知差异)）；百分比不会未经检查就交给后端。`percentile(x, p)` 走同一条路径。未起别名的列与 Spark 一样命名，例如 `percentile_cont(0.5) WITHIN GROUP (ORDER BY g DESC)`（不显示 `ASC` 和 `NULLS FIRST` / `NULLS LAST`），`percentile(g, 0.5)` 命名为 `percentile(g, 0.5, 1)`。只接受一个 `ORDER BY` 项（Spark 4.2 对两个项报 `INVALID_WITHIN_GROUP_EXPRESSION`，方言报语法错误）。函数形式 `percentile_cont(x, p)` 和 `percentile_disc(x, p)` 报 Spark 的错误（`spark_version` 为 3.5 时是 `[UNRESOLVED_ROUTINE]`，4.2 时是 `[WRONG_NUM_ARGS]`）；`percentile(x, p)` 和 `median(x)` 仍执行原生 `percentile_cont`。窗口形式和 `percentile_disc` 不支持，见[不支持的语句和功能](#不支持的语句和功能)。
+- `GROUP BY ALL` 按选择列表中不含聚合的表达式分组；每个表达式都含聚合时是全局聚合；`FROM` 子句中名为 `all` 的列优先。聚合与聚合外的列混在一个表达式里（如 `id + count(*)`）时报 `UNRESOLVED_ALL_IN_GROUP_BY`。
+- 数值型的 `HAVING` 条件与 Spark 一样保留其值非零的分组（`HAVING SUM(v) + 1`）。窗口上带 `FILTER` 的聚合（如 `sum(v) FILTER (WHERE c) OVER (...)`）在 `spark_version = 4.2` 下可以执行，3.5 模式下按 Spark 3.5 的报错拒绝。
 
 ### 位置、CAST 到 CHAR/VARCHAR、只影响分区的子句
 
@@ -151,7 +153,7 @@ SET sql_dialect = 'spark';
 - 日期与时间戳加减以外的 `INTERVAL` 值：支持 `date ± INTERVAL ...` 和 `timestamp ± INTERVAL ...`；值或列为区间的查询，例如 `SELECT INTERVAL 10 YEAR 20 MONTH`、`extract(YEAR FROM INTERVAL ...)` 或 `VALUES` 表中的区间列，会被拒绝，因为 StarRocks 没有区间类型。
 - 带 `FILTER` 子句的 `DISTINCT` 聚合，例如 `count(DISTINCT x) FILTER (WHERE c)`：直接拒绝，不会忽略过滤条件执行。非 `DISTINCT` 聚合的 `FILTER` 子句受支持。
 - `spark.sql.legacy.ctePrecedencePolicy = LEGACY`（外层 CTE 定义优先于内层同名定义）：支持 `CORRECTED` 和 `EXCEPTION`，见[会话变量与配置](#会话变量与配置)。
-- StarRocks 规划器无法执行的查询写法，按其自身的报错拒绝：`EXCEPT ALL` 和 `INTERSECT ALL`；`GROUP BY ALL`；关联条件不是等值（`Not support Non-EQ correlated predicate`）、关联列不在 `WHERE` 子句中、位于集合运算之下（两个关联查询的 `UNION`）、以常量做量化比较（`1 = ANY (SELECT ... WHERE t.c = ...)`）或带聚合的 `IN` 子查询（`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`）这类关联子查询；带 `ORDER BY ... LIMIT` 或窗口函数的 `EXISTS` 子查询；`ORDER BY` 中的子查询；两端都是有界偏移的 `RANGE` 窗口框架；`STRUCT` 的 `max`/`min`；以 `ARRAY` 或 `STRUCT` 为键的 `MAP` 作 `GROUP BY` 键；以及 Spark 4.2 的 `JOIN ... APPROX NEAREST n BY SIMILARITY`。
+- StarRocks 规划器无法执行的查询写法，按其自身的报错拒绝：`EXCEPT ALL` 和 `INTERSECT ALL`；关联条件不是等值（`Not support Non-EQ correlated predicate`）、关联列不在 `WHERE` 子句中、位于集合运算之下（两个关联查询的 `UNION`）、以常量做量化比较（`1 = ANY (SELECT ... WHERE t.c = ...)`）或带聚合的 `IN` 子查询（`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`）这类关联子查询；带 `ORDER BY ... LIMIT` 或窗口函数的 `EXISTS` 子查询；`ORDER BY` 中的子查询；两端都是有界偏移的 `RANGE` 窗口框架；`STRUCT` 的 `max`/`min`；以 `ARRAY` 或 `STRUCT` 为键的 `MAP` 作 `GROUP BY` 键；以及 Spark 4.2 的 `JOIN ... APPROX NEAREST n BY SIMILARITY`。
 - `LEFT`、`RIGHT`、`FULL OUTER JOIN` 或 `LEFT ANTI JOIN` 的 `ON` 条件中，引用连接保留行一侧的子查询（`x LEFT JOIN y ON x1 = y1 AND x2 IN (SELECT ...)`、`... AND EXISTS (SELECT ... WHERE z2 = x2)`），以及 `LEFT SEMI` 或 `LEFT ANTI JOIN` 的 `ON` 条件中引用右侧的子查询。见[已知差异](#已知差异)。
 - `TRANSFORM ... USING`。
 - `INSERT OVERWRITE [LOCAL] DIRECTORY`：StarRocks 的 `INSERT INTO FILES(...)` 是导出（unload），没有覆盖（清理目录）语义，也不支持 TEXTFILE/JSON 格式。
@@ -406,6 +408,49 @@ SET sql_dialect = 'spark';
   *适用范围*：`spark_version = 4.2` 的 Spark 方言。
   *原因*：Spark 4.2 分析器的限制，方言不复现。
   *规避办法*：无需处理。
+- **不检查是否为 `BOOLEAN` 的 `FILTER` 条件。**
+  *现象*：`count(*) FILTER (WHERE c)`，以及 `FILTER` 保留 StarRocks `<agg>_if` 组合子的聚合（如 `first`、`last`、
+  `any_value`、`collect_list`、`collect_set`），条件不是 `BOOLEAN` 时不报 Spark 的
+  `INVALID_AGGREGATE_FILTER.NOT_BOOLEAN`（3.5：`FILTER expression is not of type boolean`）：条件被转换，或按 StarRocks
+  的报错拒绝。其余聚合报 Spark 的错误。
+  *适用范围*：Spark 方言。
+  *原因*：组合子把条件当作普通参数。
+  *规避办法*：写成 `BOOLEAN` 条件，例如 `c = 'true'`。
+- **`GROUP BY a, b GROUPING SETS (...)` 中不属于任何分组集的列。**
+  *现象*：`SELECT a, b, c, count(d) FROM t GROUP BY a, b, c GROUPING SETS ((a))` 报
+  `... must be an aggregate expression or appear in GROUP BY` 被拒绝；Spark 对 `b`、`c` 返回 `NULL`。
+  *适用范围*：Spark 方言。
+  *原因*：StarRocks 只按分组集里的列分组。
+  *规避办法*：对不属于任何分组集的列，选 `CAST(NULL AS <type>) AS b`。
+- **`HAVING` 或 `ORDER BY` 中的 `GROUPING` 与 `GROUPING_ID`。**
+  *现象*：`... GROUP BY CUBE(course, year) HAVING GROUPING(year) = 1`、`ORDER BY GROUPING(course)` 以及 `grouping__id`
+  的同样用法分别报
+  `HAVING clause cannot contain grouping`、`ORDER BY clause cannot contain grouping` 被拒绝。
+  *适用范围*：Spark 方言和默认方言。
+  *原因*：StarRocks 分析器只在选择列表中接受分组函数。
+  *规避办法*：在派生表中选出分组函数，在外层过滤或排序。
+- **Spark 4.2 仍能解析的重复列名。**
+  *现象*：`SELECT 1 AS col1, col1 FROM VALUES (10) ORDER BY col1`、`SELECT col1 AS a, col2 AS a ... GROUP BY col2, a`，
+  以及把同一列以仅大小写不同的名字选两次、再按名字读取的 CTE，报 `Column '...' is ambiguous`；Spark 4.2.0 能解析。
+  *适用范围*：Spark 方言。
+  *原因*：StarRocks 把每个输出列当作独立的列；Spark 知道两个名字指同一列。
+  *规避办法*：给这些列起不同的别名。
+- **4.2 扩展中较少见的写法。**
+  *现象*：`spark_version = 4.2` 时，`first_value`、`last_value` 及其他保留 `<agg>_if` 组合子的聚合，带 `FILTER`
+  在窗口上使用时被拒绝（sum、count、avg、min、max 等忽略 `NULL` 的聚合可以执行）；只由分组列构成的数值函数
+  作 `HAVING` 条件（如 `HAVING abs(k)`）按非零接受，而不报 `DATATYPE_MISMATCH.FILTER_NOT_BOOLEAN`；同一张表不带别名
+  自连接（`t JOIN t`）后，`t.c` 读左侧，Spark 报有歧义。
+  *适用范围*：Spark 方言。
+  *原因*：方言不复现这些写法。
+  *规避办法*：无需处理。
+
+- **`GROUP BY ALL` 与名为 `all` 的选择别名或横向列别名。**
+  *现象*：`SELECT a AS all, b FROM v1 GROUP BY all` 会执行并按 `a`、`b` 分组，而 Spark 先解析选择别名 `all`，对 `b` 报
+  `MISSING_AGGREGATION`；`SELECT k AS lca, lca + 1 AS col FROM v1 GROUP BY all` 会执行，而 Spark 报
+  `UNSUPPORTED_FEATURE.LATERAL_COLUMN_ALIAS_IN_GROUP_BY`。
+  *适用范围*：Spark 方言，两个版本。
+  *原因*：方言按分析后的选择列表展开 `GROUP BY ALL`，不检查名为 `all` 的选择别名或横向列别名。
+  *规避办法*：无需处理。
 
 ## 会话变量与配置
 
@@ -432,7 +477,7 @@ Spark 方言中 `SET key = value` 的其他键：
 - `spark.sql.session.timeZone` 设置 `time_zone`。
 - `spark.sql.autoBroadcastJoinThreshold` 为负数时设置 `broadcast_row_limit = -1`（不做广播连接）；其他值被忽略，因为 StarRocks 按代价选择连接方式，并按行数限制广播表。
 - `spark.sql.parser.escapedStringLiterals = true` 会被拒绝；`false` 被忽略。
-- 会改变查询含义、方言只按 Spark 默认值实现的键：设为默认值时接受并忽略，设为其他值时报 `Spark SQL syntax is not supported yet: <key>=<value>, the Spark dialect always runs with the default <default>`。包括 `spark.sql.groupByOrdinal`（`true`）、`spark.sql.orderByOrdinal`（`true`）、`spark.sql.groupByAliases`（`true`）、`spark.sql.legacy.setopsPrecedence.enabled`（`false`）、`spark.sql.decimalOperations.allowPrecisionLoss`（`true`）、`spark.sql.legacy.parser.havingWithoutGroupByAsWhere`（`false`）、`spark.sql.legacy.allowParameterlessCount`（`false`）、`spark.sql.legacy.exponentLiteralAsDecimal.enabled`（`false`）、`spark.sql.ansi.enforceReservedKeywords`（`false`）、`spark.sql.ansi.doubleQuotedIdentifiers`（`false`）、`spark.sql.analyzer.lowerEmptyGroupingSetToGlobalAggregate.enabled`（`true`）。该语句不会交给 StarRocks 解析器。
+- 会改变查询含义、方言只按 Spark 默认值实现的键：设为默认值时接受并忽略，设为其他值时报 `Spark SQL syntax is not supported yet: <key>=<value>, the Spark dialect always runs with the default <default>`。包括 `spark.sql.groupByOrdinal`（`true`）、`spark.sql.orderByOrdinal`（`true`）、`spark.sql.groupByAliases`（`true`）、`spark.sql.legacy.setopsPrecedence.enabled`（`false`）、`spark.sql.decimalOperations.allowPrecisionLoss`（`true`）、`spark.sql.legacy.parser.havingWithoutGroupByAsWhere`（`false`）、`spark.sql.legacy.allowParameterlessCount`（`false`）、`spark.sql.legacy.exponentLiteralAsDecimal.enabled`（`false`）、`spark.sql.ansi.enforceReservedKeywords`（`false`）、`spark.sql.ansi.doubleQuotedIdentifiers`（`false`）、`spark.sql.analyzer.lowerEmptyGroupingSetToGlobalAggregate.enabled`（`true`）、`spark.sql.prioritizeOrdinalResolutionInSort.enabled`（`true`）。该语句不会交给 StarRocks 解析器。
 - 对 StarRocks 没有作用的键，如 `spark.executor.*`、`spark.driver.*`、`spark.sql.adaptive.*`、`spark.sql.shuffle.partitions`、`spark.sql.parquet.*`、`spark.hadoop.*`、`hive.exec.dynamic.partition*`、`mapreduce.*`，会被接受并忽略，`spark_strict_conf = true` 时也一样。未知的键同样被忽略，除非开启 `spark_strict_conf`。被忽略的键的提示写入 FE 日志，因为 4.1 分支没有 `SHOW WARNINGS`。
 - 不含点号的键是 StarRocks 变量，因此 Spark 方言中 `SET query_timeout = 600`、`SET spark_version = '4.2'` 都可以执行。
 
