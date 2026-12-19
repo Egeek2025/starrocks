@@ -842,6 +842,22 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         return element;
     }
 
+    /**
+     * Batch 31 P31-22: whether FILTER of an aggregate over a window takes the CASE form; false without a window. Spark
+     * 3.5.2 raises "Window aggregate function with filter predicate is not supported yet." for any aggregate.
+     */
+    private boolean windowFilterAsCase(SparkSqlBaseParser.FunctionCallContext ctx, String name) {
+        if (ctx.windowSpec() == null || name.equals("lag") || name.equals("lead")) {
+            // lag/lead with FILTER: FUNCTION_WITH_UNSUPPORTED_SYNTAX below, in both versions
+            return false;
+        }
+        if (!semantics.isV42()) {
+            throw new SemanticException("Window aggregate function with filter predicate is not supported yet.",
+                    pos(ctx));
+        }
+        return true;
+    }
+
     @Override
     public ParseNode visitParenthesizedExpression(SparkSqlBaseParser.ParenthesizedExpressionContext ctx) {
         return root.visit(ctx.expression());
@@ -1431,7 +1447,12 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
                 throw unsupported("DISTINCT aggregate with FILTER");
             }
             Expr condition = expr(ctx.where);
-            if (!star && ctx.windowSpec() == null && FILTER_AS_CASE_AGGREGATES.contains(name) && args.size() >= 1
+            // batch 31 P31-22: an aggregate with FILTER over a window. Spark 3.5.2 rejects it; Spark 4.2.0 runs it,
+            // and the CASE forms below are exact for the aggregates that ignore a NULL value (sum(v) FILTER (WHERE
+            // v > 1) OVER (ORDER BY v): NULL, 2, 5). Others keep the combinator, which takes no OVER clause.
+            boolean caseInWindow = windowFilterAsCase(ctx, name);
+            if (!star && (ctx.windowSpec() == null || caseInWindow) && FILTER_AS_CASE_AGGREGATES.contains(name)
+                    && args.size() >= 1
                     && !(args.get(0) instanceof NamedArgument)
                     && (!name.equals(FunctionSet.COUNT) || args.size() == 1)) {
                 // An aggregate that ignores a NULL input reads FILTER (WHERE cond) as its value argument
@@ -1443,7 +1464,8 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
                 // batch 31 P31-12: SparkFilterCaseExpr, whose condition the analysis requires to be a BOOLEAN
                 filtered.set(0, SparkExprs.sparkSnapshot(new SparkFilterCaseExpr(condition, args.get(0), pos)));
                 call = new FunctionCallExpr(name, new FunctionParams(false, filtered), pos);
-            } else if (!star && ctx.windowSpec() == null && MAX_MIN_BY.contains(name) && args.size() == 2
+            } else if (!star && (ctx.windowSpec() == null || caseInWindow) && MAX_MIN_BY.contains(name)
+                    && args.size() == 2
                     && !(args.get(1) instanceof NamedArgument)) {
                 // max_by/min_by skip a row whose ordering is NULL (Spark MaxMinBy, and the native max_by), so FILTER
                 // (WHERE cond) becomes CASE WHEN cond THEN ordering END and the value is left as it is. The native
@@ -1452,6 +1474,10 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
                 List<Expr> filtered = new ArrayList<>(args);
                 filtered.set(1, SparkExprs.sparkSnapshot(new SparkFilterCaseExpr(condition, args.get(1), pos)));
                 call = new FunctionCallExpr(name, new FunctionParams(false, filtered), pos);
+            } else if (star && caseInWindow && name.equals(FunctionSet.COUNT)) {
+                // count(*) FILTER (WHERE cond) OVER (...) counts the rows of CASE WHEN cond THEN 1 END
+                Expr one = SparkExprs.sparkSnapshot(new SparkFilterCaseExpr(condition, new IntLiteral(1), pos));
+                call = new FunctionCallExpr(name, new FunctionParams(false, Lists.newArrayList(one)), pos);
             } else if (star) {
                 if (!name.equals(FunctionSet.COUNT)) {
                     throw unsupported(ctx);

@@ -67,6 +67,7 @@ import com.starrocks.sql.parser.NodePosition;
 import com.starrocks.sql.parser.ParsingException;
 import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser;
 import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParserBaseVisitor;
+import com.starrocks.type.BooleanType;
 import com.starrocks.type.IntegerType;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
@@ -471,6 +472,15 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
     public ParseNode visitSetOperation(SparkSqlBaseParser.SetOperationContext ctx) {
         QueryRelation left = root.visit(ctx.left, QueryRelation.class);
         QueryRelation right = root.visit(ctx.right, QueryRelation.class);
+        // batch 31 P31-18: an operand with its own WITH ((WITH cte AS (...) SELECT ...) UNION ALL (...)) keeps its
+        // CTEs only as a subquery: the StarRocks analyzer reads the WITH of a set operation, not of its operands
+        // ("Unknown table cte", cte.sql:39 of 3.5.2 and 4.2.0)
+        if (left.hasWithClause()) {
+            left = wrapInSelectStar(left);
+        }
+        if (right.hasWithClause()) {
+            right = wrapInSelectStar(right);
+        }
         boolean distinct = ctx.setQuantifier() == null || ctx.setQuantifier().ALL() == null;
         SetQualifier qualifier = distinct ? SetQualifier.DISTINCT : SetQualifier.ALL;
         NodePosition pos = pos(ctx);
@@ -576,11 +586,38 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
         GroupByClause groupBy = ctx.aggregationClause() == null ? null
                 : buildGroupBy(ctx.aggregationClause(), items);
         Expr having = ctx.havingClause() == null ? null
-                : root.visit(ctx.havingClause().booleanExpression(), Expr.class);
+                : havingCondition(root.visit(ctx.havingClause().booleanExpression(), Expr.class));
         SelectRelation relation =
                 new SelectRelation(new SelectList(items, distinct), from, where, groupBy, having, pos(ctx));
         SparkDroppedClauses.attach(relation, hintColumns);
         return relation;
+    }
+
+    /** Whether the FROM tree holds an unaliased table of that name (P31-17). */
+    private static boolean hasUnaliasedTable(Relation relation, String name) {
+        if (relation instanceof TableRelation table) {
+            return relation.getAlias() == null && table.getName().toString().equalsIgnoreCase(name);
+        }
+        if (relation instanceof JoinRelation join) {
+            return hasUnaliasedTable(join.getLeft(), name) || hasUnaliasedTable(join.getRight(), name);
+        }
+        return false;
+    }
+
+    /**
+     * Batch 31 (audit-b31-fix4.md, P31-16): Spark accepts a numeric HAVING condition and keeps the groups where it is
+     * not zero ({@code HAVING SUM(v) + 1}, {@code HAVING SUM(v)}; having.sql of 4.2.0, measured on 3.5.2 and 4.2.0 with
+     * and without ANSI); StarRocks raised "HAVING clause must evaluate to a boolean". A condition whose root is an
+     * arithmetic or a function call is cast to BOOLEAN (a no-op for a BOOLEAN value); a predicate, which may hold a
+     * subquery, is left as it is. A grouped column ({@code HAVING k}) stays an error, as in Spark
+     * (DATATYPE_MISMATCH.FILTER_NOT_BOOLEAN). Known gap: a numeric function of grouped columns only
+     * ({@code HAVING abs(k)}) is accepted here and an error in Spark.
+     */
+    private static Expr havingCondition(Expr having) {
+        if (having instanceof ArithmeticExpr || having instanceof FunctionCallExpr) {
+            return new CastExpr(new TypeDef(BooleanType.BOOLEAN), having, having.getPos());
+        }
+        return having;
     }
 
     private static boolean isUnqualifiedStar(SparkSqlBaseParser.NamedExpressionContext ctx) {
@@ -1272,6 +1309,13 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
             // rows of t1, t1 LEFT SEMI JOIN t2 is t1 when t2 has a row; join-empty-relation.sql, 3.5.2 and 4.2.0)
             predicate = new BoolLiteral(true);
         }
+        if (right instanceof TableRelation table && right.getAlias() == null
+                && hasUnaliasedTable(left, table.getName().toString())) {
+            // batch 31 P31-17: Spark joins a table with itself without aliases (t JOIN t [JOIN t],
+            // join-empty-relation.sql:17,18); StarRocks raised "Not unique table/alias". The right input gets a
+            // generated alias, so a qualified reference t.c reads the left input (Spark reports it as ambiguous)
+            right.setAlias(new TableName(null, nextGeneratedAlias("__spark_self_join_")));
+        }
         JoinRelation join = new JoinRelation(op, left, right, predicate, false, pos(ctx));
         join.setUsingColNames(usingColumns);
         return join;
@@ -1493,7 +1537,16 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
 
     @Override
     public ParseNode visitInlineTableDefault2(SparkSqlBaseParser.InlineTableDefault2Context ctx) {
-        return root.visit(ctx.inlineTable());
+        Relation values = root.visit(ctx.inlineTable(), Relation.class);
+        if (values.getAlias() == null) {
+            // batch 31 P31-19: StarRocks resolves a STRUCT column (and its fields) only through a relation alias,
+            // so a struct column of an unaliased VALUES in FROM could not be named at all (order-by.sql:5,6 and
+            // having-and-order-by-recursive-type-name-resolution.sql:24,25 of 4.2.0, "Column 'col1' cannot be
+            // resolved"). Spark names the columns of its inline table without a qualifier; the generated alias
+            // cannot be written in a query. An INSERT source (inlineTableDefault1) keeps no alias.
+            values.setAlias(new TableName(null, nextGeneratedAlias("__spark_values_")));
+        }
+        return values;
     }
 
     // ----------------------------------------------- helpers ---------------------------------------------------

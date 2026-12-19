@@ -79,7 +79,10 @@ public final class SparkConfMapper {
             Map.entry("spark.sql.ansi.enforcereservedkeywords", "false"),
             Map.entry("spark.sql.ansi.doublequotedidentifiers", "false"),
             // batch 31 P31-7: the 4.2 kill switch of the global aggregate lowering of GROUP BY GROUPING SETS (())
-            Map.entry("spark.sql.analyzer.loweremptygroupingsettoglobalaggregate.enabled", "true"));
+            Map.entry("spark.sql.analyzer.loweremptygroupingsettoglobalaggregate.enabled", "true"),
+            // batch 31 P31-23: false resolves an ORDER BY position against the columns ORDER BY adds (4.2.0
+            // order-by-ordinal.sql, SELECT a FROM data ORDER BY 2, b); the dialect always resolves it first
+            Map.entry("spark.sql.prioritizeordinalresolutioninsort.enabled", "true"));
 
     /** EXCEPTION raises when LEGACY and CORRECTED would disagree; the dialect cannot, so it runs CORRECTED. */
     static final String EXCEPTION_POLICY_NOTICE = "spark.sql.legacy.timeParserPolicy=EXCEPTION is treated as "

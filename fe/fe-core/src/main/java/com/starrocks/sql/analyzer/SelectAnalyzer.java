@@ -21,6 +21,8 @@ import com.google.common.collect.Streams;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.catalog.TableName;
 import com.starrocks.common.FeConstants;
+import com.starrocks.connector.parser.spark.SparkClauseNames;
+import com.starrocks.connector.parser.spark.SparkGroupByAll;
 import com.starrocks.connector.parser.spark.SparkOutputNaming;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.ast.AstVisitorExtendInterface;
@@ -90,6 +92,11 @@ public class SelectAnalyzer {
         List<Expr> outputExpressions =
                 analyzeSelect(selectList, fromRelation, analyzeState, sourceScope);
         Scope outputScope = analyzeState.getOutputScope();
+        // Spark dialect (batch 31): GROUP BY ALL groups by the select-list expressions without an aggregate
+        groupByClause = SparkGroupByAll.expand(groupByClause, outputExpressions, sourceScope);
+        // Spark dialect (batch 31): a field access or subscript of a name that is a column and an alias
+        havingClause = SparkClauseNames.resolve(havingClause, sortClause, groupByClause, outputExpressions,
+                outputScope, sourceScope);
 
         List<Expr> groupByExpressions = new ArrayList<>(
                 analyzeGroupBy(groupByClause, analyzeState, sourceScope, outputScope, outputExpressions));

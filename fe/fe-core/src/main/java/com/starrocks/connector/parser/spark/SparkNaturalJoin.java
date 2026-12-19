@@ -25,9 +25,12 @@ import java.util.Set;
 
 /**
  * Batch 31 (audit-b31-fix2.md, P31-5, Q2): Spark's NATURAL JOIN is a USING join on the columns that both sides
- * have (Analyzer.commonNaturalJoinProcessing, 3.5.2 and 4.2.0), in the order of the left side. The names are
- * compared as written ({@code intersect} of the names: {@code k} and {@code K} are two columns, measured on both
- * versions). NATURAL SEMI/ANTI and NATURAL CROSS are errors in Spark and in the parser. The parser cannot know the
+ * have (Analyzer.commonNaturalJoinProcessing, 3.5.2 and 4.2.0), in the order of the left side. Spark 3.5.2 compares
+ * the names as written ({@code A} and {@code a} are two columns); Spark 4.2.0 compares them with the resolver of
+ * spark.sql.caseSensitive, false in the dialect, so {@code A} and {@code a} are one column named as on the left
+ * (batch 31 P31-24: hpdev harness probe v42_natural_join_case and local runs of both versions, {@code select * from
+ * (select 1 A, 2 b) x natural join (select 1 a, 3 c) y} is {@code A b a c} in 3.5.2 and {@code A b c} in 4.2.0).
+ * NATURAL SEMI/ANTI and NATURAL CROSS are errors in Spark and in the parser. The parser cannot know the
  * columns, so it leaves an empty {@link Columns} list as the USING list of the join, and the analysis of the join
  * fills it in once the scopes of both sides are known ({@code QueryAnalyzer#visitJoin} calls {@link #resolve} before
  * it reads the USING list). Without a common column the join has no condition: a cross product, or ON TRUE for an
@@ -50,15 +53,18 @@ public final class SparkNaturalJoin {
         }
         Columns columns = (Columns) join.getUsingColNames();
         columns.clear();
+        boolean ignoreCase = join.getDialectContext() instanceof SparkSemantics semantics && semantics.isV42();
         Set<String> rightNames = new HashSet<>();
         for (Field field : right.getRelationFields().getAllFields()) {
             if (field.getName() != null && field.isVisible()) {
-                rightNames.add(field.getName());
+                rightNames.add(ignoreCase ? field.getName().toLowerCase() : field.getName());
             }
         }
+        Set<String> taken = new HashSet<>();
         for (Field field : left.getRelationFields().getAllFields()) {
             String name = field.getName();
-            if (name != null && field.isVisible() && rightNames.contains(name) && !columns.contains(name)) {
+            String key = name == null ? null : ignoreCase ? name.toLowerCase() : name;
+            if (name != null && field.isVisible() && rightNames.contains(key) && taken.add(key)) {
                 columns.add(name);
             }
         }
