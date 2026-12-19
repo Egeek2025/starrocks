@@ -209,7 +209,7 @@ StarRocks に同等機能があるものの動作が同一でない場合、こ�
 - `pmod`（`spark_pmod`）: 被除数の符号を取り除いた剰余で、`NULL` の引数またはゼロの除数では `NULL` になり、結果の型は Spark と同じです（共通の数値型、または `DECIMAL` の剰余の型）。各引数は 1 回だけ評価されるため、`pmod(hash(uuid()), n)` と `pmod(cast(rand() * 100 as int) - 50, 7)` は `[0, n)` に収まります。
 - 1 引数の `unix_timestamp` と `to_unix_timestamp`（`spark_unix_timestamp`）、および `from_unixtime`（`spark_from_unixtime`）: Spark と同じく、1970-01-01 00:00:00 UTC より前の瞬間は負の秒数です。`time_zone` を `Asia/Shanghai` に設定した場合、`unix_timestamp(cast('1960-06-01 12:00:00' as timestamp))` は `-302472000`、`unix_timestamp(cast('1960-01-01' as date))` は `-315648000`、`unix_timestamp('1969-12-31 23:59:00')` は `-28860`、`from_unixtime(-28860)` は `1969-12-31 23:59:00` です。文字列の引数はデフォルトのパターン `yyyy-MM-dd HH:mm:ss` で解析され、`from_unixtime` は後述のパターンルールでフォーマットします。
 - `upper`、`ucase`、`lower`、`lcase`（`spark_upper`、`spark_lower`）: `lower_upper_support_utf8` の値にかかわらず、大文字・小文字の変換はすべての値で Unicode に従うため、Spark と同じく `héllo wörld` の `upper(s)` は `HÉLLO WÖRLD`、`straße` の `upper` は `STRASSE` です。
-- `CAST(... AS STRING)` と、`concat`、`||`、`concat_ws` の暗黙の文字列変換（`spark_bool_to_string`、`spark_double_to_string`、`spark_float_to_string`）: `BOOLEAN` は `true` または `false` で、`DOUBLE` または `FLOAT` は、Spark 3.5 の JVM である Java 17 と同じく Java の `Double.toString` / `Float.toString` で出力されます。小数部分は少なくとも 1 桁で、`[1e-3, 1e7)` の外では指数表記になるため、`cast(1.0D as string)` は `1.0`、`cast(1.0E7D as string)` は `1.0E7`、`cast(4.35E-5D as string)` は `4.35E-5`、`cast(1.0E23D as string)` は `9.999999999999999E22` です。`concat_ws` の `ARRAY<BOOLEAN>`、`ARRAY<DOUBLE>`、`ARRAY<FLOAT>` の引数の要素は StarRocks の出力を維持します。
+- `CAST(... AS STRING)` と、`concat`、`||`、`concat_ws` の暗黙の文字列変換（`spark_bool_to_string`、`spark_double_to_string`、`spark_float_to_string`）: `BOOLEAN` は `true` または `false` で、`DOUBLE` または `FLOAT` は、Spark 3.5 の JVM である Java 17 と同じく Java の `Double.toString` / `Float.toString` で出力されます。小数部分は少なくとも 1 桁で、`[1e-3, 1e7)` の外では指数表記になるため、`cast(1.0D as string)` は `1.0`、`cast(1.0E7D as string)` は `1.0E7`、`cast(4.35E-5D as string)` は `4.35E-5`、`cast(1.0E23D as string)` は `9.999999999999999E22` です。ほかの暗黙の文字列変換も同じテキストを使います。`CASE`、`IF`、`coalesce`、`IN` リスト、集合演算の列の `STRING` の結果と、`array_join` の要素です（`CASE WHEN true THEN CAST(1 AS FLOAT) ELSE '2' END` は `1.0`、`array_join(array(true, false), ', ')` は `true, false`）。文字列にした `TIMESTAMP` は Spark と同じく小数部分の末尾のゼロを除きます（`'$' || TIMESTAMP '1996-09-09 10:11:12.4'` は `$1996-09-09 10:11:12.4` で、その `length` は 21）。`concat_ws` の `ARRAY<BOOLEAN>`、`ARRAY<DOUBLE>`、`ARRAY<FLOAT>` の引数の要素は StarRocks の出力を維持します。
 - `DECIMAL` から `TINYINT`、`SMALLINT`、`INT`、`BIGINT` への `CAST`（`spark_decimal_to_*`）: ANSI モードがオフの Spark と同じく、値はゼロ方向に切り捨てられ、範囲外の値は下位ビットを保持するため、`CAST(CAST('12345678901.9' AS DECIMAL(20,1)) AS INT)` は `-539222987` です。`spark_ansi_enabled` がオンの場合は StarRocks のキャストが適用されます（[許容されるセマンティクスの違い](#accepted-semantic-differences)を参照）。
 - `concat_ws`: すべての引数と区切り文字は 1 回だけ評価されます。
 - `split_part`: 空の区切り文字では分割しないため、部分番号が `1` または `-1` なら文字列全体を、その他の部分番号なら `''` を返し、いずれかの引数が NULL なら NULL を返します。定数の部分番号 `0` は、Spark と同じく解析エラーです。行ごとに生じる `0` は、ANSI モードのオン・オフにかかわらず Spark と同じく `INVALID_INDEX_OF_ZERO` を報告します。その行を除外するガードは引き続き機能します。`n` が（`0`、`1`）に対して、`case when n = 0 then 'zero' else split_part('a,b', ',', n) end` は `zero` と `a` で、`n <> 0 and split_part(s, ',', n) = 'a'` はエラーを報告しません。
@@ -462,6 +462,38 @@ StarRocks に同等機能があるものの動作が同一でない場合、こ�
   *適用範囲*: Spark 方言、両バージョン。
   *原因*: 方言は解析後の選択リストから `GROUP BY ALL` を展開し、`all` という名前の選択別名や横方向の列別名を検査しません。
   *回避策*: 不要です。
+
+- **`CHAR(n)` の値の空白埋め。**
+  *症状*: `CHAR(n)` 列は末尾の空白なしの値（`NetEa`）を返しますが、Spark は読み取り時に `n` 文字まで埋めます
+  （`NetEa  `）。その値の `length`、`base64`、`concat` などの関数も同様で、空白で埋めた文字列との等値比較
+  （`c7 = 'NetEase               '`）は行を見つけません。
+  *適用範囲*: Spark 方言、両バージョン。
+  *原因*: StarRocks は `CHAR(n)` の値を末尾の空白なしで保存・比較し、方言は Spark の読み取り時の空白埋めを行いません。
+  *回避策*: 埋めたテキストが必要な場合は `rpad(c, n, ' ')`。
+
+- **型がサポートされない列への単項プラス。**
+  *症状*: `DATE`、`TIMESTAMP`、`BOOLEAN`、`BINARY`、`ARRAY`、`MAP`、`STRUCT` の列の `+c` は値を返しますが、Spark は
+  `DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE` を報告します。リテラルとコンストラクタ（`+DATE '1999-01-01'`、`+map(1, 2)`）は
+  Spark と同じくエラーになります。
+  *適用範囲*: Spark 方言、両バージョン。
+  *原因*: パーサーは列の型が決まる前に単項プラスを取り除きます。
+  *回避策*: 不要です。
+
+- **結果の `ARRAY`、`MAP`、`STRUCT` 列のテキスト。**
+  *症状*: 結果セットの複合型の値の `DOUBLE` 要素は StarRocks の形（`[9.223372036854776e+18]`）で出力され、Spark の
+  クライアントは `[9.223372036854776E18]` と出力します。
+  *適用範囲*: Spark 方言、両バージョン。
+  *原因*: 結果セットは複合型の値に StarRocks のテキストを使います。`CAST(... AS STRING)` と `to_json` は Spark のテキストを
+  出力します。
+  *回避策*: `CAST(c AS STRING)`。
+
+- **`TIMESTAMP_NTZ` のセッション型と `to_timestamp` のタイムゾーン。**
+  *症状*: `spark.sql.timestampType=TIMESTAMP_NTZ`（`timestampNTZ` のテストファイル）では、タイムゾーン付きの値
+  （`'2019-10-06 10:11:12.123UTC'`）を `to_timestamp` がセッションのタイムゾーンに変換しますが、Spark はタイムゾーンを
+  捨てます。
+  *適用範囲*: Spark 方言、両バージョン。
+  *原因*: 方言には `TIMESTAMP_NTZ` のセッション型がなく、`TIMESTAMP` はセッションローカルの型です。
+  *回避策*: 文字列からタイムゾーンを除きます。
 
 ## セッション変数と設定 \{#session-variables-and-configuration}
 

@@ -247,7 +247,7 @@ The following functions cannot be reproduced by a StarRocks expression, so the d
 - `pmod` (`spark_pmod`): the remainder with the dividend's sign eliminated, `NULL` for a `NULL` argument or a zero divisor, with Spark's result types (the common numeric type, or the `DECIMAL` remainder type). Each argument is evaluated once, so `pmod(hash(uuid()), n)` and `pmod(cast(rand() * 100 as int) - 50, 7)` stay in `[0, n)`.
 - `unix_timestamp` and `to_unix_timestamp` with one argument (`spark_unix_timestamp`), and `from_unixtime` (`spark_from_unixtime`): an instant before 1970-01-01 00:00:00 UTC is a negative second count, as in Spark. With `time_zone` set to `Asia/Shanghai`, `unix_timestamp(cast('1960-06-01 12:00:00' as timestamp))` is `-302472000`, `unix_timestamp(cast('1960-01-01' as date))` is `-315648000`, `unix_timestamp('1969-12-31 23:59:00')` is `-28860`, and `from_unixtime(-28860)` is `1969-12-31 23:59:00`. A string argument is parsed with the default pattern `yyyy-MM-dd HH:mm:ss`, and `from_unixtime` formats with the pattern rules below.
 - `upper`, `ucase`, `lower`, and `lcase` (`spark_upper`, `spark_lower`): the case mapping is Unicode for every value, whatever `lower_upper_support_utf8` is, so `upper(s)` of `héllo wörld` is `HÉLLO WÖRLD` and `upper` of `straße` is `STRASSE`, as in Spark.
-- `CAST(... AS STRING)` and the implicit string conversion of `concat`, `||`, and `concat_ws` (`spark_bool_to_string`, `spark_double_to_string`, `spark_float_to_string`): a `BOOLEAN` is `true` or `false`, and a `DOUBLE` or `FLOAT` is rendered with Java's `Double.toString` / `Float.toString` as on Java 17, the JVM of Spark 3.5: at least one fraction digit and scientific notation outside `[1e-3, 1e7)`, so `cast(1.0D as string)` is `1.0`, `cast(1.0E7D as string)` is `1.0E7`, `cast(4.35E-5D as string)` is `4.35E-5`, and `cast(1.0E23D as string)` is `9.999999999999999E22`. The elements of an `ARRAY<BOOLEAN>`, `ARRAY<DOUBLE>`, or `ARRAY<FLOAT>` argument of `concat_ws` keep the StarRocks rendering.
+- `CAST(... AS STRING)` and the implicit string conversion of `concat`, `||`, and `concat_ws` (`spark_bool_to_string`, `spark_double_to_string`, `spark_float_to_string`): a `BOOLEAN` is `true` or `false`, and a `DOUBLE` or `FLOAT` is rendered with Java's `Double.toString` / `Float.toString` as on Java 17, the JVM of Spark 3.5: at least one fraction digit and scientific notation outside `[1e-3, 1e7)`, so `cast(1.0D as string)` is `1.0`, `cast(1.0E7D as string)` is `1.0E7`, `cast(4.35E-5D as string)` is `4.35E-5`, and `cast(1.0E23D as string)` is `9.999999999999999E22`. The same text is used by the other implicit string conversions: the `STRING` result of `CASE`, `IF`, `coalesce`, an `IN` list, a set operation column, and `array_join` elements (`CASE WHEN true THEN CAST(1 AS FLOAT) ELSE '2' END` is `1.0`, `array_join(array(true, false), ', ')` is `true, false`). A `TIMESTAMP` written as a string drops the trailing zeros of its fraction, as in Spark (`'$' || TIMESTAMP '1996-09-09 10:11:12.4'` is `$1996-09-09 10:11:12.4`, and its `length` is 21). The elements of an `ARRAY<BOOLEAN>`, `ARRAY<DOUBLE>`, or `ARRAY<FLOAT>` argument of `concat_ws` keep the StarRocks rendering.
 - `CAST` of a `DECIMAL` to `TINYINT`, `SMALLINT`, `INT`, or `BIGINT` (`spark_decimal_to_*`): the value is truncated toward zero and an out-of-range value keeps the low bits, as in Spark without ANSI mode, so `CAST(CAST('12345678901.9' AS DECIMAL(20,1)) AS INT)` is `-539222987`. With `spark_ansi_enabled` the StarRocks cast applies (see [Accepted semantic differences](#accepted-semantic-differences)).
 - `concat_ws`: every argument and the separator are evaluated once.
 - `split_part`: an empty delimiter does not split, so a part of `1` or `-1` returns the whole string and any other part returns `''`, and any NULL argument returns NULL. A `0` part number that is a constant is an analysis error, as in Spark. A `0` produced per row raises `INVALID_INDEX_OF_ZERO`, as in Spark, with ANSI mode on or off; a guard that keeps the row away still works: `case when n = 0 then 'zero' else split_part('a,b', ',', n) end` over `n` in (`0`, `1`) is `zero` and `a`, and `n <> 0 and split_part(s, ',', n) = 'a'` does not raise.
@@ -575,6 +575,38 @@ mode, are not repeated here.
   *Cause*: the dialect expands `GROUP BY ALL` from the analyzed select list without checking select aliases named
   `all` or lateral column aliases.
   *Workaround*: none needed.
+
+- **Blank padding of `CHAR(n)` values.**
+  *Symptom*: a `CHAR(n)` column returns its value without trailing blanks (`NetEa`), where Spark pads it to `n`
+  characters on read (`NetEa  `); so do `length`, `base64`, `concat`, and the other functions of such a value, and an
+  equality with a string padded with blanks (`c7 = 'NetEase               '`) finds no row.
+  *Applies to*: the Spark dialect, both versions.
+  *Cause*: StarRocks stores and compares a `CHAR(n)` value without the trailing blanks; the dialect does not add
+  Spark's read-side padding.
+  *Workaround*: `rpad(c, n, ' ')` where the padded text matters.
+
+- **Unary plus of a column of an unsupported type.**
+  *Symptom*: `+c` of a `DATE`, `TIMESTAMP`, `BOOLEAN`, `BINARY`, `ARRAY`, `MAP`, or `STRUCT` column returns the value,
+  where Spark raises `DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE`; the literals and constructors (`+DATE '1999-01-01'`,
+  `+map(1, 2)`) raise as in Spark.
+  *Applies to*: the Spark dialect, both versions.
+  *Cause*: the parser drops a unary plus before the type of a column is known.
+  *Workaround*: none needed.
+
+- **Text of an `ARRAY`, `MAP`, or `STRUCT` column in the result.**
+  *Symptom*: a `DOUBLE` element of a complex value in the result set is written in the StarRocks form
+  (`[9.223372036854776e+18]`), where the Spark client writes `[9.223372036854776E18]`.
+  *Applies to*: the Spark dialect, both versions.
+  *Cause*: the result set uses the StarRocks text of a complex value; `CAST(... AS STRING)` and `to_json` write
+  Spark's text.
+  *Workaround*: `CAST(c AS STRING)`.
+
+- **`TIMESTAMP_NTZ` session type and a zone in `to_timestamp`.**
+  *Symptom*: with `spark.sql.timestampType=TIMESTAMP_NTZ` (the `timestampNTZ` test files), `to_timestamp` of a value
+  with a zone (`'2019-10-06 10:11:12.123UTC'`) converts it to the session time zone, where Spark drops the zone.
+  *Applies to*: the Spark dialect, both versions.
+  *Cause*: the dialect has no `TIMESTAMP_NTZ` session type; a `TIMESTAMP` is the session-local type.
+  *Workaround*: remove the zone from the string.
 
 ## Session variables and configuration
 

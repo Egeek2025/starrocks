@@ -209,7 +209,7 @@ SET sql_dialect = 'spark';
 - `pmod`（`spark_pmod`）：消去被除数符号后的余数，`NULL` 参数或除数为零时为 `NULL`，结果类型与 Spark 相同（公共数值类型，或 `DECIMAL` 余数类型）。每个参数只求值一次，因此 `pmod(hash(uuid()), n)` 和 `pmod(cast(rand() * 100 as int) - 50, 7)` 落在 `[0, n)` 内。
 - 单参数的 `unix_timestamp` 和 `to_unix_timestamp`（`spark_unix_timestamp`），以及 `from_unixtime`（`spark_from_unixtime`）：1970-01-01 00:00:00 UTC 之前的时刻是负秒数，与 Spark 一样。`time_zone` 设为 `Asia/Shanghai` 时，`unix_timestamp(cast('1960-06-01 12:00:00' as timestamp))` 是 `-302472000`，`unix_timestamp(cast('1960-01-01' as date))` 是 `-315648000`，`unix_timestamp('1969-12-31 23:59:00')` 是 `-28860`，`from_unixtime(-28860)` 是 `1969-12-31 23:59:00`。字符串参数按默认格式 `yyyy-MM-dd HH:mm:ss` 解析，`from_unixtime` 按下文的模式规则格式化。
 - `upper`、`ucase`、`lower` 和 `lcase`（`spark_upper`、`spark_lower`）：不论 `lower_upper_support_utf8` 取何值，大小写映射对所有值都按 Unicode 进行，因此 `héllo wörld` 的 `upper(s)` 是 `HÉLLO WÖRLD`，`straße` 的 `upper` 是 `STRASSE`，与 Spark 一样。
-- `CAST(... AS STRING)` 以及 `concat`、`||` 和 `concat_ws` 的隐式字符串转换（`spark_bool_to_string`、`spark_double_to_string`、`spark_float_to_string`）：`BOOLEAN` 为 `true` 或 `false`，`DOUBLE` 或 `FLOAT` 按 Java 17（Spark 3.5 的 JVM）的 `Double.toString` / `Float.toString` 输出：至少一位小数，`[1e-3, 1e7)` 之外用科学计数法，因此 `cast(1.0D as string)` 是 `1.0`，`cast(1.0E7D as string)` 是 `1.0E7`，`cast(4.35E-5D as string)` 是 `4.35E-5`，`cast(1.0E23D as string)` 是 `9.999999999999999E22`。`concat_ws` 的 `ARRAY<BOOLEAN>`、`ARRAY<DOUBLE>` 或 `ARRAY<FLOAT>` 参数的元素保持 StarRocks 的输出。
+- `CAST(... AS STRING)` 以及 `concat`、`||` 和 `concat_ws` 的隐式字符串转换（`spark_bool_to_string`、`spark_double_to_string`、`spark_float_to_string`）：`BOOLEAN` 为 `true` 或 `false`，`DOUBLE` 或 `FLOAT` 按 Java 17（Spark 3.5 的 JVM）的 `Double.toString` / `Float.toString` 输出：至少一位小数，`[1e-3, 1e7)` 之外用科学计数法，因此 `cast(1.0D as string)` 是 `1.0`，`cast(1.0E7D as string)` 是 `1.0E7`，`cast(4.35E-5D as string)` 是 `4.35E-5`，`cast(1.0E23D as string)` 是 `9.999999999999999E22`。其他隐式字符串转换使用同样的文本：`CASE`、`IF`、`coalesce`、`IN` 列表、集合运算列的 `STRING` 结果，以及 `array_join` 的元素（`CASE WHEN true THEN CAST(1 AS FLOAT) ELSE '2' END` 是 `1.0`，`array_join(array(true, false), ', ')` 是 `true, false`）。`TIMESTAMP` 转为字符串时与 Spark 一样去掉小数部分末尾的零（`'$' || TIMESTAMP '1996-09-09 10:11:12.4'` 是 `$1996-09-09 10:11:12.4`，其 `length` 为 21）。`concat_ws` 的 `ARRAY<BOOLEAN>`、`ARRAY<DOUBLE>` 或 `ARRAY<FLOAT>` 参数的元素保持 StarRocks 的输出。
 - `DECIMAL` 到 `TINYINT`、`SMALLINT`、`INT` 或 `BIGINT` 的 `CAST`（`spark_decimal_to_*`）：值向零截断，超出范围的值保留低位，与不开 ANSI 模式的 Spark 一样，因此 `CAST(CAST('12345678901.9' AS DECIMAL(20,1)) AS INT)` 是 `-539222987`。开启 `spark_ansi_enabled` 时采用 StarRocks 的转换（见[可接受的语义差异](#可接受的语义差异)）。
 - `concat_ws`：每个参数和分隔符只求值一次。
 - `split_part`：空分隔符不切分，因此段号为 `1` 或 `-1` 时返回原串，其他段号返回 `''`，任一参数为 NULL 返回 NULL。常量段号 `0` 与 Spark 一样在分析时报错。逐行产生的 `0` 不论 ANSI 开关都与 Spark 一样报 `INVALID_INDEX_OF_ZERO`；把该行挡开的守卫仍然有效：对 `n` 为（`0`、`1`），`case when n = 0 then 'zero' else split_part('a,b', ',', n) end` 是 `zero` 和 `a`，`n <> 0 and split_part(s, ',', n) = 'a'` 不报错。
@@ -451,6 +451,34 @@ SET sql_dialect = 'spark';
   *适用范围*：Spark 方言，两个版本。
   *原因*：方言按分析后的选择列表展开 `GROUP BY ALL`，不检查名为 `all` 的选择别名或横向列别名。
   *规避办法*：无需处理。
+
+- **`CHAR(n)` 值的空格补齐。**
+  *现象*：`CHAR(n)` 列返回不带尾部空格的值（`NetEa`），而 Spark 读取时补齐到 `n` 个字符（`NetEa  `）；对该值的
+  `length`、`base64`、`concat` 等函数同样如此，与补了空格的字符串比较相等（`c7 = 'NetEase               '`）查不到行。
+  *适用范围*：Spark 方言，两个版本。
+  *原因*：StarRocks 存储和比较 `CHAR(n)` 值时不带尾部空格，方言不做 Spark 的读取补齐。
+  *规避办法*：需要补齐后的文本时用 `rpad(c, n, ' ')`。
+
+- **一元正号作用于类型不支持的列。**
+  *现象*：对 `DATE`、`TIMESTAMP`、`BOOLEAN`、`BINARY`、`ARRAY`、`MAP` 或 `STRUCT` 列取 `+c` 返回原值，而 Spark 报
+  `DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE`；字面量和构造函数（`+DATE '1999-01-01'`、`+map(1, 2)`）与 Spark 一样报错。
+  *适用范围*：Spark 方言，两个版本。
+  *原因*：解析器在列类型确定之前就去掉了一元正号。
+  *规避办法*：无需处理。
+
+- **结果中 `ARRAY`、`MAP`、`STRUCT` 列的文本。**
+  *现象*：结果集中复杂类型值的 `DOUBLE` 元素按 StarRocks 的写法输出（`[9.223372036854776e+18]`），Spark 客户端输出
+  `[9.223372036854776E18]`。
+  *适用范围*：Spark 方言，两个版本。
+  *原因*：结果集使用 StarRocks 的复杂类型文本；`CAST(... AS STRING)` 和 `to_json` 输出 Spark 的文本。
+  *规避办法*：`CAST(c AS STRING)`。
+
+- **`TIMESTAMP_NTZ` 会话类型与 `to_timestamp` 中的时区。**
+  *现象*：设置 `spark.sql.timestampType=TIMESTAMP_NTZ`（`timestampNTZ` 测试文件）时，带时区的值
+  （`'2019-10-06 10:11:12.123UTC'`）经 `to_timestamp` 转换到会话时区，而 Spark 丢弃时区。
+  *适用范围*：Spark 方言，两个版本。
+  *原因*：方言没有 `TIMESTAMP_NTZ` 会话类型，`TIMESTAMP` 是会话本地类型。
+  *规避办法*：去掉字符串中的时区。
 
 ## 会话变量与配置
 
