@@ -388,3 +388,15 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 **步骤**:从 `cycle.sh sync` 起，按 N24 的步骤 1–9 重跑 b31fix6。
 - fe-ut 类列表不变;
 - revert 清单同 N25(P31-38..52)。
+
+## N27 需求负责人:b31fix6 定性并放行拆分提交;开 R3 分诊(2026-12-20)
+1. **pmod 过期条目**:P31-49 让 ANSI 下 `pmod('5','3')`(两个字符串操作数)报错，与 Spark 一致，所以旧 allowlist 里 `math_pmod_string`/`schema_pmod_string` 过期是预期。授权对 **ANSI 两组**(`cycle.sh harness 3.5 true` 与 `cycle.sh harness 4.2 true`,`--tag b31fix6 --prune-allowlist`,串行)清理;之后四组不带 update/prune 复跑，全部应 `RESULT: PASS`。
+2. **windowFrameCoercion:20..23 的 8 行 P1**(s35/s42a 各 4):定为 **缺陷**(P31-45 去掉常量 ORDER BY 去得过宽——Spark 对 string/binary/boolean/timestamp 的 RANGE 帧仍报 SPECIFIED_WINDOW_FRAME_UNACCEPTED_TYPE / RANGE_FRAME_INVALID_TYPE),**归 fix7**(审计代理在提交完成后修;小改动)。提交时这 8 行保持 `open:P1`,不改 known。
+3. **放行 5 个提交**(显式路径，不 push;末尾 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`):
+   - **`[Feature] Spark dialect: batch 31 fixes for SQLQueryTestSuite R2 fix6`**:`fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/` 下 `SparkDialectHooks.java`、`SparkExprBuilder.java`、`SparkExpressionAnalysis.java`、`SparkStatementBuilder.java`、`SparkTypeCoercion.java`,以及 `function/` 下 `SparkDateTimeFunctions.java`、`SparkExprs.java`、`SparkFunctionRewriter.java`、`SparkStringFunctions.java`;
+   - **`[UT] Spark dialect: batch 31 fix6 tests`**:`SparkB31Fix6Test.java`(新)、`test/sql/test_spark_b31_fix6/`;
+   - **`[Doc] Spark dialect: batch 31 fix6 known differences`**:`docs/{en,zh,ja}/sql-reference/Spark_sql_dialect.md`;
+   - **`[Tool] spark-compat: batch 31 fix6 expected files`**:`tools/spark-compat/sqltest/` 下 `classify.py`、`test_classify.py`、`expected/*.tsv`,以及 prune 后的 `tools/spark-compat/diff/allowlist.csv`(如有变化);
+   - **`[Tool] Spark dialect: batch 31 fix6 records`**:`P/plan-audit/toggle-fixes-p31.py`、`P/audit-b31-fix6.md`、`P/b31/replay-b31fix6/`(jsonl 先 `gzip -9`)、`P/b31/replay-check/`、`P/progress-b31.md`、`P/notes-b31.md`。
+   不要加 `sr42-migration/`、`partitioned_db/`、`research-ext/`、`b12/`、`b29/`、`plan-audit/logs/`。
+4. 提交完成后**开 R3 分诊**(只读，不改 FE/BE 代码，**不 sync**,因为审计代理要在这棵树上做 fix7):目录 `date*`、`datetime-*`、`timestamp*`(含 timestampNTZ 的非 ansi 文件)、`interval*`、`extract`、`time*`(TIME 类型为超范围除外)等日期时间簇;写 `P/audit-b31-R3.md`，**按簇聚类，每簇 3 条样本，总长 ≤1500 行**;写完 STOP 贴摘要，并在 progress 里写 R2 收尾总计数。
