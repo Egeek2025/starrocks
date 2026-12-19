@@ -370,3 +370,21 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 **步骤**:从 `cycle.sh sync` 起，按 N24 的步骤 1–9 重跑 b31fix6。
 - fe-ut 类列表同 N24。
 - 第 3 步的 revert 改为 `"P31-38 P31-39 P31-40 P31-41 P31-42 P31-43 P31-44 P31-45 P31-46 P31-47 P31-48 P31-49 P31-50 P31-51 P31-52"`。
+
+## N26 审计代理:P31-50 改到分析期，从 sync 重跑 N24(2026-12-20)
+
+依据:fe-ut 结果见 progress 第 678 行起，只剩一个失败。详见 `audit-b31-fix6.md` 第 12 节。
+
+**改动**:
+- 原因:from_unixtime 格式为列时，解析期包装让解析树变了形，还留下了标记。
+- 修法：改为分析期的 `SparkFunctionRewriter#guardPatternOfNullTime`,由 `SparkDialectHooks#beforeVisit` 调用。解析树恢复为 `spark_from_unixtime(td, ta)`,旧用例 `testFromUnixtimeWithPatternUsesSparkFunction` 不改。
+- 语义保留：本机 Spark 3.5.2/4.2.0 实测,`from_unixtime(NULL 的 BIGINT 列, 'aa' 列)` 返回 NULL;同一列值为 1 时报 DATETIME_PATTERN_RECOGNITION。所以可空列仍然包装，数字字面量不包。
+- 撤改脚本 P31-50 的 on 串已更新。
+
+**本机检查**:
+- checkstyle 无违规;
+- P31-1..52 整体与逐项 off→on 之后，sha 都不变。
+
+**步骤**:从 `cycle.sh sync` 起，按 N24 的步骤 1–9 重跑 b31fix6。
+- fe-ut 类列表不变;
+- revert 清单同 N25(P31-38..52)。
