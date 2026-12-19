@@ -195,3 +195,9 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
    - 与 b31fix3 相比不能有新增失败。
    - `v42_natural_join_case` 在 allowlist 里的那几条 `open: … fix in b31fix4` 应变成 stale,**授权**用 `--prune-allowlist` 清掉。
 9. **停在拆分提交前**,贴各步结论。
+
+## N18 需求负责人:R1 验收通过，开 R2(类型与转换)(2026-12-20)
+1. R1(fix1–fix4 共 9 个提交)认可，不用补审。
+2. **开 R2**:目录按计划第 6 节(typeCoercion/**、cast、try_*、decimal*、literals、charvarchar、ansi 相关、string-functions 里的类型转换簇)。固定流程同 R1：你分诊并写 `P/audit-b31-R2.md`(问题清单：文件:序号、语句、Spark 期望原文、SR 实际、建议归类;P0/P1 优先，P2 按报错正文聚类,**聚类先于逐条**,每簇只列 3 条样本，避免像 R1 那样 17000 行);写完 STOP 贴摘要，我交审计代理修。
+3. R2 必含的遗留项:K(ANSI 下 STRING 与数值的集合运算/IN 类型提升;原生规划器插入的 CAST 会把 'str' 转 NULL,Spark 报 CAST_INVALID_INPUT,要在分析期给子查询包严格 CAST),以及 R1 里归 known 的类型相关项复核。
+4. **接管条款继续有效**:我不在时你按条款继续，但 FE/BE 修复代码仍需要审计代理(只有我能续派)——所以遇到需要写方言代码的，把清单写好后 STOP,不要自己写大改动;小改动(≤30 行、有单测)可以按条款自己做。
