@@ -180,6 +180,8 @@ def _planner_docs_unsupported(rec):
     text = _sr_error_text(rec.get("sr")).lower()
     if any(p in text for p in PLANNER_DOC_PATTERNS):
         return True
+    if re.search(r"\border by position \d+ is not in select list\b", text):
+        return True
     q = rec.get("query", "")
     if re.search(r"\bgroup\s+by\s+all\b", q, re.I):
         return True
@@ -359,6 +361,29 @@ def _rejected_semantic_set(rec):
             or "cteprecedencepolicy" in q or "cte_precedence_policy" in q)
 
 
+# Batch 31 fix4: SELECT alias named all or a lateral column alias in GROUP BY ALL runs in the dialect while Spark
+# raises MISSING_AGGREGATION / LATERAL_COLUMN_ALIAS_IN_GROUP_BY (docs Known differences).
+KNOWN_GROUP_BY_ALL_ALIAS_CASES = {
+    ("column-resolution-aggregate", 6),
+    ("column-resolution-aggregate", 8),
+}
+# Batch 31 fix4: ROWS window frames over val_long, whose values have ties; the result depends on the peer order,
+# which the engines order differently (Spark and StarRocks SQL undefined tie order).
+NONDETERMINISTIC_WINDOW_ORDER = {("window", 34), ("window", 36)}
+
+
+# Batch 31 fix4 (audit-b31-fix4.md section 2): duplicate column names that Spark 4.2 resolves and docs accept as
+# Known differences; other ambiguous-column errors stay open:P2.
+KNOWN_AMBIGUOUS_DUPLICATES = {
+    ("order-by", 13),
+    ("having-and-order-by-recursive-type-name-resolution", 26),
+    ("having-and-order-by-recursive-type-name-resolution", 28),
+    ("group-by-alias", 27),
+    ("cte", 50),
+    ("union-resolution-edge-cases", 2),
+}
+
+
 def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
     if obs is None:
         obs = expected.observed_rows([rec])[0]
@@ -406,14 +431,38 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
             row["category"] = "known:error-class"
             row["reason"] = "P3: error class differs (accepted; docs Known differences)"
         elif kind == "runs where Spark raises":
-            row["category"] = "open:P1"
-            row["reason"] = "P1: runs where Spark raises"
+            if (rec["file"], rec.get("idx")) in KNOWN_GROUP_BY_ALL_ALIAS_CASES:
+                row["category"] = "known:group-by-all-alias"
+                row["reason"] = "GROUP BY ALL with a select alias named all or a lateral alias runs: accepted (docs Known differences)"
+                row["cluster"] = "known:group-by-all-alias"
+            else:
+                row["category"] = "open:P1"
+                row["reason"] = "P1: runs where Spark raises"
         elif kind == "raises where Spark returns rows":
             sr_text = _sr_error_text(rec.get("sr"))
-            if "only found column statistics" in sr_text.lower():
+            sr_lower = sr_text.lower()
+            if "only found column statistics" in sr_lower:
                 row["category"] = "open:native-column-statistics"
                 row["reason"] = "native planner error: only found column statistics (see P/b31/open-native.md)"
                 row["cluster"] = "open:native-column-statistics"
+            elif ("must be an aggregate expression or appear in group by clause" in sr_lower
+                    and re.search(r"\bgrouping\s+sets\b", rec.get("query", ""), re.I)):
+                row["category"] = "known:grouping-sets-unlisted-column"
+                row["reason"] = "columns not in any grouping set: accepted (docs Known differences)"
+                row["cluster"] = "known:grouping-sets-unlisted-column"
+            elif "clause cannot contain grouping" in sr_lower:
+                row["category"] = "known:grouping-function-in-having-order-by"
+                row["reason"] = "GROUPING/GROUPING_ID outside the select list: accepted (docs Known differences)"
+                row["cluster"] = "known:grouping-function-in-having-order-by"
+            elif re.search(r"No matching function with signature: (?:first|last)_value_if", sr_text):
+                row["category"] = "known:window-filter-first-last"
+                row["reason"] = "first_value/last_value with FILTER over a window: accepted (docs Known differences)"
+                row["cluster"] = "known:window-filter-first-last"
+            elif ((rec["file"], rec.get("idx")) in KNOWN_AMBIGUOUS_DUPLICATES
+                    and "is ambiguous" in sr_lower):
+                row["category"] = "known:duplicate-column-name"
+                row["reason"] = "duplicate column names that Spark 4.2 resolves: accepted (docs Known differences)"
+                row["cluster"] = "known:duplicate-column-name"
             elif rec["file"] == "conditional-functions" and rec.get("idx") == 0 and re.match(
                     r"^\s*create\s+(?:or\s+replace\s+)?table\b.*\bas\s+select\b", rec.get("query", ""),
                     re.I | re.S):
@@ -437,6 +486,10 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
             elif kind == "row order":
                 row["category"] = "open:P0"
                 row["reason"] = "P0: row order differs from Spark"
+            elif (rec["file"], rec.get("idx")) in NONDETERMINISTIC_WINDOW_ORDER:
+                row["category"] = "tool:nondeterministic-window-order"
+                row["reason"] = "tool: ROWS window frame over a key with ties depends on the peer order"
+                row["cluster"] = "tool:nondeterministic-window-order"
             elif tool_candidate(rec):
                 row["category"] = "tool:float-or-decimal-display"
                 row["reason"] = "tool: rows differ only in numeric/timestamp display precision"

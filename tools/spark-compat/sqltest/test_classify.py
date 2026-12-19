@@ -73,6 +73,50 @@ class CategoryTest(unittest.TestCase):
             row = classify.classify_record(r)
             self.assertTrue(row["category"].startswith("unsupported:docs-unsupported"), (q, row["category"]))
 
+    def testFix4KnownDifferencesAndUnsupported(self):
+        cases = [
+            ("grouping_set", "SELECT a, b, c, count(d) FROM t GROUP BY a, b, c GROUPING SETS (())",
+             "ERROR Getting analyzing error. Detail message: '`t`.`a`' must be an aggregate expression or appear in GROUP BY clause.",
+             "known:grouping-sets-unlisted-column"),
+            ("group-analytics", "SELECT a FROM t GROUP BY CUBE(a) HAVING GROUPING(a) = 1",
+             "ERROR Getting analyzing error. Detail message: HAVING clause cannot contain grouping.",
+             "known:grouping-function-in-having-order-by"),
+            ("window", "SELECT first_value(v) FILTER (WHERE c = 'a') OVER (ORDER BY v) FROM t",
+             "ERROR Getting analyzing error. Detail message: [UNRESOLVED_ROUTINE] No matching function with signature: first_value_if(int(11), boolean).",
+             "known:window-filter-first-last"),
+            ("order-by-ordinal", "SELECT a FROM data ORDER BY 2, b",
+             "ERROR Getting analyzing error. Detail message: ORDER BY position 2 is not in select list.",
+             "unsupported:docs-unsupported"),
+        ]
+        for file, q, err, cat in cases:
+            r = rec(file, q, category="mismatch", kind="raises where Spark returns rows", spark=["1"], sr=err)
+            row = classify.classify_record(r)
+            self.assertEqual(cat, row["category"], q)
+        r = rec("order-by-and-having", "SELECT sum(b) FROM t GROUP BY a ORDER BY a + 1",
+                category="mismatch", kind="raises where Spark returns rows", spark=["1"],
+                sr="ERROR Getting analyzing error. Detail message: '`t`.`a`' must be an aggregate expression or appear in GROUP BY clause.")
+        self.assertEqual("open:P2", classify.classify_record(r)["category"])
+        dup = rec("order-by", "SELECT 1 AS col1, col1 FROM VALUES (10) ORDER BY col1",
+                  category="mismatch", kind="raises where Spark returns rows", spark=["1\t10"],
+                  sr="ERROR Getting analyzing error. Detail message: Column 'col1' is ambiguous.")
+        dup["idx"] = 13
+        self.assertEqual("known:duplicate-column-name", classify.classify_record(dup)["category"])
+        other = rec("order-by", "SELECT 1 AS col1, col1 FROM VALUES (10) ORDER BY col1",
+                    category="mismatch", kind="raises where Spark returns rows", spark=["1\t10"],
+                    sr="ERROR Getting analyzing error. Detail message: Column 'col1' is ambiguous.")
+        other["idx"] = 99
+        self.assertEqual("open:P2", classify.classify_record(other)["category"])
+
+    def testFix4AcceptedRegressions(self):
+        r = rec("column-resolution-aggregate", "SELECT a AS all, b FROM v1 GROUP BY all",
+                category="mismatch", kind="runs where Spark raises", spark="ERROR MISSING_AGGREGATION", sr=["1\t1"])
+        r["idx"] = 6
+        self.assertEqual("known:group-by-all-alias", classify.classify_record(r)["category"])
+        r2 = rec("window", "SELECT sum(val) FILTER (WHERE val > 1) OVER(ORDER BY val_long ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) FROM testData",
+                 category="mismatch", kind="rows differ", spark=["1"], sr=["2"])
+        r2["idx"] = 36
+        self.assertEqual("tool:nondeterministic-window-order", classify.classify_record(r2)["category"])
+
     def testOnlyColumnStatisticsIsNativeOpen(self):
         r = rec("subquery/exists-subquery/exists-joins-and-set-ops",
                 "SELECT * FROM emp WHERE EXISTS (SELECT * FROM dept UNION SELECT * FROM emp WHERE dept.dept_id = emp.dept_id)",

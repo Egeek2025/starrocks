@@ -1,9 +1,9 @@
 file	idx	sha1	occ	category	kind	reason	spark	sr
-array	0	ab83b11a674a	1	match	SET accepted	matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
+array	0	ab83b11a674a	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 array	1	4e0ad4f0f70b	1	match		matches Spark	rows:2:sha1:29c47c6be84a:first:one [11,12,13] [[111,112,113],[121,122,123]]	rows:2:sha1:29c47c6be84a:first:one [11,12,13] [[111,112,113],[121,122,123]]
 array	2	5dc27f53404b	1	match		matches Spark	rows:2:sha1:0e84296de97e:first:one 11 23	rows:2:sha1:0e84296de97e:first:one 11 23
 array	3	10a8c245ef67	1	match		matches Spark	rows:2:sha1:baf1d58daf76:first:one 223	rows:2:sha1:baf1d58daf76:first:one 223
-array	4	0eb47c9c66e7	1	match	SET accepted	matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
+array	4	0eb47c9c66e7	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 array	5	6592c2c067da	1	match		matches Spark	rows:1:sha1:8633bf719458:first:[true] [2,1] [2,1] [2,1] [2,1] [9223372036854775809,9223372036854775808] [2.0,1.0] [2.0,1.0] [2016-03-14,2016-03-13] [2016-11-15 20:54:00,2016-11-12 20:54:00]	rows:1:sha1:bcfe8b7d8a6e:first:[1] [2,1] [2,1] [2,1] [2,1] [9223372036854775809,9223372036854775808] [2,1] [2,1] ["2016-03-14","2016-03-13"] ["2016-11-15 20:54:00","2016-11-12 20:54:00"]
 array	6	ca9ed6fe9946	1	match		matches Spark	rows:1:sha1:2b0b3e93ed62:first:true false true false true false true false true false true false true false true false true false true false	rows:1:sha1:67399151d5a5:first:1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0
 array	7	46e6f7a47589	1	match		matches Spark	rows:2:sha1:a86993e4ebf3:first:false false	rows:2:sha1:5bceb6d07297:first:1 1
@@ -251,7 +251,7 @@ cast	160	3676d2d080ae	1	unsupported:docs-unsupported		dialect not supported: Typ
 cast	161	1ebaa53f12e7	1	unsupported:docs-unsupported		dialect not supported: TypeConstructor [time '?']	rows:1:sha1:70c8037747c7:first:86400.00	error:ERROR Spark SQL syntax is not supported yet: TypeConstructor [time '23:59:59.999']
 cast	162	55240a2e2615	1	unsupported:docs-unsupported		dialect not supported: TypeConstructor [time '?']	rows:1:sha1:81b2f1e5a0c9:first:86400.00000	error:ERROR Spark SQL syntax is not supported yet: TypeConstructor [time '23:59:59.999999']
 cast	163	c53d3ec8562c	1	unsupported:docs-unsupported		dialect not supported: TypeConstructor [time '?']	rows:1:sha1:2f944af9bb87:first:86399.99999900	error:ERROR Spark SQL syntax is not supported yet: TypeConstructor [time '23:59:59.999999999']
-conditional-functions	0	59af3824854f	1	known:ctas-type	raises where Spark returns rows	native CTAS converts DOUBLE to DECIMAL(38,9); accepted (docs Known differences)	rows:0:sha1:da39a3ee5e6b:first:	error:ERROR Insert has filtered data, txn_id = 3321, tracking sql = select tracking_log from information_schema.load_tracking_logs where job_id=24239
+conditional-functions	0	59af3824854f	1	known:ctas-type	raises where Spark returns rows	native CTAS converts DOUBLE to DECIMAL(38,9); accepted (docs Known differences)	rows:0:sha1:da39a3ee5e6b:first:	error:ERROR Insert has filtered data, txn_id = 6605, tracking sql = select tracking_log from information_schema.load_tracking_logs where job_id=38054
 conditional-functions	1	6188ea926b89	1	known:ctas-type	skipped:depends on a failed setup statement	native CTAS converts DOUBLE to DECIMAL(38,9); accepted (docs Known differences)	rows:4:sha1:f553a6d9eb33:first:0.0	error:ERROR Getting analyzing error. Detail message: Unknown table 'sqltest_replay_s42_conditional_functions.conditional_t'.
 conditional-functions	2	f0710ee60f40	1	known:ctas-type	skipped:depends on a failed setup statement	native CTAS converts DOUBLE to DECIMAL(38,9); accepted (docs Known differences)	rows:4:sha1:f553a6d9eb33:first:0.0	error:ERROR Getting analyzing error. Detail message: Unknown table 'sqltest_replay_s42_conditional_functions.conditional_t'.
 conditional-functions	3	19ad27d6735c	1	known:ctas-type	skipped:depends on a failed setup statement	native CTAS converts DOUBLE to DECIMAL(38,9); accepted (docs Known differences)	rows:4:sha1:6d3282f08313:first:1.0	error:ERROR Getting analyzing error. Detail message: Unknown table 'sqltest_replay_s42_conditional_functions.conditional_t'.
@@ -269,7 +269,7 @@ conditional-functions	14	c92fee00b882	1	unsupported:docs-unsupported		dialect no
 conditional-functions	15	d089a9bf15bd	1	unsupported:docs-unsupported		dialect not supported: zeroifnull.	rows:1:sha1:d8496d361cdc:first:0 1 1 1	error:ERROR Getting analyzing error from line 1, column 7 to line 1, column 22. Detail message: Spark 4.2 function is not supported yet: zeroifnull.
 conditional-functions	16	f168e41e3542	1	unsupported:docs-unsupported		dialect not supported: zeroifnull.	rows:1:sha1:a9993e364706:first:abc	error:ERROR Getting analyzing error from line 1, column 7 to line 1, column 23. Detail message: Spark 4.2 function is not supported yet: zeroifnull.
 conditional-functions	17	8db523f616cd	1	known:ctas-type	skipped:depends on a failed setup statement	native CTAS converts DOUBLE to DECIMAL(38,9); accepted (docs Known differences)	rows:0:sha1:da39a3ee5e6b:first:	error:ERROR Getting analyzing error. Detail message: Unknown table 'conditional_t'.
-date	0	8aaa1518923f	1	match	SET accepted	matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
+date	0	8aaa1518923f	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 date	1	0e21c848ccaa	1	match		matches Spark	rows:1:sha1:07b6cf0d8a77:first:2019-01-01	rows:1:sha1:07b6cf0d8a77:first:2019-01-01
 date	2	74d2252c627c	1	known:error-class	error class differs	P3: error class differs (accepted; docs Known differences)	error:ERROR INVALID_TYPED_LITERAL	error:ERROR Getting syntax error from line 1, column 7 to line 1, column 12. Detail message: Invalid date or timestamp literal: 2020-01-01中文.
 date	3	8c1fd43827f6	1	match		matches Spark	rows:1:sha1:d2fef7696a4d:first:2019-01-01 0012-12-12	rows:1:sha1:d2fef7696a4d:first:2019-01-01 0012-12-12
@@ -404,7 +404,7 @@ datetime-special	0	c10526ff407e	1	open:P2	raises where Spark returns rows	P2: ra
 datetime-special	1	de8ae5a73472	1	open:P0	rows differ	P0: result rows differ from Spark	rows:1:sha1:085f3edb1d01:first:+999999-03-18 -0001-01-28	rows:1:sha1:a3df3ab75153:first:NULL NULL
 datetime-special	2	db48052cf78f	1	open:P2	raises where Spark returns rows	P2: raises where Spark returns rows: dialect error: Invalid date or timestamp literal: -N-N-N N:N:N.	rows:1:sha1:a2a4d1762c06:first:-1969-12-31 16:00:00 -0015-03-18 16:00:00 -0001-01-01 00:00:00 +99999-03-18 12:03:17	error:ERROR Getting syntax error from line 1, column 7 to line 1, column 16. Detail message: Invalid date or timestamp literal: -1969-12-31 16:00:00.
 datetime-special	3	a06dd26fb157	1	unsupported:docs-unsupported		dialect not supported: function make_timestamp	rows:1:sha1:2fe334f4c250:first:-1969-12-31 16:00:00 -0015-03-18 16:00:00 +99999-03-18 12:03:17	error:ERROR Getting analyzing error. Detail message: [UNRESOLVED_ROUTINE] Function make_timestamp is not supported in the Spark dialect: no StarRocks equivalent yet (rewrite).
-decimalArithmeticOperations	0	0c980f315cc2	1	match	SET accepted	matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
+decimalArithmeticOperations	0	0c980f315cc2	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 decimalArithmeticOperations	1	c1f4f234092e	1	match		matches Spark	rows:1:sha1:eef19c54306d:first:NULL	rows:1:sha1:eef19c54306d:first:NULL
 decimalArithmeticOperations	2	016c7eb9e46e	1	match		matches Spark	rows:1:sha1:eef19c54306d:first:NULL	rows:1:sha1:eef19c54306d:first:NULL
 decimalArithmeticOperations	3	e69f69c4ec22	1	match		matches Spark	rows:1:sha1:eef19c54306d:first:NULL	rows:1:sha1:eef19c54306d:first:NULL
@@ -477,11 +477,11 @@ double-quoted-identifiers	14	d15445aece3c	1	known:error-class	error class differ
 double-quoted-identifiers	15	cf2b48f70f52	1	match		matches Spark	error:ERROR UNRESOLVED_ROUTINE	error:ERROR Getting analyzing error from line 1, column 7 to line 1, column 19. Detail message: [UNRESOLVED_ROUTINE] No matching function with signature: not_exist().
 double-quoted-identifiers	16	f21ddfa22ac9	1	match		matches Spark	error:ERROR UNRESOLVED_ROUTINE	error:ERROR Getting analyzing error from line 1, column 7 to line 1, column 29. Detail message: [UNRESOLVED_ROUTINE] No matching function with signature: not_exist().
 double-quoted-identifiers	17	3edec8f49497	1	match		matches Spark	rows:1:sha1:aaf4c61ddcc5:first:hello	rows:1:sha1:aaf4c61ddcc5:first:hello
-double-quoted-identifiers	18	22db28c141d6	1	match	SET accepted	matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
+double-quoted-identifiers	18	22db28c141d6	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 double-quoted-identifiers	19	60275bea5bff	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 double-quoted-identifiers	20	ebcd51aabfa4	1	unsupported:docs-unsupported		dialect not supported: INTERVAL value outside of date +/- interval	rows:1:sha1:d52ed84c9751:first:1-0	error:ERROR Spark SQL syntax is not supported yet: INTERVAL value outside of date +/- interval
 double-quoted-identifiers	21	197de00c9a72	1	match		matches Spark	rows:1:sha1:aaf4c61ddcc5:first:hello	rows:1:sha1:aaf4c61ddcc5:first:hello
-double-quoted-identifiers	22	551c06e3cd9e	1	match	SET accepted	matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
+double-quoted-identifiers	22	551c06e3cd9e	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 double-quoted-identifiers	23	60275bea5bff	2	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 double-quoted-identifiers	24	6547d9236b98	1	unsupported:docs-unsupported		dialect not supported: INTERVAL value outside of date +/- interval	rows:1:sha1:d52ed84c9751:first:1-0	error:ERROR Spark SQL syntax is not supported yet: INTERVAL value outside of date +/- interval
 double-quoted-identifiers	25	71ddfc0c3a63	1	tool:skipped-names-database	skipped:names a database/catalog	replay skipped: names a database/catalog	error:ERROR PARSE_SYNTAX_ERROR	
@@ -489,7 +489,7 @@ double-quoted-identifiers	26	01aa6f216e25	1	match		matches Spark	error:ERROR PAR
 double-quoted-identifiers	27	c33f184f1754	1	match		matches Spark	error:ERROR PARSE_SYNTAX_ERROR	error:ERROR Getting syntax error at line 1, column 15. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near '"a2"' (no viable alternative at input '"a2"').
 double-quoted-identifiers	28	6c769c71b756	1	match		matches Spark	error:ERROR PARSE_SYNTAX_ERROR	error:ERROR Getting syntax error at line 1, column 11. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near '"myview"' (no viable alternative at input '"myview"').
 double-quoted-identifiers	29	d6ca9ceaa6a1	1	tool:skipped-names-database	skipped:names a database/catalog	replay skipped: names a database/catalog	error:ERROR PARSE_SYNTAX_ERROR	
-higher-order-functions	0	529bec8d2570	1	match	SET accepted	matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
+higher-order-functions	0	529bec8d2570	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 higher-order-functions	1	655c8ee290b2	1	known:error-class	error class differs	P3: error class differs (accepted; docs Known differences)	error:ERROR INVALID_LAMBDA_FUNCTION_CALL.NON_HIGHER_ORDER_FUNCTION	error:ERROR Getting analyzing error from line 1, column 7 to line 1, column 19. Detail message: Lambda functions need array/map inputs in high-order functions in spark_upper(x -> x).
 higher-order-functions	2	bedb7d232884	1	known:error-class	error class differs	P3: error class differs (accepted; docs Known differences)	error:ERROR INVALID_LAMBDA_FUNCTION_CALL.NON_HIGHER_ORDER_FUNCTION	error:ERROR Getting analyzing error from line 1, column 7 to line 1, column 18. Detail message: Lambda functions need array/map inputs in high-order functions in ceil(x -> x).
 higher-order-functions	3	0f7848504c8d	1	match		matches Spark	rows:3:sha1:9bb674da8997:first:[[12,99],[123,42],[1]]	rows:3:sha1:6800dd078ec8:first:[[12,99],[123,42],[1]]
@@ -514,7 +514,7 @@ higher-order-functions	21	ead28064b188	1	match		matches Spark	rows:1:sha1:eef19c
 higher-order-functions	22	269cd9a7b4e7	1	unsupported:docs-unsupported		dialect not supported: function zip_with	rows:3:sha1:4a15af67c1b1:first:[13]	error:ERROR Getting analyzing error. Detail message: [UNRESOLVED_ROUTINE] Function zip_with is not supported in the Spark dialect: zip_with pads the shorter array with NULL, array_map of two arrays does not.
 higher-order-functions	23	23622d637419	1	unsupported:docs-unsupported		dialect not supported: function zip_with	rows:1:sha1:f0b41e8dc574:first:["ad","be","cf"]	error:ERROR Getting analyzing error. Detail message: [UNRESOLVED_ROUTINE] Function zip_with is not supported in the Spark dialect: zip_with pads the shorter array with NULL, array_map of two arrays does not.
 higher-order-functions	24	bd001cceb3df	1	unsupported:docs-unsupported		dialect not supported: function zip_with	rows:1:sha1:e20636f5c64d:first:["a",null,"f"]	error:ERROR Getting analyzing error. Detail message: [UNRESOLVED_ROUTINE] Function zip_with is not supported in the Spark dialect: zip_with pads the shorter array with NULL, array_map of two arrays does not.
-higher-order-functions	25	1b14c1d63875	1	match	SET accepted	matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
+higher-order-functions	25	1b14c1d63875	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 higher-order-functions	26	b171c64ff709	1	match		matches Spark	rows:2:sha1:e6a1c49730df:first:{1:1,2:2,3:3}	rows:2:sha1:e6a1c49730df:first:{1:1,2:2,3:3}
 higher-order-functions	27	2beccde73d3e	1	match		matches Spark	rows:2:sha1:fd92a45ec08c:first:{2:1,3:2,4:3}	rows:2:sha1:fd92a45ec08c:first:{2:1,3:2,4:3}
 higher-order-functions	28	05f01c1a0026	1	open:P0	rows differ	P0: result rows differ from Spark	rows:2:sha1:5f0572f56375:first:{10:5,12:6,8:4}	rows:2:sha1:4c3653662f49:first:{2:1,4:2,6:3}
@@ -731,7 +731,7 @@ interval	155	b3237d3248d4	1	open:P1	runs where Spark raises	P1: runs where Spark
 interval	156	843397a6da59	1	unsupported:docs-unsupported		dialect not supported: INTERVAL - value	error:ERROR DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES	error:ERROR Spark SQL syntax is not supported yet: INTERVAL - value
 interval	157	9918a41fe082	1	match		matches Spark	rows:1:sha1:eef19c54306d:first:NULL	rows:1:sha1:eef19c54306d:first:NULL
 interval	158	f56581161ab9	1	match		matches Spark	rows:1:sha1:eef19c54306d:first:NULL	rows:1:sha1:eef19c54306d:first:NULL
-interval	159	99f5222ed606	1	match	SET accepted	matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
+interval	159	99f5222ed606	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 interval	160	36cee7df26da	1	open:P1	runs where Spark raises	P1: runs where Spark raises	error:ERROR DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES	rows:1:sha1:eef19c54306d:first:NULL
 interval	161	5595fb12c857	1	unsupported:docs-unsupported		dialect not supported: INTERVAL - value	error:ERROR DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES	error:ERROR Spark SQL syntax is not supported yet: INTERVAL - value
 interval	162	6ce0b2d15277	1	match		matches Spark	rows:1:sha1:eef19c54306d:first:NULL	rows:1:sha1:eef19c54306d:first:NULL
@@ -1226,7 +1226,7 @@ string-functions	213	b72aeebd92c0	1	unsupported:docs-unsupported		dialect not su
 string-functions	214	fe21b83a29d3	1	unsupported:docs-unsupported		dialect not supported: function to_binary	rows:1:sha1:eef19c54306d:first:NULL	error:ERROR Getting analyzing error. Detail message: [UNRESOLVED_ROUTINE] Function to_binary is not supported in the Spark dialect: the format of to_binary must be a constant.
 string-functions	215	6b6846d9416c	1	unsupported:docs-unsupported		dialect not supported: function to_binary	error:ERROR DATATYPE_MISMATCH.INVALID_ARG_VALUE	error:ERROR Getting analyzing error. Detail message: [UNRESOLVED_ROUTINE] Function to_binary is not supported in the Spark dialect: the format of to_binary must be a constant.
 string-functions	216	70d15dcb9d5c	1	unsupported:docs-unsupported		dialect not supported: function to_binary	error:ERROR DATATYPE_MISMATCH.INVALID_ARG_VALUE	error:ERROR Getting analyzing error. Detail message: [UNRESOLVED_ROUTINE] Function to_binary is not supported in the Spark dialect: to_binary format 'invalidFormat' is not supported, Spark accepts hex, utf-8 and base64.
-string-functions	217	13ff76a0d8c7	1	match	SET accepted	matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
+string-functions	217	13ff76a0d8c7	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 string-functions	218	f00007203287	1	unsupported:docs-unsupported		dialect not supported: function to_binary	error:ERROR DATATYPE_MISMATCH.NON_FOLDABLE_INPUT	error:ERROR Getting analyzing error. Detail message: [UNRESOLVED_ROUTINE] Function to_binary is not supported in the Spark dialect: the format of to_binary must be a constant.
 string-functions	219	fcc67f330bf6	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 string-functions	220	134bd4832112	1	unsupported:docs-unsupported		dialect not supported: function luhn_check	rows:1:sha1:5ffe533b830f:first:true	error:ERROR Getting analyzing error. Detail message: [UNRESOLVED_ROUTINE] Function luhn_check is not supported in the Spark dialect: no StarRocks equivalent yet (BE/rewrite).
@@ -1322,9 +1322,9 @@ timestamp	56	39f450ec20f2	1	unsupported:docs-unsupported		dialect not supported:
 timestamp	57	6497ee117c83	1	unsupported:docs-unsupported		dialect not supported: function timestamp_millis	error:ERROR long overflow	error:ERROR Getting analyzing error. Detail message: [UNRESOLVED_ROUTINE] Function timestamp_millis is not supported in the Spark dialect: no StarRocks equivalent yet (rewrite).
 timestamp	58	276b99c6c837	1	open:P1	runs where Spark raises	P1: runs where Spark raises	error:ERROR Rounding necessary	rows:1:sha1:f941d2731705:first:1969-12-31 16:00:00
 timestamp	59	4aaf653e0772	1	open:P0	rows differ	P0: result rows differ from Spark	rows:1:sha1:63ecc30ecf07:first:1969-12-31 16:00:00.123456 1969-12-31 16:00:00.123456	rows:1:sha1:c1c6b371a050:first:1969-12-31 16:00:00 1969-12-31 16:00:00
-timestamp	60	5d1547952873	1	match	SET accepted	matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
+timestamp	60	5d1547952873	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 timestamp	61	6a9e43b9932b	1	match		matches Spark	rows:2:sha1:6ea0f89ca792:first:int int	rows:2:sha1:6ea0f89ca792:first:int int
-timestamp	62	28007c166ee8	1	match	SET accepted	matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
+timestamp	62	28007c166ee8	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 timestamp	63	7daafedf003f	1	match		matches Spark	rows:2:sha1:383614bfaadb:first:true true 1 2	rows:2:sha1:24242536385d:first:1 1 1 2
 timestamp	64	d7697f3d3baa	1	match		matches Spark	rows:2:sha1:f3c3ebd84abe:first:1 2	rows:2:sha1:f3c3ebd84abe:first:1 2
 timestamp	65	8530268ca9d5	1	match		matches Spark	rows:1:sha1:177c97530b94:first:1606833008 1606833008 NULL	rows:1:sha1:177c97530b94:first:1606833008 1606833008 NULL
@@ -1370,7 +1370,7 @@ timestamp	104	f4de638f41d9	1	match		matches Spark	error:ERROR DATATYPE_MISMATCH.
 timestamp	105	f0eacf2d700b	1	match		matches Spark	error:ERROR DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE	error:ERROR Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "('2011-11-11 11:11:11' - '2011-11-11 11:11:10')" due to data type mismatch: The first parameter requires the "(TIMESTAMP OR TIMES
 timestamp	106	d814adc86981	1	unsupported:docs-unsupported		dialect not supported: ('?' - NULL).	rows:1:sha1:eef19c54306d:first:NULL	error:ERROR Getting analyzing error. Detail message: Spark interval result is not supported yet: ('2011-11-11 11:11:11' - NULL).
 timestamp	107	ff9464f1ba8a	1	unsupported:docs-unsupported		dialect not supported: (NULL - '?').	rows:1:sha1:eef19c54306d:first:NULL	error:ERROR Getting analyzing error. Detail message: Spark interval result is not supported yet: (NULL - '2011-11-11 11:11:11').
-timestamp	108	a675e8e88e4c	1	match	SET accepted	matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
+timestamp	108	a675e8e88e4c	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 timestamp	109	cc3d77c96ee6	1	match		matches Spark	error:ERROR DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE	error:ERROR Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "(str - '2011-11-11 11:11:11')" due to data type mismatch: The first parameter requires the "(TIMESTAMP OR TIMESTAMP WITHOUT TIME
 timestamp	110	54b80099b4a4	1	match		matches Spark	error:ERROR DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE	error:ERROR Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "('2011-11-11 11:11:11' - str)" due to data type mismatch: The second parameter requires the "(TIMESTAMP OR TIMESTAMP WITHOUT TIME
 timestamp	111	299f9b7511ca	1	match		matches Spark	error:ERROR DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES	error:ERROR Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve "('2011-11-11 11:11:11' + '1')" due to data type mismatch: the left and right operands of the binary operator have incompatible typ
@@ -1445,7 +1445,7 @@ try_arithmetic	6	45d24f24792f	1	match		matches Spark	rows:1:sha1:eef19c54306d:fi
 try_arithmetic	7	cb706f3d058f	1	match		matches Spark	rows:1:sha1:b177929c4a75:first:-2147483647	rows:1:sha1:b177929c4a75:first:-2147483647
 try_arithmetic	8	b55412f5bca2	1	match		matches Spark	rows:1:sha1:799287ff4423:first:-9223372036854775807	rows:1:sha1:799287ff4423:first:-9223372036854775807
 try_arithmetic	9	28801a515195	1	match		matches Spark	rows:1:sha1:eef19c54306d:first:NULL	rows:1:sha1:eef19c54306d:first:NULL
-try_arithmetic	10	36a34c76b258	1	unsupported:docs-unsupported	raises where Spark returns rows	planner cannot run it (docs Unsupported): Column ? cannot be resolved.	rows:1:sha1:da4b9237bacc:first:2	error:ERROR Getting analyzing error. Detail message: Column 'ALL' cannot be resolved.
+try_arithmetic	10	36a34c76b258	1	match		matches Spark	rows:1:sha1:da4b9237bacc:first:2	rows:1:sha1:da4b9237bacc:first:2
 try_arithmetic	11	6c2cfa752843	1	match		matches Spark	rows:1:sha1:2852a5cdd173:first:2021-01-02	rows:1:sha1:2852a5cdd173:first:2021-01-02
 try_arithmetic	12	40f3415019ae	1	match		matches Spark	rows:1:sha1:2852a5cdd173:first:2021-01-02	rows:1:sha1:2852a5cdd173:first:2021-01-02
 try_arithmetic	13	acc0dfc11c19	1	unsupported:docs-unsupported		dialect not supported: INTERVAL value outside of date +/- interval	rows:1:sha1:4797daac215f:first:2023-01-01	error:ERROR Spark SQL syntax is not supported yet: INTERVAL value outside of date +/- interval
@@ -1469,7 +1469,7 @@ try_arithmetic	30	0d73ae9bf607	1	match		matches Spark	rows:1:sha1:92216415c3e9:f
 try_arithmetic	31	2159f947de04	1	match		matches Spark	rows:1:sha1:eef19c54306d:first:NULL	rows:1:sha1:eef19c54306d:first:NULL
 try_arithmetic	32	8f7566a4e3b9	1	match		matches Spark	rows:1:sha1:eef19c54306d:first:NULL	rows:1:sha1:eef19c54306d:first:NULL
 try_arithmetic	33	f8de68888f9a	1	match		matches Spark	rows:1:sha1:eef19c54306d:first:NULL	rows:1:sha1:eef19c54306d:first:NULL
-try_arithmetic	34	5f668e6a2191	1	unsupported:docs-unsupported	raises where Spark returns rows	planner cannot run it (docs Unsupported): Column ? cannot be resolved.	rows:1:sha1:e8dc057d3346:first:1.0	error:ERROR Getting analyzing error. Detail message: Column 'ALL' cannot be resolved.
+try_arithmetic	34	5f668e6a2191	1	match		matches Spark	rows:1:sha1:e8dc057d3346:first:1.0	rows:1:sha1:356a192b7913:first:1
 try_arithmetic	35	1f6cb2d720e7	1	unsupported:docs-unsupported		dialect not supported: INTERVAL value outside of date +/- interval	rows:1:sha1:d52ed84c9751:first:1-0	error:ERROR Spark SQL syntax is not supported yet: INTERVAL value outside of date +/- interval
 try_arithmetic	36	d5c1921e3f22	1	unsupported:docs-unsupported		dialect not supported: INTERVAL value outside of date +/- interval	rows:1:sha1:60359f9dfb0b:first:0 00:00:01.000000000	error:ERROR Spark SQL syntax is not supported yet: INTERVAL value outside of date +/- interval
 try_arithmetic	37	e0f5ee498edd	1	unsupported:docs-unsupported		dialect not supported: INTERVAL value outside of date +/- interval	rows:1:sha1:eef19c54306d:first:NULL	error:ERROR Spark SQL syntax is not supported yet: INTERVAL value outside of date +/- interval
@@ -1486,7 +1486,7 @@ try_arithmetic	47	40e4191cc549	1	match		matches Spark	rows:1:sha1:eef19c54306d:f
 try_arithmetic	48	a68bcfe7064d	1	match		matches Spark	rows:1:sha1:eef19c54306d:first:NULL	rows:1:sha1:eef19c54306d:first:NULL
 try_arithmetic	49	f29d79e4dfca	1	match		matches Spark	rows:1:sha1:eef19c54306d:first:NULL	rows:1:sha1:eef19c54306d:first:NULL
 try_arithmetic	50	e85c762380ea	1	match		matches Spark	rows:1:sha1:eef19c54306d:first:NULL	rows:1:sha1:eef19c54306d:first:NULL
-try_arithmetic	51	2f2ed6e21e0d	1	unsupported:docs-unsupported	raises where Spark returns rows	planner cannot run it (docs Unsupported): Column ? cannot be resolved.	rows:1:sha1:b6589fc6ab0d:first:0	error:ERROR Getting analyzing error. Detail message: Column 'ALL' cannot be resolved.
+try_arithmetic	51	2f2ed6e21e0d	1	match		matches Spark	rows:1:sha1:b6589fc6ab0d:first:0	rows:1:sha1:b6589fc6ab0d:first:0
 try_arithmetic	52	2e4bb1e4f7bd	1	unsupported:docs-unsupported		dialect not supported: INTERVAL value outside of date +/- interval	rows:1:sha1:1a358fbe55a4:first:-1-0	error:ERROR Spark SQL syntax is not supported yet: INTERVAL value outside of date +/- interval
 try_arithmetic	53	5d41b16da9fc	1	unsupported:docs-unsupported		dialect not supported: INTERVAL value outside of date +/- interval	rows:1:sha1:60359f9dfb0b:first:0 00:00:01.000000000	error:ERROR Spark SQL syntax is not supported yet: INTERVAL value outside of date +/- interval
 try_arithmetic	54	a35476f96cc3	1	unsupported:docs-unsupported		dialect not supported: INTERVAL value outside of date +/- interval	rows:1:sha1:eef19c54306d:first:NULL	error:ERROR Spark SQL syntax is not supported yet: INTERVAL value outside of date +/- interval
@@ -1501,7 +1501,7 @@ try_arithmetic	62	555b0e2490c0	1	match		matches Spark	rows:1:sha1:eef19c54306d:f
 try_arithmetic	63	b215c35371c9	1	match		matches Spark	rows:1:sha1:669efd294d0f:first:-2147483648	rows:1:sha1:669efd294d0f:first:-2147483648
 try_arithmetic	64	7e87d88f70db	1	match		matches Spark	rows:1:sha1:61dad8c53f36:first:-9223372036854775808	rows:1:sha1:61dad8c53f36:first:-9223372036854775808
 try_arithmetic	65	69cb77f918c6	1	match		matches Spark	rows:1:sha1:eef19c54306d:first:NULL	rows:1:sha1:eef19c54306d:first:NULL
-try_arithmetic	66	82e9243bff18	1	unsupported:docs-unsupported	raises where Spark returns rows	planner cannot run it (docs Unsupported): Column ? cannot be resolved.	rows:1:sha1:356a192b7913:first:1	error:ERROR Getting analyzing error. Detail message: Column 'ALL' cannot be resolved.
+try_arithmetic	66	82e9243bff18	1	match		matches Spark	rows:1:sha1:356a192b7913:first:1	rows:1:sha1:356a192b7913:first:1
 try_arithmetic	67	7e0f6df296c4	1	unsupported:docs-unsupported		dialect not supported: INTERVAL value outside of date +/- interval	rows:1:sha1:86823d080f79:first:4-0	error:ERROR Spark SQL syntax is not supported yet: INTERVAL value outside of date +/- interval
 try_arithmetic	68	430132b9c227	1	unsupported:docs-unsupported		dialect not supported: INTERVAL value outside of date +/- interval	rows:1:sha1:f91e8d47ee46:first:0 00:00:04.000000000	error:ERROR Spark SQL syntax is not supported yet: INTERVAL value outside of date +/- interval
 try_arithmetic	69	e27aa684b028	1	unsupported:docs-unsupported		dialect not supported: INTERVAL value outside of date +/- interval	rows:1:sha1:c6867cf9b1b9:first:0-0	error:ERROR Spark SQL syntax is not supported yet: INTERVAL value outside of date +/- interval

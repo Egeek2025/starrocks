@@ -181,7 +181,7 @@ def expected_tuple(row):
         return ("skipped", kind) if kind.startswith("skipped:") else ("mismatch", kind)
     if cat == "known:after-unsupported-conf":
         return ("any", None)
-    if cat == "tool:nondeterministic-limit":
+    if cat in ("tool:nondeterministic-limit", "tool:nondeterministic-window-order"):
         return ("any", None)
     if cat.startswith("known:") or cat.startswith("open:"):
         return ("mismatch", kind)

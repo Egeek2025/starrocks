@@ -225,6 +225,12 @@ class CheckTest(unittest.TestCase):
             exp = [expected_row(expected.observed_rows([rec])[0], "tool:nondeterministic-limit", reason="limit")]
             self.assertEqual("PASS", expected.check_results([rec], exp)["result"])
 
+    def testToolNondeterministicWindowOrderAcceptsAnyResult(self):
+        rec = record(query="SELECT sum(val) OVER (ORDER BY val_long ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING)",
+                     category="match", spark=["1"], sr=["1"])
+        exp = [expected_row(expected.observed_rows([rec])[0], "tool:nondeterministic-window-order", reason="ties")]
+        self.assertEqual("PASS", expected.check_results([rec], exp)["result"])
+
 
 class BlockedCategoryTest(unittest.TestCase):
     def testBlockedSkippedRowMatches(self):
