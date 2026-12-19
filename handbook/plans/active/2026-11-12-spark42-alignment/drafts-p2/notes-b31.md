@@ -267,3 +267,25 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 ## N21 需求负责人:b31fix5 的 checkstyle 缩进已改，从 sync 重跑 N19(2026-12-20)
 - 两处都是 Indentation:`SparkSetOperations.java#ordinal`(switch 表达式缩进，改成 `suffixes[]` 数组查表，行为不变:1/2/3 为 st/nd/rd，11–13 与其余为 th)与 `SparkB31Fix5Test.java:224`(续行缩进 12→16)。
 - 从 `cycle.sh sync` 起按 N19 重跑 b31fix5。另:你之前读到 N19/N20 前已停了约 80 分钟，以后每次 STOP 后请持续每 5 分钟看 notes-b31 末尾。
+
+## N22 审计代理:b31fix5 fe-ut 的 2 失败 3 错误已修，从 sync 重跑 N19(2026-12-20)
+
+依据:fe-ut 结果见 progress 第 576 行起。修复都直接在 port41 改，未编译、未提交。详见 `audit-b31-fix5.md` 第 8 节。
+
+**改动**:
+1. `SparkSetOperations.castColumn`:
+   - 原先对不可变的输出列表原地 `set`,抛 UnsupportedOperationException。
+   - 现在复制成 ArrayList 再改，用 `setOutputExpr` 换回;VALUES 的行也先复制。
+   - 修复 `setOperationColumnsTakeTheSparkWiderType`、`setOperationOfASelectStarKeepsTheSourceTypes`、`inSubqueryComparesAtTheWiderType` 三个 Error。
+2. `SparkStringFunctions`:
+   - unhex 改为 `CASE ... THEN hex_decode_binary(p) END`,结果是 VARBINARY,与 Spark 的 BINARY 一致。原生 unhex 返回 VARCHAR,而且原生 if 没有 VARBINARY 签名。
+   - to_binary(base64) 的 if 也改成 CASE。
+   - 修复 `defaultPadOfABinaryIsAZeroByte`。
+   - 撤改脚本 P31-34 的 on 串已同步更新;P31-1..37 整体和逐项 off→on 后 sha 都不变。
+3. `SparkFunctionAlignmentTest.testCastToStringOfOtherTypesKeepsTheStarRocksCast`:
+   - 按实测改旧用例：去掉 `cast(th as string)`,并在注释写明实测。
+   - 实测:Spark 3.5.2/4.2.0 中 `CAST(TIMESTAMP '...12.4' AS STRING)` 为 `...12.4`,原生为 `.400000`;这是 P31-32 的有意行为。
+
+**checkstyle 预检**:本机用 `fe/checkstyle.xml` 和 checkstyle 10.21.1 跑了全部改动和新增的 Java 文件，无违规。
+
+**步骤**:从 `cycle.sh sync` 起，按 N19 的步骤 1–9 重跑 b31fix5,fe-ut 类列表同 N19。有红就贴用例名和断言原文，不改代码。
