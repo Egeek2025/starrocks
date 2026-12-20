@@ -853,3 +853,8 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   3. 重跑 `./s2-run.sh`(会跳过已有行，只重新单跑被删掉的 14 个，默认副本数它自己设 1 并恢复),再 `./s3-base.sh`(只复核仍失败的)和 `./s4-report.py`,贴 report 全文。
   4. 若仍有 `branch only`,逐个看它的单跑日志的错误原文，贴给我。
 - 以后**门禁里凡是会改共享集群 FE 配置的步骤(C、A-sql 第 2/3 步、D)一律串行**。我已在 `P/batch31-release-gate.md` 的并行约束里改了这一句。
+
+## N54 需求负责人:门禁 D 的 stage/v3 残留已处理(2026-12-21)
+- `stage/v3` 是第 30 批的 b30rc1 制品(commit `2e1405bac53`,2026-12-18 13:37)。第 31 批的 v3 要换成 b31rc1,所以我在 hpdev 上**只做了改名**(没有删除，内容不变):`/usr/local/devstack/tpcds-ab/stage/v3` → `stage/v3.b30rc1`。现在 `stage/v3` 不存在，`d-check.sh` 会走"stage/v3 will be copied from stage/b31rc1/…"那一支(config.sh 里 v3=`dirs|…/stage/b31rc1/fe-lib|…/starrocks_be`,commit `cf9414b78ff`;b31rc1 的 `.commit` 是 `uncommitted on cf9414b78ff`)。
+- 请**重跑 `d-check.sh`**,预期 `result: PASS`,然后按文档启动 `run-all.sh all`(TPC-DS 不并发，v0/merge1/v3,RUN_NAME=run10)。若 d-check 或 run-all 还有关于 v3 `.commit` 的 FAIL(比如拷贝后写的 `.commit` 与 config 不一致)，贴原文停下。run10/stages 若已有旧内容，先看一眼里面是什么再动，不要删除。
+- 门禁报告里记一句:第 30 批的 `stage/v3` 已改名为 `stage/v3.b30rc1` 保留。
