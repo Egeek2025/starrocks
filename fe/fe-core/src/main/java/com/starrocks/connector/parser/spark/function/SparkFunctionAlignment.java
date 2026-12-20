@@ -72,18 +72,21 @@ public final class SparkFunctionAlignment {
      */
     public static final Set<String> PROVEN_EQUIVALENT = names(
             "array_append",
-            "array_repeat", "assert_true", "bin",
+            "array_repeat", "bin",
             "character_length", "char_length", "coalesce", "corr", "count_if",
             "covar_pop", "covar_samp", "crc32", "cume_dist", "curdate", "current_date", "current_timezone",
             "dayofweek", "dayofyear", "degrees", "e",
             "find_in_set", "grouping_id", "hex", "ifnull", "last_day",
             "left", "like", "map_concat", "map_filter", "map_keys",
             "map_values", "md5", "named_struct",
-            "percent_rank", "pi", "quarter", "radians", "raise_error",
+            "percent_rank", "pi", "quarter", "radians",
             "regexp_count", "repeat", "reverse", "right", "sha2",
             "space", "stddev_pop", "stddev_samp",
-            "translate", "url_decode", "url_encode",
+            "translate", "url_decode",
             "uuid", "var_pop", "var_samp", "weekday", "weekofyear");
+    // Batch 31 (audit-b31-fix8.md P31-58, P31-59): assert_true, raise_error and url_encode left this set for the
+    // rewrites of SparkStringFunctions (the NULL of a holding assert_true, the NULL message of raise_error, the
+    // URLEncoder form of url_encode).
     // Batch 31 (audit-b31-fix5.md P31-34, P31-35, P31-37): unhex and ascii left this set for the rewrites of
     // SparkStringFunctions (odd digits and invalid digits of unhex, the code point of ascii), array_join for the Spark
     // string of its elements (SparkCollectionFunctions).

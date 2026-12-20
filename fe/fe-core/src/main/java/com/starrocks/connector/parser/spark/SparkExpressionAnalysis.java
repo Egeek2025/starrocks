@@ -32,6 +32,7 @@ import com.starrocks.sql.ast.expression.ExprUtils;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.InPredicate;
 import com.starrocks.sql.ast.expression.IntLiteral;
+import com.starrocks.sql.ast.expression.LambdaFunctionExpr;
 import com.starrocks.sql.ast.expression.MapExpr;
 import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.sql.ast.expression.StringLiteral;
@@ -459,6 +460,9 @@ public final class SparkExpressionAnalysis {
             case "abs":
                 analyzeSparkAbs(node);
                 return;
+            case "map_filter":
+                checkMapFilterFunction(node);
+                return;
             case "spark_from_unixtime":
             case "next_day":
                 // batch 31 P31-42 (R2 P1-06): Spark casts a STRING time to BIGINT and a STRING start to DATE,
@@ -493,6 +497,52 @@ public final class SparkExpressionAnalysis {
                 return;
             default:
         }
+    }
+
+    /**
+     * Batch 31 P31-68 (R4 P1 higher-order-functions:58): a second argument of map_filter that is not a lambda is the
+     * body of a lambda in Spark, which must be a BOOLEAN: {@code map_filter(map('a', 1), array(true))} is
+     * UNEXPECTED_INPUT_TYPE (measured on 3.5.2 and 4.2.0), where the StarRocks map_filter took the array as the filter
+     * of the entries.
+     */
+    private static void checkMapFilterFunction(FunctionCallExpr node) {
+        if (node.getChildren().size() != 2 || node.getChild(1) instanceof LambdaFunctionExpr) {
+            return;
+        }
+        Expr filter = node.getChild(1);
+        Type type = filter.getType();
+        Expr body = filter;
+        LambdaFunctionExpr lambdaForm = nativeMapFilterLambda(filter);
+        if (lambdaForm != null) {
+            // fix8 N36: the analyzer has already turned map_filter(m, (k, v) -> e) into map_filter(m,
+            // map_values(map_apply((k, v) -> e, m))) (ExpressionAnalyzer#rewriteHighOrderFunction), so the lambda
+            // was written: its body e must be a BOOLEAN; (k, v) -> v of an INT is UNEXPECTED_INPUT_TYPE in Spark
+            // ("lambdafunction(...)" has the type "INT"), where StarRocks kept the entries whose value is not 0
+            type = type instanceof ArrayType array ? array.getItemType() : null;
+            body = lambdaForm.getChild(0);
+        }
+        if (type == null || type.isBoolean() || type.isNull()) {
+            return;
+        }
+        boolean v42 = SparkSemantics.of(node).isV42();
+        String lambda = "lambdafunction(" + SparkErrorText.sql(body)
+                + ", namedlambdavariable(), namedlambdavariable())";
+        throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "
+                + "\"map_filter(%s, %s)\" due to data type mismatch: %s requires the \"BOOLEAN\" type, however "
+                + "\"%s\" has the type \"%s\".%s",
+                SparkErrorText.sql(node.getChild(0)), lambda, v42 ? "The second parameter" : "Parameter 2", lambda,
+                sparkTypeName(type), v42 ? " SQLSTATE: 42K09" : "");
+    }
+
+    /** The lambda of the native form map_values(map_apply(lambda, m)) of a written map_filter lambda, or null. */
+    private static LambdaFunctionExpr nativeMapFilterLambda(Expr filter) {
+        if (filter instanceof FunctionCallExpr values && "map_values".equalsIgnoreCase(values.getFunctionName())
+                && values.getChildren().size() == 1 && values.getChild(0) instanceof FunctionCallExpr apply
+                && "map_apply".equalsIgnoreCase(apply.getFunctionName()) && !apply.getChildren().isEmpty()
+                && apply.getChild(0) instanceof LambdaFunctionExpr lambda) {
+            return lambda;
+        }
+        return null;
     }
 
     /** findWiderCommonType of the arguments (Coalesce/CaseWhenTypeCoercion, TypeCoercionHelper.scala:498-542). */

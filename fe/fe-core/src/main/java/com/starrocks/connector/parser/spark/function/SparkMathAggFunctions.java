@@ -43,8 +43,10 @@ import static com.starrocks.connector.parser.spark.function.SparkExprs.constInt;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.fn;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.iff;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.isNotNull;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.list;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.lit;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.nul;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.sparkFn;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.str;
 
 /**
@@ -189,8 +191,12 @@ final class SparkMathAggFunctions {
         }
         register("hypot", c -> c.size() == 2 ? fn("spark_hypot", c.args()) : null);
         // bit_get(x, pos): the bit at the position, counted from the least significant bit
-        register("bit_get", c -> c.size() == 2 ? fn("bitand", fn("bit_shift_right", c.arg(0), c.arg(1)), lit(1)) : null);
-        register("getbit", c -> c.size() == 2 ? fn("bitand", fn("bit_shift_right", c.arg(0), c.arg(1)), lit(1)) : null);
+        // batch 31 P31-61: the range of the position depends on the type of the value, known at analysis time
+        // (SparkFunctionRewriter#rewriteBitGet)
+        for (String name : new String[] {"bit_get", "getbit"}) {
+            register(name, c -> c.size() == 2 ? sparkFn(SparkFunctionRewriter.BIT_GET_MARKER,
+                    list(c.arg(0), c.arg(1), str(name)), c.pos()) : null);
+        }
         // StarRocks seeds its own generator, so a seeded Spark sequence cannot be reproduced; the unseeded form is
         // the same pseudo random double in [0, 1)
         for (String name : new String[] {"rand", "random"}) {

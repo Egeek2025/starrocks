@@ -18,6 +18,7 @@ import com.google.common.collect.Lists;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.Call;
+import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.BinaryType;
@@ -29,6 +30,7 @@ import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.LikePredicate;
 import com.starrocks.sql.ast.expression.MapExpr;
+import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.type.AnyMapType;
 import com.starrocks.type.IntegerType;
 import com.starrocks.type.VarcharType;
@@ -36,6 +38,8 @@ import com.starrocks.type.VarcharType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 import static com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.alias;
 import static com.starrocks.connector.parser.spark.function.Spark2SRFunctionCallTransformer.register;
@@ -48,9 +52,11 @@ import static com.starrocks.connector.parser.spark.function.SparkExprs.evalMode;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.fn;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.iff;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.isNull;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.list;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.lit;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.nul;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.or;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.sparkFn;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.str;
 
 /**
@@ -103,7 +109,38 @@ final class SparkStringFunctions {
                 return fn("regexp", c.arg(0), c.arg(1));
             });
         }
-        alias("json_array_length", "json_length");
+        // batch 31 P31-60: NULL for anything but a JSON array, a STRING argument (SparkFunctionRewriter
+        // #rewriteJsonArrayLength)
+        register("json_array_length", c -> c.size() == 1
+                ? sparkFn("json_array_length", list(c.arg(0)), c.pos()) : null);
+        // batch 31 P31-69: the keys of a JSON object (SparkFunctionRewriter#rewriteJsonObjectKeys)
+        register("json_object_keys", c -> c.size() == 1
+                ? sparkFn("json_object_keys", list(c.arg(0)), c.pos()) : null);
+    }
+
+    /**
+     * Batch 31 P31-58 (R4 P0 misc-functions:7,25): Spark's assert_true(x) is NULL when x holds and raises
+     * {@code 'false' is not true!} ({@code 'NULL' is not true!} in 4.2.0, {@code 'null'} in 3.5.2, or the message of
+     * the two argument form) otherwise,
+     * USER_RAISED_EXCEPTION in 4.2.0 (measured); the StarRocks assert_true returned true. The raise is raise_error on
+     * a message that is NULL when x holds, which is NULL itself; a bare raise_error call is not folded away.
+     */
+    private static Expr assertTrue(Call c) {
+        String nullText = SparkSemantics.current().isV42() ? "'NULL' is not true!" : "'null' is not true!";
+        Expr message = c.size() == 2 ? c.arg(1)
+                : iff(isNull(c.copy(0)), str(nullText), str("'false' is not true!"));
+        return fn("raise_error", iff(c.arg(0), SparkExprs.cast(VarcharType.VARCHAR, nul()), userRaised(message)));
+    }
+
+    /**
+     * Batch 31 P31-58 (R4 P1 misc-functions:19,20): Spark's raise_error raises for a NULL message too, with the text
+     * {@code null}; 4.2.0 adds the class USER_RAISED_EXCEPTION ({@code [USER_RAISED_EXCEPTION] null SQLSTATE: P0001}).
+     * The StarRocks raise_error returned NULL for a NULL message.
+     */
+    private static Expr userRaised(Expr message) {
+        Expr text = fn("coalesce", SparkExprs.cast(VarcharType.VARCHAR, message), str("null"));
+        return SparkSemantics.current().isV42()
+                ? fn("concat", str("[USER_RAISED_EXCEPTION] "), text, str(" SQLSTATE: P0001")) : text;
     }
 
     /** An integer literal argument of substring-like functions is INT in the backend. */
@@ -312,6 +349,14 @@ final class SparkStringFunctions {
     }
 
     private static void registerMisc() {
+        register("assert_true", c -> c.size() == 1 || c.size() == 2 ? assertTrue(c) : null);
+        register("raise_error", c -> c.size() == 1 ? fn("raise_error", userRaised(c.arg(0))) : null);
+        // batch 31 P31-59 (R4 P0 url-functions:9): Spark's url_encode is java.net.URLEncoder (a space is '+', '*' is
+        // kept and '~' is encoded), the StarRocks one RFC 3986 (%20, %2A, ~); the other characters agree (measured
+        // with every printable ASCII character on 4.2.0 and on the cluster). An encoded '%' is %25, so the three
+        // replacements never meet the encoding of another character.
+        register("url_encode", c -> c.size() == 1 ? fn("replace", fn("replace", fn("replace",
+                fn("url_encode", c.arg(0)), str("%20"), str("+")), str("%2A"), str("*")), str("~"), str("%7E")) : null);
         register("unhex", c -> c.size() == 1 ? sparkUnhex(c) : null);
         register("ascii", c -> c.size() == 1 ? sparkAscii(c) : null);
         // Spark accepts hex, utf-8 and base64 (case insensitive); StarRocks spells base64 "encode64" and treats
@@ -411,6 +456,11 @@ final class SparkStringFunctions {
                 if (indexRejected != null) {
                     return c.unsupported(indexRejected);
                 }
+                checkJavaPattern(c);
+                if (constStr(c.arg(1)) == null && !(c.arg(1) instanceof NullLiteral)) {
+                    return invalidPatternRaises(c, fn(c.name(), c.arg(0), c.arg(1), index),
+                            fn(c.name(), c.copy(0), c.copy(1), c.size() == 3 ? c.copy(2) : lit(1)));
+                }
                 return fn(c.name(), c.arg(0), c.arg(1), index);
             });
         }
@@ -494,6 +544,41 @@ final class SparkStringFunctions {
         }
         return "the regular expression '" + pattern + "' uses the " + feature
                 + " which is a Java feature that StarRocks (RE2) does not support";
+    }
+
+    /**
+     * Batch 31 P31-65 (R4 P1 regexp-functions:31): a pattern that Java cannot compile is
+     * INVALID_PARAMETER_VALUE.PATTERN in Spark ({@code regexp_extract_all('abc', col0, 1)} with col0 '], [', and the
+     * constant {@code '('}; measured on 3.5.2 and 4.2.0). A constant pattern is checked here; for a column the
+     * StarRocks function returns NULL on an invalid pattern, and NULL only then when the subject and the pattern are
+     * not NULL (no match is '' or []), so that NULL raises: {@code CASE WHEN raise_error(if(s IS NULL OR p IS NULL OR
+     * f(s, p) IS NOT NULL, NULL, message)) IS NULL THEN f(s, p) END}.
+     */
+    private static void checkJavaPattern(Call c) {
+        String pattern = constStr(c.arg(1));
+        if (pattern == null) {
+            return;
+        }
+        try {
+            Pattern.compile(pattern);
+        } catch (PatternSyntaxException e) {
+            throw new SemanticException(patternMessagePrefix(c.name()) + pattern + patternMessageSuffix());
+        }
+    }
+
+    private static Expr invalidPatternRaises(Call c, Expr checked, Expr result) {
+        Expr fine = or(or(isNull(c.copy(0)), isNull(c.copy(1))), SparkExprs.isNotNull(checked));
+        Expr message = fn("concat", str(patternMessagePrefix(c.name())), c.copy(1), str(patternMessageSuffix()));
+        Expr raised = fn("raise_error", iff(fine, SparkExprs.cast(VarcharType.VARCHAR, nul()), message));
+        return SparkExprs.caseWhen(isNull(raised), result, nul());
+    }
+
+    private static String patternMessagePrefix(String name) {
+        return "[INVALID_PARAMETER_VALUE.PATTERN] The value of parameter(s) `regexp` in `" + name + "` is invalid: '";
+    }
+
+    private static String patternMessageSuffix() {
+        return "'." + (SparkSemantics.current().isV42() ? " SQLSTATE: 22023" : "");
     }
 
     private static void registerSplit() {

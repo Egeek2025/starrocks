@@ -51,6 +51,7 @@ import com.starrocks.sql.ast.expression.InPredicate;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.LikePredicate;
 import com.starrocks.sql.ast.expression.MapExpr;
+import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.sql.ast.expression.SlotRef;
 import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.ast.expression.SubfieldExpr;
@@ -247,6 +248,14 @@ public final class SparkDialectHooks {
             if (dateArithmetic != null) {
                 return dateArithmetic;
             }
+        }
+        if (expr instanceof CollectionElementExpr element && element.getDialectContext() instanceof SparkSemantics
+                semantics && semantics.isV42() && element.getChild(0).getType() != null
+                && element.getChild(0).getType().isNull()) {
+            // batch 31 P31-67 (R3 P2-11): Spark 4.2 extracts NULL from a NULL value (SELECT col[0], col['key'] FROM
+            // (SELECT null AS col) t is NULL NULL); 3.5.2 raises INVALID_EXTRACT_BASE_FIELD_TYPE and StarRocks
+            // "cannot subscript type NULL_TYPE", which stays for 3.5
+            return bridge.analyzeBottomUp(new NullLiteral());
         }
         if (expr instanceof CollectionElementExpr element && isSparkSubscript(element)) {
             // Spark's optimizer turns map(k1, v1, ...)[key] into a CASE and never builds the map (batch 16 follow-up,

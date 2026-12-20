@@ -127,6 +127,12 @@ public final class SparkFunctionRewriter {
      */
     public static final String IMPLICIT_CAST_MARKER = "spark_implicit_cast";
 
+    /**
+     * Batch 31 (audit-b31-fix8.md P31-61): the parse time marker of Spark's getbit/bit_get, {@code spark_bit_get(x,
+     * pos, 'name')}: the range of the position depends on the type of the value. See {@link #rewriteBitGet}.
+     */
+    public static final String BIT_GET_MARKER = "spark_bit_get";
+
     /** The parse time marker of a Spark {@code CAST(x AS INT)} of a source whose type is known at analysis time. */
     private static final String CAST_SOURCE_INT_MARKER = "spark_cast_int_source";
 
@@ -188,7 +194,9 @@ public final class SparkFunctionRewriter {
             "any_value", FunctionSet.PERCENTILE_APPROX_WEIGHTED,
             // batch 31 (audit-b31-fix5.md P31-33, P31-36): the default pad of lpad/rpad depends on the type of the
             // value, a number is seconds since the epoch for timestamp_seconds and to_timestamp
-            "lpad", "rpad", SECONDS_TO_TIMESTAMP_MARKER, IMPLICIT_CAST_MARKER)));
+            "lpad", "rpad", SECONDS_TO_TIMESTAMP_MARKER, IMPLICIT_CAST_MARKER,
+            // batch 31 (audit-b31-fix8.md P31-60..62): json_array_length, getbit/bit_get, map_contains_key
+            "json_array_length", BIT_GET_MARKER, "map_contains_key", "json_object_keys")));
 
     /**
      * The names with an analysis time rewrite: the switch of {@link #rewriteInPlace} and the result type casts of
@@ -276,6 +284,14 @@ public final class SparkFunctionRewriter {
                 return rewriteSecondsMarker(node, args, ctx);
             case IMPLICIT_CAST_MARKER:
                 return rewriteImplicitCast(node, args, ctx);
+            case "json_array_length":
+                return rewriteJsonArrayLength(node, args, ctx);
+            case BIT_GET_MARKER:
+                return rewriteBitGet(node, args, ctx);
+            case "map_contains_key":
+                return rewriteMapContainsKey(node, args, ctx);
+            case "json_object_keys":
+                return rewriteJsonObjectKeys(node, args, ctx);
             case FunctionSet.SPARK_UNIX_TIMESTAMP:
                 return rewriteUnixTimestamp(node, args, ctx);
             case "avg":
@@ -2677,6 +2693,13 @@ public final class SparkFunctionRewriter {
     private static Expr rewriteDateSubtract(ArithmeticExpr node, Expr left, Expr right, boolean v42, Context ctx) {
         Type lt = left.getType();
         Type rt = right.getType();
+        if (ctx.semantics().ansi() && ((isDateOrTimestamp(lt) && rt.isStringType())
+                || (lt.isStringType() && isDateOrTimestamp(rt)))) {
+            // batch 31 P31-64 (R3 P2-02, P2-05, P2-06): with ANSI the string is cast to the DATE or TIMESTAMP of the
+            // other side and the difference is an interval (DATE '2001-10-01' - '2001-09-28' is 3 00:00:00, measured
+            // on 3.5.2 and 4.2.0); without ANSI it stays the error of date_sub or of the operator
+            throw intervalResult(node);
+        }
         if (isDateOrTimestamp(lt) && isDateOrTimestamp(rt)) {
             throw intervalResult(node);
         }
@@ -4171,6 +4194,138 @@ public final class SparkFunctionRewriter {
     }
 
     /**
+     * Batch 31 P31-60 (R4 P0 json-functions:50,56, P1 json-functions:48): Spark's json_array_length is the number of
+     * elements of a JSON array and NULL for anything else: an object, a scalar, the empty string or text that does not
+     * parse ({@code json_array_length('{"key":"x"}')} and {@code json_array_length('')} are NULL, measured on 3.5.2 and
+     * 4.2.0); the StarRocks json_length counted an object's keys and a scalar as 1. The argument is a STRING:
+     * {@code json_array_length(2)} is UNEXPECTED_INPUT_TYPE.
+     */
+    private static boolean rewriteJsonArrayLength(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() != 1) {
+            return false;
+        }
+        Expr text = jsonText("json_array_length", args.get(0), ctx);
+        Expr trimmed = analyzedCall("ltrim", Lists.newArrayList(ctx.copyOf(text)), ctx);
+        Expr isArray = analyzedCall("starts_with", Lists.newArrayList(trimmed, new StringLiteral("[")), ctx);
+        Expr length = analyzedCall("json_length", Lists.newArrayList(text), ctx);
+        return replace(node, "if", Lists.newArrayList(isArray, length, typedNull(IntegerType.INT, ctx)));
+    }
+
+    /**
+     * Batch 31 P31-69 (R4 P2 json-functions:61..71): Spark's json_object_keys is the ARRAY of the keys of a JSON
+     * object and NULL for anything else ({@code json_object_keys('{}')} is [], {@code json_object_keys('')} and
+     * {@code json_object_keys('[1, 2, 3]')} are NULL; a STRING argument, measured on 3.5.2 and 4.2.0). StarRocks had
+     * no such function; json_keys of the parsed value gives the keys, sorted and without a repeated key (a known
+     * difference: Spark keeps the order of the text).
+     */
+    private static boolean rewriteJsonObjectKeys(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() != 1) {
+            return false;
+        }
+        Expr text = jsonText("json_object_keys", args.get(0), ctx);
+        Expr keys = analyzedCall("json_keys", Lists.newArrayList(analyzedCall("parse_json",
+                Lists.newArrayList(text), ctx)), ctx);
+        Expr array = storedCastTo(new ArrayType(VarcharType.VARCHAR), keys, ctx);
+        return replace(node, "coalesce", Lists.newArrayList(array));
+    }
+
+    /** The STRING argument of a Spark JSON function: anything but a STRING or a NULL is UNEXPECTED_INPUT_TYPE. */
+    private static Expr jsonText(String function, Expr json, Context ctx) {
+        Type type = json.getType();
+        if (type != null && !type.isNull() && !type.isStringType()) {
+            throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "
+                    + "\"%s(%s)\" due to data type mismatch: %s requires the \"STRING\" type, however "
+                    + "\"%s\" has the type \"%s\".", function,
+                    sqlOf(json), parameterLabel(1, ctx.semantics().isV42()), sqlOf(json), sparkTypeName(type));
+        }
+        return castTo(VarcharType.VARCHAR, json, ctx);
+    }
+
+    /**
+     * Batch 31 P31-61 (R4 P1 bitwise:30,31): Spark's getbit/bit_get raise for a position outside the bits of the
+     * value type, [0, 8) for a TINYINT up to [0, 64) for a BIGINT: INVALID_PARAMETER_VALUE.BIT_POSITION_RANGE in
+     * 4.2.0, "Invalid bit position: -1 is less than zero" / "64 exceeds the bit upper limit" in 3.5.2, in every ANSI
+     * setting and for a column position too (measured); a NULL position is NULL. The StarRocks shift wrapped the
+     * position. The value is an integral (getbit(1.5, 1) is UNEXPECTED_INPUT_TYPE). The bit is
+     * {@code bitand(bit_shift_right(x, pos), 1)}, as before.
+     */
+    private static boolean rewriteBitGet(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        Expr value = args.get(0);
+        Expr position = args.get(1);
+        String name = ((StringLiteral) args.get(2)).getStringValue();
+        Type type = value.getType();
+        boolean v42 = ctx.semantics().isV42();
+        if (type != null && !type.isNull() && !type.isIntegerType()) {
+            throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"%s(%s, %s)\" due "
+                    + "to data type mismatch: %s requires the \"INTEGRAL\" type, however \"%s\" has the type \"%s\".",
+                    name, sqlOf(value), sqlOf(position), parameterLabel(1, v42), sqlOf(value), sparkTypeName(type));
+        }
+        int bits = type == null || type.isNull() ? 64 : type.isTinyint() ? 8 : type.isSmallint() ? 16
+                : type.isInt() ? 32 : 64;
+        Expr bit = analyzedCall("bitand", Lists.newArrayList(
+                analyzedCall("bit_shift_right", Lists.newArrayList(value, position), ctx), new IntLiteral(1)), ctx);
+        Expr pos = castTo(IntegerType.BIGINT, ctx.copyOf(position), ctx);
+        Expr inRange = analyzedCompound(CompoundPredicate.Operator.AND,
+                analyzedComparison(BinaryType.GE, pos, new IntLiteral(0, IntegerType.BIGINT), ctx),
+                analyzedComparison(BinaryType.LT, ctx.copyOf(pos), new IntLiteral(bits, IntegerType.BIGINT), ctx), ctx);
+        IsNullPredicate positionIsNull = isNull(ctx.copyOf(pos));
+        ctx.analyze(positionIsNull);
+        Expr fine = analyzedCompound(CompoundPredicate.Operator.OR, positionIsNull, inRange, ctx);
+        Expr text = castTo(VarcharType.VARCHAR, ctx.copyOf(pos), ctx);
+        Expr message;
+        if (v42) {
+            message = analyzedCall("concat", Lists.newArrayList(new StringLiteral("[INVALID_PARAMETER_VALUE."
+                    + "BIT_POSITION_RANGE] The value of parameter(s) `pos` in `" + name + "` is invalid: expects an "
+                    + "integer value in [0, " + bits + "), but got "), text, new StringLiteral(". SQLSTATE: 22023")),
+                    ctx);
+        } else {
+            Expr negative = analyzedComparison(BinaryType.LT, ctx.copyOf(pos), new IntLiteral(0, IntegerType.BIGINT),
+                    ctx);
+            message = analyzedCall("concat", Lists.newArrayList(new StringLiteral("Invalid bit position: "), text,
+                    analyzedCall("if", Lists.newArrayList(negative, new StringLiteral(" is less than zero"),
+                            new StringLiteral(" exceeds the bit upper limit")), ctx)), ctx);
+        }
+        Expr argument = analyzedCall("if", Lists.newArrayList(fine, typedNull(VarcharType.VARCHAR, ctx), message), ctx);
+        IsNullPredicate raised = isNull(analyzedCall("raise_error", Lists.newArrayList(argument), ctx));
+        ctx.analyze(raised);
+        return replace(node, "if", Lists.newArrayList(raised, bit, typedNull(bit.getType(), ctx)));
+    }
+
+    /**
+     * Batch 31 P31-62 (R4 P1 map:8,9): Spark's map_contains_key needs a key whose type has a tightest common type with
+     * the map key type (TypeCoercion.findTightestCommonType, in every ANSI setting): {@code map_contains_key(map('1',
+     * 'a'), 1)} and {@code map_contains_key(map(1, 'a'), '1')} are MAP_FUNCTION_DIFF_TYPES, a NULL key is NULL_TYPE; an
+     * INT map with a BIGINT or a DOUBLE key passes (measured on 3.5.2 and 4.2.0). The StarRocks array_contains cast the
+     * key. The call is then array_contains(map_keys(m), key) as before.
+     */
+    private static boolean rewriteMapContainsKey(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() != 2) {
+            return false;
+        }
+        Expr map = args.get(0);
+        Expr key = args.get(1);
+        String suffix = ctx.semantics().isV42() ? " SQLSTATE: 42K09" : "";
+        if (map.getType() instanceof MapType mapType && key.getType() != null) {
+            if (key.getType().isNull()) {
+                throw new SemanticException("[DATATYPE_MISMATCH.NULL_TYPE] Cannot resolve "
+                        + "\"map_contains_key(%s, NULL)\" due to data type mismatch: Null typed values cannot be "
+                        + "used as arguments of "
+                        + "`map_contains_key`.%s", sqlOf(map), suffix);
+            }
+            if (SparkTypeCoercion.tightestCommonType(mapType.getKeyType(), key.getType()).isEmpty()) {
+                throw new SemanticException("[DATATYPE_MISMATCH.MAP_FUNCTION_DIFF_TYPES] Cannot resolve "
+                        + "\"map_contains_key(%s, %s)\" due to data type mismatch: Input to `map_contains_key` should "
+                        + "have been \"MAP\" followed by a value with same key type, but it's "
+                        + "[\"MAP<%s, %s>\", \"%s\"].%s",
+                        sqlOf(map), sqlOf(key), sparkTypeName(mapType.getKeyType()),
+                        sparkTypeName(mapType.getValueType()), sparkTypeName(key.getType()), suffix);
+            }
+        }
+        Expr keys = analyzedCall("map_keys", Lists.newArrayList(map), ctx);
+        return replace(node, "array_contains", Lists.newArrayList(keys, key));
+    }
+
+    /**
      * Batch 18: Spark's {@code negative(x)} is UnaryMinus and {@code positive(x)} UnaryPositive: a BOOLEAN, DATE or
      * TIMESTAMP is rejected (M4, b18_rej_bool_negative: "negative(c_bool)", b18_rej_bool_positive: "(+ c_bool)"), and
      * the negation of a FLOAT is a FLOAT (M3/S1; the native negative(FLOAT) widens to DOUBLE), Java's narrowing of the
@@ -4184,6 +4339,13 @@ public final class SparkFunctionRewriter {
         boolean negative = "negative".equals(name);
         checkNumericOperand(node, negative ? "negative(" + sqlOf(operand) + ")" : "(+ " + sqlOf(operand) + ")",
                 operand, UNARY_MINUS_TYPES, ctx);
+        if (operand.getType() != null && operand.getType().isStringType()) {
+            // batch 31 P31-63 (R4 P1 math:71): Spark casts a STRING to DOUBLE, strictly with ANSI (positive('invalid')
+            // raises CAST_INVALID_INPUT, NULL without; positive('1.5') is the DOUBLE 1.5; 3.5.2 and 4.2.0)
+            Expr number = SparkTypeCoercion.castTo(operand, FloatType.DOUBLE, ctx.semantics().ansi());
+            ctx.analyze(number);
+            return replace(node, name, Lists.newArrayList(number));
+        }
         if (!negative || operand.getType() == null || !operand.getType().isFloat()) {
             return false;
         }

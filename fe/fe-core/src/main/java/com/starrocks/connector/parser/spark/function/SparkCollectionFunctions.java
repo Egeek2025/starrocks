@@ -216,8 +216,10 @@ final class SparkCollectionFunctions {
                 ? fn("array_filter", c.arg(0), lambda(LAMBDA_ARG, v -> isNotNull(v))) : null);
         register("array_prepend", c -> c.size() == 2
                 ? fn("array_concat", new ArrayExpr(null, SparkExprs.list(c.arg(1))), c.arg(0)) : null);
+        // batch 31 P31-62: the key type is checked at analysis time (SparkFunctionRewriter#rewriteMapContainsKey),
+        // which then runs array_contains(map_keys(m), key)
         register("map_contains_key", c -> c.size() == 2
-                ? sparkFn("array_contains", Lists.newArrayList(fn("map_keys", c.arg(0)), c.arg(1)), c.pos()) : null);
+                ? sparkFn("map_contains_key", Lists.newArrayList(c.arg(0), c.arg(1)), c.pos()) : null);
         // slice(arr, start, length): a negative start counts from the end
         register("slice", c -> {
             if (c.size() != 3) {

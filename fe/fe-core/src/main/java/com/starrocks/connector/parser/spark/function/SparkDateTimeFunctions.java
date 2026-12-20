@@ -337,7 +337,19 @@ final class SparkDateTimeFunctions {
             });
         }
         for (String name : new String[] {"timestamp", "to_timestamp_ntz", "to_timestamp_ltz"}) {
-            register(name, c -> c.size() == 1 ? cast(DateType.DATETIME, c.arg(0)) : null);
+            register(name, c -> {
+                if (c.size() == 1) {
+                    return cast(DateType.DATETIME, c.arg(0));
+                }
+                // batch 31 P31-66 (R3 P2-09, P2-10): the pattern form parses as to_timestamp does (3.5.2 and 4.2.0:
+                // to_timestamp_ltz('2016-12-31', 'yyyy-MM-dd') is 2016-12-31 00:00:00, a value that does not parse is
+                // NULL without ANSI and CANNOT_PARSE_TIMESTAMP with); the result has no time zone, as every
+                // TIMESTAMP of the dialect
+                if (c.size() == 2 && !name.equals("timestamp")) {
+                    return fn("spark_to_timestamp", parsingArgs(c.arg(0), c.arg(1), SparkSemantics.current(), false));
+                }
+                return null;
+            });
         }
         register("date", c -> c.size() == 1 ? cast(DateType.DATE, c.arg(0)) : null);
         register("make_date", c -> {
