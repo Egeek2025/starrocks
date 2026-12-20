@@ -638,3 +638,6 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
    - T2:`booleq`、`boolne`、`vol` 是套件注册的 UDF，归 fixture 跳过(6 条)。T3:golden 行尾空白被去掉，实际值比较前也去行尾空白。T4:mysql 批处理输出把反斜杠转义成 `\\`,比较前反转义。T5:实际值也把 `#\d+` 规范化成 `#x`。T6:语句拼成一行时块注释里的 `--` 会注释掉后面整行——拼接时按行保留换行或去掉注释。T7:首列 DOUBLE 的表被改写成"基表+视图"后 TRUNCATE 落在视图上——改写时对 TRUNCATE 目标用基表。T8:带库名的 `temp_view_test.*` 不再跳过(为这类语句建同名库或改写库名)。T9:临时视图被转成永久视图后 INVALID_TEMP_OBJ_REFERENCE 比不出——能识别的归 `tool:` 并说明。
    - 做完重新生成四模式 expected(classify)，`replay-check-all` 四模式 PASS，按 `[Tool] spark-compat: batch 31 replay tool fixes T1-T9` 单独提交。T1 动了 s35/s42 的口径，在 progress 里贴改动前后的 s35 计数对比。
 3. fix10 合并由审计代理在 b31fix9 提交完后做;你完成 T1–T9 后看 notes 里的 N41。
+
+## N41 需求负责人:b31fix9 的两处 listagg 残余(2026-12-20)
+- 请按 N40 直接提交 b31fix9(不用再等我)。两处残余:`listagg:31`(DISTINCT 带 cast 的排序键，Spark 允许、方言报 MISMATCH_WITH_DISTINCT_INPUT)与 `listagg:39`(ARRAY 输入 Spark 报 UNEXPECTED_INPUT_TYPE、方言返回 `[a, b]`)**保持 `open:`,不改 known**，都记进 R6 清单交审计代理处理;提交后继续 N40 的 T1–T9。
