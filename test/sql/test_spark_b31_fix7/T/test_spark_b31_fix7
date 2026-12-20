@@ -1,0 +1,60 @@
+-- name: test_spark_b31_fix7
+-- Phase 2 batch 31, audit-b31-fix7.md: P31-53 .. P31-57 (R2 windowFrameCoercion 20..23 and R3 P0/P1). Every
+-- expected value in a comment is the Spark 3.5.2 and 4.2.0 output of the same statement (local runs of both
+-- versions); "error X" is the error class.
+set sql_dialect = 'spark';
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+set time_zone = 'UTC';
+create view b31f7_t as select * from values (1, '1', 'xx', timestamp'2019-12-31 09:33:33.123') as v(i, s, d, ts);
+-- P31-53: error DATATYPE_MISMATCH.SPECIFIED_WINDOW_FRAME_UNACCEPTED_TYPE / RANGE_FRAME_INVALID_TYPE
+select count(*) over (partition by 1 order by cast(1 as string) desc range between current row and 1 following) from b31f7_t;
+select count(*) over (partition by 1 order by cast('2017-12-11 09:30:00.0' as timestamp) desc range between current row and 1 following) from b31f7_t;
+-- 1
+select count(*) over (partition by 1 order by cast('2017-12-11 09:30:00' as date) desc range between current row and 1 following) from b31f7_t;
+-- error DATATYPE_MISMATCH.SPECIFIED_WINDOW_FRAME_UNACCEPTED_TYPE (an INT offset casts to BINARY without ANSI)
+select count(*) over (partition by 1 order by cast('1' as binary) desc range between current row and 1 following) from b31f7_t;
+-- P31-54: error DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE (each)
+select date_add('2011-11-11', 1L);
+select date_sub('2011-11-11', 1.0);
+select date_add('2011-11-11', s) from b31f7_t;
+-- error SECOND_FUNCTION_ARGUMENT_NOT_INTEGER
+select date_add('2011-11-11', '1.2');
+-- 2011-11-12 / 2011-11-11
+select date_add('2011-11-11', '1');
+select date_add('2011-11-11', cast(null as string));
+-- P31-55 without ANSI: NULL NULL
+select next_day('2015-07-23', 'xx'), next_day('2015-07-23', d) from b31f7_t;
+-- NULL / 2015-07-27 / NULL (rows NULL, mon, xx: a known day next to unknown ones)
+select next_day('2015-07-23', x) from (select 'mon' x union all select 'xx' x union all select null x) t order by x;
+-- P31-56: error DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES
+select interval '2' year + '3-3';
+-- NULL / 2011-11-13 11:11:11
+select '4 11:11' - interval '4 22:12' day to minute;
+select '2011-11-11 11:11:11' + interval '2' day;
+-- P31-57: an empty string
+select date_format(ts, '') from b31f7_t;
+set spark_ansi_enabled = true;
+-- P31-54 with ANSI: 2011-11-12 / error CAST_INVALID_INPUT
+select date_add('2011-11-11', s) from b31f7_t;
+select date_add('2011-11-11', '1.2');
+-- P31-55 with ANSI: error _LEGACY_ERROR_TEMP_2000 (each)
+select next_day('2015-07-23', 'xx');
+select next_day('2015-07-23', d) from b31f7_t;
+-- P31-56 with ANSI: error CAST_INVALID_INPUT
+select '4 11:11' - interval '4 22:12' day to minute;
+-- P31-53 with ANSI: error DATATYPE_MISMATCH.RANGE_FRAME_INVALID_TYPE (fix7c)
+select count(*) over (partition by 1 order by cast('1' as binary) desc range between current row and 1 following) from b31f7_t;
+set spark_version = '4.2';
+-- P31-55 in 4.2: error ILLEGAL_DAY_OF_WEEK (each; the third is the column of a view of a constant, which the
+-- optimizer folds: stringCastAndExpressions:24, fix7c)
+select next_day('2015-07-23', 'xx');
+select next_day('2015-07-23', d) from b31f7_t;
+create view b31f7_c as select 'aa' as a;
+select next_day('2018-01-01', a) from b31f7_c;
+drop view b31f7_c;
+-- NULL / 2015-07-27 (rows NULL, MON)
+select next_day('2015-07-23', x) from (select 'MON' x union all select null x) t order by x;
+set spark_ansi_enabled = false;
+drop view b31f7_t;
+set sql_dialect = 'starrocks';

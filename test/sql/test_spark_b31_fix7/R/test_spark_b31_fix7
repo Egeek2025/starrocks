@@ -1,0 +1,143 @@
+-- name: test_spark_b31_fix7
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+set time_zone = 'UTC';
+-- result:
+-- !result
+create view b31f7_t as select * from values (1, '1', 'xx', timestamp'2019-12-31 09:33:33.123') as v(i, s, d, ts);
+-- result:
+-- !result
+select count(*) over (partition by 1 order by cast(1 as string) desc range between current row and 1 following) from b31f7_t;
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 110. Detail message: [DATATYPE_MISMATCH.SPECIFIED_WINDOW_FRAME_UNACCEPTED_TYPE] Cannot resolve "RANGE BETWEEN CURRENT ROW AND 1 FOLLOWING" due to data type mismatch: The data type of the upper bound "STRING" does not match the expected data type ("NUMERIC" or "INTERVAL DAY TO SECOND" or "INTERVAL YEAR TO MONTH" or "INTERVAL")..')
+-- !result
+select count(*) over (partition by 1 order by cast('2017-12-11 09:30:00.0' as timestamp) desc range between current row and 1 following) from b31f7_t;
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 135. Detail message: [DATATYPE_MISMATCH.RANGE_FRAME_INVALID_TYPE] Cannot resolve the window specification due to data type mismatch: The data type "TIMESTAMP" used in the order specification does not match the data type "INT" which is used in the range frame..')
+-- !result
+select count(*) over (partition by 1 order by cast('2017-12-11 09:30:00' as date) desc range between current row and 1 following) from b31f7_t;
+-- result:
+1
+-- !result
+select count(*) over (partition by 1 order by cast('1' as binary) desc range between current row and 1 following) from b31f7_t;
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 112. Detail message: [DATATYPE_MISMATCH.SPECIFIED_WINDOW_FRAME_UNACCEPTED_TYPE] Cannot resolve "RANGE BETWEEN CURRENT ROW AND 1 FOLLOWING" due to data type mismatch: The data type of the upper bound "VARBINARY" does not match the expected data type ("NUMERIC" or "INTERVAL DAY TO SECOND" or "INTERVAL YEAR TO MONTH" or "INTERVAL")..')
+-- !result
+select date_add('2011-11-11', 1L);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "date_add(\'2011-11-11\', 1)" due to data type mismatch: Parameter 2 requires the ("INT" or "SMALLINT" or "TINYINT") type, however "1" has the type "BIGINT"..')
+-- !result
+select date_sub('2011-11-11', 1.0);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "date_sub(\'2011-11-11\', 1.0)" due to data type mismatch: Parameter 2 requires the ("INT" or "SMALLINT" or "TINYINT") type, however "1.0" has the type "DECIMAL(2,1)"..')
+-- !result
+select date_add('2011-11-11', s) from b31f7_t;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "date_add(\'2011-11-11\', s)" due to data type mismatch: Parameter 2 requires the ("INT" or "SMALLINT" or "TINYINT") type, however "s" has the type "STRING"..')
+-- !result
+select date_add('2011-11-11', '1.2');
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [SECOND_FUNCTION_ARGUMENT_NOT_INTEGER] The second argument of date_add function needs to be an integer..')
+-- !result
+select date_add('2011-11-11', '1');
+-- result:
+2011-11-12
+-- !result
+select date_add('2011-11-11', cast(null as string));
+-- result:
+2011-11-11
+-- !result
+select next_day('2015-07-23', 'xx'), next_day('2015-07-23', d) from b31f7_t;
+-- result:
+None	None
+-- !result
+select next_day('2015-07-23', x) from (select 'mon' x union all select 'xx' x union all select null x) t order by x;
+-- result:
+None
+2015-07-27
+None
+-- !result
+select interval '2' year + '3-3';
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve "\'3-3\' + INTERVAL 2 YEAR" due to data type mismatch: the left and right operands of the binary operator have incompatible types ("DOUBLE" and "INTERVAL YEAR")..')
+-- !result
+select '4 11:11' - interval '4 22:12' day to minute;
+-- result:
+None
+-- !result
+select '2011-11-11 11:11:11' + interval '2' day;
+-- result:
+2011-11-13 11:11:11
+-- !result
+select date_format(ts, '') from b31f7_t;
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select date_add('2011-11-11', s) from b31f7_t;
+-- result:
+2011-11-12
+-- !result
+select date_add('2011-11-11', '1.2');
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'1.2\' of the type "STRING" cannot be cast to "INT" because it is malformed backend [id=11001] [')
+-- !result
+select next_day('2015-07-23', 'xx');
+-- result:
+E: (1064, 'Expr evaluate meet error: [_LEGACY_ERROR_TEMP_2000] Illegal input for day of week: xx. If necessary set "spark.sql.ansi.enabled" to false to bypass this error.: BE:11001')
+-- !result
+select next_day('2015-07-23', d) from b31f7_t;
+-- result:
+E: (1064, 'Expr evaluate meet error: [_LEGACY_ERROR_TEMP_2000] Illegal input for day of week: xx. If necessary set "spark.sql.ansi.enabled" to false to bypass this error.: BE:11001')
+-- !result
+select '4 11:11' - interval '4 22:12' day to minute;
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'4 11:11\' of the type "STRING" cannot be cast to "TIMESTAMP" because it is malformed backend [id=11001] [')
+-- !result
+select count(*) over (partition by 1 order by cast('1' as binary) desc range between current row and 1 following) from b31f7_t;
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 112. Detail message: [DATATYPE_MISMATCH.RANGE_FRAME_INVALID_TYPE] Cannot resolve the window specification due to data type mismatch: The data type "VARBINARY" used in the order specification does not match the data type "INT" which is used in the range frame..')
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+select next_day('2015-07-23', 'xx');
+-- result:
+E: (1064, 'Expr evaluate meet error: [ILLEGAL_DAY_OF_WEEK] Illegal input for day of week: xx. SQLSTATE: 22009: BE:11001')
+-- !result
+select next_day('2015-07-23', d) from b31f7_t;
+-- result:
+E: (1064, 'Expr evaluate meet error: [ILLEGAL_DAY_OF_WEEK] Illegal input for day of week: xx. SQLSTATE: 22009: BE:11001')
+-- !result
+create view b31f7_c as select 'aa' as a;
+-- result:
+-- !result
+select next_day('2018-01-01', a) from b31f7_c;
+-- result:
+E: (1064, 'Expr evaluate meet error: [ILLEGAL_DAY_OF_WEEK] Illegal input for day of week: aa. SQLSTATE: 22009: BE:11001')
+-- !result
+drop view b31f7_c;
+-- result:
+-- !result
+select next_day('2015-07-23', x) from (select 'MON' x union all select null x) t order by x;
+-- result:
+None
+2015-07-27
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+drop view b31f7_t;
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result

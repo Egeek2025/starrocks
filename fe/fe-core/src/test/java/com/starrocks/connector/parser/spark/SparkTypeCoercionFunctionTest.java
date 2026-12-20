@@ -339,7 +339,11 @@ public class SparkTypeCoercionFunctionTest extends SparkTestBase {
         assertTypeof("date", "date_sub('2026-01-01', '1')", false);
         assertTypeof("date", "date_sub('2026-01-01', '1')", true);
         assertHasExplicitCast("select date_add('2026-01-01', '1')", false);
-        assertHasFunction("select date_add('2026-01-01', '1')", false, "spark_string_to_int");
+        // batch 31 P31-54 (audit-b31-fix7.md): without ANSI Spark's DateAdd rule reads a STRING constant as an INT at
+        // analysis time (date_add('2011-11-11', '1.2') is SECOND_FUNCTION_ARGUMENT_NOT_INTEGER, measured on 3.5.2 and
+        // 4.2.0), so the days are the INT literal 1 and no runtime conversion is left
+        Expr days = analyzed("select date_add('2026-01-01', '1')", false);
+        Assertions.assertFalse(hasFunction(days, "spark_string_to_int"), ExprToSql.toSql(days));
         assertHasFunction("select date_add('2026-01-01', '1')", true, "spark_string_to_int_ansi");
     }
 
