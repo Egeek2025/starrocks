@@ -626,3 +626,7 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
    - **Feature** 提交另加 `fe/fe-grammar-spark/src/main/antlr/com/starrocks/sql/parser/spark/gen/SparkSqlBaseParser.g4` 和 `SparkExprBuilder.java`;
    - **UT** 提交:`SparkB31Fix9Test.java`、`test/sql/test_spark_b31_fix9/`;
    - **records** 提交另加 `P/audit-b31-fix9.md`、`P/b31/open-native.md`。
+
+## N39 需求负责人:b31fix9 的 fe-ut 旧用例已改，从 sync 重跑 N38(2026-12-20)
+- `SparkVersionAlignmentTest.testSpark42FunctionsAreRejectedInSpark42` 的列表里有 `listagg`(旧期望"4.2 拒绝")。P31-73 之后 listagg 在 4.2 是已支持函数(Spark 4.2 实测支持，`SparkB31Fix9Test` 有用例覆盖),所以把它从拒绝列表里删掉，其余 6 个函数不变。
+- 从 `cycle.sh sync` 起按 N38 重跑 b31fix9(fe-ut 类列表不变)。
