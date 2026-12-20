@@ -168,6 +168,18 @@ P31-68 (FE) map_filter without a lambda needs a BOOLEAN (SparkExpressionAnalysis
     StarRocks map_filter. Red: SparkB31Fix8Test#mapFilterNeedsABooleanBody.
 P31-69 (FE) json_object_keys (SparkFunctionRewriter#rewriteJsonObjectKeys). off: no function. Red:
     SparkB31Fix8Test#jsonFunctionsTakeAString.
+P31-70 (FE) map_contains_key takes the wider type without string promotion (an INT map and a DECIMAL key). off: no
+    DECIMAL. Red: SparkB31Fix9Test#mapContainsKeyOfADecimalKey.
+P31-71 (FE) get/element_at of a NULL base is UNEXPECTED_INPUT_TYPE (SparkDialectHooks#nullBaseAccess). off: the
+    StarRocks error. Red: SparkB31Fix9Test#getOfANullIsATypeError.
+P31-72 (FE) a lambda body is kept under coalesce(body), so a rewrite of its root is not lost (SparkExprBuilder
+    #lambdaBody). off: the bare body. Red: SparkB31Fix9Test#lambdaBodyRewriteIsKept.
+P31-73 (FE) listagg/string_agg [WITHIN GROUP] as group_concat (SparkExprBuilder#listaggCall); the grammar of WITHIN
+    GROUP stays. off: no listagg. Red: SparkB31Fix9Test#listaggIsGroupConcat.
+P31-74 (FE) map_filter of a body that is not a lambda (SparkCollectionFunctions). off: the StarRocks map_filter. Red:
+    SparkB31Fix9Test#mapFilterOfABoolean.
+P31-75 (FE) a NULL position of an ARRAY is NULL (SparkDialectHooks). off: the StarRocks error. Red:
+    SparkB31Fix9Test#nullPositionOfAnArray.
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
 """
@@ -517,8 +529,8 @@ EDITS = {
          "                if (false) { // REVERTED P31-66\n"),
     ],
     "P31-67": [
-        (HOOKS, "                semantics && semantics.isV42() && element.getChild(0).getType() != null\n",
-         "                semantics && false && element.getChild(0).getType() != null // REVERTED P31-67\n"),
+        (HOOKS, "            return semantics.isV42() ? bridge.analyzeBottomUp(new NullLiteral()) : null;\n",
+         "            return null; // REVERTED P31-67\n"),
     ],
     "P31-68": [
         (ANALYSIS, "                checkMapFilterFunction(node);\n", "                // REVERTED P31-68\n"),
@@ -528,6 +540,31 @@ EDITS = {
          "        /* REVERTED P31-69 json_object_keys\n"),
         (STRINGS, "                ? sparkFn(\"json_object_keys\", list(c.arg(0)), c.pos()) : null);\n",
          "           REVERTED P31-69 end */\n"),
+    ],
+    "P31-70": [
+        (REWRITER, "                    List.of(mapType.getKeyType(), key.getType()), false, ctx.semantics().version());\n",
+         "                    List.of(mapType.getKeyType(), key.getType()), false, ctx.semantics().version()) // REVERTED P31-70\n"
+         "                    .filter(t -> !t.isDecimalV3() || mapType.getKeyType().isDecimalV3() == key.getType().isDecimalV3());\n"),
+    ],
+    "P31-71": [
+        (HOOKS, "        if (!elementAt && !(element.isZeroBasedSubscript() && semantics.isV42())) {\n",
+         "        if (true) { // REVERTED P31-71\n"),
+    ],
+    "P31-72": [
+        (BUILDER, "        arguments.add(lambdaBody(expr(ctx.expression())));\n",
+         "        arguments.add(expr(ctx.expression())); // REVERTED P31-72\n"),
+    ],
+    "P31-73": [
+        (BUILDER, "        if (!ctx.withinGroup.isEmpty() || LISTAGG_NAMES.contains(name)) {\n",
+         "        if (false) { // REVERTED P31-73\n"),
+    ],
+    "P31-74": [
+        (COLLECTIONS, "        register(\"map_filter\", c -> c.size() == 2 && !(c.arg(1) instanceof LambdaFunctionExpr)\n",
+         "        register(\"map_filter\", c -> false && !(c.arg(1) instanceof LambdaFunctionExpr) // REVERTED P31-74\n"),
+    ],
+    "P31-75": [
+        (HOOKS, "                && element.getChild(0).getType() instanceof ArrayType array && element.getChild(1).getType() != null\n",
+         "                && element.getChild(0).getType() instanceof ArrayType array && false // REVERTED P31-75\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

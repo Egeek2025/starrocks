@@ -1,4 +1,4 @@
-array	54	5	21	0
+array	57	2	21	0
 bitwise	4	2	26	0
 cast	64	0	40	0
 ceil-floor-with-scale-param	22	6	0	0
@@ -50,7 +50,7 @@ group-by-filter	33	4	39	0
 group-by-ordinal	21	10	2	0
 grouping_set	16	4	0	0
 having	13	1	0	0
-higher-order-functions	16	6	13	0
+higher-order-functions	20	2	13	0
 hll	3	0	14	0
 identifier-clause	18	17	54	26
 ilike	24	2	0	0
@@ -69,7 +69,7 @@ like-any	13	0	1	0
 limit	7	0	7	0
 linear-regression	9	0	24	0
 literals	45	8	2	0
-map	8	2	0	0
+map	10	0	0	0
 mask-functions	0	0	57	0
 math	62	0	0	0
 misc-functions	8	7	1	0
@@ -145,7 +145,7 @@ subquery/in-subquery/in-basic	3	0	4	0
 subquery/in-subquery/in-group-by	11	7	1	0
 subquery/in-subquery/in-having	9	3	0	0
 subquery/in-subquery/in-joins	27	1	6	0
-subquery/in-subquery/in-limit	17	1	0	0
+subquery/in-subquery/in-limit	15	3	0	0
 subquery/in-subquery/in-multiple-columns	3	0	5	0
 subquery/in-subquery/in-null-semantics	19	10	0	0
 subquery/in-subquery/in-nullability	5	4	0	0
@@ -240,6 +240,6 @@ unpivot	2	0	6	0
 url-functions	14	1	0	0
 using-join	18	23	0	0
 window	18	16	29	0
-TOTAL	7370	1314	1750	746	match/sent=70.6%	match/all=65.9%
+TOTAL	7377	1307	1750	746	match/sent=70.7%	match/all=66.0%
 CHECK passed=10343 oos=837 failed=0 stale=0 drift=0
 RESULT: PASS

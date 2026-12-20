@@ -971,3 +971,63 @@ BUILD FAILURE
 - 下一步:建 5 个提交 → 开 R5 只读分诊（`postgreSQL/**`，按根因簇聚类，blocked 按挡路语句汇总）写 `P/audit-b31-R5.md`（≤1500 行）→ STOP 贴 R4 收尾计数与 R5 摘要
 - 需要决定:无
 - 已读 notes 到:N37
+## 2026-12-20 14:20 N37 完成:fix8 五个提交落地；R5 PostgreSQL 只读分诊完成并 STOP
+- 状态:暂停(STOP,等需求负责人审查 fix8 提交与 R5 分诊)
+- 进度百分比:fix8 100%（已提交）；第 31 批约 96%（R5 分诊完成，待派 fix9/R5 修复）
+- 当前步骤:N37 步骤 1–4 完成；停在拆分提交后、R5 分诊后
+- 做了:
+  1. 读 N37（fix8 放行 5 个提交；两簇残余保持 open 交 fix9；提交后开 R5 postgreSQL 只读分诊；不 sync）
+  2. 按第 2 点建 5 个提交（显式路径，不 push，`Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`）：
+     - `8ac847ee3f1` Feature `[Feature] Spark dialect: batch 31 fixes for SQLQueryTestSuite R3/R4 fix8`（9 个 Java 源文件）
+     - `c4ef8a95099` UT `[UT] Spark dialect: batch 31 fix8 tests`（SparkB31Fix8Test.java、SparkFunctionAlignmentGuardTest.java、test/sql/test_spark_b31_fix8/）
+     - `deb3a78e9f3` Doc `[Doc] Spark dialect: batch 31 fix8 known differences`（docs/{en,zh,ja}/sql-reference/Spark_sql_dialect.md）
+     - `bce502d86d5` Tool `[Tool] spark-compat: batch 31 fix8 expected files and replay fixes`（classify.py、replay.py、test_classify.py、test_replay.py、expected/*.tsv；allowlist.csv 无变化）
+     - `31d87768d75` records `[Tool] Spark dialect: batch 31 fix8 records`（toggle-fixes-p31.py、audit-b31-R4.md、audit-b31-fix8.md、replay-b31fix8/、replay-check/、progress-b31.md）
+  3. 未加 `sr42-migration/`、`partitioned_db/`、`research-ext/`、`b12/`、`b29/`、`plan-audit/logs/`
+  4. 按第 3 点开 R5 只读分诊（不 sync、不改 FE/BE），写 `P/audit-b31-R5.md`（1437 行 ≤1500）：范围 `postgreSQL/**` 全部（s35/s42a 有文件；s35a/s42 的 Spark golden 无 postgreSQL 文件，0 条）；按挡路语句汇总 blocked，P0/P1/P2 按根因簇跨模式合并
+  5. R5 计数：s35 match=1762 P0=26 P1=65 P2=127 known=81 unsupported=150 blocked=26 tool=41；s42a 1824/17/12/158/105/156/28/44；合计 P0=43（18 簇）、P1=77（9 簇）、P2=285（40 簇）；blocked 按 12 条挡路语句汇总（最大：create_view:21 工具跳过 qualified name 10 条、timestamp:1 非法 now 字面量 10 条、create_view:118/120/145 视图别名 6 条×3、strings:72 insert filtered 4 条）
+  6. R5 重点观察：P2 最大簇 Unknown table 71 条（setup 连带，主要在 create_view）、Insert has filtered data 60 条（numeric）、PARSE_SYNTAX_ERROR 27 条、RANGE 帧 20 条、日期字面量 today/tomorrow/yesterday/epoch/now/BC ~40 条；P1 CAST_INVALID_INPUT 26、LIKE ESCAPE 16、ARITHMETIC_OVERFLOW 10、CAST_OVERFLOW 8、DIVIDE_BY_ZERO 4；P0 float4/float8/numeric 显示与行集、boolean 显示、window last、make_date(-44,3,15)、rpad、binary 显示
+  7. R4 收尾总计数（fix8 最终 expected，R4 范围）：s35 match=636 P0=0 P1=0 P2=19 known=41 unsupported=383 blocked=0 tool=1；s42a 806/0/3/96/124/673/0/1；s35a 292/0/0/9/13/82/0/1；s42 334/0/3/14/32/141/0/1（P1 剩 s42/s42a 各 3 条即两簇残余中的 get(null)；P2 含 map:4,5 与其余 P2）
+- 下一步:等需求负责人审查 fix8 提交与 `P/audit-b31-R5.md`（以及 fix9 派单）→ 收到 N 后按流程执行
+- 需要决定:请审查 R5 分诊范围/根因簇定性与 fix9 派单；当前无阻塞命令
+- 已读 notes 到:N37
+## 2026-12-20 14:52 STOP(N38 s2):b31fix9 fe-ut 1 Failure（SparkVersionAlignmentTest 仍期望 listagg 被 4.2 拒绝）
+- 状态:暂停(STOP,等审计代理/需求负责人修 b31fix9 fe-ut 旧用例)
+- 进度百分比:fix9 约 8%，第 31 批约 97%
+- 当前步骤:N38 步骤 1 完成；步骤 2 fe-ut 失败，停在 sync 后
+- 做了:
+  1. 读 N38（fix9 合并进 port41：P31-70..75，listagg/string_agg WITHIN GROUP、mode unsupported、transform lambda 规避、map_contains_key DECIMAL、get/element_at NULL 基值、map_filter 非 lambda、ARRAY NULL 下标；语法改 `SparkSqlBaseParser.g4`；构建名 b31fix9；步骤 1–9 停拆分提交前）
+  2. `cycle.sh sync` → 193 文件 SYNC OK（含 g4）
+  3. `cycle.sh fe-ut` 列表含 N38 指定的 SparkB31Fix9Test/受影响旧类/语法类/percentile_cont 相关类（SparkP1FunctionsTest、SparkVersionAlignmentTest、SparkB28ReplayDefectsTest）+ N24 全量类 → rc=1、`Tests run: 556, Failures: 1, Errors: 0, Skipped: 0`、`BUILD FAILURE`
+  4. hpdev 日志 `/usr/local/devstack/tpcds-ab/cycle/fe-ut-b31fix9.log` 失败原文:
+```
+Failures: 
+  SparkVersionAlignmentTest.testSpark42FunctionsAreRejectedInSpark42:561 select listagg(ta) from tall ==> Expected com.starrocks.sql.analyzer.SemanticException to be thrown, but nothing was thrown.
+Tests run: 556, Failures: 1, Errors: 0, Skipped: 0
+BUILD FAILURE
+  mvn <args> -rf :fe-core
+```
+- 下一步:等审计代理更新 `SparkVersionAlignmentTest`（P31-73 实现 listagg 后 4.2 不再拒绝该语句；按实测改旧用例）后，从 `cycle.sh sync` 起按 N38 重跑（fe-ut → revert P31-70..75 → checkstyle → build/deploy b31fix9 → sql-record → replay-check-all → harness 四组 --tag b31fix9）
+- 需要决定:请审计代理核查 `SparkVersionAlignmentTest.testSpark42FunctionsAreRejectedInSpark42:561`（`select listagg(ta) from tall` 旧期望为 4.2 拒绝，P31-73 后已实现），修好后给 N 条目
+- 已读 notes 到:N38
+## 2026-12-20 16:09 N38/N39 完成:b31fix9 前 8 步通过；停在拆分提交前
+- 状态:暂停(STOP,停在拆分提交前等需求负责人审查 fix9)
+- 进度百分比:fix9 约 98%，第 31 批约 98%
+- 当前步骤:N38/N39 步骤 1–8 完成；停在拆分提交前（步骤 9）
+- 做了:
+  1. 读 N38（fix9 合并进 port41，P31-70..75，语法改 g4，构建名 b31fix9）与 N39（`SparkVersionAlignmentTest.testSpark42FunctionsAreRejectedInSpark42` 去掉 listagg 旧期望）
+  2. `cycle.sh sync` → 193 文件 SYNC OK（含 `SparkSqlBaseParser.g4`）
+  3. `cycle.sh fe-ut`（SparkB31Fix9Test + N38 受影响/语法/percentile_cont 类 + N24 全量类）→ **556 全绿 BUILD SUCCESS**
+  4. `cycle.sh revert "SparkB31Fix9Test" "P31-70..P31-75"` → `REVERT OK`（2F+4E 全红，恢复后一致）
+  5. `cycle.sh checkstyle` → 0 violations / BUILD SUCCESS
+  6. `cycle.sh build b31fix9` → FE `ae1732c212e89274`、**grammar `5554b3b2ebd86147`（fix8 为 a8595dff4f18ffa0，g4 已编进新解析器）**、BE `ae04230dd247b47b`；`deploy b31fix9` 两集群一致 alive
+  7. `cycle.sh sql-record sql/test_spark_b31_fix9` → `1 OK`；逐条对照 T 注释一致（map_contains_key DECIMAL、get/element_at NULL、transform lambda、listagg/string_agg WITHIN GROUP/DISTINCT/分隔符/错误类、map_filter 非 lambda、ARRAY NULL 下标、3.5 语法错误等）
+  8. 四模式全量 replay（`P/b31/replay-b31fix9/`，jsonl 已 gzip -9）：s35 TOTAL match 7378、s35a 706、s42 810、s42a 8866
+  9. 更新 classify.py 并测试先行：percentiles Unknown table→unsupported:docs-unsupported；listagg BINARY→known:listagg-binary；listagg DISTINCT unsafe cast→known:listagg-distinct-unsafe-cast；test_classify 新增 testFix9Reclassification；`test_replay`/`test_classify`/`test_expected` 共 65 测试绿
+  10. 重新生成四模式 expected 并 `cycle.sh replay-check-all` → **四模式全 PASS**（s35 passed=10343 oos=837；s35a 1280；s42 1523；s42a 13914/3847；failed=0 stale=0 drift=0）
+  11. 最新计数：s35 match=7092 P0=55 P1=71 P2=332 known=710 unsupported=1888 blocked=63 tool=131 oos=837（native-colstat 1）；s35a 706/0/3/3/58/500/0/10/0；s42 795/0/0/5/88/629/0/6/0；s42a 8339/87/77/768/1074/3117/138/300/3847（native-colstat 14）
+  12. harness 四组 `--tag b31fix9` 全 `RESULT: PASS`（3.5 false/true、4.2 false/true；false 两组 schema 21 pass；ANSI 两组 `[SCHEMA BOTH ERROR] schema_pmod_string`），与 b31fix8 相比无新增失败
+  13. 回放残余（s42a 各 1 条，已保留 open，未改代码/未归 known）：① `listagg:31`（open:P2）`listagg(DISTINCT cast(col as string), ',') WITHIN GROUP (ORDER BY col)` Spark 返回 `1,2,10,20`，SR 报 `MISMATCH_WITH_DISTINCT_INPUT`；② `listagg:39`（open:P1）`listagg(c1)` 对 ARRAY 输入 Spark 报 `UNEXPECTED_INPUT_TYPE`，SR 返回 `[a, b]`
+- 下一步:等需求负责人审查 fix9 结果与上述 2 条残余 → 放行拆分提交（Feature/UT/Doc/Tool/records，说明写 fix9，显式路径不 push；Feature 加 g4）
+- 需要决定:请定夺 `listagg:31/39` 两处残余归 fix10 或 known/unsupported；当前 replay-check-all 与 harness 四组均 PASS
+- 已读 notes 到:N39

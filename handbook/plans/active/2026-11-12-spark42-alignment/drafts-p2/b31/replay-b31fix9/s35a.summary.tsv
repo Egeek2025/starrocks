@@ -1,0 +1,24 @@
+file	match	mismatch	unsupported	skipped
+array	57	2	21	0
+cast	64	0	40	0
+conditional-functions	6	1	0	7
+date	75	6	21	0
+datetime-parsing-invalid	26	1	1	0
+datetime-special	0	3	1	0
+decimalArithmeticOperations	24	0	0	0
+double-quoted-identifiers-disabled	18	5	2	4
+double-quoted-identifiers-enabled	5	18	2	4
+higher-order-functions	20	2	13	0
+interval	14	3	268	0
+keywords	0	0	2	0
+literals	45	8	2	0
+map	10	0	0	0
+math	62	0	0	0
+parse-schema-string	0	0	4	0
+string-functions	146	2	48	0
+timestamp	60	8	34	0
+try_aggregates	20	0	12	0
+try_arithmetic	40	0	29	0
+try_datetime_functions	6	0	0	0
+try_element_at	8	0	0	0
+TOTAL	706	59	500	15	match/sent=55.8%	match/all=55.2%
