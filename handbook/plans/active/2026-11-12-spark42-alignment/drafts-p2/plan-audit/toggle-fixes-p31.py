@@ -134,6 +134,17 @@ P31-51 (FE) avg/mean of a TIMESTAMP is the DOUBLE average of the epoch seconds (
 P31-52 (FE) two BINARY types of different lengths have the common type VARBINARY (SparkTypeCoercion
     #tightestCommonType). off: no common type (DATA_DIFF_TYPES for CASE WHEN c THEN binary_column ELSE X'01' END). Red:
     SparkB31Fix6Test#ifOfBinaryValuesIsACase.
+P31-53 (FE) the RANGE frame of a constant order key keeps Spark's frame checks (SparkExprBuilder
+    #constantRangeFrameChecked). off: the key is dropped unchecked. Red: SparkB31Fix7Test#rangeFrameOfAConstantKeyIsChecked.
+P31-54 (FE) the days of date_add/date_sub are INT/SMALLINT/TINYINT, a constant STRING an integer (SparkExpressionAnalysis
+    #checkDays). off: the StarRocks conversions. Red: SparkB31Fix7Test#daysOfDateAddAreAnInt.
+P31-55 (FE) next_day of an unknown day raises with ANSI (SparkDateTimeFunctions#illegalDayOfWeek). off: NULL. Red:
+    SparkB31Fix7Test#nextDayOfAnUnknownDayRaisesWithAnsi.
+P31-56 (FE) a STRING next to a year-month INTERVAL is BINARY_OP_DIFF_TYPES, next to a day-time INTERVAL Spark's cast
+    to TIMESTAMP (SparkDialectHooks#stringIntervalOperand). off: the StarRocks cast. Red:
+    SparkB31Fix7Test#stringNextToAnInterval.
+P31-57 (FE) date_format with the empty pattern is the empty string (SparkDateTimeFunctions). off: NULL. Red:
+    SparkB31Fix7Test#emptyPatternFormatsToTheEmptyString.
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
 """
@@ -412,6 +423,27 @@ EDITS = {
     "P31-52": [
         (COERCION, "        if (a.isBinaryType() && b.isBinaryType()) {\n",
          "        if (false) { // REVERTED P31-52\n"),
+    ],
+    "P31-53": [
+        (BUILDER, "                && constantRangeFrameChecked(orderBy, frame, pos)) {\n",
+         "                && true) { // REVERTED P31-53\n"),
+    ],
+    "P31-54": [
+        (ANALYSIS, "        checkDays(node, semantics);\n", "        // REVERTED P31-54\n"),
+    ],
+    "P31-55": [
+        (DATETIMES, "                    return ansi ? illegalDayOfWeek(c.arg(0), c.copy(1), null, c.pos()) : cast(DateType.DATE, nul());\n",
+         "                    return cast(DateType.DATE, nul()); // REVERTED P31-55 constant\n"),
+        (DATETIMES, "            call.setChild(1, day);\n",
+         "            // REVERTED P31-55 day\n"),
+        (DATETIMES, "            return ansi ? illegalDayOfWeek(c.copy(0), c.copy(1), call.clone(), c.pos()) : known;\n",
+         "            return call; // REVERTED P31-55\n"),
+    ],
+    "P31-56": [
+        (HOOKS, "            stringIntervalOperand(interval, bridge);\n", "            // REVERTED P31-56\n"),
+    ],
+    "P31-57": [
+        (DATETIMES, '            if ("".equals(pattern)) {\n', "            if (false) { // REVERTED P31-57\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

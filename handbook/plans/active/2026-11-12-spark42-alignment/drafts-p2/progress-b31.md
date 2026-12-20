@@ -750,3 +750,156 @@ Failures:
 - 下一步:完成第 5 个提交 → 开 R3 只读分诊（date*/datetime-*/timestamp*/interval*/extract/time*，TIME 类型超范围除外）写 `P/audit-b31-R3.md`（按簇每簇 3 样本、≤1500 行）→ STOP 贴摘要
 - 需要决定:无
 - 已读 notes 到:N28
+## 2026-12-20 08:29 N27/N28 收尾:b31fix6 5 个提交落地，R3 只读分诊完成并 STOP
+- 状态:暂停(STOP,等需求负责人审查 R3 分诊/交审计代理)
+- 进度百分比:R2 100%；第 31 批约 55%（R3 分诊完成，待修）
+- 当前步骤:提交 fix6（5 个）完成；R3 分诊完成，停在修复前
+- 做了:
+  1. 按 N27/N28 完成 b31fix6 5 个提交（显式路径、不 push、trailer `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`）：
+     `cc581b6acad` Feature、`cea95e01178` UT、`9d21512d0bd` Doc、`6c5f54c6fad` Tool、`5a93e32151d` records
+  2. 按 N27 第 4 点开 R3 只读分诊（不 sync、不改 FE/BE）：范围 `date*`、`datetime-*`、`timestamp*`（含 timestampNTZ 全部）、`interval*`、`extract`、`time-bucket`、`timezone`（TIME 类型 `time` 为超范围/除外）；基线 `P/b31/replay-b31fix6/` 与提交后 expected/classify
+  3. 产出 `P/audit-b31-R3.md`（604 行，≤1500 要求；按簇聚类、每簇 3 条样本、含范围/文件计数、P0/P1/P2 簇与建议、观察）：P0 22 条/5 簇；P1 71 条/7 簇（UNEXPECTED_INPUT_TYPE 42、CAST_INVALID_INPUT 8、BINARY_OP_DIFF_TYPES 8、SECOND_FUNCTION_ARGUMENT_NOT_INTEGER 6、long overflow 4、ILLEGAL_DAY_OF_WEEK 2、_LEGACY_ERROR_TEMP_2000 1）；P2 176 条/13 簇（extract setup 连带 Unknown table 134、日期时间转换/字面量年范围/to_timestamp_ntz 等）
+  4. 分诊计数：s35 match=565 P0=11 P1=23 P2=73 known=75 unsupported=507；s42a 606/10/21/92/65/738/blocked 3；s35a 162/0/14/9/17/319；s42 179/1/13/2/13/354
+  5. 关键观察：`extract` 67×2 条 P2 Unknown table 来自 setup CREATE TEMPORARY VIEW 含 `interval 10 year 20 month` 被拒（连带项，建议 blocked/unsupported 处理）；datetime-special/timestampNTZ 年超 1..9999 可归 fix6 新增 known:datetime-year-range；timestampNTZ/timestamp 时区行可归 known:timestamp-ntz-timezone；P1 日期时间类型检查为主要缺陷簇
+- 下一步:等需求负责人审查 R3 清单（audit-b31-R3.md）并派审计代理修 R3（以及 fix7 的 windowFrameCoercion 8 行）；收到 N 条目后按固定流程执行
+- 需要决定:无
+- 已读 notes 到:N28
+## 2026-12-20 09:05 读 N29:fix7（windowFrame 回归 + R3 P0/P1）已合并，构建 b31fix7
+- 状态:进行中
+- 进度百分比:R3 fix7 约 55%，第 31 批约 62%
+- 当前步骤:按 N29 从 sync 起跑 b31fix7
+- 做了:读 N29（fix7 P31-53..57：常量 ORDER BY RANGE 类型检查/修 windowFrame 8 行；date_add/date_sub 与 SECOND_FUNCTION_ARGUMENT_NOT_INTEGER；ANSI next_day 非法星期；STRING ± INTERVAL；date_format(x,'')；新测试 SparkB31Fix7Test/test_spark_b31_fix7；audit-b31-fix7.md；步骤 1-9，停拆分提交前，R3 P2 留 fix8）
+- 下一步:sync → fe-ut N24 38 类+SparkB31Fix7Test → revert P31-53..57 → checkstyle → build/deploy b31fix7 → sql-record test/sql/test_spark_b31_fix7 → replay-check-all 按 audit-b31-fix7 第1节重分类并 update expected 到 PASS → harness 四组 --tag b31fix7 → 停拆分提交前贴结论
+- 需要决定:无
+- 已读 notes 到:N29
+## 2026-12-20 09:09 STOP(N29 s2):b31fix7 fe-ut 1 失败
+- 状态:暂停(STOP,等需求负责人/审计代理修 b31fix7)
+- 进度百分比:R3 fix7 约 58%，第 31 批约 63%
+- 当前步骤:N29 s2 fe-ut 失败，停在 sync 后
+- 做了:
+  1. 读 N29；`cycle.sh sync` → 188 文件 SYNC OK
+  2. `cycle.sh fe-ut "<N24 38 类>,SparkB31Fix7Test" b31fix7` → rc=1、`Tests run: 475, Failures: 1, Errors: 0, Skipped: 0`、`BUILD FAILURE`
+  3. hpdev 日志 `/usr/local/devstack/tpcds-ab/cycle/fe-ut-b31fix7.log` 失败原文:
+```
+Failures:
+  SparkTypeCoercionFunctionTest.testDateAddAndDateSubStringArguments:342->assertHasFunction:125 expected spark_string_to_int in the analyzed expression: CAST(days_add(spark_string_to_date('2026-01-01', 0), 1) AS DATE) ==> expected: <true> but was: <false>
+```
+- 下一步:等审计代理修复后，从 `cycle.sh sync` 起按 N29 重跑 b31fix7
+- 需要决定:请审计代理修 `SparkTypeCoercionFunctionTest.testDateAddAndDateSubStringArguments` 的 `spark_string_to_int` 缺失（P31-54 引入；未自己改代码，按 N29 要求 STOP）
+- 已读 notes 到:N29
+## 2026-12-20 09:18 读 N30:b31fix7 fe-ut 跟进已修，从 sync 重跑 N29
+- 状态:进行中
+- 进度百分比:R3 fix7 约 60%，第 31 批约 64%
+- 当前步骤:从 sync 按 N29 重跑 b31fix7（fe-ut 类列表含 SparkTypeCoercionFunctionTest）
+- 做了:读 N30（SparkTypeCoercionFunctionTest:342 非 ANSI date_add('2026-01-01','1') 期望按实测更新；P31-54 对 CAST(NULL AS STRING) 天数按 0 天处理并补 Fix7Test/T；checkstyle 预检 0；从 N29 第 1 步重跑）
+- 下一步:sync → fe-ut N29 列表（含 SparkTypeCoercionFunctionTest）→ revert P31-53..57 → checkstyle → build/deploy b31fix7 → sql-record test/sql/test_spark_b31_fix7 → replay-check-all 按 audit-b31-fix7 第1节重分类 → harness 四组 --tag b31fix7 → 停拆分提交前贴结论
+- 需要决定:无
+- 已读 notes 到:N30
+## 2026-12-20 09:34 STOP(N29 s6):b31fix7 sql-record 的 next_day(T/P31-55) 与 T 注释不一致
+- 状态:暂停(STOP,等需求负责人/审计代理定夺)
+- 进度百分比:R3 fix7 约 72%，第 31 批约 67%
+- 当前步骤:N29 s1–s6 完成，sql-record 发现 T/R 语义不一致，停止后续 s7–s9
+- 做了:
+  1. 读 N30；重跑 `sync` → 189 文件 SYNC OK；`fe-ut` N29 列表（含 SparkTypeCoercionFunctionTest、SparkB31Fix7Test）→ 475 全绿
+  2. `revert "SparkB31Fix7Test" "P31-53..P31-57"` → `REVERT OK`（5 Failures 全红）
+  3. `checkstyle` 0 violations / BUILD SUCCESS
+  4. `build b31fix7` FE `0d00f71b5c38d343`、grammar `3b86489db3b07e4a`、BE `ae04230dd247b47b`；`deploy b31fix7` 两集群一致 alive
+  5. `sql-record sql/test_spark_b31_fix7` → `1 OK`，其余语句与 T 注释一致，但 `next_day`（P31-55）有三处不一致:
+```
+1) 非 ANSI:
+   T 注释: -- P31-55 without ANSI: NULL NULL
+   语句: select next_day('2015-07-23', 'xx'), next_day('2015-07-23', d) from b31f7_t;
+   R: E: (1064, 'Xx not supported in next_day dow_string: BE:11001')
+
+2) 3.5 ANSI:
+   T 注释: -- P31-55 with ANSI: error _LEGACY_ERROR_TEMP_2000 (each)
+   语句: select next_day('2015-07-23', 'xx');
+   R: None
+
+3) 4.2 ANSI:
+   T 注释: -- P31-55 in 4.2: error ILLEGAL_DAY_OF_WEEK
+   语句: select next_day('2015-07-23', 'xx');
+   R: None
+```
+   对照：3.5 ANSI 的 `select next_day('2015-07-23', d) from b31f7_t;` R 得到 `_LEGACY_ERROR_TEMP_2000`（列路径符合注释，常量路径不符合）；fe-ut 的 `SparkB31Fix7Test.nextDayOfAnUnknownDayRaisesWithAnsi` 已通过（单测分析期/输出检查与集群实际执行不一致）
+- 下一步:等需求负责人/审计代理修复或定夺 next_day 常量/非 ANSI 列路径行为后，从 `cycle.sh sync` 重跑 N29/N30（并重新 sql-record、继续 s7–s9）
+- 需要决定:请审计代理核查 P31-55：4.2/3.5 ANSI 常量 `next_day('2015-07-23','xx')` 未报错（返回 NULL），非 ANSI 列/常量路径运行时报 `Xx not supported in next_day dow_string`（与 T 注释不符）
+- 已读 notes 到:N30
+## 2026-12-20 09:48 读 N31:b31fix7 sql-record 跟进（P31-55 运行时）已修，从 sync 重跑 N29
+- 状态:进行中
+- 进度百分比:R3 fix7 约 75%，第 31 批约 68%
+- 当前步骤:从 sync 按 N29 重跑 b31fix7
+- 做了:读 N31（非 ANSI 列路径未知星期换 Mon 后 CASE 置 NULL；ANSI 常量路径 CASE 不再折叠成 NULL 会真正报错；date_add 报错起始日期原样显示；集群核对 P31-53/54/56/57；checkstyle 预检 0；从 N29 第 1 步重跑；fe-ut 含 SparkTypeCoercionFunctionTest/SparkB31Fix7Test；重点 sql-record next_day 非 ANSI 两条、混排一条、ANSI 常量两条）
+- 下一步:sync → fe-ut N29 列表 → revert P31-53..57 → checkstyle → build/deploy b31fix7 → 删旧 R 后 sql-record test/sql/test_spark_b31_fix7 对照 T（重点 next_day）→ replay-check-all 重分类/update-expected → harness 四组 --tag b31fix7 → 停拆分提交前贴结论
+- 需要决定:无
+- 已读 notes 到:N31
+## 2026-12-20 09:59 STOP(N31):b31fix7 build 因 stage/b31fix7 已存在失败，等新构建名/清理授权
+- 状态:暂停(STOP,等需求负责人)
+- 进度百分比:R3 fix7 约 78%，第 31 批约 69%
+- 当前步骤:N31 第 1–4 步完成；build b31fix7 在 stage 名冲突处 STOP
+- 做了:
+  1. 读 N31；`sync` → 189 文件 SYNC OK；`fe-ut` N29 列表（含 SparkTypeCoercionFunctionTest/SparkB31Fix7Test）→ 475 全绿；`revert "SparkB31Fix7Test" "P31-53..57"` → `REVERT OK`（5F）；`checkstyle` 0 violations
+  2. `cycle.sh build b31fix7` → `STOP: stage/b31fix7 已存在,换个名字`（上一轮 N29 已建过同名 stage）
+  3. 由于该命令用 `| tee` 串联，STOP 的退出码被 tee 掩盖，后续 `cycle.sh deploy b31fix7` 仍执行并部署了旧 stage（FE `0d00f71b5c38d343`，不含 N31 修复）；集群仍为上一版 b31fix7，无其他改动
+  4. 未重建成功，未重跑 sql-record/回放/harness；N31 修复尚未进入构建
+- 下一步:等需求负责人给新构建名（或授权清理 hpdev stage/b31fix7）→ 重新 build/deploy → sql-record test/sql/test_spark_b31_fix7（重点 next_day 四处）→ replay-check-all 重分类 → harness 四组 --tag b31fix7
+- 需要决定:请给新的构建名（如 b31fix7b）或允许删除 hpdev `stage/b31fix7`；并确认是否沿用 N29 后续步骤
+- 已读 notes 到:N31
+## 2026-12-20 10:16 读 N32 + N31/N32 重跑:b31fix7b 已构建部署并 sql-record，replay-check-all 发现 s42a 2 处残余不符 STOP
+- 状态:暂停(STOP,等需求负责人/审计代理处理 s42a 两处残余)
+- 进度百分比:R3 fix7 约 85%，第 31 批约 74%
+- 当前步骤:N32 流程 build/deploy b31fix7b、sql-record 完成；replay-check-all 在 s42a 2 条 FAIL 处停止，未更新期望、未跑 harness、未提交
+- 做了:
+  1. 读 N32（stage/b31fix7 不删，改用 b31fix7b；fe-ut 等已通过步骤不重做，树未变）：`cycle.sh build b31fix7b` → FE `740a60aaf9677660`、grammar `04a68e90d9b75c45`、BE `ae04230dd247b47b`（rc=0）；`cycle.sh deploy b31fix7b` → 两容器集群 FE/BE 一致 alive（rc=0）
+  2. 删除旧 `test/sql/test_spark_b31_fix7/R/test_spark_b31_fix7` 后 `cycle.sh sql-record sql/test_spark_b31_fix7` → `rc=0`、`1 OK`。逐条对照 T 注释：next_day 5 条（非 ANSI 常量+列 `None None`、混排 `None / 2015-07-27 / None`、3.5 ANSI 常量与列 `_LEGACY_ERROR_TEMP_2000`、4.2 ANSI 常量 `ILLEGAL_DAY_OF_WEEK`）、date_add/date_sub 6 条、STRING±INTERVAL 3 条、date_format(ts,'') 空结果、windowFrame range frame 3 条均与 T 注释一致
+  3. `cycle.sh replay-check-all`：s35 `CHECK passed=10316 oos=837 failed=0 stale=27 drift=0` → `RESULT: FAIL`（全为期望待重分类的 STALE：date/datetime-legacy 33,34,35,37,46,47,48,50,55,56；interval 155,160；stringCastAndExpressions:24；windowFrameCoercion 20..23，均 expected 非 match 现 match）；s42a `CHECK passed=13889 oos=3847 failed=2 stale=23 drift=0` → `RESULT: FAIL`（另 23 条 STALE）。s35a/s42 因第一对失败未跑
+  4. s42a 2 条 FAIL 原文:
+```
+FAIL typeCoercion/native/stringCastAndExpressions idx=24 sha1=e22b3ef84a0f occ=1 expected=unsupported:docs-unsupported/ actual=mismatch/runs where Spark raises :: result kind changed
+FAIL typeCoercion/native/windowFrameCoercion idx=21 sha1=0e4798614f24 occ=1 expected=open:P1/runs where Spark raises actual=mismatch/error class differs :: result kind changed
+```
+  5. 用 `cycle.sh replay s42a 'typeCoercion/native/windowFrameCoercion,typeCoercion/native/stringCastAndExpressions'` 复现核对（输出 `P/b31/diag-s42a.jsonl`）:
+     - `windowFrameCoercion:21`（s42a/4.2 ANSI）: 语句 `SELECT COUNT(*) OVER (PARTITION BY 1 ORDER BY cast('1' as binary) DESC RANGE BETWEEN CURRENT ROW AND 1 FOLLOWING) FROM t`；Spark 4.2 期望 `ERROR DATATYPE_MISMATCH.RANGE_FRAME_INVALID_TYPE`，SR 实际 `ERROR ... [DATATYPE_MISMATCH.SPECIFIED_WINDOW_FRAME_UNACCEPTED_TYPE] Cannot resolve "RANGE BETWEEN CURRENT ROW AND 1 FOLLOWING" ... upper bound "VARBINARY" ...`（3.5.2 期望 `SPECIFIED_WINDOW_FRAME_UNACCEPTED_TYPE`，s35 该条 match）；P31-53 对 BINARY 键的 4.2 错误类与 3.5 不同
+     - `stringCastAndExpressions:24`（s42a/4.2 ANSI）: 语句 `select next_day('2018-01-01', a) from t`（`t` 中 `a='aa'`）；Spark 4.2 期望 `ERROR ILLEGAL_DAY_OF_WEEK`，SR 实际 `["NULL"]`；3.5 期望 `["NULL"]`（s35 已 match）；P31-55 在 4.2 ANSI 列路径仍返回 NULL 不报错
+- 下一步:等需求负责人/审计代理处理上述两处（P31-53 4.2 BINARY 键错误类、P31-55 4.2 ANSI 列路径 next_day），给新构建名后重跑 deploy → sql-record → replay-check-all 重分类并 update expected（当前 50 条 STALE 待更新）→ harness 四组 --tag b31fix7b → 停拆分提交前
+- 需要决定:请审计代理修 s42a 两处：① windowFrameCoercion:21 在 4.2 下 binary ORDER BY 键应报 `RANGE_FRAME_INVALID_TYPE`；② stringCastAndExpressions:24 在 4.2 ANSI 下 `next_day('2018-01-01', a)` 列值非法应报 `ILLEGAL_DAY_OF_WEEK`（当前返回 NULL）；修好后给新构建名
+- 已读 notes 到:N32
+## 2026-12-20 11:29 读 N33:b31fix7c 步骤 1–6 全通过；harness false 两组因 date_add 过期 allowlist 条目 STOP
+- 状态:暂停(STOP,等需求负责人授权清理 date_add 过期 allowlist 条目)
+- 进度百分比:R3 fix7 约 93%，第 31 批约 81%
+- 当前步骤:N33 步骤 1–6 完成（fe-ut/revert/checkstyle/build/deploy/sql-record/replay-check-all PASS）；步骤 7 harness 中 true 两组 PASS、false 两组因 stale allowlist 条目 FAIL，未 prune、未提交
+- 做了:
+  1. 读 N33（两处 s42a 修复归入 P31-53/P31-55，T 加三条，构建名 b31fix7c）：`cycle.sh sync` → 189 文件 SYNC OK
+  2. `cycle.sh fe-ut "<N24 39 类含 SparkB31Fix6Test/SparkB31Fix7Test>" b31fix7c` → `Tests run: 475, Failures: 0, Errors: 0` BUILD SUCCESS
+  3. `cycle.sh revert "SparkB31Fix7Test" "P31-53 P31-55"` → `REVERT OK`（2F 全红，恢复后一致）
+  4. `cycle.sh checkstyle` → 0 violations / BUILD SUCCESS
+  5. `cycle.sh build b31fix7c` → FE `c74256455dedffb2`、grammar `72b4232d668139ef`、BE `ae04230dd247b47b`；`deploy b31fix7c` 两集群一致 alive
+  6. 删旧 R 后 `cycle.sh sql-record sql/test_spark_b31_fix7` → `1 OK`；新增 3 条与 T 注释一致：3.5 非 ANSI binary 键 `SPECIFIED_WINDOW_FRAME_UNACCEPTED_TYPE`、3.5 ANSI binary 键 `RANGE_FRAME_INVALID_TYPE`、4.2 ANSI 列路径/view 常量 `ILLEGAL_DAY_OF_WEEK`（含 d 列 4.2 也报错）
+  7. 四模式全量 replay（`P/b31/replay-b31fix7c/`）：s35 TOTAL match 7346、s35a 696、s42 793、s42a 8778
+  8. 工具修复（测试先行）：`replay.py` 的 `ERROR_CLASS` 与 `classify.py` 的 `_err_class` 允许错误类以下划线开头（`_LEGACY_ERROR_TEMP_2000` 现在能正确与 Spark 对齐为 match，而不是 known:error-class）；新增 `test_replay.py`；`test_replay`/`test_classify`/`test_expected` 共 61 测试绿
+  9. 用 classify.py 重新生成四模式 expected 并拷回仓库（77 条原 open:P1/unsupported/known 转 match）：`cycle.sh replay-check-all` → **四模式全部 RESULT: PASS**（s35 passed=10343 oos=837；s35a 1280/0；s42 1523/0；s42a 13914/3847；failed=0 stale=0 drift=0）
+  10. 最新计数：s35 match=7060 P0=62 P1=78 P2=430 known=703 unsupported=1815 blocked=63 tool=131 oos=837（native-colstat 1）；s35a 696/1/6/19/54/494/0/10/0；s42 778/2/4/14/90/629/0/6/0；s42a 8250/109/86/922/1069/3026/138/300/3847（native-colstat 14）
+  11. harness：`3.5 true --tag b31fix7c` PASS（schema 21 pass，`schema_pmod_string` 双方报错）；`4.2 true --tag b31fix7c` PASS；`3.5 false --tag b31fix7c` FAIL、`4.2 false --tag b31fix7c` FAIL，失败均为过期 allowlist 条目:
+```
+[FAIL] ansi_an_29  group=ansi_coercion side=stale
+       {"problem": "stale allowlist entry #132: both sides now error", "entry": "phase2-T3: Spark requires an integer second argument of date_add and fails on '1.5' (SECOND_FUNCTION_ARGUMENT_NOT_INTEGER), StarRocks casts the string to INT and truncates it to 1"}
+[FAIL] ansi_an_29  group=ansi_coercion side=stale
+       {"problem": "stale allowlist entry #133: both sides now error", ...}
+RESULT: FAIL (2 drifted/stale/harness failures need a manual decision; --update-allowlist cannot absorb them)
+```
+      （4.2 false 同内容为 #134/#135；原因为 P31-54 后 Spark 与 StarRocks 两侧都报错，原 allowlist 条目已过期）
+- 下一步:等需求负责人授权对 false 两组删除过期的 ansi_an_29/phase2-T3 allowlist 条目（或授权 `--prune-allowlist`）→ 重跑 harness false 两组 PASS → 停拆分提交前（拆 5 个提交，含 fix7 和工具修复）
+- 需要决定:请授权如何清理 allowlist 过期条目（手工删除 `ansi_an_29` 的 phase2-T3 条目：3.5 false #132/#133、4.2 false #134/#135；或 `--prune-allowlist` 串行两组）
+- 已读 notes 到:N33
+## 2026-12-20 12:03 读 N34:prune 两组 false allowlist 并四组 harness 全 PASS，开始拆分提交 fix7
+- 状态:进行中(提交 fix7 的 5 个提交)
+- 进度百分比:R3 fix7 约 98%，第 31 批约 84%
+- 当前步骤:N34 第 1 步完成（prune 后四组不带 prune 复跑全 PASS）；按第 2 步拆 5 个提交
+- 做了:
+  1. 读 N34（授权清理 ansi_an_29/phase2-T3 过期 allowlist，放行 5 个 fix7 提交，提交后开 R4 只读分诊）
+  2. `cycle.sh harness 3.5 false --tag b31fix7c --prune-allowlist`（删 3.5 false LEGACY/CORRECTED 2 条）与 `harness 4.2 false --tag b31fix7c --prune-allowlist`（删 4.2 false LEGACY/CORRECTED 2 条），allowlist.csv 共删 4 条
+  3. 四组不带 update/prune 复跑全 `RESULT: PASS`：3.5 false（schema 21 pass）、3.5 true（`[SCHEMA BOTH ERROR] schema_pmod_string`）、4.2 false（schema 21 pass）、4.2 true（同 pmod 双报错）
+  4. `P/b31/replay-b31fix7c/` jsonl 已 `gzip -9`；准备按 N34 建 5 个提交（Feature/UT/Doc/Tool/records），显式路径，不 push
+- 下一步:建 5 个提交 → 删除临时 `P/b31/diag-s42a.*`、`P/b31/expected-b31fix7c/` → 开 R4 只读分诊（不 sync）写 `P/audit-b31-R4.md` → STOP 贴 R3 收尾计数与 R4 摘要
+- 需要决定:无
+- 已读 notes 到:N34

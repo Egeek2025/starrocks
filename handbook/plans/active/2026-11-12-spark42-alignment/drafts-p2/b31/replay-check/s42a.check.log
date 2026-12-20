@@ -34,11 +34,11 @@ cte-nonlegacy	20	4	0	0
 cte-recursion	16	85	0	0
 cte-with-multi-children-operators	16	0	0	0
 current_database_catalog	0	1	0	0
-date	69	13	20	0
+date	76	6	20	0
 datetime-formatting	32	2	0	0
 datetime-formatting-invalid	37	0	0	0
 datetime-formatting-legacy	23	11	0	0
-datetime-legacy	135	25	83	0
+datetime-legacy	142	18	83	0
 datetime-parsing	26	0	0	0
 datetime-parsing-invalid	27	1	1	0
 datetime-parsing-legacy	25	1	0	0
@@ -85,7 +85,7 @@ ilike-any	13	0	1	0
 inline-table	22	4	1	0
 inner-join	7	0	0	0
 intersect-all	9	16	1	0
-interval	8	9	269	0
+interval	14	3	269	0
 join-empty-relation	24	0	0	0
 join-lateral	12	0	146	0
 join-nearest-by	8	21	0	0
@@ -274,9 +274,9 @@ typeCoercion/native/inConversion	289	0	0	0
 typeCoercion/native/mapZipWith	0	16	3	0
 typeCoercion/native/mapconcat	0	8	0	0
 typeCoercion/native/promoteStrings	288	25	3	0
-typeCoercion/native/stringCastAndExpressions	28	0	4	0
+typeCoercion/native/stringCastAndExpressions	29	0	3	0
 typeCoercion/native/widenSetOperationTypes	145	0	0	0
-typeCoercion/native/windowFrameCoercion	21	4	0	0
+typeCoercion/native/windowFrameCoercion	25	0	0	0
 udaf/udaf	1	3	2	2
 udaf/udaf-group-analytics	2	0	0	37
 udaf/udaf-group-by	3	0	1	30
@@ -330,6 +330,6 @@ view-with-default-collation	28	14	20	58
 window	22	19	30	0
 window-with-aggregates	9	13	0	0
 xml-functions	3	0	53	0
-TOTAL	8753	2934	4691	1383	match/sent=53.4%	match/all=49.3%
+TOTAL	8778	2910	4690	1383	match/sent=53.6%	match/all=49.4%
 CHECK passed=13914 oos=3847 failed=0 stale=0 drift=0
 RESULT: PASS
