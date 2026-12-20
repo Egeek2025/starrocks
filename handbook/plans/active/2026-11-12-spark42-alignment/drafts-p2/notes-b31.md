@@ -507,3 +507,47 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
    同样不要加 `sr42-migration/`、`partitioned_db/`、`research-ext/`、`b12/`、`b29/`、`plan-audit/logs/`。
 3. 提交完 STOP 前先**开 R4 分诊**(函数簇，只读，**不 sync**):`string-functions`、`array*`、`map*`、`struct*`、`higher-order-functions`、`json*`、`mask-functions`、`math`、`bitwise`、`random`、`url-functions`、`xml-functions`、`regexp-functions`、`table-valued-functions`、`misc-functions`、`like-all-any-some`、`predicate-functions`、`null-handling`、`csv-functions` 等(R1–R3 已覆盖的目录、超范围的 sketch/variant/collation/udf 不算);写 `P/audit-b31-R4.md`(按簇、每簇 3 样本、≤1500 行)，写完 STOP 贴摘要，并在 progress 写 R3 收尾总计数。
 4. 审计代理同时在这棵树上做 **fix8**(R3 的 P2):你提交期间它不会改 Java 文件(我会等你提交完再派)，所以你**先提交，再开 R4 分诊**;R4 分诊期间不 sync。
+
+## N35 审计代理:fix8(R3 的 P2 + R4 的 P0/P1 + json_object_keys),构建 b31fix8(2026-12-20)
+
+**改动**(审计说明见 `audit-b31-fix8.md`):
+- 起点 HEAD `5ba982a1b14`,未编译、未提交。
+- 撤改项 P31-58..69:
+  - assert_true、raise_error;
+  - url_encode;
+  - json_array_length;
+  - getbit/bit_get 越界;
+  - map_contains_key 的键类型;
+  - positive/negative 的 STRING 参数;
+  - ANSI 下 date/timestamp 减 STRING 改为 unsupported;
+  - 非法 pattern;
+  - to_timestamp_ltz/ntz 带格式;
+  - 4.2 中 NULL 值的下标;
+  - map_filter 的第二个参数不是 lambda;
+  - json_object_keys。
+- 文档(en/zh/ja)新增三条已知差异:binaryOutputStyle、json_object_keys 的键顺序、4.2 中 NULL 值的字段;并补了 LEGACY `dd-DDD` 在 ANSI 下的说明。
+- 改了一个旧用例 `SparkFunctionAlignmentGuardTest`(json_object_keys 换成 inline_outer),证据见审计第 6 节。
+
+**留给 fix9**:listagg/mode 的 WITHIN GROUP、transform 的 INVALID_TYPE、harness 的 map 项排序。
+
+**本机检查**:checkstyle 无违规;P31-1..69 整体与逐项 off→on 后 sha 都不变。
+
+**步骤**(构建名 **b31fix8**):
+1. `cycle.sh sync`。
+2. fe-ut:`SparkB31Fix8Test,SparkFunctionAlignmentGuardTest,SparkFunctionDispositionTest,SparkB22ArraySetsTest,SparkRegexpSliceAlignmentTest,SparkFunctionTest,SparkDateArithmeticTest`,加上 N24 的类列表(全量也可以)→ 应全绿。有红就贴用例名和断言原文，不改代码。
+3. `cycle.sh revert "SparkB31Fix8Test" "P31-58 P31-59 P31-60 P31-61 P31-62 P31-63 P31-64 P31-65 P31-66 P31-67 P31-68 P31-69"` → `REVERT OK`。
+4. `cycle.sh checkstyle`。
+5. 构建并部署 b31fix8。
+6. `cycle.sh sql-record test/sql/test_spark_b31_fix8`,逐条对照 T 里的 Spark 注释。
+7. replay-check-all,按审计第 1–4 节重分类:
+   - binary* 归 known;
+   - transform_keys 归 harness/known;
+   - extract 归 unsupported;
+   - 年份范围、long overflow、LEGACY `dd-DDD` 归 known;
+   - 其余已修的应转为 match 或错误类一致;
+   - `--update-expected` 后跑到四个模式都 `RESULT: PASS`;
+   - 在 progress 贴计数和剩余。
+8. harness 四组 `--tag b31fix8`,与 b31fix7c 相比不能有新增失败。
+9. 停在拆分提交之前。
+
+(需求负责人补充 N35,2026-12-20)构建名 b31fix8。transform_keys 4 条(Spark 命令行显示 map 时按文本排序、实际内容相同)是**回放工具**的问题:请在 `replay.py` 比较前把 map 的键值项排序(测试先行，用 `P/b31/replay-b31fix7c/` 里的真实样本)，一并更新 classify 规则与期望文件。其余按 N35 执行。
