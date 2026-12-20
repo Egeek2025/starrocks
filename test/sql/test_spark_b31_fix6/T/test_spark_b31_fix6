@@ -1,0 +1,68 @@
+-- name: test_spark_b31_fix6
+-- Phase 2 batch 31, audit-b31-fix6.md: P31-38 .. P31-51 (the rest of R2 P1 and P2). Every expected value in a comment
+-- is the Spark 3.5.2 and 4.2.0 output of the same statement (golden files and local runs of both versions); "error X"
+-- is the error class or the message.
+set sql_dialect = 'spark';
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+set time_zone = 'UTC';
+create view b31f6_t as select * from values (1, 'aa', cast(null as bigint), timestamp'1970-01-01 00:00:01.5') as v(i, s, n, ts);
+-- P31-38: the column is added
+create table b31f6_c (c char(5)) using parquet tblproperties ('replication_num' = '1');
+alter table b31f6_c add columns (d char(5));
+alter table b31f6_c add columns (e string, f int);
+select count(*) from b31f6_c;
+drop table b31f6_c;
+-- P31-39: error DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION (each), _LEGACY_ERROR_TEMP_0061 for the BD literal in 3.5
+select 1234567890123456789012345678901234567890.0;
+select 1.20E-38BD;
+-- error INVALID_NUMERIC_LITERAL_RANGE (each)
+select -3.4028235E39f;
+select 1.7976931348623157E309d;
+-- P31-40: 1970-01-01 00:00:01.5 / 1970-01-01 00:00:01 / NULL
+select cast(1.5d as timestamp), cast(1 as timestamp), cast(cast('inf' as double) as timestamp);
+-- P31-41: error long overflow / error Rounding necessary / 1970-01-01 00:00:00.123456
+select timestamp_seconds(1230219000123123);
+select timestamp_seconds(0.1234567);
+select timestamp_seconds(0.1234560);
+-- P31-42 without ANSI: NULL NULL
+select left('abcd', 'a'), from_unixtime('aa');
+-- P31-43: true
+select cast(1 as tinyint) in (cast(1 as tinyint), cast(1 as decimal(10, 0))) from b31f6_t;
+-- P31-44: 31
+select hex(if(true, cast('1' as binary), cast('2' as binary))) from b31f6_t;
+-- P31-45: 1
+select count(*) over (partition by 1 order by cast(1 as tinyint)) from b31f6_t;
+select count(*) over (partition by 1 order by cast(1 as int) desc range between current row and 1 following) from b31f6_t;
+-- P31-46: 18 -18 -6 -1 -1 365 -1
+select timestampdiff(MONTH, timestamp'2022-01-14 01:02:03', timestamp'2023-08-10 01:02:03'), timestampdiff(MONTH, timestamp'2023-08-10 01:02:03', timestamp'2022-01-14 01:02:03'), timestampdiff(QUARTER, timestamp'2023-08-10 01:02:03', timestamp'2022-01-14 01:02:03'), timestampdiff(HOUR, timestamp'2022-02-14 12:30:00', timestamp'2022-02-14 11:00:00'), timestampdiff(SECOND, date'2022-02-15', timestamp'2022-02-14 23:59:59'), datediff(DAY, date'2022-02-15', date'2023-02-15'), timestampdiff(MILLISECOND, timestamp'2022-02-14 00:00:00.0015', timestamp'2022-02-14 00:00:00');
+-- P31-47: error CONVERSION_INVALID_INPUT (each)
+select to_binary('a', 'base64');
+select to_binary('GG');
+-- 69B71D 0ABC
+select hex(to_binary(' ab cd ', 'base64')), hex(to_binary('abc'));
+-- P31-48: error DATATYPE_MISMATCH.CAST_WITHOUT_SUGGESTION
+select cast('[1,2]' as array<string>);
+-- P31-49 without ANSI: 0.0
+select pmod('1', '1');
+-- P31-50: NULL NULL
+select from_unixtime('2018-01-01', s), from_unixtime(n, s) from b31f6_t;
+-- P31-51: 1.5
+select mean(ts) from b31f6_t;
+set spark_ansi_enabled = true;
+-- P31-40 with ANSI: error CAST_INVALID_INPUT
+select cast(cast('inf' as double) as timestamp);
+-- P31-42 with ANSI: error CAST_INVALID_INPUT (each)
+select left('abcd', 'a');
+select from_unixtime('aa');
+select next_day('aa', 'MO');
+-- P31-49 with ANSI: error DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE
+select pmod('1', '1');
+set spark_ansi_enabled = false;
+set spark_version = '4.2';
+-- P31-46 timediff in 4.2: -6 10
+select timediff(QUARTER, timestamp'2023-08-10 01:02:03', timestamp'2022-01-14 01:02:03'), timediff(HOUR, timestamp'2022-02-14 01:02:03', timestamp'2022-02-14 12:00:03');
+-- error INVALID_PARAMETER_VALUE.DATETIME_UNIT
+select timediff('MINUTE', timestamp'2023-02-14 01:02:03', timestamp'2023-02-14 02:00:03');
+drop view b31f6_t;
+set sql_dialect = 'starrocks';

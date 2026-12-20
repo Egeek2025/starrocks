@@ -1,0 +1,159 @@
+-- name: test_spark_b31_fix6
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+set time_zone = 'UTC';
+-- result:
+-- !result
+create view b31f6_t as select * from values (1, 'aa', cast(null as bigint), timestamp'1970-01-01 00:00:01.5') as v(i, s, n, ts);
+-- result:
+-- !result
+create table b31f6_c (c char(5)) using parquet tblproperties ('replication_num' = '1');
+-- result:
+-- !result
+alter table b31f6_c add columns (d char(5));
+-- result:
+-- !result
+alter table b31f6_c add columns (e string, f int);
+-- result:
+-- !result
+select count(*) from b31f6_c;
+-- result:
+0
+-- !result
+drop table b31f6_c;
+-- result:
+-- !result
+select 1234567890123456789012345678901234567890.0;
+-- result:
+E: (1064, 'Getting syntax error at line 1, column 7. Detail message: [DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION] Decimal precision 41 exceeds max precision 38..')
+-- !result
+select 1.20E-38BD;
+-- result:
+E: (1064, 'Getting syntax error at line 1, column 7. Detail message: [_LEGACY_ERROR_TEMP_0061] [DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION] Decimal precision 40 exceeds max precision 38..')
+-- !result
+select -3.4028235E39f;
+-- result:
+E: (1064, 'Getting syntax error from line 1, column 7 to line 1, column 8. Detail message: [INVALID_NUMERIC_LITERAL_RANGE] Numeric literal -3.4028235E39 is outside the valid range for float with minimum value of -3.4028234663852886E+38 and maximum value of 3.4028234663852886E+38. Please adjust the value accordingly..')
+-- !result
+select 1.7976931348623157E309d;
+-- result:
+E: (1064, 'Getting syntax error at line 1, column 7. Detail message: [INVALID_NUMERIC_LITERAL_RANGE] Numeric literal 1.7976931348623157E309 is outside the valid range for double with minimum value of -1.7976931348623157E+308 and maximum value of 1.7976931348623157E+308. Please adjust the value accordingly..')
+-- !result
+select cast(1.5d as timestamp), cast(1 as timestamp), cast(cast('inf' as double) as timestamp);
+-- result:
+1970-01-01 00:00:01.500000	1970-01-01 00:00:01	None
+-- !result
+select timestamp_seconds(1230219000123123);
+-- result:
+E: (1064, 'Expr evaluate meet error: long overflow: BE:11001')
+-- !result
+select timestamp_seconds(0.1234567);
+-- result:
+E: (1064, 'Expr evaluate meet error: Rounding necessary: BE:11001')
+-- !result
+select timestamp_seconds(0.1234560);
+-- result:
+1970-01-01 00:00:00.123456
+-- !result
+select left('abcd', 'a'), from_unixtime('aa');
+-- result:
+None	None
+-- !result
+select cast(1 as tinyint) in (cast(1 as tinyint), cast(1 as decimal(10, 0))) from b31f6_t;
+-- result:
+1
+-- !result
+select hex(if(true, cast('1' as binary), cast('2' as binary))) from b31f6_t;
+-- result:
+31
+-- !result
+select count(*) over (partition by 1 order by cast(1 as tinyint)) from b31f6_t;
+-- result:
+1
+-- !result
+select count(*) over (partition by 1 order by cast(1 as int) desc range between current row and 1 following) from b31f6_t;
+-- result:
+1
+-- !result
+select timestampdiff(MONTH, timestamp'2022-01-14 01:02:03', timestamp'2023-08-10 01:02:03'), timestampdiff(MONTH, timestamp'2023-08-10 01:02:03', timestamp'2022-01-14 01:02:03'), timestampdiff(QUARTER, timestamp'2023-08-10 01:02:03', timestamp'2022-01-14 01:02:03'), timestampdiff(HOUR, timestamp'2022-02-14 12:30:00', timestamp'2022-02-14 11:00:00'), timestampdiff(SECOND, date'2022-02-15', timestamp'2022-02-14 23:59:59'), datediff(DAY, date'2022-02-15', date'2023-02-15'), timestampdiff(MILLISECOND, timestamp'2022-02-14 00:00:00.0015', timestamp'2022-02-14 00:00:00');
+-- result:
+18	-18	-6	-1	-1	365	-1
+-- !result
+select to_binary('a', 'base64');
+-- result:
+E: (1064, 'Expr evaluate meet error: [CONVERSION_INVALID_INPUT] The value \'a\' (\'BASE64\') cannot be converted to "BINARY" because it is malformed. Correct the value as per the syntax, or change its format. Use `try_to_binary` to tolerate malformed input and return NULL instead.: BE:11001')
+-- !result
+select to_binary('GG');
+-- result:
+E: (1064, 'Expr evaluate meet error: [CONVERSION_INVALID_INPUT] The value \'GG\' (\'HEX\') cannot be converted to "BINARY" because it is malformed. Correct the value as per the syntax, or change its format. Use `try_to_binary` to tolerate malformed input and return NULL instead.: BE:11001')
+-- !result
+select hex(to_binary(' ab cd ', 'base64')), hex(to_binary('abc'));
+-- result:
+69B71D	0ABC
+-- !result
+select cast('[1,2]' as array<string>);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.CAST_WITHOUT_SUGGESTION] Cannot resolve "CAST(\'[1,2]\' AS ARRAY<VARCHAR(65533)>)" due to data type mismatch: cannot cast "STRING" to "ARRAY<VARCHAR(65533)>"..')
+-- !result
+select pmod('1', '1');
+-- result:
+0.0
+-- !result
+select from_unixtime('2018-01-01', s), from_unixtime(n, s) from b31f6_t;
+-- result:
+None	None
+-- !result
+select mean(ts) from b31f6_t;
+-- result:
+1.5
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select cast(cast('inf' as double) as timestamp);
+-- result:
+E: (1064, 'Expr evaluate meet error: [CAST_INVALID_INPUT] The value of the type "DOUBLE" cannot be cast to "TIMESTAMP" because it is malformed. Correct the value as per the syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL instead.: BE:11001')
+-- !result
+select left('abcd', 'a');
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'a\' of the type "STRING" cannot be cast to "INT" because it is malformed backend [id=11001] [')
+-- !result
+select from_unixtime('aa');
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'aa\' of the type "STRING" cannot be cast to "BIGINT" because it is malformed backend [id=11001] [')
+-- !result
+select next_day('aa', 'MO');
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'aa\' of the type "STRING" cannot be cast to "DATE" because it is malformed backend [id=11001] [')
+-- !result
+select pmod('1', '1');
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve "pmod(\'1\', \'1\')" due to data type mismatch: the binary operator requires the input type "NUMERIC", not "STRING"..')
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+select timediff(QUARTER, timestamp'2023-08-10 01:02:03', timestamp'2022-01-14 01:02:03'), timediff(HOUR, timestamp'2022-02-14 01:02:03', timestamp'2022-02-14 12:00:03');
+-- result:
+-6	10
+-- !result
+select timediff('MINUTE', timestamp'2023-02-14 01:02:03', timestamp'2023-02-14 02:00:03');
+-- result:
+E: (1064, "Getting syntax error from line 1, column 7 to line 1, column 88. Detail message: [INVALID_PARAMETER_VALUE.DATETIME_UNIT] The value of parameter(s) `unit` in `timediff` is invalid: expects one of the units without quotes YEAR, QUARTER, MONTH, WEEK, DAY, DAYOFYEAR, HOUR, MINUTE, SECOND, MILLISECOND, MICROSECOND, but got the string literal 'MINUTE'..")
+-- !result
+drop view b31f6_t;
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
