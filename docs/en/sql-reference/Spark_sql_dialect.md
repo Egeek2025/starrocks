@@ -228,7 +228,7 @@ Where StarRocks has an equivalent but the behavior is not identical, the dialect
 - **`get_json_object`**: a nested array or object is returned as re-serialized JSON with a space after `,` and `:`, so `get_json_object('{"a":{"b":[1,2]}}', '$.a')` returns `{"b": [1, 2]}` instead of Spark's `{"b":[1,2]}`. Scalars are returned unchanged.
 - **`version()`**: returns the StarRocks version string, not the Spark version.
 - **`localtimestamp()`**: returns the session's wall-clock time as a `DATETIME`, so `typeof(localtimestamp())` is `timestamp`, while Spark returns `timestamp_ntz`. The value is the one of `now()` and `current_timestamp()`. As in Spark, `now`, `current_timestamp`, and `localtimestamp` take no argument: `now(1)` raises `[WRONG_NUM_ARGS]` instead of running the StarRocks `now(precision)`.
-- **`timestamp_seconds` and numeric `to_timestamp`**: `timestamp_seconds(-8)` is `1969-12-31 23:59:52` (UTC) in Spark and `NULL` in StarRocks, because the dialect runs it as the StarRocks `from_unixtime`, which does not accept a negative second count. A fraction is dropped (`timestamp_seconds(1.5)` is `1970-01-01 00:00:01` instead of `00:00:01.5`, and `-1.5` is `NULL`), `to_timestamp(1.5)` and `to_timestamp(1)` are `NULL` instead of the instant, an overflowing value such as `timestamp_seconds(1230219000123123)` is `NULL` instead of the `long overflow` error, and `timestamp_millis` and `timestamp_micros` are not available (`UNRESOLVED_ROUTINE`).
+- **`timestamp_millis` and `timestamp_micros`**: not available (`UNRESOLVED_ROUTINE`). `timestamp_seconds` and the numeric `to_timestamp` follow Spark: the seconds since the epoch with the fraction, before 1970 too, and `timestamp_seconds` raises `long overflow`, `Rounding necessary`, or `Overflow` as Spark does. A `DECIMAL` argument with more than 9 fraction digits is rounded to 9 digits first, so `Rounding necessary` is checked on that value.
 - **`SELECT DISTINCT` with `typeof` of an aggregate**: `select distinct typeof(count(*)) from t` raises the StarRocks error for `DISTINCT` together with an aggregate, as `select distinct count(*) from t` does, while Spark returns one row. Without `DISTINCT`, `typeof` of an aggregate returns one row as in Spark.
 
 ## Functions with Spark values
@@ -603,10 +603,60 @@ mode, are not repeated here.
 
 - **`TIMESTAMP_NTZ` session type and a zone in `to_timestamp`.**
   *Symptom*: with `spark.sql.timestampType=TIMESTAMP_NTZ` (the `timestampNTZ` test files), `to_timestamp` of a value
-  with a zone (`'2019-10-06 10:11:12.123UTC'`) converts it to the session time zone, where Spark drops the zone.
+  with a zone (`'2019-10-06 10:11:12.123UTC'`) converts it to the session time zone, where Spark drops the zone. A
+  number is the seconds since the epoch in `to_timestamp(1)`, `try_to_timestamp(1)`, and `CAST(1 AS TIMESTAMP)`, where
+  Spark returns `NULL` from `to_timestamp`/`try_to_timestamp` (`CAST_INVALID_INPUT` from `to_timestamp` with ANSI mode
+  on) and rejects the `CAST` with `DATATYPE_MISMATCH.CAST_WITHOUT_SUGGESTION`; `timestamp_seconds(1)` is the same in
+  both.
   *Applies to*: the Spark dialect, both versions.
   *Cause*: the dialect has no `TIMESTAMP_NTZ` session type; a `TIMESTAMP` is the session-local type.
   *Workaround*: remove the zone from the string.
+
+- **Constant window order keys that the dialect keeps.**
+  *Symptom*: `rank() OVER (ORDER BY 1)`, `lag(x) OVER (ORDER BY 1)`, and an aggregate over `ORDER BY 1` with a `ROWS`
+  frame are rejected with `Expressions in the ORDER BY clause must not be constant`, where Spark treats every row as a
+  peer. A constant partition key, and constant order keys of an aggregate with the default frame or a `RANGE` frame
+  that holds the current row, are accepted as in Spark.
+  *Applies to*: the Spark dialect, both versions.
+  *Cause*: StarRocks rejects a constant window order key; the dialect drops it only where the result does not depend
+  on the order.
+  *Workaround*: remove the constant order key.
+
+- **`MSCK REPAIR TABLE` and `ALTER TABLE ... RECOVER PARTITIONS` of a StarRocks table.**
+  *Symptom*: on a table of the StarRocks catalog the statement fails with `can not refresh external table ... which
+  type is OLAP`, where Spark repairs nothing and succeeds.
+  *Applies to*: the Spark dialect, both versions.
+  *Cause*: the statement is the StarRocks `REFRESH EXTERNAL TABLE`, which accepts external tables only.
+  *Workaround*: skip the statement for a StarRocks table; a StarRocks table needs no partition repair.
+
+- **Dates and timestamps outside the years 1 to 9999.**
+  *Symptom*: `make_date(999999, 3, 18)` raises `DATETIME_FIELD_OUT_OF_BOUNDS`, and `DATE '999999-03-18'`,
+  `DATE '-0001-1-28'`, and `TIMESTAMP '-1969-12-31 16:00:00'` are invalid literals, where Spark returns
+  `+999999-03-18` and the other values.
+  *Applies to*: the Spark dialect, both versions.
+  *Cause*: the StarRocks `DATE` and `DATETIME` types hold the years 1 to 9999 only.
+  *Workaround*: none.
+
+- **`MAP` with an `ARRAY`, `MAP`, or `STRUCT` key.**
+  *Symptom*: `map(array(1), 1)` fails with `Map key doesn't support type: ARRAY<BIGINT>`, where Spark builds the map.
+  *Applies to*: the Spark dialect, both versions.
+  *Cause*: a StarRocks `MAP` key is a scalar type.
+  *Workaround*: use a string key, for example `map(to_json(array(1)), 1)`.
+
+- **`encode` under `spark.sql.legacy.javaCharsets` and `spark.sql.legacy.codingErrorAction`.**
+  *Symptom*: with Spark 4.2's `SET spark.sql.legacy.javaCharsets = true`, `encode('hello', 'WINDOWS-1252')` still
+  raises `INVALID_PARAMETER_VALUE.CHARSET`, and with `spark.sql.legacy.codingErrorAction = true` a character that the
+  charset cannot hold still raises `MALFORMED_CHARACTER_CODING` instead of becoming `?`.
+  *Applies to*: the Spark dialect, 4.2.
+  *Cause*: the two keys are not supported; `encode` keeps the seven charsets listed above and the strict coding.
+  *Workaround*: none.
+
+- **Type names in a `CAST` to `ARRAY`, `MAP`, or `STRUCT` error.**
+  *Symptom*: `CAST('[1,2]' AS ARRAY<STRING>)` raises `DATATYPE_MISMATCH.CAST_WITHOUT_SUGGESTION` as in Spark, and the
+  message names the target as StarRocks writes it (`ARRAY<VARCHAR(65533)>` for `ARRAY<STRING>`).
+  *Applies to*: the Spark dialect, both versions.
+  *Cause*: the message is written from the StarRocks type.
+  *Workaround*: none needed.
 
 ## Session variables and configuration
 

@@ -190,7 +190,7 @@ StarRocks に同等機能があるものの動作が同一でない場合、こ�
 - **`get_json_object`**: ネストした配列やオブジェクトは、`,` と `:` の後に空白を入れて再シリアライズした JSON として返されるため、`get_json_object('{"a":{"b":[1,2]}}', '$.a')` は Spark の `{"b":[1,2]}` ではなく `{"b": [1, 2]}` を返します。スカラーはそのまま返されます。
 - **`version()`**: Spark のバージョンではなく StarRocks のバージョン文字列を返します。
 - **`localtimestamp()`**: セッションの壁時計時刻を `DATETIME` として返すため、`typeof(localtimestamp())` は `timestamp` で、Spark は `timestamp_ntz` を返します。値は `now()` と `current_timestamp()` と同じです。Spark と同じく、`now`、`current_timestamp`、`localtimestamp` は引数を取りません。`now(1)` は StarRocks の `now(precision)` を実行するのではなく `[WRONG_NUM_ARGS]` を報告します。
-- **`timestamp_seconds` と数値の `to_timestamp`**: `timestamp_seconds(-8)` は Spark では `1969-12-31 23:59:52`（UTC）、StarRocks では `NULL` です。方言はこれを、負の秒数を受け付けない StarRocks の `from_unixtime` として実行するためです。小数部分は捨てられ（`timestamp_seconds(1.5)` は `00:00:01.5` ではなく `1970-01-01 00:00:01`、`-1.5` は `NULL`）、`to_timestamp(1.5)` と `to_timestamp(1)` は瞬間ではなく `NULL` で、`timestamp_seconds(1230219000123123)` のようなオーバーフローする値は `long overflow` エラーではなく `NULL` になり、`timestamp_millis` と `timestamp_micros` は使用できません（`UNRESOLVED_ROUTINE`）。
+- **`timestamp_millis` と `timestamp_micros`**: 使用できません（`UNRESOLVED_ROUTINE`）。`timestamp_seconds` と数値の `to_timestamp` は Spark と同じです。小数部分を含むエポックからの秒数で、1970 年より前も同様です。`timestamp_seconds` は Spark と同じく `long overflow`、`Rounding necessary`、`Overflow` を報告します。小数部分が 9 桁を超える `DECIMAL` 引数は先に 9 桁へ丸められ、`Rounding necessary` は丸めた値で判定されます。
 - **集約の `typeof` を伴う `SELECT DISTINCT`**: `select distinct typeof(count(*)) from t` は、`select distinct count(*) from t` と同じく `DISTINCT` と集約の併用に対する StarRocks のエラーを報告し、Spark は 1 行を返します。`DISTINCT` がなければ、集約の `typeof` は Spark と同じく 1 行を返します。
 
 ## Spark の値で評価される関数 \{#functions-with-spark-values}
@@ -490,10 +490,56 @@ StarRocks に同等機能があるものの動作が同一でない場合、こ�
 - **`TIMESTAMP_NTZ` のセッション型と `to_timestamp` のタイムゾーン。**
   *症状*: `spark.sql.timestampType=TIMESTAMP_NTZ`（`timestampNTZ` のテストファイル）では、タイムゾーン付きの値
   （`'2019-10-06 10:11:12.123UTC'`）を `to_timestamp` がセッションのタイムゾーンに変換しますが、Spark はタイムゾーンを
-  捨てます。
+  捨てます。`to_timestamp(1)`、`try_to_timestamp(1)`、`CAST(1 AS TIMESTAMP)` の数値はエポックからの秒数になりますが、
+  Spark の `to_timestamp`/`try_to_timestamp` は `NULL` を返し（ANSI モードでは `to_timestamp` が `CAST_INVALID_INPUT`）、
+  `CAST` は `DATATYPE_MISMATCH.CAST_WITHOUT_SUGGESTION` で拒否されます。`timestamp_seconds(1)` は両者で同じです。
   *適用範囲*: Spark 方言、両バージョン。
   *原因*: 方言には `TIMESTAMP_NTZ` のセッション型がなく、`TIMESTAMP` はセッションローカルの型です。
   *回避策*: 文字列からタイムゾーンを除きます。
+
+- **方言が残す定数のウィンドウ順序キー。**
+  *症状*: `rank() OVER (ORDER BY 1)`、`lag(x) OVER (ORDER BY 1)`、`ROWS` フレームを持つ `ORDER BY 1` の集計は
+  `Expressions in the ORDER BY clause must not be constant` で拒否されますが、Spark はすべての行をピアとして扱います。
+  定数のパーティションキーと、既定のフレームまたは現在行を含む `RANGE` フレームでの集計の定数順序キーは、Spark と同じく
+  受け付けられます。
+  *適用範囲*: Spark 方言、両バージョン。
+  *原因*: StarRocks は定数のウィンドウ順序キーを拒否します。方言は結果が順序に依存しない場合だけそれを除きます。
+  *回避策*: 定数の順序キーを除きます。
+
+- **StarRocks テーブルの `MSCK REPAIR TABLE` と `ALTER TABLE ... RECOVER PARTITIONS`。**
+  *症状*: StarRocks カタログのテーブルでは `can not refresh external table ... which type is OLAP` で失敗しますが、
+  Spark は何も修復せずに成功します。
+  *適用範囲*: Spark 方言、両バージョン。
+  *原因*: この文は StarRocks の `REFRESH EXTERNAL TABLE` で、外部テーブルだけを受け付けます。
+  *回避策*: StarRocks テーブルではこの文を省きます。StarRocks テーブルにパーティションの修復は不要です。
+
+- **1 年から 9999 年の範囲外の日付とタイムスタンプ。**
+  *症状*: `make_date(999999, 3, 18)` は `DATETIME_FIELD_OUT_OF_BOUNDS` を報告し、`DATE '999999-03-18'`、
+  `DATE '-0001-1-28'`、`TIMESTAMP '-1969-12-31 16:00:00'` は無効なリテラルですが、Spark は `+999999-03-18` などを返します。
+  *適用範囲*: Spark 方言、両バージョン。
+  *原因*: StarRocks の `DATE` と `DATETIME` 型は 1 年から 9999 年だけを表せます。
+  *回避策*: ありません。
+
+- **キーが `ARRAY`、`MAP`、`STRUCT` の `MAP`。**
+  *症状*: `map(array(1), 1)` は `Map key doesn't support type: ARRAY<BIGINT>` で失敗しますが、Spark は map を作ります。
+  *適用範囲*: Spark 方言、両バージョン。
+  *原因*: StarRocks の `MAP` のキーはスカラー型だけです。
+  *回避策*: 文字列のキーを使います。例: `map(to_json(array(1)), 1)`。
+
+- **`spark.sql.legacy.javaCharsets` と `spark.sql.legacy.codingErrorAction` での `encode`。**
+  *症状*: Spark 4.2 の `SET spark.sql.legacy.javaCharsets = true` の後も `encode('hello', 'WINDOWS-1252')` は
+  `INVALID_PARAMETER_VALUE.CHARSET` を報告し、`spark.sql.legacy.codingErrorAction = true` でも文字セットで表せない文字は
+  `?` にならず `MALFORMED_CHARACTER_CODING` を報告します。
+  *適用範囲*: Spark 方言、4.2。
+  *原因*: この 2 つのキーはサポートされません。`encode` は上記の 7 つの文字セットと厳密な符号化のままです。
+  *回避策*: ありません。
+
+- **`ARRAY`、`MAP`、`STRUCT` への `CAST` のエラーの型名。**
+  *症状*: `CAST('[1,2]' AS ARRAY<STRING>)` は Spark と同じく `DATATYPE_MISMATCH.CAST_WITHOUT_SUGGESTION` を報告し、
+  メッセージの変換先の型は StarRocks の書き方になります（`ARRAY<STRING>` は `ARRAY<VARCHAR(65533)>`）。
+  *適用範囲*: Spark 方言、両バージョン。
+  *原因*: メッセージは StarRocks の型から作られます。
+  *回避策*: 不要です。
 
 ## セッション変数と設定 \{#session-variables-and-configuration}
 

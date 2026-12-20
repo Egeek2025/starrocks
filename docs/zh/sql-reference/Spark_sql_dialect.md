@@ -190,7 +190,7 @@ SET sql_dialect = 'spark';
 - **`get_json_object`**：嵌套的数组或对象重新序列化为 JSON 返回，`,` 和 `:` 后带空格，因此 `get_json_object('{"a":{"b":[1,2]}}', '$.a')` 返回 `{"b": [1, 2]}`，而 Spark 返回 `{"b":[1,2]}`。标量原样返回。
 - **`version()`**：返回 StarRocks 版本号，而不是 Spark 版本号。
 - **`localtimestamp()`**：以 `DATETIME` 返回会话的墙上时间，因此 `typeof(localtimestamp())` 是 `timestamp`，而 Spark 返回 `timestamp_ntz`。值与 `now()` 和 `current_timestamp()` 相同。与 Spark 一样，`now`、`current_timestamp` 和 `localtimestamp` 不接受参数：`now(1)` 报 `[WRONG_NUM_ARGS]`，而不是执行 StarRocks 的 `now(precision)`。
-- **`timestamp_seconds` 与数值的 `to_timestamp`**：`timestamp_seconds(-8)` 在 Spark 中为 `1969-12-31 23:59:52`(UTC)，在 StarRocks 中为 `NULL`，因为方言按 StarRocks 的 `from_unixtime` 执行，它不接受负的秒数。小数部分会被丢弃(`timestamp_seconds(1.5)` 为 `1970-01-01 00:00:01` 而不是 `00:00:01.5`，`-1.5` 为 `NULL`)；`to_timestamp(1.5)`、`to_timestamp(1)` 为 `NULL`；溢出的值(如 `timestamp_seconds(1230219000123123)`)返回 `NULL` 而不是 `long overflow` 错误；`timestamp_millis`、`timestamp_micros` 不可用(`UNRESOLVED_ROUTINE`)。
+- **`timestamp_millis` 与 `timestamp_micros`**：不可用(`UNRESOLVED_ROUTINE`)。`timestamp_seconds` 与数值的 `to_timestamp` 与 Spark 一致：返回自纪元起的秒数(含小数部分，1970 年以前同样如此)，`timestamp_seconds` 与 Spark 一样报 `long overflow`、`Rounding necessary` 或 `Overflow`。小数位多于 9 位的 `DECIMAL` 参数先舍入到 9 位，`Rounding necessary` 按舍入后的值判断。
 - **`SELECT DISTINCT` 与聚合的 `typeof`**：`select distinct typeof(count(*)) from t` 报 StarRocks 关于 `DISTINCT` 与聚合同用的错误，与 `select distinct count(*) from t` 相同，而 Spark 返回一行。不带 `DISTINCT` 时，聚合的 `typeof` 与 Spark 一样返回一行。
 
 ## 按 Spark 求值的函数
@@ -475,10 +475,56 @@ SET sql_dialect = 'spark';
 
 - **`TIMESTAMP_NTZ` 会话类型与 `to_timestamp` 中的时区。**
   *现象*：设置 `spark.sql.timestampType=TIMESTAMP_NTZ`（`timestampNTZ` 测试文件）时，带时区的值
-  （`'2019-10-06 10:11:12.123UTC'`）经 `to_timestamp` 转换到会话时区，而 Spark 丢弃时区。
+  （`'2019-10-06 10:11:12.123UTC'`）经 `to_timestamp` 转换到会话时区，而 Spark 丢弃时区。`to_timestamp(1)`、
+  `try_to_timestamp(1)` 和 `CAST(1 AS TIMESTAMP)` 中的数值按纪元秒转换，而 Spark 的 `to_timestamp`/`try_to_timestamp`
+  返回 `NULL`(开启 ANSI 时 `to_timestamp` 报 `CAST_INVALID_INPUT`)，`CAST` 报
+  `DATATYPE_MISMATCH.CAST_WITHOUT_SUGGESTION`;`timestamp_seconds(1)` 两边一致。
   *适用范围*：Spark 方言，两个版本。
   *原因*：方言没有 `TIMESTAMP_NTZ` 会话类型，`TIMESTAMP` 是会话本地类型。
   *规避办法*：去掉字符串中的时区。
+
+- **方言保留的常量窗口排序键。**
+  *现象*：`rank() OVER (ORDER BY 1)`、`lag(x) OVER (ORDER BY 1)` 以及带 `ROWS` 窗口框的 `ORDER BY 1` 聚合报
+  `Expressions in the ORDER BY clause must not be constant`，而 Spark 把每一行都视为同级行。常量分区键，以及默认窗口框或
+  包含当前行的 `RANGE` 窗口框下聚合的常量排序键，与 Spark 一样可用。
+  *适用范围*：Spark 方言，两个版本。
+  *原因*：StarRocks 拒绝常量窗口排序键；方言只在结果与顺序无关时去掉它。
+  *规避办法*：去掉常量排序键。
+
+- **StarRocks 表的 `MSCK REPAIR TABLE` 与 `ALTER TABLE ... RECOVER PARTITIONS`。**
+  *现象*：对 StarRocks catalog 中的表执行时报 `can not refresh external table ... which type is OLAP`，而 Spark 不修复
+  任何内容并成功返回。
+  *适用范围*：Spark 方言，两个版本。
+  *原因*：该语句对应 StarRocks 的 `REFRESH EXTERNAL TABLE`，只接受外表。
+  *规避办法*：对 StarRocks 表跳过该语句；StarRocks 表不需要修复分区。
+
+- **1 至 9999 年以外的日期与时间戳。**
+  *现象*：`make_date(999999, 3, 18)` 报 `DATETIME_FIELD_OUT_OF_BOUNDS`，`DATE '999999-03-18'`、`DATE '-0001-1-28'`、
+  `TIMESTAMP '-1969-12-31 16:00:00'` 是无效字面量，而 Spark 返回 `+999999-03-18` 等值。
+  *适用范围*：Spark 方言，两个版本。
+  *原因*：StarRocks 的 `DATE` 与 `DATETIME` 类型只能表示 1 至 9999 年。
+  *规避办法*：无。
+
+- **键为 `ARRAY`、`MAP` 或 `STRUCT` 的 `MAP`。**
+  *现象*：`map(array(1), 1)` 报 `Map key doesn't support type: ARRAY<BIGINT>`，而 Spark 可以构造该 map。
+  *适用范围*：Spark 方言，两个版本。
+  *原因*：StarRocks 的 `MAP` 键只能是标量类型。
+  *规避办法*：改用字符串键，例如 `map(to_json(array(1)), 1)`。
+
+- **`spark.sql.legacy.javaCharsets` 与 `spark.sql.legacy.codingErrorAction` 下的 `encode`。**
+  *现象*：在 Spark 4.2 中 `SET spark.sql.legacy.javaCharsets = true` 后，`encode('hello', 'WINDOWS-1252')` 仍报
+  `INVALID_PARAMETER_VALUE.CHARSET`；`spark.sql.legacy.codingErrorAction = true` 时，字符集无法表示的字符仍报
+  `MALFORMED_CHARACTER_CODING`，而不是变成 `?`。
+  *适用范围*：Spark 方言，4.2。
+  *原因*：不支持这两个配置项；`encode` 保持上面列出的七种字符集与严格编码。
+  *规避办法*：无。
+
+- **转换为 `ARRAY`、`MAP` 或 `STRUCT` 报错中的类型名。**
+  *现象*：`CAST('[1,2]' AS ARRAY<STRING>)` 与 Spark 一样报 `DATATYPE_MISMATCH.CAST_WITHOUT_SUGGESTION`，消息中的目标类型
+  按 StarRocks 的写法输出(`ARRAY<STRING>` 写作 `ARRAY<VARCHAR(65533)>`)。
+  *适用范围*：Spark 方言，两个版本。
+  *原因*：消息由 StarRocks 类型生成。
+  *规避办法*：无需处理。
 
 ## 会话变量与配置
 
