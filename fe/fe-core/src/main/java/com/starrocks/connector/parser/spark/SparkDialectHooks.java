@@ -39,6 +39,7 @@ import com.starrocks.sql.ast.expression.BetweenPredicate;
 import com.starrocks.sql.ast.expression.BinaryPredicate;
 import com.starrocks.sql.ast.expression.BoolLiteral;
 import com.starrocks.sql.ast.expression.CaseExpr;
+import com.starrocks.sql.ast.expression.CaseWhenClause;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.ExistsPredicate;
@@ -208,6 +209,15 @@ public final class SparkDialectHooks {
             // function only when no column of that name resolves (former ExpressionAnalyzer#sparkFallback)
             return bridge.analyzeBottomUp(slot.getSparkFallback().clone());
         }
+        if (expr instanceof CastExpr cast && cast.getDialectContext() instanceof SparkSemantics semantics) {
+            // batch 31 P31-48 (R2 P1-10): no cast from a scalar to an ARRAY, MAP or STRUCT
+            SparkFunctionRewriter.checkScalarToComplex(cast, bridge.rewriteContext(semantics));
+            // batch 31 P31-40 (R2 P1-06): a number or a BOOLEAN cast to TIMESTAMP is the seconds since the epoch
+            Expr seconds = SparkFunctionRewriter.numberCastToTimestamp(cast, bridge.rewriteContext(semantics));
+            if (seconds != null) {
+                return seconds;
+            }
+        }
         if (expr instanceof TimestampArithmeticExpr interval && SparkSemantics.of(interval) != null
                 && interval.getFuncName() == null) {
             // batch 31 P31-30 (R2 P1-03): value +/- INTERVAL takes a DATE, a TIMESTAMP or a string in Spark; a number
@@ -250,6 +260,28 @@ public final class SparkDialectHooks {
             if (sparkCast != null) {
                 return sparkCast;
             }
+        }
+        if (expr instanceof FunctionCallExpr unixtime && unixtime.isSparkDialect()
+                && FunctionSet.SPARK_FROM_UNIXTIME.equalsIgnoreCase(unixtime.getFunctionName())) {
+            // batch 31 P31-50 (R2 P2-17): a NULL time is NULL whatever a pattern column holds
+            SparkFunctionRewriter.guardPatternOfNullTime(unixtime, bridge.rewriteContext(unixtime.getSparkSemantics()));
+        }
+        if (expr instanceof FunctionCallExpr marker && marker.isSparkDialect()
+                && SparkFunctionRewriter.IMPLICIT_CAST_MARKER.equals(marker.getFunctionName())) {
+            // batch 31 P31-42 (R2 P1-06): Spark's implicit cast of a STRING argument; the marker is replaced by the
+            // value or the conversion, so a non string argument keeps its form
+            return SparkFunctionRewriter.implicitCastValue(marker,
+                    bridge.rewriteContext(marker.getSparkSemantics()));
+        }
+        if (expr instanceof FunctionCallExpr call && call.isSparkDialect() && isBinaryIf(call)) {
+            // batch 31 P31-44 (R2 P2-05): if(c, a, b) of BINARY values is CASE WHEN c THEN a ELSE b END; the native
+            // if has no VARBINARY form and resolved to a DECIMAL one ("Not support cast VARBINARY to DECIMALV2").
+            // The CASE carries the semantics, so its values get Spark's coercion (SparkExpressionAnalysis)
+            CaseExpr binaryIf = new CaseExpr(null, Lists.newArrayList(new CaseWhenClause(call.getChild(0),
+                    call.getChild(1))), call.getChild(2), call.getPos());
+            binaryIf.setDialectContext(call.getSparkSemantics());
+            bridge.analyze(binaryIf);
+            return binaryIf;
         }
         if (expr instanceof FunctionCallExpr call && call.isSparkDialect()) {
             // typeof(<aggregate>) keeps the statement an aggregation; the native visit would fold the argument away
@@ -763,6 +795,11 @@ public final class SparkDialectHooks {
                 && (SparkSemantics.of(node) != null || node.getFnCall().isSparkDialect())) {
             node.syncWithChildren();
         }
+    }
+
+    private static boolean isBinaryIf(FunctionCallExpr call) {
+        return "if".equalsIgnoreCase(call.getFunctionName()) && call.getChildren().size() == 3
+                && (call.getChild(1).getType().isBinaryType() || call.getChild(2).getType().isBinaryType());
     }
 
     // the units that keep a DATE a DATE (P31-30)

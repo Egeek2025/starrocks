@@ -15,6 +15,7 @@
 package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.collect.Lists;
+import com.starrocks.catalog.FunctionSet;
 import com.starrocks.connector.parser.spark.SparkEvalMode;
 import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.sql.ast.QualifiedName;
@@ -37,12 +38,15 @@ import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.sql.ast.expression.SlotRef;
 import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.parser.NodePosition;
+import com.starrocks.type.DateType;
 import com.starrocks.type.IntegerType;
 import com.starrocks.type.Type;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.function.UnaryOperator;
 
 /**
@@ -213,5 +217,47 @@ public final class SparkExprs {
     /** The value of a string literal, null for anything else. */
     public static String constStr(Expr e) {
         return e instanceof StringLiteral ? ((StringLiteral) e).getStringValue() : null;
+    }
+
+    // the microseconds of the units of timestampdiff that Spark counts on the instants (DateTimeUtils.timestampDiff)
+    private static final Map<String, Long> DIFF_UNIT_MICROS = Map.of("microsecond", 1L,
+            "millisecond", 1000L, "second", 1000000L, "minute", 60000000L, "hour", 3600000000L,
+            "day", 86400000000L, "week", 604800000000L);
+
+    /**
+     * Batch 31 P31-46 (R2 P2-04): Spark's {@code timestampdiff(unit, start, end)} (also {@code datediff}/
+     * {@code date_diff} with a unit, and {@code timediff} of Spark 4.2). From MICROSECOND to WEEK it is the difference
+     * of the instants in that unit, truncated toward zero ({@code timestampdiff(HOUR, '... 12:30', '... 11:00')} is
+     * -1; measured on 3.5.2): the microseconds of the session time zone, spark_timestamp_to_micros, so a day across a
+     * daylight saving change is 23 or 25 hours as in Spark. MONTH, QUARTER and YEAR count whole months of the local
+     * date times (ChronoUnit.between), which is StarRocks' months_diff (measured: 18, -18, 0, 1, -2 for the month
+     * pairs of audit-b31-fix6.md), divided by 3 or 12 toward zero. A DATE or a string is converted to a TIMESTAMP.
+     *
+     * @return the difference, or null for a unit Spark does not accept here (DAYOFYEAR)
+     */
+    public static Expr timestampDiff(String unit, Expr start, Expr end) {
+        String key = unit.toLowerCase(Locale.ROOT);
+        Long micros = DIFF_UNIT_MICROS.get(key);
+        if (micros != null) {
+            Expr difference = arith(ArithmeticExpr.Operator.SUBTRACT,
+                    fn(FunctionSet.SPARK_TIMESTAMP_TO_MICROS, timestamp(end)),
+                    fn(FunctionSet.SPARK_TIMESTAMP_TO_MICROS, timestamp(start)));
+            return arith(ArithmeticExpr.Operator.INT_DIVIDE, difference, new IntLiteral(micros, IntegerType.BIGINT));
+        }
+        Expr months = fn("months_diff", timestamp(end), timestamp(start));
+        switch (key) {
+            case "month":
+                return months;
+            case "quarter":
+                return arith(ArithmeticExpr.Operator.INT_DIVIDE, months, new IntLiteral(3, IntegerType.BIGINT));
+            case "year":
+                return arith(ArithmeticExpr.Operator.INT_DIVIDE, months, new IntLiteral(12, IntegerType.BIGINT));
+            default:
+                return null;
+        }
+    }
+
+    private static Expr timestamp(Expr value) {
+        return cast(DateType.DATETIME, value);
     }
 }

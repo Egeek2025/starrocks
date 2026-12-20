@@ -120,6 +120,13 @@ public final class SparkFunctionRewriter {
      */
     public static final String SECONDS_TO_TIMESTAMP_MARKER = "spark_seconds_to_timestamp";
 
+    /**
+     * Batch 31 (audit-b31-fix6.md P31-42): the parse time marker of Spark's implicit cast of an argument whose type
+     * a function fixes, {@code spark_implicit_cast(x, 'bigint' | 'int' | 'date')}: a STRING is converted with
+     * Spark's cast (strict with ANSI), anything else is left to the function. See {@link #rewriteImplicitCast}.
+     */
+    public static final String IMPLICIT_CAST_MARKER = "spark_implicit_cast";
+
     /** The parse time marker of a Spark {@code CAST(x AS INT)} of a source whose type is known at analysis time. */
     private static final String CAST_SOURCE_INT_MARKER = "spark_cast_int_source";
 
@@ -181,7 +188,7 @@ public final class SparkFunctionRewriter {
             "any_value", FunctionSet.PERCENTILE_APPROX_WEIGHTED,
             // batch 31 (audit-b31-fix5.md P31-33, P31-36): the default pad of lpad/rpad depends on the type of the
             // value, a number is seconds since the epoch for timestamp_seconds and to_timestamp
-            "lpad", "rpad", SECONDS_TO_TIMESTAMP_MARKER)));
+            "lpad", "rpad", SECONDS_TO_TIMESTAMP_MARKER, IMPLICIT_CAST_MARKER)));
 
     /**
      * The names with an analysis time rewrite: the switch of {@link #rewriteInPlace} and the result type casts of
@@ -267,6 +274,8 @@ public final class SparkFunctionRewriter {
                 return rewriteExtractSecond(node, args, ctx);
             case SECONDS_TO_TIMESTAMP_MARKER:
                 return rewriteSecondsMarker(node, args, ctx);
+            case IMPLICIT_CAST_MARKER:
+                return rewriteImplicitCast(node, args, ctx);
             case FunctionSet.SPARK_UNIX_TIMESTAMP:
                 return rewriteUnixTimestamp(node, args, ctx);
             case "avg":
@@ -923,6 +932,27 @@ public final class SparkFunctionRewriter {
         }
         ctx.analyze(converted);
         return converted;
+    }
+
+    /**
+     * Batch 31 P31-48 (R2 P1-10): Spark has no cast from a scalar to an ARRAY, MAP or STRUCT, in CAST and TRY_CAST,
+     * with ANSI on or off ({@code CAST('[1,2]' AS ARRAY<STRING>)} is DATATYPE_MISMATCH.CAST_WITHOUT_SUGGESTION,
+     * measured on 3.5.2 and 4.2.0); StarRocks parsed the string as an array. A NULL converts. Called before the
+     * native visit of the cast (SparkDialectHooks#beforeVisit), which rejects some of these casts with its own error.
+     */
+    public static void checkScalarToComplex(CastExpr node, Context ctx) {
+        if (node.getTargetTypeDef() == null) {
+            return;
+        }
+        Type target = node.getTargetTypeDef().getType();
+        Type source = node.getChild(0).getType();
+        if (target == null || source == null || !target.isComplexType() || source.isComplexType() || source.isNull()) {
+            return;
+        }
+        throw new SemanticException("[DATATYPE_MISMATCH.CAST_WITHOUT_SUGGESTION] Cannot resolve \"%s(%s AS %s)\" "
+                + "due to data type mismatch: cannot cast \"%s\" to \"%s\".%s",
+                node.isTryCast() ? "TRY_CAST" : "CAST", sqlOf(node.getChild(0)), sparkTypeName(target),
+                sparkTypeName(source), sparkTypeName(target), ctx.semantics().isV42() ? " SQLSTATE: 42K09" : "");
     }
 
     /**
@@ -2855,12 +2885,13 @@ public final class SparkFunctionRewriter {
      * (the OR chain negated for NOT IN): the backend AND/OR stops at the first TRUE operand (T4,
      * compound_predicate.cpp) and keeps Spark's NULL result when no item matches but one of them is NULL.
      *
-     * <p>Only an ANSI statement whose list holds a raising conversion needs the rewrite; the plain predicate
-     * already matches Spark otherwise. A nondeterministic value is left alone because the form repeats it, while
+     * <p>Only an ANSI statement whose list holds a raising conversion needs the rewrite, and (batch 31) a list that
+     * holds a constant computed by spark_cast_decimal; the plain predicate already matches Spark otherwise. A
+     * nondeterministic value is left alone because the form repeats it, while
      * Spark evaluates it once.
      */
     public static Expr rewriteInPredicate(InPredicate node, Context ctx) {
-        if (!ctx.semantics().ansi() || node.getChildren().size() < 2) {
+        if (node.getChildren().size() < 2) {
             return null;
         }
         Expr value = node.getChild(0);
@@ -2870,10 +2901,18 @@ public final class SparkFunctionRewriter {
             return null;
         }
         boolean raises = false;
-        for (int i = 1; i < node.getChildren().size() && !raises; i++) {
+        for (int i = 1; i < node.getChildren().size() && !raises && ctx.semantics().ansi(); i++) {
             raises = SparkRaisingFunctions.containsRaisingFunction(node.getChild(i));
         }
-        if (!raises) {
+        // batch 31 P31-43 (R2 P2-03): a constant item computed by spark_cast_decimal (CAST(1 AS DECIMAL(10, 0)))
+        // is not folded by the frontend and is not a constant for the backend IN predicate, which failed with
+        // "VectorizedInPredicate value not const"; the OR form compares it like any other expression, in every ANSI
+        // setting. The string conversions of constants (spark_string_to_*) are folded and keep the IN predicate.
+        boolean computed = false;
+        for (int i = 1; i < node.getChildren().size() && !computed; i++) {
+            computed = isComputedConstant(node.getChild(i));
+        }
+        if (!raises && !computed) {
             return null;
         }
         SparkSemantics semantics = ctx.semantics();
@@ -2915,6 +2954,17 @@ public final class SparkFunctionRewriter {
         rewritten.setDialectContext(semantics);
         ctx.analyze(rewritten);
         return rewritten;
+    }
+
+    /** A constant that the backend computes with spark_cast_decimal, see {@link #rewriteInPredicate}. */
+    private static boolean isComputedConstant(Expr item) {
+        if (item instanceof LiteralExpr || !item.isConstant()) {
+            return false;
+        }
+        List<Expr> calls = Lists.newArrayList();
+        item.collect(expr -> expr instanceof FunctionCallExpr call
+                && FunctionSet.SPARK_CAST_DECIMAL.equalsIgnoreCase(call.getFunctionName()), calls);
+        return !calls.isEmpty();
     }
 
     /** Whether the expression contains a function whose value differs between two evaluations. */
@@ -3114,6 +3164,15 @@ public final class SparkFunctionRewriter {
                 throw new SemanticException("pmod requires numeric or string arguments in the Spark dialect, got %s",
                         type.toSql());
             }
+        }
+        if (ctx.semantics().ansi() && sparkPmodArgType(args.get(0)).isStringType()
+                && sparkPmodArgType(args.get(1)).isStringType()) {
+            // batch 31 P31-49 (R2 P1-13): with ANSI, Spark's coercion leaves two STRING operands alone and the
+            // binary operator rejects them (pmod('1', '1'), 3.5.2 and 4.2.0); without ANSI both become DOUBLE (0.0)
+            throw new SemanticException("[DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve \"pmod(%s, %s)\" "
+                    + "due to data type mismatch: the binary operator requires the input type \"NUMERIC\", not "
+                    + "\"STRING\".%s", sqlOf(args.get(0)), sqlOf(args.get(1)),
+                    ctx.semantics().isV42() ? " SQLSTATE: 42K09" : "");
         }
         PmodPlan plan = sparkPmodPlan(args.get(0), args.get(1), ctx.semantics().ansi());
         if (plan == null) {
@@ -3373,29 +3432,11 @@ public final class SparkFunctionRewriter {
         Expr value = args.get(0);
         Type type = value.getType();
         if (type.isNumericType() || (args.size() == 1 && (type.isStringType() || type.isNull()))) {
-            // DECIMAL(27, 9) times the INT 1000000 is a DECIMAL(37, 9): no precision above 38
-            Expr seconds = castTo(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, 27, 9), value, ctx);
-            ArithmeticExpr scaled = new ArithmeticExpr(ArithmeticExpr.Operator.MULTIPLY, seconds,
-                    new IntLiteral(1000000, IntegerType.INT));
-            ctx.analyze(scaled);
-            Expr micros = castTo(IntegerType.BIGINT, scaled, ctx);
-            // the native days_add/seconds_add/microseconds_add take an INT, so the microseconds are split into the
-            // days, the second of the day and the microsecond of the second, each non negative but the days
-            Expr microOfSecond = analyzedCall("pmod", Lists.newArrayList(micros, bigintLit(1000000)), ctx);
-            Expr wholeSeconds = analyzedArith(ArithmeticExpr.Operator.INT_DIVIDE, analyzedArith(
-                    ArithmeticExpr.Operator.SUBTRACT, ctx.copyOf(micros), ctx.copyOf(microOfSecond), ctx),
-                    bigintLit(1000000), ctx);
-            Expr secondOfDay = analyzedCall("pmod", Lists.newArrayList(wholeSeconds, bigintLit(86400)), ctx);
-            Expr days = analyzedArith(ArithmeticExpr.Operator.INT_DIVIDE, analyzedArith(
-                    ArithmeticExpr.Operator.SUBTRACT, ctx.copyOf(wholeSeconds), ctx.copyOf(secondOfDay), ctx),
-                    bigintLit(86400), ctx);
-            Expr epoch = castTo(DateType.DATETIME, new StringLiteral("1970-01-01 00:00:00"), ctx);
-            Expr utc = analyzedCall("days_add", Lists.newArrayList(epoch, castTo(IntegerType.INT, days, ctx)), ctx);
-            utc = analyzedCall("seconds_add", Lists.newArrayList(utc, castTo(IntegerType.INT, secondOfDay, ctx)), ctx);
-            utc = analyzedCall("microseconds_add",
-                    Lists.newArrayList(utc, castTo(IntegerType.INT, microOfSecond, ctx)), ctx);
-            Expr zone = analyzedCall("current_timezone", Lists.newArrayList(), ctx);
-            return replace(node, "convert_tz", Lists.newArrayList(utc, new StringLiteral("+00:00"), zone));
+            if (args.size() == 1) {
+                return replace(node, FunctionSet.COALESCE, Lists.newArrayList(timestampSeconds(value, ctx)));
+            }
+            boolean raises = args.get(1) instanceof IntLiteral mode && mode.getValue() == SparkEvalMode.ANSI.code();
+            return replace(node, FunctionSet.COALESCE, Lists.newArrayList(numberToTimestamp(value, raises, ctx)));
         }
         if (args.size() == 1) {
             throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "
@@ -3404,6 +3445,249 @@ public final class SparkFunctionRewriter {
                     sqlOf(value), sparkTypeName(type));
         }
         return replace(node, "spark_string_to_timestamp", args);
+    }
+
+    /**
+     * Batch 31 P31-42 (R2 P1-06): {@code spark_implicit_cast(x, type)}. Spark's ImplicitCastInputTypes converts a
+     * STRING argument with its cast, so with ANSI a malformed string raises CAST_INVALID_INPUT
+     * ({@code from_unixtime('aa')}, {@code next_day('aa', 'MO')}, {@code trunc('aa', 'MM')}; stringCastAndExpressions
+     * of 4.2.0), where the StarRocks conversion gave NULL. Without ANSI the lenient Spark cast gives NULL as well.
+     * Any other argument type is returned as it is, for the function's own resolution. The marker is replaced
+     * before its visit (SparkDialectHooks#beforeVisit, {@link #implicitCastValue}); a marker visited without the
+     * hooks becomes an identity coalesce of the value here.
+     */
+    private static boolean rewriteImplicitCast(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        return replace(node, FunctionSet.COALESCE, Lists.newArrayList(implicitCastValue(node, ctx)));
+    }
+
+    /** The value of an analyzed {@link #IMPLICIT_CAST_MARKER} call: Spark's cast of a STRING, anything else as is. */
+    public static Expr implicitCastValue(FunctionCallExpr marker, Context ctx) {
+        if (marker.getChildren().size() != 2 || !(marker.getChild(1) instanceof StringLiteral name)) {
+            throw new SemanticException("Spark implicit cast marker expects a value and a type name");
+        }
+        Expr value = marker.getChild(0);
+        if (value.getType() == null || !value.getType().isStringType()) {
+            return value;
+        }
+        Type target = switch (name.getValue()) {
+            case "bigint" -> IntegerType.BIGINT;
+            case "int" -> IntegerType.INT;
+            case "date" -> DateType.DATE;
+            default -> throw new SemanticException("Spark implicit cast marker: unknown type %s", name.getValue());
+        };
+        Expr converted = SparkTypeCoercion.castTo(value, target, ctx.semantics().ansi());
+        if (converted != value) {
+            ctx.analyze(converted);
+        }
+        return converted;
+    }
+
+    /**
+     * The marker of an implicit cast, see {@link #IMPLICIT_CAST_MARKER}; built by the parse time rules. A number,
+     * NULL, DATE or TIMESTAMP literal needs no conversion and keeps its form (constant folding, view text).
+     */
+    public static Expr implicitCast(Expr value, String typeName) {
+        if (value instanceof LiteralExpr && !(value instanceof StringLiteral)) {
+            return value;
+        }
+        return SparkExprs.sparkFn(IMPLICIT_CAST_MARKER, Lists.newArrayList(value, new StringLiteral(typeName)),
+                value.getPos());
+    }
+
+    /**
+     * Batch 31 P31-50 (R2 P2-17): Spark's from_unixtime is NULL for a NULL time whatever the pattern holds:
+     * {@code from_unixtime(n, a)} with {@code n} a NULL BIGINT and {@code a = 'aa'} is NULL, and with {@code n = 1}
+     * it raises INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_PATTERN_RECOGNITION (3.5.2 and 4.2.0, ANSI on and off);
+     * a STRING time that does not convert is NULL as well ({@code from_unixtime('2018-01-01', a)}). The backend checked
+     * the pattern first, so the rows with a NULL time get a valid pattern:
+     * {@code spark_from_unixtime(t, if(t IS NULL, 'yyyy-MM-dd HH:mm:ss', a))}, with {@code t} converted by Spark's
+     * cast to BIGINT when it is a STRING. Only a pattern that is not constant (Spark builds a constant pattern's
+     * formatter once), or a NULL literal time, is guarded, and never a number literal time; the call is changed in
+     * place before its visit, so the parsed statement keeps {@code spark_from_unixtime(t, a)}.
+     */
+    public static void guardPatternOfNullTime(FunctionCallExpr call, Context ctx) {
+        if (call.getChildren().size() < 2) {
+            return;
+        }
+        Expr time = call.getChild(0);
+        // a number literal is never NULL; a string literal may not convert ('2018-01-01' is NULL as a BIGINT)
+        boolean literalTime = time instanceof LiteralExpr && !(time instanceof NullLiteral)
+                && !(time instanceof StringLiteral);
+        if (literalTime || (call.getChild(1).isConstant() && !(time instanceof NullLiteral))) {
+            return;
+        }
+        Expr converted = ctx.copyOf(time);
+        if (converted.getType() != null && converted.getType().isStringType()) {
+            converted = SparkTypeCoercion.castTo(converted, IntegerType.BIGINT, ctx.semantics().ansi());
+            ctx.analyze(converted);
+        }
+        IsNullPredicate nullTime = isNull(converted);
+        ctx.analyze(nullTime);
+        call.setChild(1, analyzedCall("if", Lists.newArrayList(nullTime, new StringLiteral("yyyy-MM-dd HH:mm:ss"),
+                call.getChild(1)), ctx));
+    }
+
+    /**
+     * Batch 31 P31-40 (R2 P1-06): Spark's CAST of a number to TIMESTAMP is the seconds since the epoch
+     * ({@code CAST(1.5D AS TIMESTAMP)} is 1970-01-01 00:00:01.5 UTC), a BOOLEAN one microsecond or none, and with ANSI
+     * a BOOLEAN is CAST_WITH_CONF_SUGGESTION (measured on 3.5.2 and 4.2.0); the native cast returned NULL. See
+     * {@link #numberToTimestamp}. Called before the native visit of the cast (SparkDialectHooks#beforeVisit), which
+     * rejects a DECIMAL source ("Invalid type cast from decimal(2, 1) to datetime").
+     *
+     * @return the replacement, or null for any other cast
+     */
+    public static Expr numberCastToTimestamp(CastExpr node, Context ctx) {
+        if (node.getTargetTypeDef() == null) {
+            return null;
+        }
+        Type target = node.getTargetTypeDef().getType();
+        Expr source = node.getChild(0);
+        Type type = source.getType();
+        if (target == null || !target.isDatetime() || type == null || !(type.isNumericType() || type.isBoolean())
+                || type.isLargeint() || type.isDecimal256()) {
+            return null;
+        }
+        boolean raises = ctx.semantics().ansi() && !node.isTryCast();
+        if (type.isBoolean()) {
+            if (raises) {
+                throw new SemanticException("[DATATYPE_MISMATCH.CAST_WITH_CONF_SUGGESTION] Cannot resolve \"CAST(%s AS "
+                        + "TIMESTAMP)\" due to data type mismatch: cannot cast \"BOOLEAN\" to \"TIMESTAMP\" with ANSI "
+                        + "mode on. If you have to cast \"BOOLEAN\" to \"TIMESTAMP\", you can set "
+                        + "\"spark.sql.ansi.enabled\" as 'false'.", sqlOf(source));
+            }
+            return microsToTimestamp(castTo(IntegerType.BIGINT, source, ctx), ctx);
+        }
+        return numberToTimestamp(source, raises, ctx);
+    }
+
+    /**
+     * Batch 31 P31-41 (R2 P1-09, P1-11): Spark's SecondsToTimestamp of timestamp_seconds. An integral value is
+     * {@code Math.multiplyExact(x, 1000000)}, which raises "long overflow" beyond 9223372036854 seconds; a DECIMAL is
+     * {@code x * 1000000} as an exact long, which raises "Rounding necessary" for a fraction below the microsecond
+     * ({@code timestamp_seconds(0.1234567)}) and "Overflow" beyond a long, in every ANSI setting (3.5.2 and 4.2.0); a
+     * FLOAT or DOUBLE that is NaN or infinite is NULL. The raise is {@code raise_error}, whose argument is NULL for
+     * the rows that do not raise (see {@link #raiseUnless}).
+     */
+    private static Expr timestampSeconds(Expr value, Context ctx) {
+        Type type = value.getType();
+        Expr result = microsToTimestamp(secondsToMicros(value, ctx), ctx);
+        if (isIntegral(type)) {
+            Expr inRange = analyzedCompound(CompoundPredicate.Operator.AND,
+                    analyzedComparison(BinaryType.LE, ctx.copyOf(value), bigintLit(9223372036854L), ctx),
+                    analyzedComparison(BinaryType.GE, ctx.copyOf(value), bigintLit(-9223372036854L), ctx), ctx);
+            return raiseUnless(value, inRange, "long overflow", result, ctx);
+        }
+        if (type.isDecimalOfAnyVersion()) {
+            // no fraction left below the microsecond: x * 1000000 % 1 = 0 (a modulo that does not overflow, so a
+            // value beyond a long raises Overflow below and not this error)
+            Expr fraction = analyzedArith(ArithmeticExpr.Operator.MOD, scaledSeconds(ctx.copyOf(value), ctx),
+                    new IntLiteral(1, IntegerType.INT), ctx);
+            Expr exact = analyzedComparison(BinaryType.EQ, fraction, new IntLiteral(0, IntegerType.INT), ctx);
+            result = raiseUnless(value, exact, "Rounding necessary", result, ctx);
+            Expr fits = analyzedComparison(BinaryType.LE, analyzedCall("abs", Lists.newArrayList(
+                    scaledSeconds(ctx.copyOf(value), ctx)), ctx), bigintLit(Long.MAX_VALUE), ctx);
+            return raiseUnless(value, fits, "Overflow", result, ctx);
+        }
+        if (type.isFloatingPointType()) {
+            return analyzedCall("if", Lists.newArrayList(finite(value, ctx), result, typedNull(DateType.DATETIME, ctx)),
+                    ctx);
+        }
+        return result;
+    }
+
+    /**
+     * Batch 31 P31-40 (R2 P1-06): Spark's cast of a number to TIMESTAMP, the seconds since the epoch; a FLOAT or
+     * DOUBLE that is NaN or infinite is NULL, or CAST_INVALID_INPUT when the cast raises (ANSI, not TRY_CAST):
+     * {@code CAST(CAST('inf' AS DOUBLE) AS TIMESTAMP)} (cast.sql 70, 71 of 3.5.2 and 4.2.0).
+     */
+    private static Expr numberToTimestamp(Expr value, boolean raises, Context ctx) {
+        Expr result = microsToTimestamp(secondsToMicros(value, ctx), ctx);
+        if (value.getType() == null || !value.getType().isFloatingPointType()) {
+            return result;
+        }
+        if (raises) {
+            String typeName = sparkTypeName(value.getType());
+            return raiseUnless(value, finite(value, ctx), "[CAST_INVALID_INPUT] The value of the type \"" + typeName
+                    + "\" cannot be cast to \"TIMESTAMP\" because it is malformed. Correct the value as per the "
+                    + "syntax, or change its target type. Use `try_cast` to tolerate malformed input and return NULL "
+                    + "instead.", result, ctx);
+        }
+        return analyzedCall("if", Lists.newArrayList(finite(value, ctx), result, typedNull(DateType.DATETIME, ctx)),
+                ctx);
+    }
+
+    /** Whether a FLOAT or DOUBLE value is neither NaN nor infinite: {@code x - x = 0}. */
+    private static Expr finite(Expr value, Context ctx) {
+        Expr difference = analyzedArith(ArithmeticExpr.Operator.SUBTRACT, ctx.copyOf(value), ctx.copyOf(value), ctx);
+        return analyzedComparison(BinaryType.EQ, difference, castTo(difference.getType(), new IntLiteral(0), ctx), ctx);
+    }
+
+    /**
+     * {@code result} where {@code ok} holds or the value is NULL, and the error {@code message} otherwise:
+     * {@code if(raise_error(if(value IS NULL OR ok, NULL, message)) IS NULL, result, NULL)}. raise_error raises for
+     * a non NULL argument only, so the rows that do not raise evaluate it on NULL whatever the order of evaluation.
+     */
+    private static Expr raiseUnless(Expr value, Expr ok, String message, Expr result, Context ctx) {
+        IsNullPredicate valueIsNull = isNull(ctx.copyOf(value));
+        ctx.analyze(valueIsNull);
+        Expr fine = analyzedCompound(CompoundPredicate.Operator.OR, valueIsNull, ok, ctx);
+        Expr argument = analyzedCall("if", Lists.newArrayList(fine, typedNull(VarcharType.VARCHAR, ctx),
+                new StringLiteral(message)), ctx);
+        Expr raise = analyzedCall("raise_error", Lists.newArrayList(argument), ctx);
+        IsNullPredicate raised = isNull(raise);
+        ctx.analyze(raised);
+        return analyzedCall("if", Lists.newArrayList(raised, result, typedNull(DateType.DATETIME, ctx)), ctx);
+    }
+
+    /** {@code CAST(x AS DECIMAL(27, 9)) * 1000000}, a DECIMAL(37, 9): the exact microseconds of a number. */
+    private static Expr scaledSeconds(Expr value, Context ctx) {
+        Expr seconds = castTo(TypeFactory.createDecimalV3Type(PrimitiveType.DECIMAL128, 27, 9), value, ctx);
+        return analyzedArith(ArithmeticExpr.Operator.MULTIPLY, seconds, new IntLiteral(1000000, IntegerType.INT), ctx);
+    }
+
+    /** The microseconds of a number of seconds, truncated as Spark's {@code (x * 1000000).toLong}. */
+    private static Expr secondsToMicros(Expr value, Context ctx) {
+        return castTo(IntegerType.BIGINT, scaledSeconds(value, ctx), ctx);
+    }
+
+    /**
+     * The TIMESTAMP of the microseconds since the epoch, in the session time zone (P31-36): the native
+     * days_add/seconds_add/microseconds_add take an INT (and to_datetime and from_unixtime are NULL before 1970), so
+     * the microseconds are split into the days, the second of the day and the microsecond of the second, added to
+     * the UTC epoch, and the UTC wall time is converted with {@code convert_tz(..., '+00:00', current_timezone())}.
+     */
+    private static Expr microsToTimestamp(Expr micros, Context ctx) {
+        Expr microOfSecond = analyzedCall("pmod", Lists.newArrayList(micros, bigintLit(1000000)), ctx);
+        Expr wholeSeconds = analyzedArith(ArithmeticExpr.Operator.INT_DIVIDE, analyzedArith(
+                ArithmeticExpr.Operator.SUBTRACT, ctx.copyOf(micros), ctx.copyOf(microOfSecond), ctx),
+                bigintLit(1000000), ctx);
+        Expr secondOfDay = analyzedCall("pmod", Lists.newArrayList(wholeSeconds, bigintLit(86400)), ctx);
+        Expr days = analyzedArith(ArithmeticExpr.Operator.INT_DIVIDE, analyzedArith(
+                ArithmeticExpr.Operator.SUBTRACT, ctx.copyOf(wholeSeconds), ctx.copyOf(secondOfDay), ctx),
+                bigintLit(86400), ctx);
+        Expr epoch = castTo(DateType.DATETIME, new StringLiteral("1970-01-01 00:00:00"), ctx);
+        Expr utc = analyzedCall("days_add", Lists.newArrayList(epoch, castTo(IntegerType.INT, days, ctx)), ctx);
+        utc = analyzedCall("seconds_add", Lists.newArrayList(utc, castTo(IntegerType.INT, secondOfDay, ctx)), ctx);
+        utc = analyzedCall("microseconds_add",
+                Lists.newArrayList(utc, castTo(IntegerType.INT, microOfSecond, ctx)), ctx);
+        Expr zone = analyzedCall("current_timezone", Lists.newArrayList(), ctx);
+        return analyzedCall("convert_tz", Lists.newArrayList(utc, new StringLiteral("+00:00"), zone), ctx);
+    }
+
+    private static Expr analyzedComparison(BinaryType op, Expr left, Expr right, Context ctx) {
+        BinaryPredicate comparison = new BinaryPredicate(op, left, right);
+        ctx.analyze(comparison);
+        return comparison;
+    }
+
+    private static Expr analyzedCompound(CompoundPredicate.Operator op, Expr left, Expr right, Context ctx) {
+        CompoundPredicate compound = new CompoundPredicate(op, left, right);
+        ctx.analyze(compound);
+        return compound;
+    }
+
+    private static FloatLiteral doubleLiteral(double value) {
+        return new FloatLiteral(value, FloatType.DOUBLE);
     }
 
     private static IntLiteral bigintLit(long value) {
@@ -3778,6 +4062,15 @@ public final class SparkFunctionRewriter {
     // can differ in the last digit. Integer and float avg are DOUBLE in both engines and keep the StarRocks name.
     // The trailing eval_mode constant is part of the batch3 signature (contract section 5).
     private static boolean rewriteAvg(FunctionCallExpr node, List<Expr> args, Context ctx) {
+        if (args.size() == 1 && args.get(0).getType() != null && args.get(0).getType().isDatetime()) {
+            // batch 31 P31-51 (R2 P2-20): Spark's avg/mean of a TIMESTAMP is the DOUBLE average of the epoch
+            // seconds with the fraction (TimestampType is cast to DOUBLE: mean of 00:00:01.5 and 00:00:03 in
+            // Asia/Taipei is -28797.75, 3.5.2 and 4.2.0 in both ANSI settings); a DATE stays an error in both
+            Expr micros = analyzedCall(FunctionSet.SPARK_TIMESTAMP_TO_MICROS, Lists.newArrayList(args.get(0)), ctx);
+            Expr seconds = analyzedArith(ArithmeticExpr.Operator.DIVIDE, micros,
+                    doubleLiteral(1000000.0), ctx);
+            return replace(node, FunctionSet.AVG, Lists.newArrayList(seconds));
+        }
         Expr stringArgument = ansiStringAggregateArgument(args, ctx);
         if (stringArgument != null) {
             return replace(node, FunctionSet.AVG, Lists.newArrayList(stringArgument));

@@ -27,9 +27,11 @@ import com.starrocks.sql.ast.expression.CaseWhenClause;
 import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.IntLiteral;
+import com.starrocks.sql.ast.expression.LikePredicate;
 import com.starrocks.sql.ast.expression.MapExpr;
 import com.starrocks.type.AnyMapType;
 import com.starrocks.type.IntegerType;
+import com.starrocks.type.VarcharType;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -235,6 +237,36 @@ final class SparkStringFunctions {
     }
 
     /**
+     * Batch 31 P31-47 (R2 P1-05): the strings Spark's to_binary accepts as base64 (UnBase64.isValidBase64 of 3.5.2
+     * and 4.2.0): groups of four base64 characters, the last group of two or three characters with or without its
+     * padding, whitespace between the characters and before the first one, none after a padding.
+     */
+    static final String SPARK_BASE64 = "^\\s*(([A-Za-z0-9+/]\\s*){4})*(([A-Za-z0-9+/]\\s*){2}|([A-Za-z0-9+/]\\s*){3}"
+            + "|([A-Za-z0-9+/]\\s*){2}==|([A-Za-z0-9+/]\\s*){3}=)?$";
+
+    /** Whether every character of the first argument is a hex digit, see {@link #sparkUnhex}. */
+    private static Expr hexDigitsValid(Call c) {
+        return cmp(BinaryType.EQ, arith(ArithmeticExpr.Operator.MULTIPLY,
+                fn("length", fn("unhex", evenHexDigits(c))), lit(2)), fn("length", evenHexDigits(c)));
+    }
+
+    /**
+     * Batch 31 P31-47 (R2 P1-05): Spark's to_binary raises CONVERSION_INVALID_INPUT for a malformed hex or base64
+     * string in every ANSI setting ({@code to_binary('GG', 'hex')}, {@code to_binary('a', 'base64')}; measured on
+     * 3.5.2 and 4.2.0), where StarRocks returned NULL or bytes. The raise is {@code raise_error} on a message that is
+     * NULL for a valid or NULL value: {@code CASE WHEN raise_error(...) IS NULL THEN result END} (a CASE, because the
+     * result is a VARBINARY, see sparkUnhex).
+     */
+    private static Expr checkedBinary(Call c, String format, Expr valid, Expr result) {
+        Expr message = fn("concat", str("[CONVERSION_INVALID_INPUT] The value '"), c.copy(0), str("' ('" + format
+                + "') cannot be converted to \"BINARY\" because it is malformed. Correct the value as per the syntax, "
+                + "or change its format. Use `try_to_binary` to tolerate malformed input and return NULL instead."
+                + (SparkSemantics.current().isV42() ? " SQLSTATE: 22018" : "")));
+        Expr argument = iff(or(isNull(c.copy(0)), valid), SparkExprs.cast(VarcharType.VARCHAR, nul()), message);
+        return SparkExprs.caseWhen(isNull(fn("raise_error", argument)), result, nul());
+    }
+
+    /**
      * Batch 31 P31-34 (R2 P0-38, P0-09): Spark's unhex reads an odd number of digits with a leading 0
      * ({@code unhex('123')} is 0x0123) and returns NULL for a character that is not a hex digit
      * ({@code unhex('-123')}, {@code unhex(' 12')}); StarRocks returns an empty value for both. A valid string of
@@ -245,9 +277,7 @@ final class SparkStringFunctions {
      * native if has no VARBINARY signature and resolved to DECIMALV2 ("Not support cast VARBINARY to DECIMALV2").
      */
     private static Expr sparkUnhex(Call c) {
-        Expr valid = cmp(BinaryType.EQ, arith(ArithmeticExpr.Operator.MULTIPLY,
-                fn("length", fn("unhex", evenHexDigits(c))), lit(2)), fn("length", evenHexDigits(c)));
-        return SparkExprs.caseWhen(valid, fn("hex_decode_binary", evenHexDigits(c)), nul());
+        return SparkExprs.caseWhen(hexDigitsValid(c), fn("hex_decode_binary", evenHexDigits(c)), nul());
     }
 
     /**
@@ -287,6 +317,10 @@ final class SparkStringFunctions {
         // Spark accepts hex, utf-8 and base64 (case insensitive); StarRocks spells base64 "encode64" and treats
         // every other unknown format as hex
         register("to_binary", c -> {
+            if (c.size() == 1) {
+                // batch 31 P31-47: the format is hex by default (ToBinary of 3.5.2 and 4.2.0)
+                return checkedBinary(c, "HEX", hexDigitsValid(c), fn("to_binary", evenHexDigits(c), str("hex")));
+            }
             if (c.size() != 2) {
                 return null;
             }
@@ -298,15 +332,16 @@ final class SparkStringFunctions {
                 case "hex":
                     // batch 31 P31-34 (R2 P0-09/10/11/21): an odd number of digits has a leading 0 in Spark
                     // (to_binary('123', 'hex') is 0x0123), where StarRocks returned an empty value
-                    return fn("to_binary", evenHexDigits(c), str("hex"));
+                    return checkedBinary(c, "HEX", hexDigitsValid(c), fn("to_binary", evenHexDigits(c), str("hex")));
                 case "utf-8":
                 case "utf8":
                     return fn("to_binary", c.arg(0), str("utf8"));
                 case "base64":
                     // batch 31 P31-34 (R2 P0-05): the empty string is the empty BINARY in Spark, NULL in StarRocks;
                     // a CASE, because the native if has no VARBINARY signature (see sparkUnhex)
-                    return SparkExprs.caseWhen(cmp(BinaryType.EQ, c.copy(0), str("")),
-                            fn("to_binary", str(""), str("utf8")), fn("to_binary", c.arg(0), str("encode64")));
+                    return checkedBinary(c, "BASE64", new LikePredicate(LikePredicate.Operator.REGEXP, c.copy(0),
+                            str(SPARK_BASE64)), SparkExprs.caseWhen(cmp(BinaryType.EQ, c.copy(0), str("")),
+                            fn("to_binary", str(""), str("utf8")), fn("to_binary", c.arg(0), str("encode64"))));
                 default:
                     return c.unsupported("to_binary format '" + format + "' is not supported, Spark accepts hex, "
                             + "utf-8 and base64");

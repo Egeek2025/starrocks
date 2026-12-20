@@ -561,9 +561,11 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
         if (columns.size() > 1 && position != null) {
             throw unsupported("ALTER TABLE ADD COLUMNS with FIRST or AFTER for several columns");
         }
+        // batch 31 P31-38 (R2 P2-09): empty properties, as the StarRocks parser passes them; the schema change
+        // reads their size, and null failed with "Cannot invoke java.util.Map.size()" when the statement ran
         AlterClause clause = columns.size() == 1
-                ? new AddColumnClause(columns.get(0), position, null, null, pos(ctx))
-                : new AddColumnsClause(columns, null, null, pos(ctx));
+                ? new AddColumnClause(columns.get(0), position, null, new HashMap<>(), pos(ctx))
+                : new AddColumnsClause(columns, null, new HashMap<>(), pos(ctx));
         return new AlterTableStmt(tableRef(ctx.identifierReference()), Lists.newArrayList(clause), pos(ctx));
     }
 

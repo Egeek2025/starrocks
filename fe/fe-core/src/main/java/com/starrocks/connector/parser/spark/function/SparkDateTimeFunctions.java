@@ -16,6 +16,7 @@ package com.starrocks.connector.parser.spark.function;
 
 import com.google.common.collect.ImmutableMap;
 import com.starrocks.catalog.FunctionSet;
+import com.starrocks.connector.parser.spark.SparkExprBuilder;
 import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.connector.parser.spark.function.JavaDateTimePatternTranslator.UnsupportedPatternException;
 import com.starrocks.sql.ast.expression.CastExpr;
@@ -23,6 +24,7 @@ import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.SlotRef;
 import com.starrocks.sql.ast.expression.TypeDef;
+import com.starrocks.sql.parser.ParsingException;
 import com.starrocks.type.DateType;
 import com.starrocks.type.IntegerType;
 import com.starrocks.type.Type;
@@ -246,15 +248,21 @@ final class SparkDateTimeFunctions {
         // batch 29: a format follows the session's time parser policy; the one argument form uses the default pattern,
         // which formats the same under every policy
         register("from_unixtime", c -> {
+            // batch 31 P31-42: a STRING time is Spark's cast to BIGINT (strict with ANSI), added at analysis time
+            // (SparkExpressionAnalysis#analyzeFunctionArguments), when the type is known
             if (c.size() == 1) {
                 return fn(FunctionSet.SPARK_FROM_UNIXTIME, c.args());
             }
             if (c.size() != 2) {
                 return null;
             }
+            // batch 31 P31-50: a NULL time with a pattern column is guarded at analysis time
+            // (SparkFunctionRewriter#guardPatternOfNullTime from SparkDialectHooks#beforeVisit)
+            Expr time = c.arg(0);
+            Expr pattern = c.arg(1);
             IntLiteral policy = patternPolicy(SparkSemantics.current());
-            return policy == null ? fn(FunctionSet.SPARK_FROM_UNIXTIME, c.arg(0), c.arg(1))
-                    : fn(FunctionSet.SPARK_FROM_UNIXTIME, c.arg(0), c.arg(1), policy);
+            return policy == null ? fn(FunctionSet.SPARK_FROM_UNIXTIME, time, pattern)
+                    : fn(FunctionSet.SPARK_FROM_UNIXTIME, time, pattern, policy);
         });
         // the one and two argument forms are Spark conversions with a pre-1970 instant; the zero argument form is
         // the current time, which the native function already returns
@@ -400,6 +408,20 @@ final class SparkDateTimeFunctions {
                 return fn("date_diff", str(unit), c.arg(2), c.arg(1));
             });
         }
+        // batch 31 P31-46 (R2 P2-04): timediff(unit, start, end) of Spark 4.2 is timestampdiff; the unit is a bare
+        // word (read here as a column name), a quoted unit is Spark's parse error. Spark 3.5 has no timediff.
+        register("timediff", c -> {
+            if (!SparkSemantics.current().isV42() || c.size() != 3) {
+                return null;
+            }
+            if (constStr(c.arg(0)) != null) {
+                throw new ParsingException(SparkExprBuilder.invalidDatetimeUnit("timediff",
+                        "'" + constStr(c.arg(0)) + "'"), c.pos());
+            }
+            String unit = unitOf(c.arg(0));
+            Expr difference = unit == null ? null : SparkExprs.timestampDiff(unit, c.arg(1), c.arg(2));
+            return difference != null ? difference : c.unsupported("timediff with the unit " + unit);
+        });
         // the day of week is case insensitive in Spark, StarRocks wants Sun/Sunday
         register("next_day", c -> {
             if (c.size() != 2) {
@@ -411,6 +433,8 @@ final class SparkDateTimeFunctions {
                 if (normalized == null) {
                     return cast(DateType.DATE, nul());
                 }
+                // batch 31 P31-42: a STRING start is Spark's cast to DATE (strict with ANSI), added at analysis
+                // time (SparkExpressionAnalysis#analyzeFunctionArguments)
                 return fn("next_day", c.arg(0), str(normalized));
             }
             return fn("next_day", c.arg(0), fn("initcap", fn("lower", c.arg(1))));
@@ -466,7 +490,9 @@ final class SparkDateTimeFunctions {
             if (unit == null || !TRUNC_DATE_UNITS.contains(unit)) {
                 return cast(DateType.DATE, nul());
             }
-            return cast(DateType.DATE, fn("date_trunc", str(unit), cast(DateType.DATETIME, c.arg(0))));
+            // batch 31 P31-42: a STRING date is Spark's cast to DATE (strict with ANSI)
+            return cast(DateType.DATE, fn("date_trunc", str(unit),
+                    cast(DateType.DATETIME, SparkFunctionRewriter.implicitCast(c.arg(0), "date"))));
         });
     }
 

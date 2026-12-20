@@ -32,6 +32,7 @@ import com.starrocks.type.ScalarType;
 import com.starrocks.type.StructField;
 import com.starrocks.type.StructType;
 import com.starrocks.type.Type;
+import com.starrocks.type.VarbinaryType;
 import com.starrocks.type.VarcharType;
 
 import java.util.ArrayList;
@@ -313,6 +314,11 @@ public final class SparkTypeCoercion {
         // TypeCoercion.scala:81: StringHelper.tightestCommonString (StringType has no constraint here)
         if (a.isStringType() && b.isStringType()) {
             return Optional.of(tightestString(a, b));
+        }
+        // batch 31 P31-52: BINARY has no length in Spark; StarRocks VARBINARY values of different lengths
+        // (a column VARBINARY(1048576), a literal X'01' VARBINARY) are one Spark type, the unbounded VARBINARY
+        if (a.isBinaryType() && b.isBinaryType()) {
+            return Optional.of(VarbinaryType.VARBINARY);
         }
         // TypeCoercion.scala:83-86: an integral is widened to a decimal that holds it
         if (isIntegral(a) && b.isDecimalV3() && decimalWiderThanIntegral(b, a)) {

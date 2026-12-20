@@ -126,7 +126,8 @@ import static com.starrocks.connector.parser.spark.SparkParserUtils.pos;
  * fails.
  *
  * <p>Not covered yet (they throw {@link SparkUnsupportedException}): other uses of INTERVAL, the first/last forms
- * (#first, #last; #any_value is covered since batch 28), overlay/percentile/timestampadd/timestampdiff forms,
+ * (#first, #last; #any_value is covered since batch 28), overlay/percentile/timestampadd forms (timestampdiff since
+ * batch 31),
  * parameters markers.
  */
 public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
@@ -1689,7 +1690,78 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             orderBy.add(root.visit(item, OrderByElement.class));
         }
         AnalyticWindow frame = def.windowFrame() == null ? null : buildFrame(def.windowFrame());
+        // batch 31 P31-45 (R2 P2-01): Spark accepts a constant partition or order key (PARTITION BY 1 ORDER BY
+        // CAST(1 AS INT)), where StarRocks rejects it. A constant partition key does not split the rows, so it is
+        // dropped. Constant order keys make every row a peer: with the default frame or a RANGE frame that holds the
+        // current row the frame of an aggregate is then the whole partition, which is the window without the order
+        // and the frame; other functions and frames keep them (and the StarRocks error).
+        partitions.removeIf(SparkExprBuilder::isConstantWindowKey);
+        if (!orderBy.isEmpty() && orderBy.stream().allMatch(item -> isConstantWindowKey(item.getExpr()))
+                && holdsEveryPeer(frame)
+                && !ORDER_DEPENDENT_WINDOW_FUNCTIONS.contains(call.getFunctionName().toLowerCase(Locale.ROOT))) {
+            orderBy.clear();
+            frame = null;
+        }
         return new AnalyticExpr(call, partitions, orderBy, frame, List.of(), pos);
+    }
+
+    /** The default frame, or a RANGE frame from a bound before or at the current row to one at or after it. */
+    private static boolean holdsEveryPeer(AnalyticWindow frame) {
+        if (frame == null) {
+            return true;
+        }
+        AnalyticWindowBoundary right = frame.getRightBoundary();
+        return frame.getType() == AnalyticWindow.Type.RANGE && !frame.getLeftBoundary().getBoundaryType().isFollowing()
+                && (right == null || !right.getBoundaryType().isPreceding());
+    }
+
+    // window functions whose value depends on the order of the rows (not only on the frame), see #buildOver
+    private static final Set<String> ORDER_DEPENDENT_WINDOW_FUNCTIONS = Set.of("row_number", "rank", "dense_rank",
+            "percent_rank", "cume_dist", "ntile", "lag", "lead", "nth_value", "first_value", "last_value", "first",
+            "last");
+
+    /**
+     * A literal, or casts of a literal (with the parse time cast markers): a key that is the same for every row. A
+     * column, a subquery or any other function keeps the key.
+     */
+    private static boolean isConstantWindowKey(Expr key) {
+        if (key instanceof LiteralExpr) {
+            return true;
+        }
+        if (key instanceof CastExpr) {
+            return isConstantWindowKey(key.getChild(0));
+        }
+        if (key instanceof FunctionCallExpr marker && marker.getChildren().size() == 1
+                && marker.getFunctionName() != null && marker.getFunctionName().startsWith("spark_cast_")) {
+            return isConstantWindowKey(key.getChild(0));
+        }
+        return false;
+    }
+
+    /**
+     * Batch 31 P31-46 (R2 P2-04): {@code timestampdiff(unit, start, end)}, {@code datediff(unit, start, end)} and
+     * {@code date_diff(unit, start, end)}; see {@link SparkExprs#timestampDiff}. A quoted unit is Spark's parse error.
+     */
+    @Override
+    public ParseNode visitTimestampdiff(SparkSqlBaseParser.TimestampdiffContext ctx) {
+        String function = ctx.name.getText().toLowerCase(Locale.ROOT);
+        if (ctx.invalidUnit != null) {
+            throw new ParsingException(invalidDatetimeUnit(function, ctx.invalidUnit.getText()), pos(ctx));
+        }
+        Expr start = expr(ctx.startTimestamp);
+        Expr end = expr(ctx.endTimestamp);
+        Expr difference = SparkExprs.timestampDiff(ctx.unit.getText(), start, end);
+        if (difference == null) {
+            throw unsupported("timestampdiff with the unit " + ctx.unit.getText());
+        }
+        return difference;
+    }
+
+    /** Spark's error of a quoted unit of timestampdiff/timediff (INVALID_PARAMETER_VALUE.DATETIME_UNIT). */
+    public static String invalidDatetimeUnit(String function, String unit) {
+        return "[INVALID_PARAMETER_VALUE.DATETIME_UNIT] The value of parameter(s) `unit` in `" + function
+                + "` is invalid: expects one of the units without quotes YEAR, QUARTER, MONTH, WEEK, DAY, DAYOFYEAR, "
+                + "HOUR, MINUTE, SECOND, MILLISECOND, MICROSECOND, but got the string literal " + unit + ".";
     }
 
     /**
@@ -1951,32 +2023,67 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
 
     @Override
     public ParseNode visitDecimalLiteral(SparkSqlBaseParser.DecimalLiteralContext ctx) {
-        return decimal(ctx.getText(), pos(ctx));
+        return decimal(ctx.getText(), false, pos(ctx));
     }
 
     @Override
     public ParseNode visitLegacyDecimalLiteral(SparkSqlBaseParser.LegacyDecimalLiteralContext ctx) {
-        return decimal(ctx.getText(), pos(ctx));
+        return decimal(ctx.getText(), false, pos(ctx));
     }
 
     @Override
     public ParseNode visitBigDecimalLiteral(SparkSqlBaseParser.BigDecimalLiteralContext ctx) {
         String text = ctx.getText();
-        return decimal(text.substring(0, text.length() - 2), pos(ctx));
+        return decimal(text.substring(0, text.length() - 2), true, pos(ctx));
     }
 
-    private static Expr decimal(String text, NodePosition pos) {
+    /**
+     * Batch 31 P31-39 (R2 P1-07, P1-12): a decimal literal is Spark's {@code Literal(BigDecimal)}, whose DECIMAL type
+     * has the precision {@code max(precision, scale)}; above 38 the parse fails with
+     * DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION in 3.5.2 and 4.2.0 ({@code 1234567890123456789012345678901234567890.0}
+     * is precision 41, {@code 1.20E-38BD} precision 40), where the dialect wrote a DOUBLE. Spark 3.5 reports a BD
+     * literal as the parse error _LEGACY_ERROR_TEMP_0061 around the same message (literals.sql.out of 3.5.2).
+     */
+    private static Expr decimal(String text, boolean bigDecimalSuffix, NodePosition pos) {
+        BigDecimal decimal;
         try {
-            BigDecimal decimal = new BigDecimal(text);
-            int integerDigits = DecimalLiteral.getRealPrecision(decimal) - DecimalLiteral.getRealScale(decimal);
-            if (integerDigits > 38) {
-                // Spark's DecimalLiteral falls back to a DOUBLE beyond 38 digits
-                return doubleLiteral(decimal.doubleValue(), pos);
-            }
-            return new DecimalLiteral(decimal, pos);
+            decimal = new BigDecimal(text);
         } catch (NumberFormatException e) {
             throw new ParsingException("Invalid numeric literal: " + text, pos);
         }
+        int digits = decimal.scale() >= 0 ? Math.max(decimal.precision(), decimal.scale())
+                : decimal.precision() - decimal.scale();
+        if (digits > MAX_DECIMAL_PRECISION) {
+            String message = "[DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION] Decimal precision " + digits
+                    + " exceeds max precision " + MAX_DECIMAL_PRECISION + ".";
+            boolean legacy = bigDecimalSuffix && !SparkSemantics.current().isV42();
+            throw new ParsingException(legacy ? "[_LEGACY_ERROR_TEMP_0061] " + message : message, pos);
+        }
+        return new DecimalLiteral(decimal, pos);
+    }
+
+    /**
+     * Batch 31 P31-39 (R2 P1-08): a FLOAT or DOUBLE literal outside the range of its type is
+     * INVALID_NUMERIC_LITERAL_RANGE in Spark ({@code -3.4028235E39f}, {@code 3.4028235E38f}, {@code 1E309},
+     * {@code 1.7976931348623157E309d}; 3.5.2 and 4.2.0), where the dialect read an infinity. Spark compares the exact
+     * value with {@code BigDecimal(Float.MaxValue.toDouble)} / {@code BigDecimal(Double.MaxValue)}.
+     */
+    private static double checkedFloating(String text, boolean isFloat, NodePosition pos) {
+        double bound = isFloat ? (double) Float.MAX_VALUE : Double.MAX_VALUE;
+        BigDecimal max = new BigDecimal(Double.toString(bound));
+        BigDecimal value;
+        try {
+            value = new BigDecimal(text);
+        } catch (NumberFormatException e) {
+            throw new ParsingException("Invalid numeric literal: " + text, pos);
+        }
+        if (value.abs().compareTo(max) > 0) {
+            throw new ParsingException("[INVALID_NUMERIC_LITERAL_RANGE] Numeric literal " + text + " is outside the "
+                    + "valid range for " + (isFloat ? "float" : "double") + " with minimum value of " + max.negate()
+                    + " and maximum value of " + max + ". Please adjust the value accordingly."
+                    + (SparkSemantics.current().isV42() ? " SQLSTATE: 22003" : ""), pos);
+        }
+        return Double.parseDouble(text);
     }
 
     @Override
@@ -1985,6 +2092,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         // constructor would type 1e-1 as FLOAT because 0.1f prints like 0.1, which made 1e-1 * 3 a FLOAT product
         // and, once a FLOAT constant converts with its FLOAT value, 1e-1 + 0D 0.10000000149011612 (batch 29,
         // audit-b29.md section 13)
+        checkedFloating(ctx.getText(), false, pos(ctx));
         return doubleLiteral(Double.parseDouble(ctx.getText()), pos(ctx));
     }
 
@@ -1997,13 +2105,15 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
     @Override
     public ParseNode visitDoubleLiteral(SparkSqlBaseParser.DoubleLiteralContext ctx) {
         String text = ctx.getText();
-        return new FloatLiteral(Double.parseDouble(text.substring(0, text.length() - 1)), FloatType.DOUBLE);
+        return new FloatLiteral(checkedFloating(text.substring(0, text.length() - 1), false, pos(ctx)),
+                FloatType.DOUBLE);
     }
 
     @Override
     public ParseNode visitFloatLiteral(SparkSqlBaseParser.FloatLiteralContext ctx) {
         String text = ctx.getText();
-        return new FloatLiteral(Double.parseDouble(text.substring(0, text.length() - 1)), FloatType.FLOAT);
+        return new FloatLiteral(checkedFloating(text.substring(0, text.length() - 1), true, pos(ctx)),
+                FloatType.FLOAT);
     }
 
     // ----------------------------------------------- types -----------------------------------------------------

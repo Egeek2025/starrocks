@@ -458,6 +458,28 @@ public final class SparkExpressionAnalysis {
             case "abs":
                 analyzeSparkAbs(node);
                 return;
+            case "spark_from_unixtime":
+            case "next_day":
+                // batch 31 P31-42 (R2 P1-06): Spark casts a STRING time to BIGINT and a STRING start to DATE,
+                // strictly with ANSI (from_unixtime('aa'), next_day('aa', 'MO') raise CAST_INVALID_INPUT; NULL
+                // without ANSI); any other argument type is left to the function
+                if (!node.getChildren().isEmpty() && node.getChild(0).getType().isStringType()) {
+                    Type start = "next_day".equalsIgnoreCase(name) ? DateType.DATE : IntegerType.BIGINT;
+                    node.setChild(0, sparkCast(node.getChild(0), start, SparkSemantics.of(node).ansi()));
+                }
+                return;
+            case "left":
+            case "right":
+            case "lpad":
+            case "rpad":
+            case "sha2":
+                // batch 31 P31-42 (R2 P1-06): Spark casts a STRING length or bit length to INT, strictly with ANSI
+                // (left('abcd', 'a') raises CAST_INVALID_INPUT; without ANSI it is NULL, as before)
+                if (node.getChildren().size() >= 2 && node.getChild(1).getType().isStringType()) {
+                    SparkSemantics semantics = SparkSemantics.of(node);
+                    node.setChild(1, sparkCast(node.getChild(1), IntegerType.INT, semantics.ansi()));
+                }
+                return;
             case "hour":
             case "minute":
             case "second":
