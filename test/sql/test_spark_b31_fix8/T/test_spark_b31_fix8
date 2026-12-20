@@ -1,0 +1,68 @@
+-- name: test_spark_b31_fix8
+-- Phase 2 batch 31, audit-b31-fix8.md: P31-58 .. P31-69 (R3 P2, R4 P0/P1). Every expected value in a comment is the
+-- Spark 3.5.2 and 4.2.0 output of the same statement (local runs of both versions); "error X" is the error class.
+set sql_dialect = 'spark';
+set spark_version = '4.2';
+set spark_ansi_enabled = false;
+create view b31f8_t as select * from values ('[1,[2]]', '{"b":1,"a":2}', 1, 64, '], ['), ('', '[1]', 2, null, 'b') as v(j, o, p, q, r);
+-- P31-58: NULL NULL / error USER_RAISED_EXCEPTION (each)
+select assert_true(true), assert_true(1 < 2);
+select assert_true(false);
+select assert_true(null);
+select raise_error(null);
+-- P31-59: a+b*%7E.-_%21%28%29%27%40%C3%A9%2B
+select url_encode('a b*~.-_!()\'@é+');
+-- P31-60: NULL NULL NULL 2 NULL 1 NULL 0
+select json_array_length(''), json_array_length('{"key":"x"}'), json_array_length('[1,2'), json_array_length('[1,[2]]'), json_array_length(null), json_array_length('  [1] '), json_array_length('1'), json_array_length('[]');
+-- 2 / NULL (rows of b31f8_t)
+select json_array_length(j) from b31f8_t order by p;
+-- error DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE
+select json_array_length(2);
+-- P31-61: 1 / error INVALID_PARAMETER_VALUE.BIT_POSITION_RANGE (each)
+select getbit(11L, 1);
+select getbit(11L, 64);
+select getbit(11, 32);
+select getbit(11L, q) from b31f8_t;
+-- P31-62: error DATATYPE_MISMATCH.MAP_FUNCTION_DIFF_TYPES (each) / true true
+select map_contains_key(map('1', 'a', '2', 'b'), 1);
+select map_contains_key(map(1, 'a', 2, 'b'), '1');
+select map_contains_key(map(1, 'a', 2, 'b'), 1L), map_contains_key(map(1.0D, 'a'), 1);
+-- P31-63: NULL / 1.5
+select positive('invalid');
+select positive('1.5');
+-- P31-65: error INVALID_PARAMETER_VALUE.PATTERN (each) / ["b"]
+select regexp_extract_all('abc', r, 1) from b31f8_t where p = 1;
+select regexp_extract('abc', '(', 0);
+select regexp_extract_all('abc', r, 0) from b31f8_t where p = 2;
+-- P31-66: 2016-12-31 00:00:00 / 2016-12-31 10:11:00
+select to_timestamp_ltz('2016-12-31', 'yyyy-MM-dd');
+select to_timestamp_ntz('2016-12-31 10:11', 'yyyy-MM-dd HH:mm');
+-- P31-67: NULL NULL (4.2; 3.5 raises INVALID_EXTRACT_BASE_FIELD_TYPE)
+select col[0], col['key'] from (select null as col) t;
+-- P31-68: error DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE (each) / {"b":2} / {}
+select map_filter(map('a', 1, 'b', 2), array(true));
+select map_filter(map('a', 1, 'b', 2), (k, v) -> v);
+select map_filter(map('a', 1, 'b', 2), (k, v) -> v > 1);
+select map_filter(map('a', 1, 'b', 2), (k, v) -> null);
+-- P31-69: NULL / [] / ["key"] / NULL / NULL
+select json_object_keys('');
+select json_object_keys('{}');
+select json_object_keys('{"key": 1}');
+select json_object_keys('[1, 2, 3]');
+select json_object_keys(null);
+-- ["a","b"] / NULL (the keys sorted, a known difference: Spark returns ["b","a"])
+select json_object_keys(o) from b31f8_t order by p;
+set spark_ansi_enabled = true;
+-- P31-63 with ANSI: error CAST_INVALID_INPUT
+select positive('invalid');
+-- P31-64 with ANSI: unsupported, Spark returns the interval 3 00:00:00 / 0 00:00:01
+select date '2001-10-01' - '2001-09-28';
+select '2011-11-11 11:11:11' - timestamp'2011-11-11 11:11:10';
+set spark_version = '3.5';
+-- P31-61 in 3.5: error (Invalid bit position: 64 exceeds the bit upper limit)
+select getbit(11L, 64);
+-- P31-58 in 3.5: error ('false' is not true!)
+select assert_true(false);
+set spark_ansi_enabled = false;
+drop view b31f8_t;
+set sql_dialect = 'starrocks';

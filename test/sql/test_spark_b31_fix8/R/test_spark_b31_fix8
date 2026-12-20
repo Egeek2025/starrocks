@@ -1,0 +1,182 @@
+-- name: test_spark_b31_fix8
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+create view b31f8_t as select * from values ('[1,[2]]', '{"b":1,"a":2}', 1, 64, '], ['), ('', '[1]', 2, null, 'b') as v(j, o, p, q, r);
+-- result:
+-- !result
+select assert_true(true), assert_true(1 < 2);
+-- result:
+None	None
+-- !result
+select assert_true(false);
+-- result:
+E: (1064, "Expr evaluate meet error: [USER_RAISED_EXCEPTION] 'false' is not true! SQLSTATE: P0001: BE:11001")
+-- !result
+select assert_true(null);
+-- result:
+E: (1064, "Expr evaluate meet error: [USER_RAISED_EXCEPTION] 'NULL' is not true! SQLSTATE: P0001: BE:11001")
+-- !result
+select raise_error(null);
+-- result:
+E: (1064, 'Expr evaluate meet error: [USER_RAISED_EXCEPTION] null SQLSTATE: P0001: BE:11001')
+-- !result
+select url_encode('a b*~.-_!()\'@é+');
+-- result:
+a+b*%7E.-_%21%28%29%27%40%C3%A9%2B
+-- !result
+select json_array_length(''), json_array_length('{"key":"x"}'), json_array_length('[1,2'), json_array_length('[1,[2]]'), json_array_length(null), json_array_length('  [1] '), json_array_length('1'), json_array_length('[]');
+-- result:
+None	None	None	2	None	1	None	0
+-- !result
+select json_array_length(j) from b31f8_t order by p;
+-- result:
+2
+None
+-- !result
+select json_array_length(2);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "json_array_length(2)" due to data type mismatch: The first parameter requires the "STRING" type, however "2" has the type "INT"..')
+-- !result
+select getbit(11L, 1);
+-- result:
+1
+-- !result
+select getbit(11L, 64);
+-- result:
+E: (1064, 'Expr evaluate meet error: [INVALID_PARAMETER_VALUE.BIT_POSITION_RANGE] The value of parameter(s) `pos` in `getbit` is invalid: expects an integer value in [0, 64), but got 64. SQLSTATE: 22023: BE:11001')
+-- !result
+select getbit(11, 32);
+-- result:
+E: (1064, 'Expr evaluate meet error: [INVALID_PARAMETER_VALUE.BIT_POSITION_RANGE] The value of parameter(s) `pos` in `getbit` is invalid: expects an integer value in [0, 32), but got 32. SQLSTATE: 22023: BE:11001')
+-- !result
+select getbit(11L, q) from b31f8_t;
+-- result:
+E: (1064, 'Expr evaluate meet error: [INVALID_PARAMETER_VALUE.BIT_POSITION_RANGE] The value of parameter(s) `pos` in `getbit` is invalid: expects an integer value in [0, 64), but got 64. SQLSTATE: 22023: BE:11001')
+-- !result
+select map_contains_key(map('1', 'a', '2', 'b'), 1);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.MAP_FUNCTION_DIFF_TYPES] Cannot resolve "map_contains_key(spark_map_from_arrays([\'1\',\'2\'], [\'a\',\'b\'], 1, true), 1)" due to data type mismatch: Input to `map_contains_key` should have been "MAP" followed by a value with same key type, but it\'s ["MAP<STRING, STRING>", "INT"]. SQLSTATE: 42K09.')
+-- !result
+select map_contains_key(map(1, 'a', 2, 'b'), '1');
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.MAP_FUNCTION_DIFF_TYPES] Cannot resolve "map_contains_key(spark_map_from_arrays([1,2], [\'a\',\'b\'], 1, true), \'1\')" due to data type mismatch: Input to `map_contains_key` should have been "MAP" followed by a value with same key type, but it\'s ["MAP<INT, STRING>", "STRING"]. SQLSTATE: 42K09.')
+-- !result
+select map_contains_key(map(1, 'a', 2, 'b'), 1L), map_contains_key(map(1.0D, 'a'), 1);
+-- result:
+1	1
+-- !result
+select positive('invalid');
+-- result:
+None
+-- !result
+select positive('1.5');
+-- result:
+1.5
+-- !result
+select regexp_extract_all('abc', r, 1) from b31f8_t where p = 1;
+-- result:
+E: (1064, "Expr evaluate meet error: [INVALID_PARAMETER_VALUE.PATTERN] The value of parameter(s) `regexp` in `regexp_extract_all` is invalid: '], ['. SQLSTATE: 22023: BE:11001")
+-- !result
+select regexp_extract('abc', '(', 0);
+-- result:
+E: (1064, "Getting analyzing error. Detail message: [INVALID_PARAMETER_VALUE.PATTERN] The value of parameter(s) `regexp` in `regexp_extract` is invalid: '('. SQLSTATE: 22023.")
+-- !result
+select regexp_extract_all('abc', r, 0) from b31f8_t where p = 2;
+-- result:
+["b"]
+-- !result
+select to_timestamp_ltz('2016-12-31', 'yyyy-MM-dd');
+-- result:
+2016-12-31 00:00:00
+-- !result
+select to_timestamp_ntz('2016-12-31 10:11', 'yyyy-MM-dd HH:mm');
+-- result:
+2016-12-31 10:11:00
+-- !result
+select col[0], col['key'] from (select null as col) t;
+-- result:
+None	None
+-- !result
+select map_filter(map('a', 1, 'b', 2), array(true));
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "map_filter(spark_map_from_arrays([\'a\',\'b\'], [1,2], 1, true), lambdafunction([true], namedlambdavariable(), namedlambdavariable()))" due to data type mismatch: The second parameter requires the "BOOLEAN" type, however "lambdafunction([true], namedlambdavariable(), namedlambdavariable())" has the type "ARRAY<BOOLEAN>". SQLSTATE: 42K09.')
+-- !result
+select map_filter(map('a', 1, 'b', 2), (k, v) -> v);
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 50. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "map_filter(map{\'a\':1,\'b\':2}, lambdafunction(map{k:v}, namedlambdavariable(), namedlambdavariable()))" due to data type mismatch: The second parameter requires the "BOOLEAN" type, however "lambdafunction(map{k:v}, namedlambdavariable(), namedlambdavariable())" has the type "INT". SQLSTATE: 42K09 in map_filter(map{\'a\':1,\'b\':2}, (k, v) -> v).')
+-- !result
+select map_filter(map('a', 1, 'b', 2), (k, v) -> v > 1);
+-- result:
+{"b":2}
+-- !result
+select map_filter(map('a', 1, 'b', 2), (k, v) -> null);
+-- result:
+{}
+-- !result
+select json_object_keys('');
+-- result:
+None
+-- !result
+select json_object_keys('{}');
+-- result:
+[]
+-- !result
+select json_object_keys('{"key": 1}');
+-- result:
+["key"]
+-- !result
+select json_object_keys('[1, 2, 3]');
+-- result:
+None
+-- !result
+select json_object_keys(null);
+-- result:
+None
+-- !result
+select json_object_keys(o) from b31f8_t order by p;
+-- result:
+["a","b"]
+None
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select positive('invalid');
+-- result:
+E: (1064, '[CAST_INVALID_INPUT] The value \'invalid\' of the type "STRING" cannot be cast to "DOUBLE" because it is malformed backend [id=11001] [')
+-- !result
+select date '2001-10-01' - '2001-09-28';
+-- result:
+E: (1064, "Getting analyzing error. Detail message: Spark interval result is not supported yet: ('2001-10-01' - '2001-09-28').")
+-- !result
+select '2011-11-11 11:11:11' - timestamp'2011-11-11 11:11:10';
+-- result:
+E: (1064, "Getting analyzing error. Detail message: Spark interval result is not supported yet: ('2011-11-11 11:11:11' - '2011-11-11 11:11:10').")
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+select getbit(11L, 64);
+-- result:
+E: (1064, 'Expr evaluate meet error: Invalid bit position: 64 exceeds the bit upper limit: BE:11001')
+-- !result
+select assert_true(false);
+-- result:
+E: (1064, "Expr evaluate meet error: 'false' is not true!: BE:11001")
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+drop view b31f8_t;
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result

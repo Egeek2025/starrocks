@@ -90,9 +90,10 @@ public class SparkFunctionAlignmentGuardTest extends SparkTestBase {
 
     @Test
     public void testSparkNameStarRocksDoesNotHaveKeepsTheResolverError() {
-        // json_object_keys is a Spark 3.5.2 builtin that StarRocks does not have: the guard must not intercept
-        // the existing analysis error.
-        analyzeFail("select json_object_keys('{\"a\": 1}') from t0", "No matching function");
+        // inline_outer is a Spark 3.5.2 builtin that StarRocks does not have: the guard must not intercept the
+        // existing analysis error. (batch 31 fix8, audit-b31-fix8.md: json_object_keys, the name this test used, is a
+        // rewrite now; Spark 3.5.2 and 4.2.0 return ["key"] for json_object_keys('{"key": 1}'), measured.)
+        analyzeFail("select inline_outer(array(named_struct('a', 1, 'b', 'x'))) from t0", "No matching function");
     }
 
     @Test
