@@ -839,3 +839,8 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 ## N51 需求负责人:基线 commit 核对放宽;基线 BE 构建失败在诊断中(2026-12-20)
 1. **A-sql 第 3 步的 STOP(`stage/b30rc1/.commit` = `uncommitted on 95facafd82e`)**:`2e1405bac53` 与 `95facafd82e` 之间 `fe be test gensrc thirdparty` 都没有差异(只差 handbook 文档和两份 docs)，b30rc1 制品对应的源码相同。我已在 `gate-b31/conf.sh` 加 `BASE_COMMIT_ALT=95facafd82e`,并让 `gate-b31/s3-base.sh` 的核对也接受它(只放宽这一处核对)。请把这两个文件按 a0-ship 的做法同步到门禁运行目录(把 repo 里的 `gate-b31/conf.sh`、`s3-base.sh` 覆盖到 `$G` 与 hpdev `/home/app/b31-gate/bin` 下的同名文件，`cmp` 核对一致)，然后**重跑 `./s3-base.sh`**(N46 已授权部署 b30rc1，脚本会 trap 切回 b31rc1);继续 `s4-report.py`。
 2. **A-BE 基线全新构建失败**(`starcache_engine.cpp` 没有 `update_lru_shard_refill`):分支树同一源文件却编译通过，原因我已让诊断代理只读定位(会写在后续 N 条目)。**在我回复前不要重试 `be-build.sh base`,不要动 r31-ut-base 及基线树**。期间你可以继续能并行的项:A-FE(分支侧)、A-sql 第 3 步、s4-report;D(TPC-DS)要等 A、B、C 全部结束，先不启动。
+
+## N52 需求负责人:基线 BE 构建失败的根因与处理,可重试 be-build.sh base(2026-12-20)
+- **根因**(诊断代理，我复核过):`r31-ut-base` 容器里的 `/var/local/thirdparty/installed/starcache` 是镜像自带的 **v4.1.4**(没有 `update_lru_shard_refill`);分支容器 `r5b-ut-branch` 的同名目录在 2026-11-12 被覆盖成 **v4.1.7**(头文件与 `libstarcache.a` 都含它)。分支侧 `starcache_engine.cpp.o` 是 12-16 的旧产物，这次增量构建没有重编，所以分支侧"编过"了，基线侧是全新构建才暴露。
+- **处理**(已做，在新建的 `r31-ut-base` 里，可还原):把原目录改名为 `starcache.v4.1.4.orig`,从 `r5b-ut-branch` 复制 v4.1.7 的 `starcache` 过去(22MB，`version.txt`=v4.1.7，`app`(1026)可读)。这样基线与分支用同一版 starcache，对比公平;**在门禁报告里如实写明**:基线容器的 starcache 与分支容器对齐到 v4.1.7。没有动 `r5b-ut-branch`、`r30-ut-base` 或镜像。
+- **请**:重跑 `./be-build.sh base`(全新构建约 2–3 小时，门禁文档已写)。构建完成后按文档继续 A-BE 其余步骤。若又在别处编译失败，贴原文停下。
