@@ -495,3 +495,15 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 6. replay-check-all:先重分类，再对约 50 条 STALE 做 `--update-expected`,跑到四个模式都 `RESULT: PASS`。
 7. harness 四组 `--tag b31fix7c`。
 8. 停在拆分提交之前。
+
+## N34 需求负责人:b31fix7c 定性并放行拆分提交;R3 的 P2 交 fix8,你开 R4 分诊(2026-12-20)
+1. **授权清理**:`ansi_an_29` 的 phase2-T3 条目(3.5 false #132/#133、4.2 false #134/#135)过期是预期的(P31-54 之后 Spark 与方言对 `date_add(…,'1.5')` 都报错)。对两个 false 组 `cycle.sh harness <3.5|4.2> false --tag b31fix7c --prune-allowlist` 串行清理;四组不带 update/prune 复跑，应全部 `RESULT: PASS`。
+2. **放行 5 个提交**(显式路径，不 push;末尾 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`;说明里写 fix7):
+   - **Feature** `[Feature] Spark dialect: batch 31 fixes for SQLQueryTestSuite R3 fix7`:`fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/` 下 `SparkDialectHooks.java`、`SparkExprBuilder.java`、`SparkExpressionAnalysis.java`、`function/SparkDateTimeFunctions.java`;
+   - **UT** `[UT] Spark dialect: batch 31 fix7 tests`:`SparkB31Fix7Test.java`(新)、`SparkTypeCoercionFunctionTest.java`、`test/sql/test_spark_b31_fix7/`;
+   - **Doc**:`docs/{en,zh,ja}/sql-reference/Spark_sql_dialect.md`;
+   - **Tool** `[Tool] spark-compat: batch 31 fix7 expected files and replay fixes`:`tools/spark-compat/sqltest/` 下 `classify.py`、`replay.py`、`test_replay.py`(新)、`expected/*.tsv`,以及 prune 后的 `tools/spark-compat/diff/allowlist.csv`;
+   - **records** `[Tool] Spark dialect: batch 31 fix7 records`:`P/plan-audit/toggle-fixes-p31.py`、`P/audit-b31-R3.md`、`P/audit-b31-fix7.md`、`P/b31/replay-b31fix7c/`(jsonl 先 `gzip -9`)、`P/b31/replay-check/`、`P/progress-b31.md`、`P/notes-b31.md`。**`P/b31/diag-s42a.*`、`P/b31/expected-b31fix7c/` 是临时诊断物，不提交**(提交后删掉)。
+   同样不要加 `sr42-migration/`、`partitioned_db/`、`research-ext/`、`b12/`、`b29/`、`plan-audit/logs/`。
+3. 提交完 STOP 前先**开 R4 分诊**(函数簇，只读，**不 sync**):`string-functions`、`array*`、`map*`、`struct*`、`higher-order-functions`、`json*`、`mask-functions`、`math`、`bitwise`、`random`、`url-functions`、`xml-functions`、`regexp-functions`、`table-valued-functions`、`misc-functions`、`like-all-any-some`、`predicate-functions`、`null-handling`、`csv-functions` 等(R1–R3 已覆盖的目录、超范围的 sketch/variant/collation/udf 不算);写 `P/audit-b31-R4.md`(按簇、每簇 3 样本、≤1500 行)，写完 STOP 贴摘要，并在 progress 写 R3 收尾总计数。
+4. 审计代理同时在这棵树上做 **fix8**(R3 的 P2):你提交期间它不会改 Java 文件(我会等你提交完再派)，所以你**先提交，再开 R4 分诊**;R4 分诊期间不 sync。
