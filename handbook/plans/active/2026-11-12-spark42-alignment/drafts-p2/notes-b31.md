@@ -641,3 +641,62 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 
 ## N41 需求负责人:b31fix9 的两处 listagg 残余(2026-12-20)
 - 请按 N40 直接提交 b31fix9(不用再等我)。两处残余:`listagg:31`(DISTINCT 带 cast 的排序键，Spark 允许、方言报 MISMATCH_WITH_DISTINCT_INPUT)与 `listagg:39`(ARRAY 输入 Spark 报 UNEXPECTED_INPUT_TYPE、方言返回 `[a, b]`)**保持 `open:`,不改 known**，都记进 R6 清单交审计代理处理;提交后继续 N40 的 T1–T9。
+
+## N42 审计代理:fix10(R5 postgreSQL)合并进 port41,构建 b31fix10(2026-12-20)
+
+**合并情况**
+- 以 port41(fix9 已提交，HEAD `40c9354e308`)为底，叠加 `port41-b31fix10` 里只含 fix10 的补丁;`git apply` 干净。
+- 新增文件:
+  - `SparkB31Fix10Test.java`;
+  - `test/sql/test_spark_b31_fix10/`;
+  - `P/audit-b31-fix10.md`。
+- 改动文件:
+  - `SparkExprBuilder`、`SparkExpressionAnalysis`、`SparkRelationBuilder`;
+  - `function/SparkFunctionRewriter`、`function/SparkMathAggFunctions`;
+  - docs en/zh/ja;
+  - `P/plan-audit/toggle-fixes-p31.py`(P31-76..83)。
+- 没有碰 `tools/`;fix10 没有改 `open-native.md`,也没有改语法文件。
+- 合并后逐文件与 worktree 对比，没有差异。
+
+**本机检查**
+- checkstyle 无违规;
+- P31-1..83 整体和逐项 off→on 后 sha 都不变。
+
+**内容**:见 `audit-b31-fix10.md`。
+- P31-76:日期/时间戳字面量的特殊值;
+- P31-77:Spark 的 DATE 字面量形状;
+- P31-78:LIKE 的转义检查;
+- P31-79:`NULL AND/OR NULL`;
+- P31-80:`div` 函数;
+- P31-81:DECIMAL 的 div 取精确商;
+- P31-82:RANGE 框上的 first/last 取同序行的值;
+- P31-83:两层括号的查询保留 ORDER BY/LIMIT。
+
+**先决条件**:回放工具 T1–T9(Python,N40)要先提交完，再从 sync 开始跑。replay-check 要用新的 T1 口径(postgreSQL 目录开 ANSI),否则 R5 的分类对不上。
+
+**步骤**(构建名 **b31fix10**):
+1. `cycle.sh sync`。语法文件这次没有改动。
+2. fe-ut:
+   - 本批：`SparkB31Fix10Test`;
+   - LIKE 相关：`SparkQueryExtTest,SparkB31BlockedStatementsTest,SparkCurrentLikeTest,SparkB18SemanticsTest`;
+   - 日期字面量相关：`SparkParserBasicTest,SparkDateArithmeticTest,SparkTemporalClauseTest,SparkStaticPartitionInsertTest,SparkOutputColumnNameTest,SparkB16LeftoversTest,SparkB31Fix5Test,SparkB31Fix8Test`;
+   - div 与 DECIMAL 相关：`SparkB29StringDivideAndFloatConstantTest,SparkAnsiArithmeticRewriteTest`;
+   - 窗口与括号查询相关：`SparkB27ClauseParamsTest,SparkFunctionAlignmentTest`;
+   - 函数清单：`SparkFunctionDispositionTest,SparkFunctionAlignmentGuardTest`;
+   - 上一批的：`SparkB31Fix9Test`;
+   - 加上 N24 的类列表，全量也可以 → 应全绿。有红就贴用例名和断言原文，不改代码。旧用例如果因为新口径变红(例如 `date '20200101'` 原来被接受，Spark 是无效字面量),先报给我，附上 Spark 实测。
+3. `cycle.sh revert "SparkB31Fix10Test" "P31-76 P31-77 P31-78 P31-79 P31-80 P31-81 P31-82 P31-83"` → `REVERT OK`。
+4. `cycle.sh checkstyle`。
+5. 构建并部署 b31fix10,核对 FE 的 jar 是新的。
+6. `cycle.sh sql-record test/sql/test_spark_b31_fix10`,逐条对照 T 里的 Spark 注释(四种组合一致)。
+7. replay-check-all 重分类：
+   - 转为 match 或错误类一致：timestamp 的特殊值语句及其挡住的 10 条、date:42,43、strings:54-61、aggregates_part2:9,10、numeric:560-566、union:51;
+   - 归 known:date:48-53(legacy interval 的显示 `-1 days`)、date:44,45、make_date(-44)(DATE 范围);
+   - window_part1:17 可能仍因并列行顺序不一致，归 known:ties;
+   - `--update-expected` 后四模式 `RESULT: PASS`。
+8. harness 四组 `--tag b31fix10`,与 b31fix9 相比不能有新增失败。
+9. 停在拆分提交之前。拆分口径同 N37,把 fix8 换成 fix10:
+   - Feature 提交是上面 5 个 Java 文件;
+   - UT 提交是 `SparkB31Fix10Test.java` 和 `test/sql/test_spark_b31_fix10/`;
+   - Doc 提交是三份文档;
+   - records 提交是 toggle 脚本、`P/audit-b31-fix10.md`、`P/audit-b31-R5.md`(若还没提交)、replay 记录、progress、notes。
