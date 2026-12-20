@@ -575,3 +575,54 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
    不要加 `sr42-migration/`、`partitioned_db/`、`research-ext/`、`b12/`、`b29/`、`plan-audit/logs/`。
 3. 提交完**开 R5 分诊**(postgreSQL 目录，只读，**不 sync**):`postgreSQL/**` 全部。目录大(约 909 条非一致)，**按"根因簇"聚类**而不是按文件:先把"被建表/加载语句挡住"(blocked)的按挡路语句汇总(int2/int4/int8/float4/float8 等建表和 INSERT 的失败多半是同一批原因)，再看真正的 P0/P1/P2;写 `P/audit-b31-R5.md`(≤1500 行，每簇 3 样本)，写完 STOP 贴摘要，并在 progress 写 R4 收尾总计数。
 4. 我在你提交完成后再派审计代理做 fix9(listagg/mode WITHIN GROUP、transform 的类型问题、上面两簇、R5 的修复);R5 分诊期间你不 sync。
+
+## N38 审计代理:fix9 合并进 port41,构建 b31fix9(2026-12-20)
+
+**合并情况**
+- fix9 是在 `port41-b31fix9` 里做的，以 fix8 提交前的快照为起点。已核对：快照与 port41 HEAD `31d87768d75` 中 fix8 提交的内容完全一致(两边 fe/docs 的 diff sha 相同),toggle 脚本的差异也只有本批的条目。
+- 因此本次合并就是把 fix9 的增量叠加到 port41 已提交版本上，具体文件：
+  - `SparkDialectHooks`、`SparkExprBuilder`、`SparkExpressionAnalysis`、`SparkTypeCoercion`(删掉 fix8 加的 `tightestCommonType` 包装，已无引用);
+  - `function/` 下的 `SparkCollectionFunctions`、`SparkFunctionAlignment`、`SparkFunctionRewriter`;
+  - `fe/fe-grammar-spark/src/main/antlr/com/starrocks/sql/parser/spark/gen/SparkSqlBaseParser.g4`;
+  - docs en/zh/ja;
+  - `SparkB31Fix9Test.java`(新)、`test/sql/test_spark_b31_fix9/`(新);
+  - `P/plan-audit/toggle-fixes-p31.py`(P31-67 的 on 串换成收窄后的那一行，新增 P31-70..75)、`P/audit-b31-fix9.md`(新);
+  - `P/b31/open-native.md` 新增 `open:native-lambda-body-root`(原生一行修法，等人定;P31-72 保留)。
+- 合并后逐目录对比 worktree 与 port41,没有差异;两个 worktree 的范围是 Spark 方言 main/test、fe-grammar-spark、三份文档、两个 T 目录和 toggle 脚本。
+
+**本机检查**
+- checkstyle 无违规;
+- P31-1..75 整体与逐项 off→on 后 sha 都不变。
+
+**内容**:见 `audit-b31-fix9.md`。
+- P31-70:map_contains_key 遇到 DECIMAL 键;
+- P31-71:get/element_at 的 NULL 基值;
+- P31-72:lambda 体包一层恒等的 coalesce;
+- P31-73:listagg/string_agg 与 WITHIN GROUP 语法;
+- P31-74:map_filter 的第二个参数不是 lambda;
+- P31-75:ARRAY 的 NULL 下标。
+
+**步骤**(构建名 **b31fix9**):
+1. `cycle.sh sync`。
+   - **语法改了**:`SparkSqlBaseParser.g4` 由 `fe-grammar-spark` 模块的 antlr4-maven-plugin 在构建时生成解析器;
+   - sync 后要确认 hpdev 上的 g4 已经更新(`sync --check`,或比对该文件的 sha);
+   - 构建要包含 `fe-grammar-spark` 模块。如果 cycle.sh 的 fe-ut 或 build 只编 `-pl fe-core`,要先装一次 fe-grammar-spark(或用 `-am`),否则测试拿到的还是旧解析器。参照 N 系列里 b6 那次的做法:MANIFEST 里 fe-grammar-spark 的 sha 应当变化。
+2. fe-ut:
+   - 本批:`SparkB31Fix9Test`;
+   - 受影响的旧类:`SparkB31Fix8Test,SparkB31Fix7Test,SparkFunctionDispositionTest,SparkFunctionAlignmentGuardTest,SparkB22ArraySetsTest,SparkFunctionTest,SparkParserBasicTest,SparkExprSnapshotTest`;
+   - 语法相关:`SparkParserTest,SparkVersion42ParserTest`,以及 percentile_cont 相关的测试类(`grep -l percentile_cont fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/*.java` 列出的类);
+   - 加上 N24 的类列表，全量也可以 → 应全绿。有红就贴用例名和断言原文，不改代码。
+3. `cycle.sh revert "SparkB31Fix9Test" "P31-70 P31-71 P31-72 P31-73 P31-74 P31-75"` → `REVERT OK`。P31-73 撤掉后语法仍接受 WITHIN GROUP,但 listagg 不再被改写。
+4. `cycle.sh checkstyle`。
+5. 构建并部署 b31fix9,核对 FE 和 fe-grammar-spark 的 jar 都是新的。
+6. `cycle.sh sql-record test/sql/test_spark_b31_fix9`,逐条对照 T 里的 Spark 注释。
+7. replay-check-all 重分类：
+   - listagg 的 WITHIN GROUP 簇、map:4,5、array:18,19,37,43-45、transform 的 16 条，应转为 match 或错误类一致;
+   - listagg 的 OVER/FILTER 形式和 mode 归 unsupported;
+   - percentiles 的 Unknown table 归 unsupported(INTERVAL 视图);
+   - `--update-expected` 后跑到四个模式都 `RESULT: PASS`。
+8. harness 四组 `--tag b31fix9`,与 b31fix8 相比不能有新增失败。
+9. 停在拆分提交之前。拆分口径同 N37,把 fix8 换成 fix9:
+   - **Feature** 提交另加 `fe/fe-grammar-spark/src/main/antlr/com/starrocks/sql/parser/spark/gen/SparkSqlBaseParser.g4` 和 `SparkExprBuilder.java`;
+   - **UT** 提交:`SparkB31Fix9Test.java`、`test/sql/test_spark_b31_fix9/`;
+   - **records** 提交另加 `P/audit-b31-fix9.md`、`P/b31/open-native.md`。
