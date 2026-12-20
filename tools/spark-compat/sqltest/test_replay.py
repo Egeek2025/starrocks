@@ -23,6 +23,22 @@ class ErrorClassTest(unittest.TestCase):
                          replay.ERROR_CLASS.search(msg).group(1))
         self.assertEqual("DATATYPE_MISMATCH.RANGE_FRAME_INVALID_TYPE", classify._err_class(msg))
 
+    def testMatchingErrorClassBeatsNotSupportedWording(self):
+        # listagg:48/49 in replay-b31fix11: the SR error message says "not supported for DOUBLE input"
+        # but its error class is the same one Spark raises, so the statement matches.
+        msg = ('Getting analyzing error. Detail message: '
+               '[INVALID_WITHIN_GROUP_EXPRESSION.MISMATCH_WITH_DISTINCT_INPUT_UNSAFE_CAST] '
+               'Invalid function `listagg` with WITHIN GROUP. The function `listagg` with DISTINCT and '
+               'WITHIN GROUP (ORDER BY) is not supported for "DOUBLE" input.')
+        expected = ("AnalysisException",
+                    "INVALID_WITHIN_GROUP_EXPRESSION.MISMATCH_WITH_DISTINCT_INPUT_UNSAFE_CAST")
+        self.assertTrue(replay.same_error_class(msg, expected))
+        self.assertFalse(replay.is_dialect_rejection(msg))
+        rejection = ("Getting analyzing error. Detail message: [UNRESOLVED_ROUTINE] "
+                     "Function timestampadd is not supported in the Spark dialect: no StarRocks equivalent yet (skip).")
+        self.assertTrue(replay.same_error_class(rejection, ("AnalysisException", "UNRESOLVED_ROUTINE")))
+        self.assertTrue(replay.is_dialect_rejection(rejection))
+
 
 class MapOrderTest(unittest.TestCase):
     """higher-order-functions:28 in replay-b31fix7c: same map values printed in different key order."""

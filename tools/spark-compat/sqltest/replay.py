@@ -104,6 +104,21 @@ ERROR_CLASS = re.compile(r"\[([A-Z_][A-Z0-9_]*(?:\.[A-Z_][A-Z0-9_]*)*)\]")
 NOT_FOUND = re.compile(r"Unknown table|not found|cannot be found|cannot be resolved|does not exist", re.I)
 
 
+def same_error_class(msg, expected_error):
+    """True when the SR error message carries the error class Spark's golden error has."""
+    if not expected_error:
+        return False
+    m = ERROR_CLASS.search(msg)
+    return m is not None and (m.group(1) == expected_error[1]
+                              or expected_error[1].startswith(m.group(1) + "."))
+
+
+def is_dialect_rejection(msg):
+    """True for the dialect's own 'not supported in the Spark dialect' rejections."""
+    low = msg.lower()
+    return "spark dialect" in low or "not supported yet" in low
+
+
 def parse_golden(path):
     """The -- !query blocks of a .sql.out file: query, schema, output lines."""
     blocks, cur, section = [], None, None
@@ -875,15 +890,14 @@ def run_file(args, stem, golden, inputs, mode):
             ddl = re.match(r"^\s*create\b.*?\b(view|table)\s+(if\s+not\s+exists\s+)?`?(\w+)", query, re.I | re.S)
             if ddl and not expected_error:
                 failed_setup.add(ddl.group(3).lower())
-            if UNSUPPORTED.search(msg):
+            if UNSUPPORTED.search(msg) and not (same_error_class(msg, expected_error)
+                                                  and not is_dialect_rejection(msg)):
                 rec["category"] = "unsupported"
             elif NOT_FOUND.search(msg) and any(re.search(r"\b%s\b" % re.escape(n), query, re.I)
                                                for n in failed_setup):
                 rec.update(category="skipped", reason="depends on a failed setup statement")
             elif expected_error:
-                m = ERROR_CLASS.search(msg)
-                same = m is not None and (m.group(1) == expected_error[1]
-                                          or expected_error[1].startswith(m.group(1) + "."))
+                same = same_error_class(msg, expected_error)
                 rec["category"] = "match" if same else "mismatch"
                 rec["kind"] = None if same else "error class differs"
             else:
