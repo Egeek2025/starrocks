@@ -370,4 +370,31 @@ TEST(SparkMathShiftTest, nullsAndConstants) {
     EXPECT_TRUE(null_distance->is_null(1));
 }
 
+// Batch 31 fix11b (audit-b31-fix11.md P31-88, R5 postgreSQL/float8:44): spark_pow follows Java's Math.pow, where an
+// exponent NaN is NaN (also for a base 1) and a base of absolute value 1 with an infinite exponent is NaN; the C pow
+// returns 1 for both. Expected values: jshell (JDK 17) Math.pow, and power() of Spark 3.5.2 and 4.2.0 with ANSI on
+// and off (the same): NaN NaN NaN NaN 1.0 8.0 0.25 9.0 5.0 NaN 1.0.
+TEST(SparkPowTest, followsJavaMathPow) {
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    std::vector<std::optional<double>> bases{1.0, -1.0, -1.0, 1.0, nan, 2.0, 4.0, 3.0, 5.0, 2.0, 1.0, std::nullopt};
+    std::vector<std::optional<double>> exponents{nan, inf, -inf, -inf, 0.0, 3.0, -1.0, 2.0, 1.0, nan, 2.5, 2.0};
+    auto result = call(MathFunctions::spark_pow, type_of(TYPE_DOUBLE), type_of(TYPE_DOUBLE), type_of(TYPE_DOUBLE),
+                       column_of<TYPE_DOUBLE>(bases), column_of<TYPE_DOUBLE>(exponents));
+    ASSERT_EQ(bases.size(), result->size());
+    const std::vector<std::optional<double>> expected{nan, nan, nan, nan, 1.0, 8.0, 0.25, 9.0, 5.0, nan, 1.0,
+                                                      std::nullopt};
+    for (size_t row = 0; row < expected.size(); ++row) {
+        auto value = row_of<double>(result, row);
+        if (!expected[row].has_value()) {
+            EXPECT_FALSE(value.has_value()) << "row " << row;
+        } else if (std::isnan(*expected[row])) {
+            ASSERT_TRUE(value.has_value()) << "row " << row;
+            EXPECT_TRUE(std::isnan(*value)) << "row " << row << ": " << *value;
+        } else {
+            EXPECT_EQ(expected[row], value) << "row " << row;
+        }
+    }
+}
+
 } // namespace starrocks

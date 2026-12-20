@@ -1,0 +1,82 @@
+-- name: test_spark_b31_fix11
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+SELECT listagg(DISTINCT cast(col as string), ',') WITHIN GROUP (ORDER BY col) FROM VALUES (10), (1), (2), (20), (2) AS t(col);
+-- result:
+1,2,10,20
+-- !result
+SELECT listagg(DISTINCT CAST(col AS STRING)) WITHIN GROUP (ORDER BY col DESC) FROM VALUES (10), (1), (2) AS t(col);
+-- result:
+1021
+-- !result
+SELECT listagg(DISTINCT cast(col as string), ',') WITHIN GROUP (ORDER BY col) FROM VALUES (1.5D), (2.5D) AS t(col);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [INVALID_WITHIN_GROUP_EXPRESSION.MISMATCH_WITH_DISTINCT_INPUT_UNSAFE_CAST] Invalid function `listagg` with WITHIN GROUP. The function `listagg` with DISTINCT and WITHIN GROUP (ORDER BY) is not supported for "DOUBLE" input. Explicitly cast the input to "STRING" before passing it to both the function argument and ORDER BY expression. SQLSTATE: 42K0K.')
+-- !result
+SELECT listagg(DISTINCT col, ',') WITHIN GROUP (ORDER BY col) FROM VALUES (1.5D), (2.5D) AS t(col);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [INVALID_WITHIN_GROUP_EXPRESSION.MISMATCH_WITH_DISTINCT_INPUT_UNSAFE_CAST] Invalid function `listagg` with WITHIN GROUP. The function `listagg` with DISTINCT and WITHIN GROUP (ORDER BY) is not supported for "DOUBLE" input. Explicitly cast the input to "STRING" before passing it to both the function argument and ORDER BY expression. SQLSTATE: 42K0K.')
+-- !result
+SELECT listagg(DISTINCT cast(col as int), ',') WITHIN GROUP (ORDER BY col) FROM VALUES (1), (2) AS t(col);
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 73. Detail message: [INVALID_WITHIN_GROUP_EXPRESSION.MISMATCH_WITH_DISTINCT_INPUT] Invalid function `listagg` with WITHIN GROUP. The function is invoked with DISTINCT and WITHIN GROUP but expressions "cast(col as int)" and "col" do not match. The WITHIN GROUP ordering expression must be picked from the function inputs. SQLSTATE: 42K0K.')
+-- !result
+SELECT listagg(c1) FROM (VALUES (ARRAY('a', 'b'))) AS t(c1);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "listagg(c1, NULL)" due to data type mismatch: The first parameter requires the ("STRING" or "BINARY") type, however "c1" has the type "ARRAY<STRING>". SQLSTATE: 42K09.')
+-- !result
+SELECT listagg(c1, '|') FROM (VALUES (map(1, 2))) AS t(c1);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "listagg(c1, |)" due to data type mismatch: The first parameter requires the ("STRING" or "BINARY") type, however "c1" has the type "MAP<INT, INT>". SQLSTATE: 42K09.')
+-- !result
+SELECT string_agg(c1) FROM (VALUES (named_struct('a', 1))) AS t(c1);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "string_agg(c1, NULL)" due to data type mismatch: The first parameter requires the ("STRING" or "BINARY") type, however "c1" has the type "STRUCT<a: INT>". SQLSTATE: 42K09.')
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+create table b31f11_t (i int) DUPLICATE KEY(i) DISTRIBUTED BY HASH(i) BUCKETS 1 PROPERTIES("replication_num"="1");
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+with b31f11_t as (select 42) insert into b31f11_t select * from b31f11_t;
+-- result:
+-- !result
+with c(v) as (select 43) insert into b31f11_t select v from c;
+-- result:
+-- !result
+select * from b31f11_t order by i;
+-- result:
+42
+43
+-- !result
+drop table b31f11_t;
+-- result:
+-- !result
+SELECT btrim('xx', ''), ltrim('', 'xx'), rtrim('', ' xx '), trim('', 'ab'), hex(btrim(binary('ab'), binary(''))), btrim(' xx ', ' ');
+-- result:
+xx	xx	 xx 	ab	6162	xx
+-- !result
+select power(1, double('NaN')), pow(-1, double('Infinity')), pow(-1, double('-Infinity')), pow(double('NaN'), 0), pow(2, 3);
+-- result:
+nan	nan	nan	1.0	8.0
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result

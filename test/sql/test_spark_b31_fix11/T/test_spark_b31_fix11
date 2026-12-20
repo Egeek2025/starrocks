@@ -1,0 +1,33 @@
+-- name: test_spark_b31_fix11
+-- Phase 2 batch 31, audit-b31-fix11.md: P31-84 .. P31-87. Every expected value in a comment is the Spark output of the
+-- same statement (local runs; listagg is Spark 4.2.0 only, with ANSI on and off; the rest 3.5.2 and 4.2.0 with ANSI on
+-- and off, the same in all four); "error X" is the error class.
+set sql_dialect = 'spark';
+set spark_version = '4.2';
+set spark_ansi_enabled = true;
+-- P31-84: 1,2,10,20 / 1021 / error INVALID_WITHIN_GROUP_EXPRESSION.MISMATCH_WITH_DISTINCT_INPUT_UNSAFE_CAST (each) /
+-- error INVALID_WITHIN_GROUP_EXPRESSION.MISMATCH_WITH_DISTINCT_INPUT
+SELECT listagg(DISTINCT cast(col as string), ',') WITHIN GROUP (ORDER BY col) FROM VALUES (10), (1), (2), (20), (2) AS t(col);
+SELECT listagg(DISTINCT CAST(col AS STRING)) WITHIN GROUP (ORDER BY col DESC) FROM VALUES (10), (1), (2) AS t(col);
+SELECT listagg(DISTINCT cast(col as string), ',') WITHIN GROUP (ORDER BY col) FROM VALUES (1.5D), (2.5D) AS t(col);
+SELECT listagg(DISTINCT col, ',') WITHIN GROUP (ORDER BY col) FROM VALUES (1.5D), (2.5D) AS t(col);
+SELECT listagg(DISTINCT cast(col as int), ',') WITHIN GROUP (ORDER BY col) FROM VALUES (1), (2) AS t(col);
+-- P31-85: error DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE (each)
+SELECT listagg(c1) FROM (VALUES (ARRAY('a', 'b'))) AS t(c1);
+SELECT listagg(c1, '|') FROM (VALUES (map(1, 2))) AS t(c1);
+SELECT string_agg(c1) FROM (VALUES (named_struct('a', 1))) AS t(c1);
+-- P31-86: 42 / 43
+set sql_dialect = 'starrocks';
+create table b31f11_t (i int) DUPLICATE KEY(i) DISTRIBUTED BY HASH(i) BUCKETS 1 PROPERTIES("replication_num"="1");
+set sql_dialect = 'spark';
+set spark_version = '4.2';
+set spark_ansi_enabled = true;
+with b31f11_t as (select 42) insert into b31f11_t select * from b31f11_t;
+with c(v) as (select 43) insert into b31f11_t select v from c;
+select * from b31f11_t order by i;
+drop table b31f11_t;
+-- P31-87: xx xx " xx " ab 6162 xx
+SELECT btrim('xx', ''), ltrim('', 'xx'), rtrim('', ' xx '), trim('', 'ab'), hex(btrim(binary('ab'), binary(''))), btrim(' xx ', ' ');
+-- P31-88 (BE spark_pow, Java Math.pow): NaN NaN NaN 1.0 8.0 (3.5.2 and 4.2.0, ANSI on and off)
+select power(1, double('NaN')), pow(-1, double('Infinity')), pow(-1, double('-Infinity')), pow(double('NaN'), 0), pow(2, 3);
+set sql_dialect = 'starrocks';
