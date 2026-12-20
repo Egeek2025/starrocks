@@ -22,6 +22,7 @@ import com.starrocks.connector.parser.spark.function.SparkExprs;
 import com.starrocks.connector.parser.spark.function.SparkFunctionCallTranslator;
 import com.starrocks.connector.parser.spark.function.SparkFunctionRewriter;
 import com.starrocks.connector.parser.spark.function.SparkP1Functions;
+import com.starrocks.qe.ConnectContext;
 import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.OrderByElement;
 import com.starrocks.sql.ast.ParseNode;
@@ -99,9 +100,12 @@ import org.antlr.v4.runtime.tree.TerminalNode;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -137,6 +141,12 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
     // batch 31 P31-2: a TIMESTAMP literal with a zone after the seconds (or their fraction), see #parseTimestamp
     private static final Pattern ZONED_TIMESTAMP = Pattern.compile(
             "([+-]?\\d{4,}-\\d{1,2}-\\d{1,2}[ T]\\d{1,2}:\\d{1,2}:\\d{1,2}(?:\\.\\d*)?)\\s*([^\\d\\s.].*)");
+    // batch 31 P31-77: a DATE literal of Spark's stringToDate, see #parseDate
+    private static final Pattern SPARK_DATE = Pattern.compile(
+            "([+-]?)(\\d{4,7})(?:-(\\d{1,2})(?:-(\\d{1,2})(?:[ T].*)?)?)?", Pattern.DOTALL);
+    // batch 31 P31-76: the special values of a DATE or TIMESTAMP literal, see #specialDateTimeValue
+    private static final Set<String> SPECIAL_DATETIME_VALUES = Set.of("epoch", "now", "today", "yesterday",
+            "tomorrow");
     private static final BigInteger INT_MIN = BigInteger.valueOf(Integer.MIN_VALUE);
     private static final BigInteger INT_MAX = BigInteger.valueOf(Integer.MAX_VALUE);
     private static final BigInteger LONG_MIN = BigInteger.valueOf(Long.MIN_VALUE);
@@ -318,8 +328,12 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             boolean all = predicate.quantifier.getType() == SparkSqlBaseLexer.ALL;
             Expr combined = null;
             for (SparkSqlBaseParser.ExpressionContext patternCtx : predicate.expression()) {
+                Expr pattern = expr(patternCtx);
+                if (pattern instanceof StringLiteral literal) {
+                    checkLikePattern(literal.getValue(), '\\', predicate);
+                }
                 Expr like = negateIf(not,
-                        like(combined == null ? value : value.clone(), expr(patternCtx), ilike, pos), pos);
+                        like(combined == null ? value : value.clone(), pattern, ilike, pos), pos);
                 combined = combined == null ? like : new CompoundPredicate(
                         all ? CompoundPredicate.Operator.AND : CompoundPredicate.Operator.OR, combined, like, pos);
             }
@@ -328,6 +342,8 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         Expr pattern = expr(predicate.pattern);
         if (predicate.escapeChar != null) {
             pattern = escapePattern(pattern, SparkParserUtils.stringLit(predicate.escapeChar), predicate);
+        } else if (pattern instanceof StringLiteral literal) {
+            checkLikePattern(literal.getValue(), '\\', predicate);
         }
         return negateIf(not, like(value, pattern, ilike, pos), pos);
     }
@@ -358,10 +374,11 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             throw unsupported("LIKE ... ESCAPE with a pattern that is not a string literal");
         }
         char escapeChar = escape.charAt(0);
+        String text = ((StringLiteral) pattern).getValue();
+        checkLikePattern(text, escapeChar, ctx);
         if (escapeChar == '\\') {
             return pattern;
         }
-        String text = ((StringLiteral) pattern).getValue();
         StringBuilder rewritten = new StringBuilder();
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
@@ -381,6 +398,37 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             }
         }
         return new StringLiteral(rewritten.toString(), pattern.getPos());
+    }
+
+    /**
+     * Batch 31 P31-78 (R5 postgreSQL/strings 54..61): Spark's StringUtils.escapeLikeRegex (3.5.2 and 4.2.0) allows the
+     * escape character only before {@code _}, {@code %} or itself, and not as the last character; otherwise a literal
+     * pattern fails the analysis with INVALID_FORMAT.ESC_IN_THE_MIDDLE or ESC_AT_THE_END. The default escape character
+     * is the backslash ({@code 'a\\b'} fails as well). StarRocks takes the character after the escape as itself.
+     */
+    private static void checkLikePattern(String pattern, char escapeChar, ParserRuleContext ctx) {
+        for (int i = 0; i < pattern.length(); i++) {
+            if (pattern.charAt(i) != escapeChar) {
+                continue;
+            }
+            if (i + 1 == pattern.length()) {
+                throw invalidLikePattern("ESC_AT_THE_END", pattern, "The escape character is not allowed to end with.",
+                        ctx);
+            }
+            char next = pattern.charAt(++i);
+            if (next != '_' && next != '%' && next != escapeChar) {
+                throw invalidLikePattern("ESC_IN_THE_MIDDLE", pattern,
+                        "The escape character is not allowed to precede '" + next + "'.", ctx);
+            }
+        }
+    }
+
+    private static SemanticException invalidLikePattern(String subclass, String pattern, String detail,
+                                                        ParserRuleContext ctx) {
+        // the format is Spark's toSQLValue of the pattern: quoted, a backslash and a quote escaped
+        String format = "'" + pattern.replace("\\", "\\\\").replace("'", "\\'") + "'";
+        return new SemanticException("[INVALID_FORMAT." + subclass + "] The format is invalid: " + format + ". "
+                + detail + (SparkSemantics.current().isV42() ? " SQLSTATE: 42601" : ""), pos(ctx));
     }
 
     private static Expr negateIf(boolean negate, Expr expr, NodePosition pos) {
@@ -1799,7 +1847,41 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             orderBy.clear();
             frame = null;
         }
+        if (!orderBy.isEmpty() && endsAtPeer(call, frame)) {
+            // batch 31 P31-82: the value of a peer row, see #endsAtPeer
+            orderBy.stream().filter(item -> !isConstantWindowKey(item.getExpr()))
+                    .forEach(item -> partitions.add(item.getExpr().clone()));
+            frame = new AnalyticWindow(AnalyticWindow.Type.ROWS,
+                    new AnalyticWindowBoundary(AnalyticWindowBoundary.BoundaryType.UNBOUNDED_PRECEDING, null),
+                    new AnalyticWindowBoundary(AnalyticWindowBoundary.BoundaryType.UNBOUNDED_FOLLOWING, null), pos);
+        }
         return new AnalyticExpr(call, partitions, orderBy, frame, List.of(), pos);
+    }
+
+    /**
+     * Batch 31 P31-82 (R5 postgreSQL/window_part1 17): StarRocks evaluates first_value/last_value over a RANGE frame
+     * as the ROWS frame with the same bounds (WindowTransformer), so {@code last(x) OVER (ORDER BY k)}, whose default
+     * frame is RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW, was x of the current row instead of x of the last
+     * peer, and peers got different values. When the end of the frame is the current row of a RANGE frame, last is
+     * the value of the last peer; when its start is, first is the value of the first peer. The peers of a row are the
+     * rows of the partition with the same order keys: the window partitioned by the order keys as well, over the whole
+     * partition, has the same value. Not with IGNORE NULLS, where the value may come from before the peers.
+     */
+    private static boolean endsAtPeer(FunctionCallExpr call, AnalyticWindow frame) {
+        String name = call.getFunctionName().toLowerCase(Locale.ROOT);
+        boolean last = name.equals("last") || name.equals("last_value");
+        boolean first = name.equals("first") || name.equals("first_value");
+        if ((!last && !first) || call.getChildren().size() != 1 || call.getIgnoreNulls()) {
+            return false;
+        }
+        if (frame == null) {
+            return last;
+        }
+        if (frame.getType() != AnalyticWindow.Type.RANGE) {
+            return false;
+        }
+        AnalyticWindowBoundary bound = last ? frame.getRightBoundary() : frame.getLeftBoundary();
+        return bound == null ? last : bound.getBoundaryType() == AnalyticWindowBoundary.BoundaryType.CURRENT_ROW;
     }
 
     /**
@@ -2101,7 +2183,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         SparkSqlBaseParser.LiteralTypeContext type = ctx.literalType();
         switch (type.getStart().getType()) {
             case SparkSqlBaseLexer.DATE:
-                return new DateLiteral(parseDateTime(value, pos), DateType.DATE);
+                return new DateLiteral(parseDate(value, pos), DateType.DATE);
             case SparkSqlBaseLexer.TIMESTAMP:
             case SparkSqlBaseLexer.TIMESTAMP_LTZ:
                 return new DateLiteral(parseTimestamp(value, true, pos), DateType.DATETIME);
@@ -2124,6 +2206,19 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
      * The datetime-formatting tests build their fixture with such literals (29 statements per golden file).
      */
     private static LocalDateTime parseTimestamp(String value, boolean withLocalTimeZone, NodePosition pos) {
+        String specialValue = specialDateTimeValue(value);
+        if (specialValue != null) {
+            ZonedDateTime start = statementStart();
+            switch (specialValue) {
+                case "epoch":
+                    return withLocalTimeZone ? Instant.EPOCH.atZone(start.getZone()).toLocalDateTime()
+                            : LocalDateTime.of(1970, 1, 1, 0, 0);
+                case "now":
+                    return start.toLocalDateTime();
+                default:
+                    return specialDate(specialValue, start).atStartOfDay();
+            }
+        }
         Matcher zoned = ZONED_TIMESTAMP.matcher(value.trim());
         if (!zoned.matches()) {
             return parseDateTime(value, pos);
@@ -2131,9 +2226,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         LocalDateTime wallClock = parseDateTime(zoned.group(1).replace('T', ' '), pos);
         ZoneId zone;
         try {
-            // Spark's DateTimeUtils.getZoneId: (+|-)h:mm and (+|-)hh:m were accepted before Spark 3.0
-            zone = ZoneId.of(zoned.group(2).trim().replaceFirst("(\\+|\\-)(\\d):", "$10$2:")
-                    .replaceFirst("(\\+|\\-)(\\d\\d):(\\d)$", "$1$2:0$3"), ZoneId.SHORT_IDS);
+            zone = sparkZoneId(zoned.group(2));
         } catch (DateTimeException e) {
             throw new ParsingException("Invalid date or timestamp literal: " + value, pos);
         }
@@ -2142,6 +2235,89 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         }
         return ZonedDateTime.of(wallClock, zone).withZoneSameInstant(TimeUtils.getTimeZone().toZoneId())
                 .toLocalDateTime();
+    }
+
+    /**
+     * Batch 31 P31-77 (R5 postgreSQL/date): a DATE literal as Spark's DateTimeUtils.stringToDate reads it (3.5.2 and
+     * 4.2.0): the value without the ASCII whitespace and control characters around it, an optional sign, a year of 4
+     * to 7 digits, then optionally {@code -[m]m} and {@code -[d]d}; after the day a space or a {@code T} ends the date
+     * and the rest is ignored ({@code date '2020-01-01 garbage'} and {@code date '4714-11-24 BC'} are the day).
+     * {@code date '2020'} is 2020-01-01 and {@code date '2020-02'} 2020-02-01. Anything else, a day that does not
+     * exist, and a year StarRocks cannot hold (a negative one, or above 9999, which Spark has) is an invalid literal.
+     * The special values (P31-76) come first.
+     */
+    private static LocalDateTime parseDate(String value, NodePosition pos) {
+        String special = specialDateTimeValue(value);
+        if (special != null) {
+            return specialDate(special, statementStart()).atStartOfDay();
+        }
+        Matcher date = SPARK_DATE.matcher(value.trim());
+        if (date.matches() && !"-".equals(date.group(1)) && date.group(2).length() <= 4) {
+            try {
+                return LocalDate.of(Integer.parseInt(date.group(2)),
+                        date.group(3) == null ? 1 : Integer.parseInt(date.group(3)),
+                        date.group(4) == null ? 1 : Integer.parseInt(date.group(4))).atStartOfDay();
+            } catch (DateTimeException e) {
+                // not a day, as for Spark
+            }
+        }
+        throw new ParsingException("Invalid date or timestamp literal: " + value, pos);
+    }
+
+    /**
+     * Batch 31 P31-76 (R5 postgreSQL/date, timestamp): the special values of a DATE or TIMESTAMP literal (Spark's
+     * DateTimeUtils.getSpecialDateValue/getSpecialTimestampValue, 3.5.2 and 4.2.0): {@code epoch}, {@code now},
+     * {@code today}, {@code yesterday}, {@code tomorrow} in any case and with whitespace around. A zone may follow
+     * after whitespace ({@code 'tomorrow EST'}); it must be a zone Spark knows but is not used, the value is the one of
+     * the session zone. {@code now} takes no zone. The value is that of the start of the statement, the time of
+     * {@code current_date()} and {@code current_timestamp()}; Spark also takes it at the analysis of the statement.
+     *
+     * @return the special value in lower case, or null
+     */
+    private static String specialDateTimeValue(String value) {
+        String[] parts = value.trim().split("\\s+", 2);
+        String special = parts[0].toLowerCase(Locale.ROOT);
+        if (!SPECIAL_DATETIME_VALUES.contains(special)) {
+            return null;
+        }
+        if (parts.length == 1) {
+            return special;
+        }
+        if (special.equals("now")) {
+            return null;
+        }
+        try {
+            sparkZoneId(parts[1]);
+            return special;
+        } catch (DateTimeException e) {
+            return null;
+        }
+    }
+
+    private static LocalDate specialDate(String special, ZonedDateTime start) {
+        switch (special) {
+            case "epoch":
+                return LocalDate.of(1970, 1, 1);
+            case "yesterday":
+                return start.toLocalDate().minusDays(1);
+            case "tomorrow":
+                return start.toLocalDate().plusDays(1);
+            default:
+                return start.toLocalDate();
+        }
+    }
+
+    /** The start of the statement in the session zone (ConnectContext, as now() and curdate() fold it). */
+    private static ZonedDateTime statementStart() {
+        ConnectContext session = ConnectContext.get();
+        Instant start = session == null ? Instant.now() : session.getStartTimeInstant();
+        return start.truncatedTo(ChronoUnit.MICROS).atZone(TimeUtils.getTimeZone().toZoneId());
+    }
+
+    /** Spark's DateTimeUtils.getZoneId: (+|-)h:mm and (+|-)hh:m were accepted before Spark 3.0. */
+    private static ZoneId sparkZoneId(String zone) {
+        return ZoneId.of(zone.trim().replaceFirst("(\\+|\\-)(\\d):", "$10$2:")
+                .replaceFirst("(\\+|\\-)(\\d\\d):(\\d)$", "$1$2:0$3"), ZoneId.SHORT_IDS);
     }
 
     private static LocalDateTime parseDateTime(String value, NodePosition pos) {

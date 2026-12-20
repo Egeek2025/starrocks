@@ -161,6 +161,9 @@ final class SparkMathAggFunctions {
         // batch 28 (B5, audit-b28.md): mod(a, b) is Spark's Remainder, the % operator (operators.sql 56): the native
         // mod returned NULL for a zero divisor where Spark 4.2 ANSI raises REMAINDER_BY_ZERO, and kept the native types
         register("mod", c -> c.size() == 2 ? arith(ArithmeticExpr.Operator.MOD, c.arg(0), c.arg(1)) : null);
+        // batch 31 P31-80 (R5 postgreSQL/numeric 560..566): div(a, b) is the div operator (IntegralDivide)
+        register("div", c -> c.size() == 2 ? arith(ArithmeticExpr.Operator.INT_DIVIDE, c.arg(0), c.arg(1))
+                : SparkP1Functions.wrongNumArgs(c, 2));
         // try_mod is a Spark 4.2 function; in 3.5 the name must not resolve through an alias of mod
         register("try_mod", c -> c.size() == 2 && SparkSemantics.current().isV42()
                 ? tryArith(ArithmeticExpr.Operator.MOD, c) : null);

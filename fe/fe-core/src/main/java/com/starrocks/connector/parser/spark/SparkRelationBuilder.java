@@ -189,8 +189,12 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
                 // the query term is a parenthesized query that already has its own clauses
                 relation = wrapInSelectStar(relation);
             }
-            relation.setOrderBy(orderBy);
-            relation.setLimit(limit);
+            // batch 31 P31-83 (R5 postgreSQL/union 51): a query term in parentheses that holds a query with its own
+            // ORDER BY or LIMIT and nothing around it, ((SELECT ... ORDER BY q LIMIT 1)), keeps them; they were reset
+            if (hasOrganization || !(relation.hasOrderByClause() || relation.hasLimit())) {
+                relation.setOrderBy(orderBy);
+                relation.setLimit(limit);
+            }
             ctes.forEach(relation::addCTERelation);
             if (relation instanceof SelectRelation) {
                 SparkDroppedClauses.attach((SelectRelation) relation, dropped);

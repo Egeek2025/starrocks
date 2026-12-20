@@ -2140,6 +2140,11 @@ public final class SparkFunctionRewriter {
      * StarRocks rule instead). A DECIMAL or floating point operand keeps the native operator.
      */
     private static Expr rewriteIntDivide(ArithmeticExpr node, Expr left, Expr right, Context ctx) {
+        if ((left.getType().isDecimalV3() || right.getType().isDecimalV3()) && !left.getType().isDecimal256()
+                && !right.getType().isDecimal256() && decimalOperandType(left) != null
+                && decimalOperandType(right) != null) {
+            return rewriteDecimalIntDivide(left, right, ctx);
+        }
         if (!isIntegral(left.getType()) || !isIntegral(right.getType())) {
             return null;
         }
@@ -2153,6 +2158,33 @@ public final class SparkFunctionRewriter {
         }
         return analyzedCall(FunctionSet.SPARK_INT_DIVIDE,
                 Lists.newArrayList(lhs, rhs, arithmeticEvalMode(node, ctx)), ctx);
+    }
+
+    /**
+     * Batch 31 P31-81 (R5 postgreSQL/numeric 560..566): Spark's {@code div} of a DECIMAL (IntegralDivide, 3.5.2 and
+     * 4.2.0) is the exact quotient truncated toward zero, as a BIGINT: {@code div(999999999999999999999, 10^21)} is 0.
+     * The native operator computes it in DOUBLE (1 there). {@code a - a % b} is a multiple of {@code b}, so the Spark
+     * DECIMAL division of it by {@code b} is the exact quotient. A zero divisor: the remainder takes 1 instead, and the
+     * division raises DIVIDE_BY_ZERO with ANSI and gives NULL without, as Spark's div does.
+     */
+    private static Expr rewriteDecimalIntDivide(Expr left, Expr right, Context ctx) {
+        Expr zero = analyzedComparison(BinaryType.EQ, ctx.copyOf(right), new IntLiteral(0), ctx);
+        Expr divisor = analyzedCall("if", Lists.newArrayList(zero, new IntLiteral(1), ctx.copyOf(right)), ctx);
+        Expr remainder = analyzedNumericArith(ArithmeticExpr.Operator.MOD, ctx.copyOf(left), divisor, ctx);
+        Expr multiple = analyzedNumericArith(ArithmeticExpr.Operator.SUBTRACT, left, remainder, ctx);
+        Expr quotient = analyzedNumericArith(ArithmeticExpr.Operator.DIVIDE, multiple, right, ctx);
+        return castTo(IntegerType.BIGINT, quotient, ctx);
+    }
+
+    /** The Spark arithmetic of two analyzed operands (rewriteNumericArithmetic), or the native one. */
+    private static Expr analyzedNumericArith(ArithmeticExpr.Operator op, Expr left, Expr right, Context ctx) {
+        ArithmeticExpr arithmetic = new ArithmeticExpr(op, left, right);
+        Expr rewritten = rewriteNumericArithmetic(arithmetic, left, right, ctx);
+        if (rewritten != null) {
+            return rewritten;
+        }
+        ctx.analyze(arithmetic);
+        return arithmetic;
     }
 
     /**

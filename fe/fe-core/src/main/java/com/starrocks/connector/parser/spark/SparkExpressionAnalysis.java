@@ -414,7 +414,10 @@ public final class SparkExpressionAnalysis {
         Type left = node.getChild(0).getType();
         Type right = node.getChild(1).getType();
         Optional<Type> common = SparkTypeCoercion.wider(left, right, semantics.ansi(), semantics.version());
-        if (common.isPresent() && common.get().isBoolean()) {
+        // batch 31 P31-79 (R5 postgreSQL/aggregates_part2 9, 10): two NULLs are the BOOLEAN NULL, And/Or cast a
+        // NullType operand to their input type (ImplicitTypeCasts); (NULL AND NULL) IS NULL is true
+        boolean nulls = left.isNull() && right.isNull();
+        if (nulls || (common.isPresent() && common.get().isBoolean())) {
             node.setChild(0, sparkCast(node.getChild(0), BooleanType.BOOLEAN, semantics.ansi()));
             node.setChild(1, sparkCast(node.getChild(1), BooleanType.BOOLEAN, semantics.ansi()));
             return;
