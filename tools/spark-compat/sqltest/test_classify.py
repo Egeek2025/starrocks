@@ -107,6 +107,33 @@ class CategoryTest(unittest.TestCase):
         other["idx"] = 99
         self.assertEqual("open:P2", classify.classify_record(other)["category"])
 
+    def testFix6ResidualKnownAndUnsupported(self):
+        cases = [
+            ("timestampNTZ/timestamp", "select to_timestamp(1)", "raises where Spark returns rows",
+             "ERROR CAST_INVALID_INPUT", ["1969-12-31 16:00:01"], "known:timestamp-ntz-timezone", 1),
+            ("timestampNTZ/timestamp-ansi", "select to_timestamp(1)", "runs where Spark raises",
+             "ERROR CAST_INVALID_INPUT", ["1969-12-31 16:00:01"], "known:timestamp-ntz-timezone", 36),
+            ("timestampNTZ/timestamp", "select to_timestamp(1)", "rows differ",
+             ["NULL"], ["1969-12-31 16:00:01"], "known:timestamp-ntz-timezone", 1),
+            ("typeCoercion/native/mapZipWith", "SELECT map_zip_with(...) FROM various_maps",
+             "raises where Spark returns rows", ["{2:1}"], "ERROR Unknown table 'various_maps'",
+             "known:map-key-complex-type", 1),
+            ("string-functions", "select encode('hello', 'WINDOWS-1252')", "raises where Spark returns rows",
+             ["hello"], "ERROR [INVALID_PARAMETER_VALUE.CHARSET] bad", "known:encode-legacy-charset", 98),
+            ("timestampNTZ/datetime-special-ansi", "select make_date(999999, 3, 18)", "raises where Spark returns rows",
+             ["+999999-03-18"], "ERROR [DATETIME_FIELD_OUT_OF_BOUNDS]", "known:datetime-year-range", 1),
+            ("charvarchar", "MSCK REPAIR TABLE char_part", "raises where Spark returns rows",
+             [], "ERROR can not refresh external table", "known:msck-repair", 43),
+            ("timestampNTZ/timestamp-ansi", "select timestamp'2011-11-11 11:11:11' - '2011-11-11 11:11:10'",
+             "raises where Spark returns rows", ["0 00:00:01.000000000"],
+             "ERROR [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve", "unsupported:docs-unsupported", 71),
+        ]
+        for file, q, kind, spark, sr, cat, idx in cases:
+            r = rec(file, q, category="mismatch", kind=kind, spark=spark, sr=sr)
+            r["idx"] = idx
+            row = classify.classify_record(r)
+            self.assertEqual(cat, row["category"], (file, idx, q))
+
     def testFix5ResidualKnownAndTool(self):
         cases = [
             ("charvarchar", "select c7, c8 from char_tbl4", "rows differ", ["N   "], ["N"], "known:char-padding", 48),

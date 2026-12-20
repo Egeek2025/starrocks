@@ -2070,8 +2070,17 @@ def build_report(probes, policies, spark_results, sr_results, schema_checks,
             (spark_record or {}).get("schema"))
         expected_type = expected[0][1] if expected else None
         if "error" in check:
-            report["schema"][tag] = {"status": "fail", "error": check["error"],
-                                     "expected": expected_type}
+            spark_error = (spark_record or {}).get("error") if policies else None
+            if spark_error:
+                # N28: both engines error -> the schema probe agrees even when
+                # the error classes differ; one side alone is still a failure.
+                note = (f"both sides error (Spark: {str(spark_error)[:160]}; "
+                        f"StarRocks: {str(check['error'])[:160]})")
+                report["schema"][tag] = {"status": "pass", "note": note,
+                                         "expected": expected_type}
+            else:
+                report["schema"][tag] = {"status": "fail", "error": check["error"],
+                                         "expected": expected_type}
             continue
         actual_types = [sr_type_to_spark(field["type"]) for field in check["fields"]]
         actual_type = actual_types[0] if actual_types else None
@@ -2141,6 +2150,8 @@ def print_matrix(report, policies):
         if check["status"] == "fail":
             log(f"  [SCHEMA FAIL] {tag}: expected {check.get('expected')} "
                 f"actual {check.get('actual')} {check.get('error', '')}")
+        elif check.get("note"):
+            log(f"  [SCHEMA BOTH ERROR] {tag}: {check['note']}")
 
 
 def print_failures(report, policies):
@@ -2214,8 +2225,11 @@ def write_markdown(report, policies, path):
     lines += ["", "## Schema checks", "",
               "| probe | expected | actual | status |", "|---|---|---|---|"]
     for tag, check in sorted(report["schema"].items()):
+        status = check["status"]
+        if check.get("note"):
+            status += f" ({check['note']})"
         lines.append(f"| {tag} | {check.get('expected')} | "
-                     f"{check.get('actual')} | {check['status']} |")
+                     f"{check.get('actual')} | {status} |")
     for policy in policies:
         failures = report["groups"][policy]["failures"]
         lines += ["", f"## Non-allowlisted differences [{policy}]", ""]

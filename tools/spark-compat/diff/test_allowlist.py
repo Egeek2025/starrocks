@@ -524,3 +524,33 @@ class PolicyRunTest(unittest.TestCase):
         deleted = harness.prune_allowlist(tmp, report["stale_entries"])
         self.assertEqual([("p1", "3.5", "false", "CORRECTED", "spark")], deleted)
         self.assertEqual(["p2", "p3"], [entry["probe"] for entry in harness.load_allowlist(tmp)])
+
+class SchemaCheckBothErrorTest(unittest.TestCase):
+    """N28: a schema check passes when Spark and StarRocks both raise an error; one side alone is a fail."""
+
+    def _report(self, spark, sr_result, schema_check):
+        probes = [probe("schema_pmod_string", group="math")]
+        return harness.build_report(
+            probes, ["LEGACY"], {"LEGACY": {"schema_pmod_string": spark}},
+            {"schema_pmod_string": sr_result},
+            {"schema_pmod_string": schema_check}, [], version="3.5", ansi="true")
+
+    def testBothSidesErrorPasses(self):
+        spark = record(error="[DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Spark")
+        sr = record(error="[DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] StarRocks")
+        report = self._report(spark, sr, {"error": sr["error"]})
+        check = report["schema"]["schema_pmod_string"]
+        self.assertEqual("pass", check["status"])
+        self.assertIn("both sides error", check["note"])
+
+    def testOnlySparkErrorFails(self):
+        spark = record(error="[DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Spark")
+        sr = record(rows=[["2"]])
+        report = self._report(spark, sr, {"fields": [{"name": "x", "type": "double"}]})
+        self.assertEqual("fail", report["schema"]["schema_pmod_string"]["status"])
+
+    def testOnlyStarRocksErrorFails(self):
+        spark = record(rows=[["2"]], schema="struct<x:double>")
+        sr = record(error="[DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] StarRocks")
+        report = self._report(spark, sr, {"error": sr["error"]})
+        self.assertEqual("fail", report["schema"]["schema_pmod_string"]["status"])

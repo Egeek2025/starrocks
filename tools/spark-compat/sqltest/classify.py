@@ -389,6 +389,10 @@ KNOWN_AMBIGUOUS_DUPLICATES = {
 }
 
 
+def _one_line_query(rec):
+    return re.sub(r"\s+", " ", rec.get("query", "").strip().lower())
+
+
 def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
     if obs is None:
         obs = expected.observed_rows([rec])[0]
@@ -436,7 +440,12 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
             row["category"] = "known:error-class"
             row["reason"] = "P3: error class differs (accepted; docs Known differences)"
         elif kind == "runs where Spark raises":
-            if (rec["file"], rec.get("idx")) in KNOWN_GROUP_BY_ALL_ALIAS_CASES:
+            if (rec["file"] in ("timestampNTZ/timestamp", "timestampNTZ/timestamp-ansi")
+                    and _one_line_query(rec) == "select to_timestamp(1)"):
+                row["category"] = "known:timestamp-ntz-timezone"
+                row["reason"] = "TIMESTAMP_NTZ session type: to_timestamp(number) differs; accepted (docs Known differences)"
+                row["cluster"] = "known:timestamp-ntz-timezone"
+            elif (rec["file"], rec.get("idx")) in KNOWN_GROUP_BY_ALL_ALIAS_CASES:
                 row["category"] = "known:group-by-all-alias"
                 row["reason"] = "GROUP BY ALL with a select alias named all or a lateral alias runs: accepted (docs Known differences)"
                 row["cluster"] = "known:group-by-all-alias"
@@ -474,6 +483,34 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
                 row["category"] = "known:ctas-type"
                 row["reason"] = "native CTAS converts DOUBLE to DECIMAL(38,9); accepted (docs Known differences)"
                 row["cluster"] = "known:ctas-type"
+            elif (rec["file"] in ("timestampNTZ/timestamp", "timestampNTZ/timestamp-ansi")
+                    and _one_line_query(rec) == "select to_timestamp(1)"):
+                row["category"] = "known:timestamp-ntz-timezone"
+                row["reason"] = "TIMESTAMP_NTZ session type: to_timestamp(number) differs; accepted (docs Known differences)"
+                row["cluster"] = "known:timestamp-ntz-timezone"
+            elif rec["file"] in ("typeCoercion/native/mapZipWith", "typeCoercion/native/mapconcat"):
+                row["category"] = "known:map-key-complex-type"
+                row["reason"] = "MAP key of ARRAY/MAP/STRUCT is not supported natively: accepted (docs Known differences)"
+                row["cluster"] = "known:map-key-complex-type"
+            elif (rec["file"] == "string-functions"
+                    and ("invalid_parameter_value.charset" in sr_lower
+                         or "malformed_character_coding" in sr_lower)):
+                row["category"] = "known:encode-legacy-charset"
+                row["reason"] = "4.2 legacy javaCharsets/codingErrorAction encode: accepted (docs Known differences)"
+                row["cluster"] = "known:encode-legacy-charset"
+            elif rec["file"] == "timestampNTZ/datetime-special-ansi":
+                row["category"] = "known:datetime-year-range"
+                row["reason"] = "date and timestamp outside years 1..9999: accepted (docs Known differences)"
+                row["cluster"] = "known:datetime-year-range"
+            elif rec["file"] == "charvarchar" and rec.get("query", "").strip().lower().startswith("msck repair table"):
+                row["category"] = "known:msck-repair"
+                row["reason"] = "MSCK REPAIR TABLE on a StarRocks table: accepted (docs Known differences)"
+                row["cluster"] = "known:msck-repair"
+            elif (rec["file"] == "timestampNTZ/timestamp-ansi"
+                    and "unexpected_input_type" in sr_lower and " - " in rec.get("query", "")):
+                row["category"] = "unsupported:docs-unsupported"
+                row["reason"] = "timestamp minus string returns an interval (Spark interval result is not supported yet)"
+                row["cluster"] = "unsupported: timestamp interval result"
             elif _planner_docs_unsupported(rec):
                 row["category"] = "unsupported:docs-unsupported"
                 row["reason"] = "planner cannot run it (docs Unsupported): " + _p2_detail_key(rec.get("sr"))
@@ -511,6 +548,13 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
                 row["cluster"] = "known:char-padding"
             elif rec["file"] == "timestampNTZ/timestamp-ansi":
                 row["category"] = "known:timestamp-ntz-timezone"
+                row["reason"] = "TIMESTAMP_NTZ session type and time zone in to_timestamp: accepted (docs Known differences)"
+                row["cluster"] = "known:timestamp-ntz-timezone"
+            elif (rec["file"] == "timestampNTZ/timestamp"
+                  and _one_line_query(rec) == "select to_timestamp(1)"):
+                row["category"] = "known:timestamp-ntz-timezone"
+                row["reason"] = "TIMESTAMP_NTZ session type: to_timestamp(number) differs; accepted (docs Known differences)"
+                row["cluster"] = "known:timestamp-ntz-timezone"
                 row["reason"] = "TIMESTAMP_NTZ session type and time zone in to_timestamp: accepted (docs Known differences)"
                 row["cluster"] = "known:timestamp-ntz-timezone"
             elif rec["file"] == "typeCoercion/native/concat":
