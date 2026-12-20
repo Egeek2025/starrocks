@@ -145,6 +145,29 @@ P31-56 (FE) a STRING next to a year-month INTERVAL is BINARY_OP_DIFF_TYPES, next
     SparkB31Fix7Test#stringNextToAnInterval.
 P31-57 (FE) date_format with the empty pattern is the empty string (SparkDateTimeFunctions). off: NULL. Red:
     SparkB31Fix7Test#emptyPatternFormatsToTheEmptyString.
+P31-58 (FE) assert_true is NULL when it holds and raise_error raises for a NULL message (SparkStringFunctions
+    #assertTrue, #userRaised). off: the StarRocks functions. Red: SparkB31Fix8Test#assertTrueIsNullOrRaises.
+P31-59 (FE) url_encode is java.net.URLEncoder. off: RFC 3986. Red: SparkB31Fix8Test#urlEncodeIsUrlEncoder.
+P31-60 (FE) json_array_length is NULL for anything but an array, of a STRING (SparkFunctionRewriter
+    #rewriteJsonArrayLength). off: json_length. Red: SparkB31Fix8Test#jsonFunctionsTakeAString.
+P31-61 (FE) getbit/bit_get raise outside the bits of the type (SparkFunctionRewriter#rewriteBitGet). off: the shift.
+    Red: SparkB31Fix8Test#getbitRaisesOutsideTheBits.
+P31-62 (FE) map_contains_key checks the key type (SparkFunctionRewriter#rewriteMapContainsKey). off: no check. Red:
+    SparkB31Fix8Test#mapContainsKeyChecksTheKeyType.
+P31-63 (FE) positive/negative cast a STRING to DOUBLE. off: the StarRocks conversion. Red:
+    SparkB31Fix8Test#positiveOfAStringIsADouble.
+P31-64 (FE) with ANSI a STRING next to a DATE/TIMESTAMP in a subtraction is an interval. off: the date_sub error.
+    Red: SparkB31Fix8Test#stringMinusADateIsAnIntervalWithAnsi.
+P31-65 (FE) a pattern Java cannot compile is INVALID_PARAMETER_VALUE.PATTERN (SparkStringFunctions
+    #checkJavaPattern, #invalidPatternRaises). off: NULL / the backend error. Red: SparkB31Fix8Test#invalidPatternRaises.
+P31-66 (FE) to_timestamp_ltz/ntz with a pattern. off: no function. Red:
+    SparkB31Fix8Test#patternFormOfToTimestampLtzAndNtz.
+P31-67 (FE) the subscript of a NULL is NULL in 4.2 (SparkDialectHooks). off: the StarRocks error. Red:
+    SparkB31Fix8Test#subscriptOfANullIsNullIn42.
+P31-68 (FE) map_filter without a lambda needs a BOOLEAN (SparkExpressionAnalysis#checkMapFilterFunction). off: the
+    StarRocks map_filter. Red: SparkB31Fix8Test#mapFilterNeedsABooleanBody.
+P31-69 (FE) json_object_keys (SparkFunctionRewriter#rewriteJsonObjectKeys). off: no function. Red:
+    SparkB31Fix8Test#jsonFunctionsTakeAString.
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
 """
@@ -171,6 +194,7 @@ STRINGS = os.path.join(WT, SPARK + "function/SparkStringFunctions.java")
 COLLECTIONS = os.path.join(WT, SPARK + "function/SparkCollectionFunctions.java")
 COERCION = os.path.join(WT, SPARK + "SparkTypeCoercion.java")
 DATETIMES = os.path.join(WT, SPARK + "function/SparkDateTimeFunctions.java")
+MATHAGG = os.path.join(WT, SPARK + "function/SparkMathAggFunctions.java")
 
 EDITS = {
     "P31-1": [
@@ -444,6 +468,66 @@ EDITS = {
     ],
     "P31-57": [
         (DATETIMES, '            if ("".equals(pattern)) {\n', "            if (false) { // REVERTED P31-57\n"),
+    ],
+    "P31-58": [
+        (STRINGS, "        register(\"assert_true\", c -> c.size() == 1 || c.size() == 2 ? assertTrue(c) : null);\n",
+         "        // REVERTED P31-58 assert_true\n"),
+        (STRINGS, "        register(\"raise_error\", c -> c.size() == 1 ? fn(\"raise_error\", userRaised(c.arg(0))) : null);\n",
+         "        // REVERTED P31-58 raise_error\n"),
+    ],
+    "P31-59": [
+        (STRINGS, "        register(\"url_encode\", c -> c.size() == 1 ? fn(\"replace\", fn(\"replace\", fn(\"replace\",\n",
+         "        /* REVERTED P31-59 url_encode\n"),
+        (STRINGS, "                fn(\"url_encode\", c.arg(0)), str(\"%20\"), str(\"+\")), str(\"%2A\"), str(\"*\")), str(\"~\"), str(\"%7E\")) : null);\n",
+         "           REVERTED P31-59 end */\n"),
+    ],
+    "P31-60": [
+        (STRINGS, "        register(\"json_array_length\", c -> c.size() == 1\n",
+         "        alias(\"json_array_length\", \"json_length\"); /* REVERTED P31-60\n"),
+        (STRINGS, "                ? sparkFn(\"json_array_length\", list(c.arg(0)), c.pos()) : null);\n",
+         "           REVERTED P31-60 end */\n"),
+    ],
+    "P31-61": [
+        (MATHAGG, "            register(name, c -> c.size() == 2 ? sparkFn(SparkFunctionRewriter.BIT_GET_MARKER,\n",
+         "            register(name, c -> c.size() == 2 ? fn(\"bitand\", fn(\"bit_shift_right\", c.arg(0), c.arg(1)), lit(1))"
+         " : null); /* REVERTED P31-61\n"),
+        (MATHAGG, "                    list(c.arg(0), c.arg(1), str(name)), c.pos()) : null);\n",
+         "               REVERTED P31-61 end */\n"),
+    ],
+    "P31-62": [
+        (COLLECTIONS, "                ? sparkFn(\"map_contains_key\", Lists.newArrayList(c.arg(0), c.arg(1)), c.pos()) : null);\n",
+         "                ? sparkFn(\"array_contains\", Lists.newArrayList(fn(\"map_keys\", c.arg(0)), c.arg(1)), c.pos())"
+         " : null); // REVERTED P31-62\n"),
+    ],
+    "P31-63": [
+        (REWRITER, "        if (operand.getType() != null && operand.getType().isStringType()) {\n",
+         "        if (false) { // REVERTED P31-63\n"),
+    ],
+    "P31-64": [
+        (REWRITER, "        if (ctx.semantics().ansi() && ((isDateOrTimestamp(lt) && rt.isStringType())\n",
+         "        if (false && ((isDateOrTimestamp(lt) && rt.isStringType()) // REVERTED P31-64\n"),
+    ],
+    "P31-65": [
+        (STRINGS, "                checkJavaPattern(c);\n", "                // REVERTED P31-65 constant\n"),
+        (STRINGS, "                if (constStr(c.arg(1)) == null && !(c.arg(1) instanceof NullLiteral)) {\n",
+         "                if (false) { // REVERTED P31-65 column\n"),
+    ],
+    "P31-66": [
+        (DATETIMES, "                if (c.size() == 2 && !name.equals(\"timestamp\")) {\n",
+         "                if (false) { // REVERTED P31-66\n"),
+    ],
+    "P31-67": [
+        (HOOKS, "                semantics && semantics.isV42() && element.getChild(0).getType() != null\n",
+         "                semantics && false && element.getChild(0).getType() != null // REVERTED P31-67\n"),
+    ],
+    "P31-68": [
+        (ANALYSIS, "                checkMapFilterFunction(node);\n", "                // REVERTED P31-68\n"),
+    ],
+    "P31-69": [
+        (STRINGS, "        register(\"json_object_keys\", c -> c.size() == 1\n",
+         "        /* REVERTED P31-69 json_object_keys\n"),
+        (STRINGS, "                ? sparkFn(\"json_object_keys\", list(c.arg(0)), c.pos()) : null);\n",
+         "           REVERTED P31-69 end */\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

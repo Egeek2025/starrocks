@@ -6,7 +6,7 @@ datetime-parsing-invalid	27	1	1	0
 datetime-special	0	3	1	0
 decimalArithmeticOperations	44	10	1	0
 double-quoted-identifiers	19	5	2	4
-higher-order-functions	15	31	37	0
+higher-order-functions	20	26	37	0
 interval	14	3	269	0
 keywords	0	0	2	0
 literals	50	10	2	0
@@ -19,6 +19,6 @@ try_aggregates	20	0	12	0
 try_arithmetic	44	0	29	0
 try_datetime_functions	6	0	0	0
 try_element_at	8	0	0	0
-TOTAL	793	90	629	11	match/sent=52.4%	match/all=52.1%
+TOTAL	798	85	629	11	match/sent=52.8%	match/all=52.4%
 CHECK passed=1523 oos=0 failed=0 stale=0 drift=0
 RESULT: PASS

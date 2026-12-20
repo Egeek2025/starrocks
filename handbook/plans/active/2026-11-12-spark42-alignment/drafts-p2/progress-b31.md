@@ -903,3 +903,71 @@ RESULT: FAIL (2 drifted/stale/harness failures need a manual decision; --update-
 - 下一步:建 5 个提交 → 删除临时 `P/b31/diag-s42a.*`、`P/b31/expected-b31fix7c/` → 开 R4 只读分诊（不 sync）写 `P/audit-b31-R4.md` → STOP 贴 R3 收尾计数与 R4 摘要
 - 需要决定:无
 - 已读 notes 到:N34
+## 2026-12-20 12:05 N34 完成:fix7 五个提交落地；R4 只读分诊完成并 STOP
+- 状态:暂停(STOP,等需求负责人审查 fix7 提交与 R4 分诊)
+- 进度百分比:R3 fix7 100%（已提交）；第 31 批约 86%（R4 分诊完成，待派 fix8/R4 修复）
+- 当前步骤:N34 步骤 1–4 完成；已停拆分提交后、R4 分诊后
+- 做了:
+  1. 读 N34；按第 1 点对 3.5 false / 4.2 false 串行 `--prune-allowlist`，共删 4 条 `ansi_an_29` 的 phase2-T3 过期条目；四组不带 update/prune 复跑全 `RESULT: PASS`（3.5 false/true、4.2 false/true）
+  2. 按第 2 点建 5 个提交（显式路径，不 push，`Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`）：
+     - `e32c6fc39a9` Feature `[Feature] Spark dialect: batch 31 fixes for SQLQueryTestSuite R3 fix7`（4 个 Java 源文件）
+     - `1192eea0863` UT `[UT] Spark dialect: batch 31 fix7 tests`（SparkB31Fix7Test.java、SparkTypeCoercionFunctionTest.java、test/sql/test_spark_b31_fix7/）
+     - `edcc9edf05c` Doc `[Doc] Spark dialect: batch 31 fix7 known differences`（docs/{en,zh,ja}/sql-reference/Spark_sql_dialect.md）
+     - `95fccd8f879` Tool `[Tool] spark-compat: batch 31 fix7 expected files and replay fixes`（classify.py、replay.py、test_replay.py、expected/*.tsv、diff/allowlist.csv）
+     - `5ba982a1b14` records `[Tool] Spark dialect: batch 31 fix7 records`（toggle-fixes-p31.py、audit-b31-R3.md、audit-b31-fix7.md、replay-b31fix7c/、replay-check/、progress-b31.md）
+  3. 提交后删除临时 `P/b31/diag-s42a.*`、`P/b31/expected-b31fix7c/`；未把 sr42-migration/partitioned_db/research-ext/b12/b29/plan-audit/logs 加入提交
+  4. 按第 3 点开 R4 只读分诊（不 sync、不改 FE/BE），写 `P/audit-b31-R4.md`（1112 行 ≤1500）：范围函数簇（string-functions、array、map、struct、higher-order-functions、json-functions、mask-functions、math、bitwise、random、url-functions、xml-functions、regexp-functions、table-valued-functions、misc-functions、like-all/any、ilike*、predicate-functions、null-handling、null-propagation、csv-functions、binary*、ceil-floor-with-scale-param、conditional-functions、generators、inline-table、listagg、max-min-by-k、mode、percentiles、sql-compatibility-functions、transform）
+  5. R4 计数：s35 match=615 P0=5 P1=6 P2=29 known=41 unsupported=383 blocked=0 tool=1；s42a 769/21/9/106/124/673/0/1；s35a 291/1/2/7/13/82/0/1；s42 329/1/3/12/38/141/0/1；合计 P0=28（17 簇）、P1=20（7 簇）、P2=154（33 簇）
+  6. R4 重点观察：listagg WITHIN GROUP 解析失败 33 条；json_object_keys 缺失 22 条；transform Vectorized engine 报错 16 条；percentiles Unknown table 12 条（setup 连带）；json_array_length/assert_true 结果簇 7 条；transform_keys P0 4 条；binary* P0 15 条（s42a）；map_contains_key P1 8 条；getbit 越界 P1、elt(null) P2 12 条
+  7. R3 收尾总计数（fix7c 后最终 expected，R3 范围）：s35 match=587 P0=11 P1=1 P2=73 known=75 unsupported=507 blocked=0；s42a 626/10/1/92/65/738/3；s35a 175/0/1/9/17/319/0；s42 191/1/1/2/13/354/0；R3 剩余 P1 为 datetime-parsing-invalid:0 的 long overflow（4 模式各 1，文档已补，待归 known）
+- 下一步:等需求负责人审查 fix7 提交与 `audit-b31-R4.md`（以及 R3 的 P2 交 fix8）并派后续修复轮；收到 N 条目后按流程执行
+- 需要决定:请审查 R4 分诊范围/簇定性与 fix8（R3 P2）派单；当前无阻塞命令
+- 已读 notes 到:N34
+## 2026-12-20 12:47 STOP(N35 s2):b31fix8 fe-ut 1 Error（SparkB31Fix8Test.mapFilterNeedsABooleanBody）
+- 状态:暂停(STOP,等审计代理/需求负责人修 b31fix8 fe-ut)
+- 进度百分比:R4/fix8 约 8%，第 31 批约 88%
+- 当前步骤:N35 步骤 1 完成；步骤 2 fe-ut 失败，停在 sync 后
+- 做了:
+  1. 读 N35（fix8：R3 P2 + R4 P0/P1 + json_object_keys，P31-58..69，构建名 b31fix8；补充要求 replay 工具对 map 键值项排序、测试先行，更新 classify/expected；步骤 1–9，停拆分提交前）
+  2. `cycle.sh sync` → 191 文件 SYNC OK
+  3. `cycle.sh fe-ut "<N24 39 类,SparkB31Fix7Test,SparkB31Fix8Test,SparkFunctionAlignmentGuardTest,SparkRegexpSliceAlignmentTest>" b31fix8` → rc=1、`Tests run: 502, Failures: 0, Errors: 1, Skipped: 0`、`BUILD FAILURE`
+  4. hpdev 日志 `/usr/local/devstack/tpcds-ab/cycle/fe-ut-b31fix8.log` 失败原文:
+```
+Errors:
+  SparkB31Fix8Test.mapFilterNeedsABooleanBody:193->SparkTestBase.analyzeSuccess:119 » Semantic Getting analyzing error from line 1, column 7 to line 1, column 54. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "map_filter(map{'a':1,'b':2}, lambdafunction(map_values(map_apply((k, v) -> map{k:(v > 1)}, map{'a':1,'b':2})), namedlambdavariable(), namedlambdavariable()))" due to data type mismatch: Parameter 2 requires the "BOOLEAN" type, however "lambdafunction(map_values(map_apply((k, v) -> map{k:(v > 1)}, map{'a':1,'b':2})), namedlambdavariable(), namedlambdavariable())" has the type "ARRAY<BOOLEAN>". in map_filter(map{'a':1,'b':2}, (k, v) -> v > 1).
+Tests run: 502, Failures: 0, Errors: 1, Skipped: 0
+BUILD FAILURE
+  mvn <args> -rf :fe-core
+```
+- 下一步:等审计代理修复 `SparkB31Fix8Test.mapFilterNeedsABooleanBody`（P31-68 map_filter 第二参数 lambda 处理/改写），收到 N 后从 `cycle.sh sync` 起按 N35 重跑（含 replay.py map 排序工具修复、classify/expected 更新）
+- 需要决定:请审计代理核查 P31-68：fe-ut 的 `map_filter(map{'a':1,'b':2}, (k, v) -> v > 1)` 分析期期望成功，但实际报 `UNEXPECTED_INPUT_TYPE ... ARRAY<BOOLEAN>`
+- 已读 notes 到:N35
+## 2026-12-20 14:11 N35/N36 完成:b31fix8 前 8 步通过；停在拆分提交前
+- 状态:暂停(STOP,停在拆分提交前等需求负责人审查 fix8)
+- 进度百分比:fix8 约 98%，第 31 批约 92%
+- 当前步骤:N35/N36 步骤 1–8 完成；停在拆分提交前（步骤 9）
+- 做了:
+  1. 读 N35（fix8：R3 P2 + R4 P0/P1 + json_object_keys，P31-58..69，构建名 b31fix8；补充要求 replay.py 比较前对 map 键值项排序、测试先行）与 N36（P31-68 map_filter 改写形态修复）
+  2. `cycle.sh sync` → 191 文件 SYNC OK；`fe-ut` N24 39 类+SparkB31Fix7Test/SparkB31Fix8Test/SparkFunctionAlignmentGuardTest/SparkRegexpSliceAlignmentTest → 502 全绿 BUILD SUCCESS
+  3. `cycle.sh revert "SparkB31Fix8Test" "P31-58..P31-69"` → `REVERT OK`（7F+4E 全红，恢复后一致）
+  4. `cycle.sh checkstyle` → 0 violations / BUILD SUCCESS
+  5. `cycle.sh build b31fix8` → FE `f603ff786af9275a`、grammar `a8595dff4f18ffa0`、BE `ae04230dd247b47b`；`deploy b31fix8` 两集群一致 alive
+  6. 删旧 R（无）后 `cycle.sh sql-record sql/test_spark_b31_fix8` → `1 OK`；对照 T 注释一致（assert_true/raise_error、url_encode、json_array_length、getbit 越界 3.5/4.2、map_contains_key、positive、非法 regexp、to_timestamp_ltz/ntz、4.2 NULL 下标、map_filter lambda、json_object_keys 等）
+  7. 工具修复（测试先行）：`replay.py` 新增 `sort_map_entries`，比较 map（及 array<map>）前按 key 文本排序键值项；`test_replay.py` 加 `MapOrderTest`（用 `replay-b31fix7c` 的 `higher-order-functions:28` 真实样本），修改前红/后绿；`classify.py` 增加 fix8 规则（binary*→known:binary-output-style、datetime-special/*→known:datetime-year-range、long overflow→known:datetime-year-range、datetime-parsing-legacy dd-DDD→known:datetime-legacy-parser、extract Unknown table→unsupported:docs-unsupported、col.a NULL→known:null-field-access、CREATE TABLE 首列 STRUCT→known:first-column-type）；`test_classify.py` 加 `testFix8ResidualKnownAndUnsupported`；`test_replay`/`test_classify`/`test_expected` 共 64 测试绿
+  8. 四模式全量 replay（`P/b31/replay-b31fix8/`，jsonl 已 gzip -9）：s35 TOTAL match 7368、s35a 697、s42 798、s42a 8819；重新生成四模式 expected 并 `cycle.sh replay-check-all` → **四模式全 PASS**（s35 passed=10343 oos=837、s35a 1280、s42 1523、s42a 13914/3847；failed=0 stale=0 drift=0）
+  9. 最新计数：s35 match=7083 P0=55 P1=71 P2=347 known=710 unsupported=1882 blocked=63 tool=131 oos=837（native-colstat 1）；s35a 697/0/3/12/58/500/0/10/0；s42 783/0/3/14/88/629/0/6/0；s42a 8291/87/79/820/1077/3108/138/300/3847（native-colstat 14）
+  10. harness 四组 `--tag b31fix8` 全 `RESULT: PASS`（3.5 false/true、4.2 false/true；3.5/4.2 false schema 21 pass；ANSI 两组 `[SCHEMA BOTH ERROR] schema_pmod_string`），与 b31fix7c 相比无新增失败
+  11. 回放发现 fix8 引入/残余 2 簇 open（未自行改代码，写入期望 open，待需求负责人定夺）：① `map:4,5` 四模式各 2 条（共 8）`map_contains_key(map(1,'a',2,'b'), 5.0/1.0)` Spark 返回 false/true，P31-62 后 SR 报 MAP_FUNCTION_DIFF_TYPES（Decimal 键未接受，open:P2）；② `array:43-45` s42/s42a 各 3 条（共 6）`get(null,0/-1/null)` Spark 4.2 报 UNEXPECTED_INPUT_TYPE，P31-67 后 SR 返回 NULL（原 known:error-class→open:P1）
+- 下一步:等需求负责人审查 fix8 结果与上述 2 簇残余 → 放行拆分提交（Feature/UT/Doc/Tool/records，说明写 fix8，显式路径不 push）→ 后续 fix9
+- 需要决定:请定夺 ① `map_contains_key(map<int>, decimal)`（P31-62）与 ② 4.2 `get(null, ...)`（P31-67）两簇是否在 fix9 修或归 known/unsupported；当前 replay-check-all 与 harness 四组均已 PASS
+- 已读 notes 到:N36
+## 2026-12-20 14:18 读 N37:fix8 放行拆分提交，两簇残余归缺陷交 fix9；随后开 R5 分诊
+- 状态:进行中(提交 fix8 的 5 个提交)
+- 进度百分比:fix8 约 100%，第 31 批约 94%
+- 当前步骤:N37 第 1–2 点完成；按第 2 点拆 5 个提交，之后开 R5 只读分诊
+- 做了:
+  1. 读 N37（fix8 放行 5 个提交；两簇残余 `map:4,5` 与 `array:43-45` 归缺陷交 fix9，提交时保持 open 不改 known；提交后开 R5 postgreSQL 目录只读分诊；不 sync）
+  2. 确认两簇在 expected 保持 `open:P2`/`open:P1`；`allowlist.csv` 无变化；准备按 N37 显式路径建 5 个提交（Feature/UT/Doc/Tool/records），不 push
+- 下一步:建 5 个提交 → 开 R5 只读分诊（`postgreSQL/**`，按根因簇聚类，blocked 按挡路语句汇总）写 `P/audit-b31-R5.md`（≤1500 行）→ STOP 贴 R4 收尾计数与 R5 摘要
+- 需要决定:无
+- 已读 notes 到:N37
