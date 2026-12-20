@@ -134,6 +134,48 @@ class CategoryTest(unittest.TestCase):
             row = classify.classify_record(r)
             self.assertEqual(cat, row["category"], (file, idx, q))
 
+    def testFix8ResidualKnownAndUnsupported(self):
+        cases = [
+            ("binary_basic", "SELECT X'4561736F6E'", "rows differ",
+             ["Eason Yao 2018"], ["[69, 97, 115, 111, 110]"], "known:binary-output-style", 1),
+            ("datetime-special", "select date'999999-03-18', date'-0001-1-28'", "raises where Spark returns rows",
+             ["+999999-03-18\t-0001-01-28"], "ERROR Invalid date or timestamp literal",
+             "known:datetime-year-range", 0),
+            ("timestampNTZ/datetime-special", "select make_date(999999, 3, 18)",
+             "raises where Spark returns rows", ["+999999-03-18"], "ERROR [DATETIME_FIELD_OUT_OF_BOUNDS]",
+             "known:datetime-year-range", 1),
+            ("datetime-parsing-invalid", "select to_timestamp('294248', 'y')",
+             "runs where Spark raises", "ERROR long overflow", ["NULL"], "known:datetime-year-range", 0),
+            ("datetime-parsing-legacy", "select to_timestamp('2020-30-365', 'yyyy-dd-DDD')",
+             "raises where Spark returns rows", ["2020-12-30 00:00:00"],
+             "ERROR [CANNOT_PARSE_TIMESTAMP] Unparseable date", "known:datetime-legacy-parser", 23),
+            ("extract", "select extract(year from ts) from t", "raises where Spark returns rows",
+             ["2015"], "ERROR Getting analyzing error. Detail message: Unknown table 'sqltest_replay_s35_extract.t'.",
+             "unsupported:docs-unsupported", 1),
+            ("extract-value-nulltype-single-pass", "SELECT col.a FROM (SELECT null AS col) t",
+             "raises where Spark returns rows", ["NULL"],
+             "ERROR Getting analyzing error. Detail message: Column '`col`.`a`' cannot be resolved.",
+             "known:null-field-access", 0),
+            ("extract-value-resolution-edge-cases", "SELECT col.a FROM (SELECT null AS col) t",
+             "raises where Spark returns rows", ["NULL"],
+             "ERROR Getting analyzing error. Detail message: Column '`col`.`a`' cannot be resolved.",
+             "known:null-field-access", 5),
+            ("extract-value-resolution-edge-cases",
+             "CREATE TABLE t1(col1 STRUCT<a: STRING>, a STRING)", "raises where Spark returns rows",
+             [], "ERROR Getting analyzing error. Detail message: Data type of first column cannot be struct<`a` varchar(65533)>.",
+             "known:first-column-type", 0),
+            ("map", "select map_contains_key(map(1, 'a', 2, 'b'), 5.0)",
+             "raises where Spark returns rows", ["false"],
+             "ERROR [DATATYPE_MISMATCH.MAP_FUNCTION_DIFF_TYPES] Cannot resolve", "open:P2", 4),
+            ("array", "select get(null, 0)", "runs where Spark raises",
+             "ERROR DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE", ["NULL"], "open:P1", 43),
+        ]
+        for file, q, kind, spark, sr, cat, idx in cases:
+            r = rec(file, q, category="mismatch", kind=kind, spark=spark, sr=sr)
+            r["idx"] = idx
+            row = classify.classify_record(r)
+            self.assertEqual(cat, row["category"], (file, idx, q))
+
     def testFix5ResidualKnownAndTool(self):
         cases = [
             ("charvarchar", "select c7, c8 from char_tbl4", "rows differ", ["N   "], ["N"], "known:char-padding", 48),

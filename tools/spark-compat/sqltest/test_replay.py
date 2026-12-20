@@ -21,5 +21,19 @@ class ErrorClassTest(unittest.TestCase):
         self.assertEqual("DATATYPE_MISMATCH.RANGE_FRAME_INVALID_TYPE", classify._err_class(msg))
 
 
+class MapOrderTest(unittest.TestCase):
+    """higher-order-functions:28 in replay-b31fix7c: same map values printed in different key order."""
+
+    def testMapKeyOrderIsIgnored(self):
+        typ = "map<bigint,bigint>"
+        self.assertTrue(replay.same_value("{10:5,12:6,8:4}", "{8:4,10:5,12:6}", typ))
+        self.assertFalse(replay.same_value("{10:5,12:6,8:4}", "{8:4,10:6,12:6}", typ))
+
+    def testTransformKeysRowsMatch(self):
+        spark = ["{10:5,12:6,8:4}", "{2:1,4:2,6:3}"]
+        sr = ["{2:1,4:2,6:3}", "{8:4,10:5,12:6}"]
+        self.assertTrue(replay.same_rows(spark, sr, ["map<bigint,bigint>"], ordered=False))
+
+
 if __name__ == "__main__":
     unittest.main()

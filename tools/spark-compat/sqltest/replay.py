@@ -196,6 +196,74 @@ def same_raw_output(spark_rows, sr_rows):
 SPECIAL = {"nan": "nan", "infinity": "inf", "inf": "inf", "-infinity": "-inf", "-inf": "-inf"}
 
 
+def sort_map_entries(text):
+    """Sort the key:value entries of each {...} map, so key display order does not decide equality."""
+    def skip_quoted(s, i):
+        q = s[i]
+        i += 1
+        while i < len(s):
+            if s[i] == "\\":
+                i += 2
+                continue
+            if s[i] == q:
+                return i + 1
+            i += 1
+        return i
+    out, i = [], 0
+    while i < len(text):
+        ch = text[i]
+        if ch in "'\"":
+            j = skip_quoted(text, i)
+            out.append(text[i:j])
+            i = j
+            continue
+        if ch != "{":
+            out.append(ch)
+            i += 1
+            continue
+        depth, j = 0, i
+        while j < len(text):
+            c = text[j]
+            if c in "'\"":
+                j = skip_quoted(text, j)
+                continue
+            if c == "{":
+                depth += 1
+            elif c == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        if j >= len(text):
+            out.append(text[i:])
+            break
+        inner = text[i + 1:j]
+        parts, cur, dep, k = [], [], 0, 0
+        while k < len(inner):
+            c = inner[k]
+            if c in "'\"":
+                k2 = skip_quoted(inner, k)
+                cur.append(inner[k:k2])
+                k = k2
+                continue
+            if c in "{([":
+                dep += 1
+            elif c in "})]":
+                dep -= 1
+            if c == "," and dep == 0:
+                parts.append("".join(cur).strip())
+                cur = []
+            else:
+                cur.append(c)
+            k += 1
+        if cur or parts:
+            parts.append("".join(cur).strip())
+        parts = sorted(sort_map_entries(p) for p in parts)
+        out.append("{" + ",".join(parts) + "}")
+        i = j + 1
+    return "".join(out)
+
+
 def same_value(spark, sr, typ):
     if spark == sr:
         return True
@@ -220,6 +288,8 @@ def same_value(spark, sr, typ):
         return norm(spark) == norm(sr)
     if typ.startswith(("array", "map", "struct")):
         def squash(v):
+            if typ.startswith("map<") or (typ.startswith("array<") and "map<" in typ):
+                v = sort_map_entries(v)
             v = re.sub(r"\s+", "", v).replace("NaN", "nan").replace("Infinity", "inf")
             v = re.sub(r'"(\d{4}-\d\d-\d\d(\d\d:\d\d:\d\d(\.\d+)?)?)"', r"\1", v)
             v = re.sub(r"(?<![\w.])(-?\d+)\.0(?![\d])", r"\1", v)

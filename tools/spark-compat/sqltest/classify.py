@@ -436,7 +436,11 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
         row["category"] = "match"
         row["reason"] = "matches Spark"
     elif cat == "mismatch":
-        if kind == "error class differs":
+        if rec["file"] in ("datetime-special", "timestampNTZ/datetime-special"):
+            row["category"] = "known:datetime-year-range"
+            row["reason"] = "date and timestamp outside years 1..9999: accepted (docs Known differences)"
+            row["cluster"] = "known:datetime-year-range"
+        elif kind == "error class differs":
             row["category"] = "known:error-class"
             row["reason"] = "P3: error class differs (accepted; docs Known differences)"
         elif kind == "runs where Spark raises":
@@ -445,6 +449,10 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
                 row["category"] = "known:timestamp-ntz-timezone"
                 row["reason"] = "TIMESTAMP_NTZ session type: to_timestamp(number) differs; accepted (docs Known differences)"
                 row["cluster"] = "known:timestamp-ntz-timezone"
+            elif rec["file"] == "datetime-parsing-invalid" and "long overflow" in str(rec.get("spark", "")):
+                row["category"] = "known:datetime-year-range"
+                row["reason"] = "date and timestamp outside years 1..9999 (long overflow): accepted (docs Known differences)"
+                row["cluster"] = "known:datetime-year-range"
             elif (rec["file"], rec.get("idx")) in KNOWN_GROUP_BY_ALL_ALIAS_CASES:
                 row["category"] = "known:group-by-all-alias"
                 row["reason"] = "GROUP BY ALL with a select alias named all or a lateral alias runs: accepted (docs Known differences)"
@@ -459,6 +467,26 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
                 row["category"] = "open:native-column-statistics"
                 row["reason"] = "native planner error: only found column statistics (see P/b31/open-native.md)"
                 row["cluster"] = "open:native-column-statistics"
+            elif rec["file"] == "extract" and "unknown table" in sr_lower:
+                row["category"] = "unsupported:docs-unsupported"
+                row["reason"] = "setup uses INTERVAL value outside date +/- interval (docs Unsupported)"
+                row["cluster"] = "unsupported: extract setup interval"
+            elif (rec["file"] == "datetime-parsing-legacy"
+                  and "yyyy-dd-ddd" in rec.get("query", "").lower()
+                  and "cannot_parse_timestamp" in sr_lower):
+                row["category"] = "known:datetime-legacy-parser"
+                row["reason"] = "LEGACY yyyy-dd-DDD under ANSI: accepted (docs Known differences)"
+                row["cluster"] = "known:datetime-legacy-parser"
+            elif ("col`.`a`" in sr_text and "cannot be resolved" in sr_lower
+                  and rec["file"] in ("extract-value-nulltype-single-pass", "extract-value-resolution-edge-cases")):
+                row["category"] = "known:null-field-access"
+                row["reason"] = "field access on a NULL value (4.2): accepted (docs Known differences)"
+                row["cluster"] = "known:null-field-access"
+            elif (rec["file"] == "extract-value-resolution-edge-cases"
+                  and "data type of first column cannot be struct" in sr_lower):
+                row["category"] = "known:first-column-type"
+                row["reason"] = "the first column of a CREATE TABLE cannot be STRUCT: accepted (docs Known differences)"
+                row["cluster"] = "known:first-column-type"
             elif ("must be an aggregate expression or appear in group by clause" in sr_lower
                     and re.search(r"\bgrouping\s+sets\b", rec.get("query", ""), re.I)):
                 row["category"] = "known:grouping-sets-unlisted-column"
@@ -542,6 +570,10 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
                 row["category"] = "tool:whitespace-only-output"
                 row["reason"] = "tool: the value is only whitespace; both engines return the same space bytes"
                 row["cluster"] = "tool:whitespace-only-output"
+            elif rec["file"].startswith("binary"):
+                row["category"] = "known:binary-output-style"
+                row["reason"] = "BINARY display differs (spark.sql.binaryOutputStyle / hex JSON arrays): accepted (docs Known differences)"
+                row["cluster"] = "known:binary-output-style"
             elif rec["file"] == "charvarchar":
                 row["category"] = "known:char-padding"
                 row["reason"] = "CHAR(n) values are not padded with spaces: accepted (docs Known differences)"
