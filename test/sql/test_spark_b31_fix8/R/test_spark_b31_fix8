@@ -110,7 +110,7 @@ E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTE
 -- !result
 select map_filter(map('a', 1, 'b', 2), (k, v) -> v);
 -- result:
-E: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 50. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "map_filter(map{\'a\':1,\'b\':2}, lambdafunction(map{k:v}, namedlambdavariable(), namedlambdavariable()))" due to data type mismatch: The second parameter requires the "BOOLEAN" type, however "lambdafunction(map{k:v}, namedlambdavariable(), namedlambdavariable())" has the type "INT". SQLSTATE: 42K09 in map_filter(map{\'a\':1,\'b\':2}, (k, v) -> v).')
+E: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 50. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "map_filter(map{\'a\':1,\'b\':2}, lambdafunction(map{k:coalesce(v)}, namedlambdavariable(), namedlambdavariable()))" due to data type mismatch: The second parameter requires the "BOOLEAN" type, however "lambdafunction(map{k:coalesce(v)}, namedlambdavariable(), namedlambdavariable())" has the type "INT". SQLSTATE: 42K09 in map_filter(map{\'a\':1,\'b\':2}, (k, v) -> coalesce(v)).')
 -- !result
 select map_filter(map('a', 1, 'b', 2), (k, v) -> v > 1);
 -- result:
