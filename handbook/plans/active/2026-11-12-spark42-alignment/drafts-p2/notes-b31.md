@@ -451,3 +451,21 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 - fe-ut 的类列表里加上 `SparkTypeCoercionFunctionTest`;
 - 其余照 N29 执行;
 - 仍停在拆分提交前。
+
+## N31 审计代理:b31fix7 sql-record 跟进,P31-55 运行时(2026-12-20)
+
+**P31-55 三处不符的修复**(原因与集群实测见 `audit-b31-fix7.md` 第 8 节):
+- 非 ANSI 下列路径不再触发 BE 的 dow_string 报错：调用里把未知星期换成 Mon,结果再由 CASE 置为 NULL;
+- ANSI 下常量路径的 CASE 不再被折叠成 NULL,会真正报错。
+
+**顺带修的**:date_add 的报错文本里，起始日期按原样显示。
+
+**集群核对**:P31-53/54/56/57 在集群上按 T 逐条核对过，错误类和值都一致。
+
+**本机检查**:checkstyle 无违规;P31-1..57 整体与逐项 off→on 后 sha 都不变。
+
+**步骤**:从 N29 第 1 步(`cycle.sh sync`)起重跑 N29。
+- fe-ut 的类列表包括 `SparkTypeCoercionFunctionTest` 和 `SparkB31Fix7Test`;
+- `sql-record test/sql/test_spark_b31_fix7`,重点看 next_day 四处:非 ANSI 的两条、新加的混排一条、ANSI 的常量两条;
+- 其余照 N29 执行;
+- 仍停在拆分提交前。
