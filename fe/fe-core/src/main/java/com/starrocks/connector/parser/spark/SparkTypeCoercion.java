@@ -299,11 +299,6 @@ public final class SparkTypeCoercion {
         return complexWider(a, b, (x, y) -> ansiWider(x, y, version));
     }
 
-    /** TypeCoercion.findTightestCommonType (the non ANSI rule, which map_contains_key uses in every mode). */
-    public static Optional<Type> tightestCommonType(Type a, Type b) {
-        return tightestCommonType(a, b, false);
-    }
-
     // TypeCoercion.scala:76-109 / AnsiTypeCoercion.scala:101-141.
     private static Optional<Type> tightestCommonType(Type a, Type b, boolean ansi) {
         // TypeCoercion.scala:77-79: equal types and NULL

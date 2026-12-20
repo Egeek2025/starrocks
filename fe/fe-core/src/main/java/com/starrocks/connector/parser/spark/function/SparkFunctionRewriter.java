@@ -4292,11 +4292,12 @@ public final class SparkFunctionRewriter {
     }
 
     /**
-     * Batch 31 P31-62 (R4 P1 map:8,9): Spark's map_contains_key needs a key whose type has a tightest common type with
-     * the map key type (TypeCoercion.findTightestCommonType, in every ANSI setting): {@code map_contains_key(map('1',
-     * 'a'), 1)} and {@code map_contains_key(map(1, 'a'), '1')} are MAP_FUNCTION_DIFF_TYPES, a NULL key is NULL_TYPE; an
-     * INT map with a BIGINT or a DOUBLE key passes (measured on 3.5.2 and 4.2.0). The StarRocks array_contains cast the
-     * key. The call is then array_contains(map_keys(m), key) as before.
+     * Batch 31 P31-62 (R4 P1 map:8,9): Spark's map_contains_key needs a key whose type has a wider type without
+     * string promotion with the map key type (TypeCoercion.findWiderTypeWithoutStringPromotionForTwo, in every ANSI
+     * setting): {@code map_contains_key(map('1', 'a'), 1)} and {@code map_contains_key(map(1, 'a'), '1')} are
+     * MAP_FUNCTION_DIFF_TYPES, a NULL key is NULL_TYPE; an INT map with a BIGINT, DOUBLE or DECIMAL key passes
+     * (measured on 3.5.2 and 4.2.0; fix9 P31-70: map_contains_key(map(1, 'a'), 1.0) is true). The StarRocks
+     * array_contains cast the key. The call is then array_contains(map_keys(m), key) as before.
      */
     private static boolean rewriteMapContainsKey(FunctionCallExpr node, List<Expr> args, Context ctx) {
         if (args.size() != 2) {
@@ -4312,7 +4313,11 @@ public final class SparkFunctionRewriter {
                         + "used as arguments of "
                         + "`map_contains_key`.%s", sqlOf(map), suffix);
             }
-            if (SparkTypeCoercion.tightestCommonType(mapType.getKeyType(), key.getType()).isEmpty()) {
+            // fix9 P31-70 (N37 map:4,5): the rule is findWiderTypeWithoutStringPromotionForTwo, so an INT map and a
+            // DECIMAL key meet in a DECIMAL (map_contains_key(map(1, 'a'), 1.0) is true), a STRING and a number do not
+            Optional<Type> keyCommon = SparkTypeCoercion.widerWithoutStringPromotion(
+                    List.of(mapType.getKeyType(), key.getType()), false, ctx.semantics().version());
+            if (keyCommon.isEmpty()) {
                 throw new SemanticException("[DATATYPE_MISMATCH.MAP_FUNCTION_DIFF_TYPES] Cannot resolve "
                         + "\"map_contains_key(%s, %s)\" due to data type mismatch: Input to `map_contains_key` should "
                         + "have been \"MAP\" followed by a value with same key type, but it's "

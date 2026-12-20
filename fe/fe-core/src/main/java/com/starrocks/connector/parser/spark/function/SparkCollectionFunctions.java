@@ -126,6 +126,13 @@ final class SparkCollectionFunctions {
             }
             return c.unsupported("filter needs a lambda with one parameter");
         });
+        // fix9 P31-74 (R4 P2): a second argument that is not a lambda is the body of a lambda in Spark, the same for
+        // every entry: map_filter(m, true) is m and map_filter(m, false) {} (measured on 3.5.2 and 4.2.0), where the
+        // StarRocks map_filter wants an ARRAY of BOOLEAN. It becomes that array, one value per entry; a body that is
+        // not a BOOLEAN stays UNEXPECTED_INPUT_TYPE (SparkExpressionAnalysis#checkMapFilterFunction)
+        register("map_filter", c -> c.size() == 2 && !(c.arg(1) instanceof LambdaFunctionExpr)
+                ? sparkFn("map_filter", Lists.newArrayList(c.arg(0), fn("array_repeat", c.arg(1),
+                        fn("map_size", c.copy(0)))), c.pos()) : null);
         register("exists", c -> c.size() == 2 && isLambda(c.arg(1), 1) ? fn("any_match", c.arg(1), c.arg(0)) : null);
         register("forall", c -> c.size() == 2 && isLambda(c.arg(1), 1) ? fn("all_match", c.arg(1), c.arg(0)) : null);
     }

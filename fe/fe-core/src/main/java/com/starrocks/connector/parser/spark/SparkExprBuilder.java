@@ -1251,11 +1251,24 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         return call;
     }
 
+    /**
+     * fix9 P31-72 (R4 P2 higher-order-functions:4,5,32,33): the analyzer analyzes a lambda body with
+     * {@code ExpressionAnalyzer.analyzeExpression(body)} and keeps the body node it had, not the node the analysis
+     * returns (ExpressionAnalyzer.Visitor#visitLambdaFunctionExpr, open-native). A Spark rewrite that replaces the root
+     * of the body, such as the integral {@code y + 1} that becomes spark_add, was lost: the body stayed unanalyzed and
+     * array_map returned ARRAY&lt;INVALID_TYPE&gt; ("Vectorized engine does not support the operator" on the cluster,
+     * where transform(ys, y -> coalesce(y + 1)) runs). The body is kept one level down, under the identity
+     * coalesce(body), whose children the analyzer does replace.
+     */
+    private static Expr lambdaBody(Expr body) {
+        return SparkExprs.sparkSnapshot(new FunctionCallExpr(FunctionSet.COALESCE, Lists.newArrayList(body)));
+    }
+
     @Override
     public ParseNode visitLambda(SparkSqlBaseParser.LambdaContext ctx) {
         List<Expr> arguments = new ArrayList<>();
         // the body is the first child, followed by the argument declarations
-        arguments.add(expr(ctx.expression()));
+        arguments.add(lambdaBody(expr(ctx.expression())));
         for (SparkSqlBaseParser.IdentifierContext identifier : ctx.identifier()) {
             arguments.add(new LambdaArgument(SparkParserUtils.identifier(identifier)));
         }
@@ -1461,6 +1474,12 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             // StarRocks read it as count(*)
             throw new SemanticException(COUNT_WITHOUT_ARGUMENTS, pos);
         }
+        if (!ctx.withinGroup.isEmpty() || LISTAGG_NAMES.contains(name)) {
+            Expr listagg = listaggCall(ctx, name, args, distinct || star, pos);
+            if (listagg != null) {
+                return listagg;
+            }
+        }
         FunctionCallExpr call;
         if (ctx.where != null) {
             if (distinct) {
@@ -1581,6 +1600,83 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         return SparkP1Functions.percentileContWithinGroup(value, percentage, descending,
                 SparkOutputNaming.renderExpression(item.expression()),
                 SparkOutputNaming.renderExpression(ctx.percentage), pos);
+    }
+
+    private static final Set<String> LISTAGG_NAMES = Set.of("listagg", "string_agg");
+
+    /**
+     * fix9 P31-73 (R4 P2 listagg:2..38, mode:13..27): Spark 4.2's {@code listagg(expr [, delimiter]) [WITHIN GROUP
+     * (ORDER BY ...)]} and its alias string_agg (measured on 4.2.0): the values cast to STRING (true,false;
+     * 1.0E10 for a DOUBLE) joined by the constant delimiter ('' by default and for NULL), NULL values skipped, NULL for
+     * no value; DISTINCT needs the ordering to be the argument (INVALID_WITHIN_GROUP_EXPRESSION.
+     * MISMATCH_WITH_DISTINCT_INPUT); a delimiter that is not constant is NON_FOLDABLE_INPUT. It is the StarRocks
+     * {@code group_concat(expr ORDER BY ... SEPARATOR delimiter)}, which has the same NULL rules (measured on the
+     * cluster). Spark 3.5.2 has no listagg and no WITHIN GROUP for a function (PARSE_SYNTAX_ERROR). Not available: the
+     * OVER form (group_concat is no window function), FILTER, and mode() WITHIN GROUP (StarRocks has no mode).
+     *
+     * @return the group_concat, or null for a call that is not listagg and has no WITHIN GROUP
+     */
+    private Expr listaggCall(SparkSqlBaseParser.FunctionCallContext ctx, String name, List<Expr> args, boolean distinct,
+                             NodePosition pos) {
+        boolean v42 = SparkSemantics.current().isV42();
+        if (!v42) {
+            if (ctx.withinGroup.isEmpty()) {
+                return null;
+            }
+            throw new ParsingException("[PARSE_SYNTAX_ERROR] Syntax error at or near '('.", pos);
+        }
+        if (!LISTAGG_NAMES.contains(name)) {
+            if (name.equals("mode")) {
+                throw unsupported("mode() WITHIN GROUP");
+            }
+            throw new SemanticException("[INVALID_SQL_SYNTAX.FUNCTION_WITH_UNSUPPORTED_SYNTAX] Invalid SQL syntax: The "
+                    + "function `" + name + "` does not support WITHIN GROUP (ORDER BY ...). SQLSTATE: 42000", pos);
+        }
+        if (ctx.windowSpec() != null) {
+            throw unsupported(name + " with OVER");
+        }
+        if (ctx.where != null) {
+            throw unsupported(name + " with FILTER");
+        }
+        if (args.isEmpty() || args.size() > 2 || args.stream().anyMatch(arg -> arg instanceof NamedArgument)) {
+            throw new SemanticException("[WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `" + name + "` requires [1, 2] "
+                    + "parameters but the actual number is " + args.size() + ". Please, refer to "
+                    + "'https://spark.apache.org/docs/latest/sql-ref-functions.html' for a fix. SQLSTATE: 42605", pos);
+        }
+        Expr delimiter = args.size() == 2 ? args.get(1) : new StringLiteral("");
+        if (delimiter instanceof NullLiteral) {
+            delimiter = new StringLiteral("");
+        } else if (!(delimiter instanceof LiteralExpr)) {
+            throw new SemanticException("[DATATYPE_MISMATCH.NON_FOLDABLE_INPUT] Cannot resolve \"" + name + "("
+                    + SparkErrorText.sql(args.get(0)) + ", " + SparkErrorText.sql(delimiter) + ")\" due to data type "
+                    + "mismatch: the input `delimiter` should be a foldable \"STRING\" expression; however, got \""
+                    + SparkErrorText.sql(delimiter) + "\". SQLSTATE: 42K09", pos);
+        }
+        List<OrderByElement> orderBy = new ArrayList<>();
+        for (SparkSqlBaseParser.SortItemContext item : ctx.withinGroup) {
+            orderBy.add(root.visit(item, OrderByElement.class));
+        }
+        if (distinct && !orderBy.isEmpty()) {
+            String argument = SparkParserUtils.originalText(ctx.argument.get(0));
+            List<String> keys = new ArrayList<>();
+            for (SparkSqlBaseParser.SortItemContext item : ctx.withinGroup) {
+                keys.add(SparkParserUtils.originalText(item.expression()));
+            }
+            if (keys.size() != 1 || !keys.get(0).equalsIgnoreCase(argument)) {
+                throw new SemanticException("[INVALID_WITHIN_GROUP_EXPRESSION.MISMATCH_WITH_DISTINCT_INPUT] Invalid "
+                        + "function `" + name + "` with WITHIN GROUP. The function is invoked with DISTINCT and WITHIN "
+                        + "GROUP but expressions \"" + argument + "\" and \"" + String.join("\", \"", keys)
+                        + "\" do not match. The WITHIN GROUP ordering expression must be picked from the function "
+                        + "inputs. SQLSTATE: 42K0K", pos);
+            }
+        }
+        // a constant ordering key orders nothing (ORDER BY 1 is not a position here)
+        orderBy.removeIf(item -> item.getExpr() instanceof LiteralExpr);
+        Expr value = (Expr) castOf(ctx, TypeFactory.createVarcharType(StringType.DEFAULT_STRING_LENGTH), args.get(0),
+                false);
+        List<Expr> exprs = Lists.newArrayList(value, delimiter);
+        orderBy.forEach(item -> exprs.add(item.getExpr()));
+        return new FunctionCallExpr(FunctionSet.GROUP_CONCAT, new FunctionParams(distinct, exprs, orderBy), pos);
     }
 
     /**

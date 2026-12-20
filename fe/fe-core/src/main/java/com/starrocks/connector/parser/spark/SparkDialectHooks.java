@@ -250,12 +250,27 @@ public final class SparkDialectHooks {
             }
         }
         if (expr instanceof CollectionElementExpr element && element.getDialectContext() instanceof SparkSemantics
-                semantics && semantics.isV42() && element.getChild(0).getType() != null
-                && element.getChild(0).getType().isNull()) {
-            // batch 31 P31-67 (R3 P2-11): Spark 4.2 extracts NULL from a NULL value (SELECT col[0], col['key'] FROM
-            // (SELECT null AS col) t is NULL NULL); 3.5.2 raises INVALID_EXTRACT_BASE_FIELD_TYPE and StarRocks
-            // "cannot subscript type NULL_TYPE", which stays for 3.5
-            return bridge.analyzeBottomUp(new NullLiteral());
+                && element.getChild(0).getType() instanceof ArrayType array && element.getChild(1).getType() != null
+                && element.getChild(1).getType().isNull()) {
+            // fix9 P31-75 (R4 P2 array:18,19,37): a NULL position of an ARRAY is NULL in Spark, elt(NULL, '123',
+            // '456'), get(array(1, 2, 3), NULL) and array(1, 2)[NULL] (3.5.2 and 4.2.0, ANSI on and off), where
+            // StarRocks raised "array subscript must have type integer"; element_at and try_element_at take an INT
+            // and raise UNEXPECTED_INPUT_TYPE
+            if (element.isSparkElementAt()) {
+                boolean v42 = SparkSemantics.of(element).isV42();
+                throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"element_at(%s, "
+                        + "NULL)\" due to data type mismatch: %s requires the \"INT\" type, however \"NULL\" has the "
+                        + "type \"VOID\".%s", SparkErrorText.sql(element.getChild(0)),
+                        v42 ? "The second parameter" : "Parameter 2", v42 ? " SQLSTATE: 42K09" : "");
+            }
+            return bridge.analyzeBottomUp(SparkExprs.cast(array.getItemType(), new NullLiteral()));
+        }
+        if (expr instanceof CollectionElementExpr element && element.getDialectContext() instanceof SparkSemantics
+                semantics && element.getChild(0).getType() != null && element.getChild(0).getType().isNull()) {
+            Expr nullSubscript = nullBaseAccess(element, semantics, bridge);
+            if (nullSubscript != null) {
+                return nullSubscript;
+            }
         }
         if (expr instanceof CollectionElementExpr element && isSparkSubscript(element)) {
             // Spark's optimizer turns map(k1, v1, ...)[key] into a CASE and never builds the map (batch 16 follow-up,
@@ -454,6 +469,36 @@ public final class SparkDialectHooks {
                 analytic.setChild(numArgs + i, normalized);
             }
         }
+    }
+
+    /**
+     * An element access whose base is the NULL type (measured on 3.5.2 and 4.2.0, ANSI on and off).
+     * <ul>
+     *   <li>batch 31 P31-67 (R3 P2-11): Spark 4.2 extracts NULL from a NULL value with the subscript operator
+     *   (SELECT col[0], col['key'] FROM (SELECT null AS col) t, and NULL[0], are NULL); 3.5.2 raises
+     *   INVALID_EXTRACT_BASE_FIELD_TYPE, as StarRocks raises "cannot subscript type NULL_TYPE".</li>
+     *   <li>fix9 P31-71 (N37 array:43-45): get(NULL, i) and element_at(NULL, i) are not that operator but functions
+     *   whose first parameter is an ARRAY (or a MAP): UNEXPECTED_INPUT_TYPE in 4.2.0, and for element_at in 3.5.2 too
+     *   (get(NULL, 0) fails with a ClassCastException in 3.5.2, which keeps the StarRocks error).</li>
+     * </ul>
+     *
+     * @return the NULL of a 4.2 subscript, or null to leave the access to the analyzer
+     */
+    private static Expr nullBaseAccess(CollectionElementExpr element, SparkSemantics semantics, Bridge bridge) {
+        if (isSparkSubscript(element)) {
+            return semantics.isV42() ? bridge.analyzeBottomUp(new NullLiteral()) : null;
+        }
+        boolean elementAt = element.isSparkElementAt();
+        if (!elementAt && !(element.isZeroBasedSubscript() && semantics.isV42())) {
+            return null;
+        }
+        boolean v42 = semantics.isV42();
+        String name = elementAt ? (element.isSparkElementAtTry() ? "try_element_at" : "element_at") : "get";
+        String base = SparkErrorText.sql(element.getChild(0));
+        throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"%s(%s, %s)\" due to "
+                + "data type mismatch: %s requires the %s type, however \"%s\" has the type \"VOID\".%s", name,
+                base, SparkErrorText.sql(element.getChild(1)), v42 ? "The first parameter" : "Parameter 1",
+                elementAt ? "(\"ARRAY\" or \"MAP\")" : "\"ARRAY\"", base, v42 ? " SQLSTATE: 42K09" : "");
     }
 
     /** The subscript {@code base[key]} of the Spark parser, not yet analyzed: not element_at, elt or get. */

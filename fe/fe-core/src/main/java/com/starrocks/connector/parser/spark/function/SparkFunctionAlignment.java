@@ -77,13 +77,15 @@ public final class SparkFunctionAlignment {
             "covar_pop", "covar_samp", "crc32", "cume_dist", "curdate", "current_date", "current_timezone",
             "dayofweek", "dayofyear", "degrees", "e",
             "find_in_set", "grouping_id", "hex", "ifnull", "last_day",
-            "left", "like", "map_concat", "map_filter", "map_keys",
+            "left", "like", "map_concat", "map_keys",
             "map_values", "md5", "named_struct",
             "percent_rank", "pi", "quarter", "radians",
             "regexp_count", "repeat", "reverse", "right", "sha2",
             "space", "stddev_pop", "stddev_samp",
             "translate", "url_decode",
             "uuid", "var_pop", "var_samp", "weekday", "weekofyear");
+    // Batch 31 (audit-b31-fix9.md P31-74): map_filter left this set for the rewrite of a second argument that is not
+    // a lambda (SparkCollectionFunctions).
     // Batch 31 (audit-b31-fix8.md P31-58, P31-59): assert_true, raise_error and url_encode left this set for the
     // rewrites of SparkStringFunctions (the NULL of a holding assert_true, the NULL message of raise_error, the
     // URLEncoder form of url_encode).

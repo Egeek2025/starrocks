@@ -520,6 +520,11 @@ public final class SparkExpressionAnalysis {
             // ("lambdafunction(...)" has the type "INT"), where StarRocks kept the entries whose value is not 0
             type = type instanceof ArrayType array ? array.getItemType() : null;
             body = lambdaForm.getChild(0);
+        } else if (isRepeatedBody(filter)) {
+            // fix9 P31-74: map_filter(m, b) of a body b that is not a lambda is map_filter(m, array_repeat(b,
+            // map_size(m))) since the parse (SparkCollectionFunctions); b is what Spark checks
+            body = filter.getChild(0);
+            type = body.getType();
         }
         if (type == null || type.isBoolean() || type.isNull()) {
             return;
@@ -532,6 +537,12 @@ public final class SparkExpressionAnalysis {
                 + "\"%s\" has the type \"%s\".%s",
                 SparkErrorText.sql(node.getChild(0)), lambda, v42 ? "The second parameter" : "Parameter 2", lambda,
                 sparkTypeName(type), v42 ? " SQLSTATE: 42K09" : "");
+    }
+
+    private static boolean isRepeatedBody(Expr filter) {
+        return filter instanceof FunctionCallExpr repeat && "array_repeat".equalsIgnoreCase(repeat.getFunctionName())
+                && repeat.getChildren().size() == 2 && repeat.getChild(1) instanceof FunctionCallExpr size
+                && "map_size".equalsIgnoreCase(size.getFunctionName());
     }
 
     /** The lambda of the native form map_values(map_apply(lambda, m)) of a written map_filter lambda, or null. */
