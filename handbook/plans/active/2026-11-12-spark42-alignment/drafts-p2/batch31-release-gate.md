@@ -19,7 +19,7 @@
 | A-FE | 两侧 `run-fe-ut.sh` 全量 + 单类复核 | `fe/report.md` 的 "branch only" 与 "new tests that are not ok" 复核后仍 `not ok / ok` 或 `not ok / absent` 的为 0 或逐条有理由;Trino 表两侧不通过数相同 | hpdev `/home/app/b31-gate/fe/report.md` |
 | A-sql | `test/sql` 17 个原生目录(含 `@sequential` 用例)在分支集群跑，仍失败的文件切基线 `b30rc1` 复核 | 报告末行 `branch only: 0`,`not rechecked on the baseline: 0` | dev03 `/home/app/workspaces/starrocks/b31-gate/sql/report.md` |
 | B | harness 四组 + `replay-check-all` 四模式 + 回放计数对比(b30rc1 基线) | `b-check.py $P/b31/replay-check` 打印 `GATE B PASS` | 本机 `tools/spark-compat/diff/results/hp-35|hp-42/b31/`、`$P/b31/replay-check/*.check.log` |
-| C | 34 个 `test_spark_*`(含 10 个 `test_spark_b31_*`) + 4 个 NaN/常量目录 | `c-run.sh` 打印 `GATE C PASS`(38/38 OK) | dev03 `/home/app/workspaces/starrocks/b31-gate/c/dirs.tsv` |
+| C | 35 个 `test_spark_*`(含 11 个 `test_spark_b31_*`) + 4 个 NaN/常量目录 | `c-run.sh` 打印 `GATE C PASS`(39/39 OK) | dev03 `/home/app/workspaces/starrocks/b31-gate/c/dirs.tsv` |
 | D | TPC-DS SF100:v0 / merge1 / b31rc1(v3),原生 + LEGACY + ANSI | `run10/report.md` 末行 `GATE: PASS`;`variants.md` DIFF = 0 | hpdev `/usr/local/devstack/tpcds-ab/run10/` |
 | 收尾 | 集群回到 `b31rc1`、环境还原、汇总 | `z-final.sh $P/b31/replay-check` 打印 `result: PASS` | progress |
 
@@ -41,7 +41,7 @@
 | FE 冒烟两侧 + 全量两侧(串行)+ 复核 | 1.5–2 小时 |
 | A-sql 分支 / 基线复核 | 45 分钟 / 15–20 分钟 |
 | B(harness 四组约 15 分钟；replay-check-all 四模式约 15 分钟；计数核对) | 30 分钟内，与 A 的单测并行 |
-| C(38 个目录约 10–15 分钟) | 与 A 的单测、B 并行 |
+| C(39 个目录约 10–15 分钟) | 与 A 的单测、B 并行 |
 | D(spark-ref 约 50 分钟、12 个计时区块约 80 分钟、变体约 25 分钟) | 3 小时，独占 hpdev |
 | 合计(墙钟) | 约 9–11 小时 |
 
@@ -165,9 +165,9 @@ STOP:任何 `RESULT` 不是 PASS;任何模式 match 低于基线;`cycle.sh` 打�
 ## C(dev03,与单测并行;不能与 A-sql 第 3 步、D 同时)
 
 ```bash
-cd $G && ./c-run.sh 2>&1 | tee /home/app/workspaces/starrocks/b31-gate/c/c-run.out   # 预期最后 gate C: 38/38 OK 与 GATE C PASS
+cd $G && ./c-run.sh 2>&1 | tee /home/app/workspaces/starrocks/b31-gate/c/c-run.out   # 预期最后 gate C: 39/39 OK 与 GATE C PASS
 ```
-`conf.sh` 的 `C_SPARK_COUNT=34`(含 `test_spark_b31_*` 10 个) + `C_EXTRA` 4 个 = 38 个目录。
+`conf.sh` 的 `C_SPARK_COUNT=35`(含 `test_spark_b31_*` 11 个) + `C_EXTRA` 4 个 = 39 个目录。
 STOP:`GATE C FAIL`(把 `NOT OK` 行和对应日志 `/home/app/workspaces/starrocks/b31-gate/c/<目录>.log` 的失败段贴出来)。
 
 ## D TPC-DS(独占 hpdev;所有单测、B、C、A-sql 都结束后)

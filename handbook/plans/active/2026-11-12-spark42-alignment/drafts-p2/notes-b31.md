@@ -827,3 +827,6 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
    - **records** `[Tool] Spark dialect: batch 31 fix11 records and release gate`:`P/plan-audit/toggle-fixes-p31.py`、`P/plan-audit/toggle-fixes-dt.py`、`P/audit-b31-fix11.md`、`P/b31/open-native.md`、`P/b31/replay-b31fix11/`(jsonl 先 `gzip -9`)、`P/b31/replay-check/`、`P/batch31-release-gate.md`、`P/gate-b31/`、`P/progress-b31.md`、`P/notes-b31.md`。
    不要加 `sr42-migration/`、`partitioned_db/`、`research-ext/`、`b12/`、`b29/`、`plan-audit/logs/`。
 2. 提交完成后**立即按 `P/batch31-release-gate.md` 执行发布前全量门禁**，授权见 N46(同意部署 b31rc1、同意建容器 r31-ut-base、同意部署 b30rc1、D=v0/merge1/v3 run10;`tpcds/config.sh` 的 v3 commit 填本提交后的 HEAD)。第 0 步重建 b31rc1 时 commit 即这批最后一个提交。门禁里按文档停下的点和 N46 列的"仍须停下来问"照旧;每个门禁项完成后在 progress 写一段(命令、rc、关键数字)。我会定期看，不用等我逐项放行。
+
+## N49 需求负责人:gate-b31/conf.sh 的 C 目录数改 35(2026-12-20)
+- `test_spark_*` 实际 35 个(`test_spark_b31_*` 11 个，含 fix11)，我已把 `gate-b31/conf.sh` 的 `C_SPARK_COUNT` 改为 35(注释写 11 个)、`batch31-release-gate.md` 里的 34/10/38 同步改成 35/11/39。**门禁脚本由我改的是这一处计数，不是方法**;重跑 `s1-check.sh` 继续第 0 步。

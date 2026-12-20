@@ -45,9 +45,9 @@ SQL_DIRS=(test_analyzer test_cast test_array test_array_fn test_agg test_agg_fun
           test_olap_partition_scan_limit test_extract_range_predicate_from_scalar_apply)
 SQL_SEQUENTIAL=(test_extract_range_predicate_from_scalar_apply)   # 5b N55:只能 -a sequential 跑(目录里 0 个用例被选中)
 
-# ---- 门禁 C:34 个 Spark 目录 + 4 个原生的 NaN/常量目录(录 R 时用过 cycle.sh sql-record 的那 4 个)
+# ---- 门禁 C:35 个 Spark 目录 + 4 个原生的 NaN/常量目录(录 R 时用过 cycle.sh sql-record 的那 4 个)
 C_EXTRA=(test_runtime_filter_nan test_zonemap_nan test_sort_nan test_multi_distinct_const)
-C_SPARK_COUNT=34                             # test/sql 下 test_spark_* 目录数(第 31 批新增 10 个);多了少了都 STOP
+C_SPARK_COUNT=35                             # test/sql 下 test_spark_* 目录数(第 31 批新增 11 个,含 fix11);多了少了都 STOP
 
 # ---- 门禁 B:四模式 replay-check 的 TOTAL 计数参考(第 31 批 R0 基线 b30rc1,见 P/b31-assess/full-*.summary.tsv)
 B_REPLAY_REF_DIR=$PLAN/b31-assess
