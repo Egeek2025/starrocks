@@ -641,10 +641,37 @@ mode, are not repeated here.
 - **A day of the month and a day of the year in one `LEGACY` pattern.**
   *Symptom*: under `spark_time_parser_policy = 'LEGACY'`, `to_timestamp('2020-30-365', 'yyyy-dd-DDD')` is `NULL`,
   where Spark returns `2020-12-30 00:00:00` because the two fields name the same day (Spark is `NULL` too when they
-  disagree, as in `to_timestamp('2020-12-31', 'yyyy-dd-DDD')`).
+  disagree, as in `to_timestamp('2020-12-31', 'yyyy-dd-DDD')`). With ANSI the dialect raises `CANNOT_PARSE_TIMESTAMP`
+  for it instead.
   *Applies to*: the Spark dialect, both versions, `LEGACY` policy.
   *Cause*: the dialect's `SimpleDateFormat` port rejects a pattern that sets the day twice.
   *Workaround*: use one of the two fields.
+
+- **`spark.sql.binaryOutputStyle` and `BINARY` values in an `ARRAY`.**
+  *Symptom*: a `BINARY` value is returned as its bytes whatever `spark.sql.binaryOutputStyle` says (Spark 4.2 can
+  print it as `HEX`, `BASE64`, `HEX_DISCRETE` or `BASIC`, such as `537061726B` for `CAST('Spark' AS BINARY)`), and an
+  `ARRAY` of `BINARY` is returned as JSON text with the bytes in lowercase hex (`["","537061726b"]`), where Spark
+  prints `[,Spark]`.
+  *Applies to*: the Spark dialect, both versions.
+  *Cause*: the value is sent to the client as StarRocks sends a `VARBINARY`; the setting is a display option of the
+  Spark client.
+  *Workaround*: convert the value with `hex`, `base64`, or `CAST(... AS STRING)`.
+
+- **The order of the keys of `json_object_keys`.**
+  *Symptom*: `json_object_keys('{"b":1,"a":2}')` is `["a","b"]` and a repeated key is listed once, where Spark
+  returns the keys in the order of the text (`["b","a"]`, `["a","a"]` for `'{"a":1,"a":2}'`); text after the object,
+  as in `'{"k":1} x'`, is `NULL`, where Spark reads the first value (`["k"]`).
+  *Applies to*: the Spark dialect, both versions.
+  *Cause*: the keys come from the StarRocks `JSON` value of the text, which keeps its keys sorted and unique.
+  *Workaround*: none.
+
+- **A field of a `NULL` value in Spark 4.2.**
+  *Symptom*: `SELECT col.a FROM (SELECT null AS col) t` fails with "Column '`col`.`a`' cannot be resolved", where
+  Spark 4.2 returns `NULL` (3.5 raises `INVALID_EXTRACT_BASE_FIELD_TYPE`). The subscripts `col[0]` and `col['key']`
+  of such a value are `NULL` in 4.2 as in Spark.
+  *Applies to*: the Spark dialect, 4.2.
+  *Cause*: StarRocks resolves `col.a` as the column `a` of a table `col`.
+  *Workaround*: `CAST(NULL AS STRUCT<a: ...>)` gives the value a type.
 
 - **`MAP` with an `ARRAY`, `MAP`, or `STRUCT` key.**
   *Symptom*: `map(array(1), 1)` fails with `Map key doesn't support type: ARRAY<BIGINT>`, where Spark builds the map.

@@ -509,10 +509,32 @@ SET sql_dialect = 'spark';
 - **同一个 `LEGACY` 格式中同时有月中日与年中日。**
   *现象*：`spark_time_parser_policy = 'LEGACY'` 时，`to_timestamp('2020-30-365', 'yyyy-dd-DDD')` 为 `NULL`，而 Spark
   返回 `2020-12-30 00:00:00`(两个字段指同一天;两者不一致时 Spark 也返回 `NULL`，如
-  `to_timestamp('2020-12-31', 'yyyy-dd-DDD')`)。
+  `to_timestamp('2020-12-31', 'yyyy-dd-DDD')`)。开启 ANSI 时方言改为报 `CANNOT_PARSE_TIMESTAMP`。
   *适用范围*：Spark 方言，两个版本，`LEGACY` 策略。
   *原因*：方言移植的 `SimpleDateFormat` 拒绝重复设置日期的格式。
   *规避办法*：只使用其中一个字段。
+
+- **`spark.sql.binaryOutputStyle` 与 `ARRAY` 中的 `BINARY` 值。**
+  *现象*：无论 `spark.sql.binaryOutputStyle` 如何设置,`BINARY` 值都按字节返回(Spark 4.2 可以显示为 `HEX`、`BASE64`、
+  `HEX_DISCRETE` 或 `BASIC`，如 `CAST('Spark' AS BINARY)` 显示为 `537061726B`);`BINARY` 的 `ARRAY` 以 JSON 文本返回，字节为
+  小写十六进制(`["","537061726b"]`)，而 Spark 显示 `[,Spark]`。
+  *适用范围*：Spark 方言，两个版本。
+  *原因*：值按 StarRocks 发送 `VARBINARY` 的方式发给客户端;该设置是 Spark 客户端的显示选项。
+  *规避办法*：用 `hex`、`base64` 或 `CAST(... AS STRING)` 转换。
+
+- **`json_object_keys` 返回的键的顺序。**
+  *现象*:`json_object_keys('{"b":1,"a":2}')` 为 `["a","b"]`，重复的键只列一次，而 Spark 按文本中的顺序返回(`["b","a"]`，
+  `'{"a":1,"a":2}'` 为 `["a","a"]`);对象后面还有文本时(如 `'{"k":1} x'`)为 `NULL`，而 Spark 读取第一个值(`["k"]`)。
+  *适用范围*：Spark 方言，两个版本。
+  *原因*：键取自文本对应的 StarRocks `JSON` 值，其键有序且唯一。
+  *规避办法*：无。
+
+- **Spark 4.2 中 `NULL` 值的字段。**
+  *现象*:`SELECT col.a FROM (SELECT null AS col) t` 报 "Column '`col`.`a`' cannot be resolved"，而 Spark 4.2 返回 `NULL`
+  (3.5 报 `INVALID_EXTRACT_BASE_FIELD_TYPE`)。这种值的下标 `col[0]`、`col['key']` 在 4.2 中与 Spark 一样为 `NULL`。
+  *适用范围*:Spark 方言,4.2。
+  *原因*:StarRocks 把 `col.a` 解析为表 `col` 的列 `a`。
+  *规避办法*:用 `CAST(NULL AS STRUCT<a: ...>)` 给值一个类型。
 
 - **键为 `ARRAY`、`MAP` 或 `STRUCT` 的 `MAP`。**
   *现象*：`map(array(1), 1)` 报 `Map key doesn't support type: ARRAY<BIGINT>`，而 Spark 可以构造该 map。

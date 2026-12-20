@@ -525,10 +525,34 @@ StarRocks に同等機能があるものの動作が同一でない場合、こ�
 - **1 つの `LEGACY` パターンでの月内の日と年内の日。**
   *症状*: `spark_time_parser_policy = 'LEGACY'` では `to_timestamp('2020-30-365', 'yyyy-dd-DDD')` は `NULL` ですが、
   Spark は 2 つのフィールドが同じ日を指すため `2020-12-30 00:00:00` を返します（一致しない場合は Spark も `NULL`。例:
-  `to_timestamp('2020-12-31', 'yyyy-dd-DDD')`）。
+  `to_timestamp('2020-12-31', 'yyyy-dd-DDD')`）。ANSI が有効な場合、方言は代わりに `CANNOT_PARSE_TIMESTAMP` を報告します。
   *適用範囲*: Spark 方言、両バージョン、`LEGACY` ポリシー。
   *原因*: 方言の `SimpleDateFormat` 移植は日を 2 回設定するパターンを拒否します。
   *回避策*: どちらか一方のフィールドだけを使います。
+
+- **`spark.sql.binaryOutputStyle` と `ARRAY` 内の `BINARY` 値。**
+  *症状*: `BINARY` 値は `spark.sql.binaryOutputStyle` の設定にかかわらずバイト列として返されます（Spark 4.2 は `HEX`、
+  `BASE64`、`HEX_DISCRETE`、`BASIC` で表示でき、たとえば `CAST('Spark' AS BINARY)` は `537061726B`）。`BINARY` の `ARRAY` は
+  小文字 16 進のバイトを含む JSON テキスト（`["","537061726b"]`）で返されますが、Spark は `[,Spark]` と表示します。
+  *適用範囲*: Spark 方言、両バージョン。
+  *原因*: 値は StarRocks が `VARBINARY` を送る方法でクライアントに送られます。この設定は Spark クライアントの表示オプションです。
+  *回避策*: `hex`、`base64`、`CAST(... AS STRING)` で変換します。
+
+- **`json_object_keys` のキーの順序。**
+  *症状*: `json_object_keys('{"b":1,"a":2}')` は `["a","b"]` で、重複するキーは 1 回だけ列挙されますが、Spark はテキスト内の
+  順序で返します（`["b","a"]`、`'{"a":1,"a":2}'` は `["a","a"]`）。オブジェクトの後にテキストがある場合（`'{"k":1} x'` など）は
+  `NULL` ですが、Spark は最初の値を読みます（`["k"]`）。
+  *適用範囲*: Spark 方言、両バージョン。
+  *原因*: キーはテキストの StarRocks `JSON` 値から取られ、そのキーはソート済みで一意です。
+  *回避策*: ありません。
+
+- **Spark 4.2 での `NULL` 値のフィールド。**
+  *症状*: `SELECT col.a FROM (SELECT null AS col) t` は "Column '`col`.`a`' cannot be resolved" で失敗しますが、Spark 4.2 は
+  `NULL` を返します（3.5 は `INVALID_EXTRACT_BASE_FIELD_TYPE` を報告）。このような値の添字 `col[0]`、`col['key']` は 4.2 では
+  Spark と同じく `NULL` です。
+  *適用範囲*: Spark 方言、4.2。
+  *原因*: StarRocks は `col.a` をテーブル `col` の列 `a` として解決します。
+  *回避策*: `CAST(NULL AS STRUCT<a: ...>)` で値に型を与えます。
 
 - **キーが `ARRAY`、`MAP`、`STRUCT` の `MAP`。**
   *症状*: `map(array(1), 1)` は `Map key doesn't support type: ARRAY<BIGINT>` で失敗しますが、Spark は map を作ります。
