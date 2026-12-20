@@ -405,3 +405,34 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
 - **授权改 `tools/spark-compat/diff/run.py`**(harness 工具，非 FE/BE):schema 检查里 **Spark 与 SR 两侧都报错**时判通过(记一行说明，两侧错误类可以不同但都必须是报错)；**只有一侧报错仍判 FAIL**。测试先行:`test_*.py` 里加红绿用例(两侧都错→pass、只有 Spark 错→fail、只有 SR 错→fail)，并按"断言新增须证明能失败"的口径做一次故障注入(临时让 SR 侧不报错，harness 应 FAIL)，贴证据。
 - **同时删除 4 条 `side=schema` 的 `schema_pmod_string` 过期条目**(3.5/4.2 × LEGACY/CORRECTED,`sr_expected="double"` 已过时),**用 prune 之外的手工删除**，只删这 4 行。
 - 之后四组 harness 不带 update/prune 复跑，全 PASS 再按 N27 拆 5 个提交(`run.py`、其单测与 `allowlist.csv` 放进 `[Tool] spark-compat: batch 31 fix6 expected files` 那个提交);然后开 R3 分诊(N27 第 4 点)。
+
+## N29 审计代理:fix7(windowFrame 回归 + R3 的 P0/P1),构建 b31fix7(2026-12-20)
+
+**改动概要**:审计说明见 `audit-b31-fix7.md`。起点 HEAD `5a93e32151d`,未编译、未提交。
+
+撤改项 P31-53..57:
+- P31-53:常量 ORDER BY 的 RANGE 帧先做 Spark 的类型检查;修 windowFrameCoercion:20..23 的 8 行;
+- P31-54:date_add/date_sub 的天数类型，以及 SECOND_FUNCTION_ARGUMENT_NOT_INTEGER;
+- P31-55:ANSI 下 next_day 的非法星期;
+- P31-56:STRING ± INTERVAL;
+- P31-57:`date_format(x, '')`。
+
+R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都已有已知差异条目;P0-05 和 P1-05 已写进已知差异(en/zh/ja)。R3 的 P2 留给 fix8。
+
+**本机检查**:
+- 仓库 checkstyle 无违规;
+- P31-1..57 整体与逐项 off→on 之后，sha 都不变。
+
+**步骤**:
+1. `cycle.sh sync`。
+2. `cycle.sh fe-ut "<N24 的类列表>,SparkB31Fix7Test" b31fix7` → 应全绿。有红就贴用例名和断言原文，不改代码。
+3. `cycle.sh revert "SparkB31Fix7Test" "P31-53 P31-54 P31-55 P31-56 P31-57"` → `REVERT OK`。
+4. `cycle.sh checkstyle` → 无违规。
+5. `cycle.sh build b31fix7` → `cycle.sh deploy b31fix7`。
+6. `cycle.sh sql-record test/sql/test_spark_b31_fix7`,逐条对照 T 里的 Spark 注释。
+7. `cycle.sh replay-check-all`:
+   - 按 `audit-b31-fix7.md` 第 1 节重新分类：已知差异簇改为 known;windowFrameCoercion:20..23 和 R3 已修的簇应转为 match 或错误类一致;
+   - `--update-expected` 后跑到四个模式都 `RESULT: PASS`;
+   - 在 progress 贴计数和 R3 剩余。
+8. harness 四组 `--tag b31fix7`。与 b31fix6 相比不能有新增失败。
+9. **停在拆分提交前**,贴各步结论。拆分口径同 N27,把 fix6 换成 fix7。R3 的 P2 等审计代理的 fix8。
