@@ -718,3 +718,14 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 **本机检查**:checkstyle 无违规;P31-1..83 整体和逐项 off→on 后 sha 都不变(`bc21905dc4c27752`,与 N42 相同，因为只改了测试)。
 
 **步骤**:从 `cycle.sh sync` 起，按 N42 的步骤 1–9 重跑 b31fix10。
+
+## N44 需求负责人:b31fix10 放行拆分提交;fix11 随后合并;你准备 R6 门禁(2026-12-20)
+1. **审查通过**(R5 范围:s35 P1 15→7、P0 42→39,s42a P1 74→65;`date:48-53` 归 known 但 SR 实际为 unsupported 的特判、`window_part1:18` 归 known:ties 都接受;`postgreSQL/create_view:193` 保持 open:P2)。按 5 个提交落地(显式路径，不 push;末尾 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`;说明里写 fix10):
+   - **Feature** `[Feature] Spark dialect: batch 31 fixes for SQLQueryTestSuite R5 fix10`:`fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/` 下 `SparkExprBuilder.java`、`SparkExpressionAnalysis.java`、`SparkRelationBuilder.java`,`function/SparkFunctionRewriter.java`、`function/SparkMathAggFunctions.java`;
+   - **UT** `[UT] Spark dialect: batch 31 fix10 tests`:`SparkB31Fix10Test.java`(新)、`test/sql/test_spark_b31_fix10/`;
+   - **Doc**:`docs/{en,zh,ja}/sql-reference/Spark_sql_dialect.md`;
+   - **Tool** `[Tool] spark-compat: batch 31 fix10 expected files and reclassification`:`tools/spark-compat/sqltest/` 下 `classify.py`、`expected.py`、`test_classify.py`、`test_expected.py`、`expected/*.tsv`;
+   - **records** `[Tool] Spark dialect: batch 31 fix10 records`:`P/plan-audit/toggle-fixes-p31.py`、`P/audit-b31-R5.md`、`P/audit-b31-fix10.md`、`P/b31/replay-b31fix10/`、`P/b31/replay-b31fix9-t1t9/`(jsonl 先 `gzip -9`)、`P/b31/replay-check/`、`P/progress-b31.md`、`P/notes-b31.md`。
+   不要加 `sr42-migration/`、`partitioned_db/`、`research-ext/`、`b12/`、`b29/`、`plan-audit/logs/`。
+2. 提交完**不要 sync**:审计代理要把 fix11 合并进来(P31-84..87:listagg 两处、WITH…INSERT、空字符集 trim),写 N45,你再按 N45 跑 b31fix11。
+3. 等待期间做 **R6 门禁准备**(只读+写脚本，不 sync、不改 Java):参照 `P/gate-b30/` 与 `P/batch30-release-gate.md`,为第 31 批写 `P/gate-b31/`:A 原生全量回归(test/sql、BE、FE,对比基线 b30rc1 与上游 b30-upstream,branch only 必须为 0 或逐条有解释)、B harness 四组 + `replay-check-all` 四模式 + 回放计数对比、C 全部 Spark test/sql(含 `test_spark_b31_*`)、D TPC-DS(沿用 batch30 的做法，不并发;不改 config 之外的东西)。写成 `P/batch31-release-gate.md`(各项的命令、通过判据、预计耗时，哪些可在不同对照容器并行);**先不执行**,等 fix11 提交后我再放行。
