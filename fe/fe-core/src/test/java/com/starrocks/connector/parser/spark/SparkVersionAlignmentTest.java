@@ -555,8 +555,9 @@ public class SparkVersionAlignmentTest extends SparkTestBase {
     public void testSpark42FunctionsAreRejectedInSpark42() {
         useVersion("4.2");
         for (String sql : new String[] {"select dayname(th) from tall", "select monthname(th) from tall",
-                "select zeroifnull(tc) from tall", "select nullifzero(tc) from tall", "select listagg(ta) from tall",
+                "select zeroifnull(tc) from tall", "select nullifzero(tc) from tall",
                 "select vector_sum(tf) from tall", "select kll_sketch_agg_double(tf) from tall"}) {
+            // listagg left this list in batch 31 (P31-73): it is a supported Spark 4.2 function now
             String name = sql.substring("select ".length(), sql.indexOf('('));
             SemanticException e = Assertions.assertThrows(SemanticException.class, () -> parseOne(sql), sql);
             Assertions.assertTrue(e.getMessage().contains("Spark 4.2 function is not supported yet: " + name),

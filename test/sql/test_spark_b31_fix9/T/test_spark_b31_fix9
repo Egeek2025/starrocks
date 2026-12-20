@@ -1,0 +1,44 @@
+-- name: test_spark_b31_fix9
+-- Phase 2 batch 31, audit-b31-fix9.md: P31-70 .. P31-75. Every expected value in a comment is the Spark 4.2.0 output
+-- of the same statement (and 3.5.2 where it says so; local runs of both versions); "error X" is the error class.
+set sql_dialect = 'spark';
+set spark_version = '4.2';
+set spark_ansi_enabled = false;
+create view b31f9_df as select * from values ('a', 'b'), ('a', 'c'), ('b', 'c'), ('b', 'd'), (null, null) as t(col1, col2);
+-- P31-70: false / true / false / true
+select map_contains_key(map(1, 'a', 2, 'b'), 5.0), map_contains_key(map(1, 'a', 2, 'b'), 1.0), map_contains_key(map(1.0, 'a', 2, 'b'), 5), map_contains_key(map(1.0, 'a', 2, 'b'), 1);
+-- P31-71: error DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE (each) / NULL NULL
+select get(null, 0);
+select element_at(null, 1);
+select col[0], null[0] from (select null as col) t;
+-- P31-72: [1024,9409] / [33,98] / [2,3]
+select transform(array(32, 97), y -> y * y);
+select transform(array(32, 97), y -> y + 1);
+select filter(array(1, 2, 3), y -> y + 1 > 2);
+-- P31-73: aabb / bbaa / b|a|b|a / ab / 1,2,3 / true,false / NULL / ba
+select listagg(col1) within group (order by col1) from b31f9_df;
+select listagg(col1) within group (order by col1 desc) from b31f9_df;
+select listagg(col1, '|') within group (order by col2 desc, col1) from b31f9_df;
+select listagg(distinct col1) within group (order by col1) from b31f9_df;
+select listagg(distinct col, ',') within group (order by col) from values (1), (2), (2), (3) as t(col);
+select string_agg(x, ',') from values (true), (false) as t(x);
+select listagg(col2) from b31f9_df where 1 != 1;
+select listagg(x) within group (order by 1) from values ('b'), ('a') as t(x);
+-- error INVALID_WITHIN_GROUP_EXPRESSION.MISMATCH_WITH_DISTINCT_INPUT / DATATYPE_MISMATCH.NON_FOLDABLE_INPUT /
+-- INVALID_SQL_SYNTAX.FUNCTION_WITH_UNSUPPORTED_SYNTAX
+select listagg(distinct col1) within group (order by col2) from b31f9_df;
+select listagg(col2, col1) from b31f9_df group by col1;
+select sum(1) within group (order by 1);
+-- P31-74: {"a":1,"b":2} / {} / error DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE
+select map_filter(map('a', 1, 'b', 2), true);
+select map_filter(map('a', 1, 'b', 2), false);
+select map_filter(map('a', 1, 'b', 2), array(true));
+-- P31-75: NULL NULL NULL / error DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE
+select elt(null, '123', '456'), get(array(1, 2, 3), null), array(1, 2)[null];
+select element_at(array(1, 2), null);
+set spark_version = '3.5';
+-- 3.5: error PARSE_SYNTAX_ERROR / NULL NULL NULL
+select listagg(col1) within group (order by col1) from b31f9_df;
+select elt(null, '123', '456'), get(array(1, 2, 3), null), array(1, 2)[null];
+drop view b31f9_df;
+set sql_dialect = 'starrocks';

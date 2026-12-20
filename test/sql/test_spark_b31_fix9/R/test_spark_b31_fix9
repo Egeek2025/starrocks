@@ -1,0 +1,122 @@
+-- name: test_spark_b31_fix9
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+create view b31f9_df as select * from values ('a', 'b'), ('a', 'c'), ('b', 'c'), ('b', 'd'), (null, null) as t(col1, col2);
+-- result:
+-- !result
+select map_contains_key(map(1, 'a', 2, 'b'), 5.0), map_contains_key(map(1, 'a', 2, 'b'), 1.0), map_contains_key(map(1.0, 'a', 2, 'b'), 5), map_contains_key(map(1.0, 'a', 2, 'b'), 1);
+-- result:
+0	1	0	1
+-- !result
+select get(null, 0);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "get(NULL, 0)" due to data type mismatch: The first parameter requires the "ARRAY" type, however "NULL" has the type "VOID". SQLSTATE: 42K09.')
+-- !result
+select element_at(null, 1);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "element_at(NULL, 1)" due to data type mismatch: The first parameter requires the ("ARRAY" or "MAP") type, however "NULL" has the type "VOID". SQLSTATE: 42K09.')
+-- !result
+select col[0], null[0] from (select null as col) t;
+-- result:
+None	None
+-- !result
+select transform(array(32, 97), y -> y * y);
+-- result:
+[1024,9409]
+-- !result
+select transform(array(32, 97), y -> y + 1);
+-- result:
+[33,98]
+-- !result
+select filter(array(1, 2, 3), y -> y + 1 > 2);
+-- result:
+[2,3]
+-- !result
+select listagg(col1) within group (order by col1) from b31f9_df;
+-- result:
+aabb
+-- !result
+select listagg(col1) within group (order by col1 desc) from b31f9_df;
+-- result:
+bbaa
+-- !result
+select listagg(col1, '|') within group (order by col2 desc, col1) from b31f9_df;
+-- result:
+b|a|b|a
+-- !result
+select listagg(distinct col1) within group (order by col1) from b31f9_df;
+-- result:
+ab
+-- !result
+select listagg(distinct col, ',') within group (order by col) from values (1), (2), (2), (3) as t(col);
+-- result:
+1,2,3
+-- !result
+select string_agg(x, ',') from values (true), (false) as t(x);
+-- result:
+true,false
+-- !result
+select listagg(col2) from b31f9_df where 1 != 1;
+-- result:
+None
+-- !result
+select listagg(x) within group (order by 1) from values ('b'), ('a') as t(x);
+-- result:
+ba
+-- !result
+select listagg(distinct col1) within group (order by col2) from b31f9_df;
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 57. Detail message: [INVALID_WITHIN_GROUP_EXPRESSION.MISMATCH_WITH_DISTINCT_INPUT] Invalid function `listagg` with WITHIN GROUP. The function is invoked with DISTINCT and WITHIN GROUP but expressions "col1" and "col2" do not match. The WITHIN GROUP ordering expression must be picked from the function inputs. SQLSTATE: 42K0K.')
+-- !result
+select listagg(col2, col1) from b31f9_df group by col1;
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 25. Detail message: [DATATYPE_MISMATCH.NON_FOLDABLE_INPUT] Cannot resolve "listagg(col2, col1)" due to data type mismatch: the input `delimiter` should be a foldable "STRING" expression; however, got "col1". SQLSTATE: 42K09.')
+-- !result
+select sum(1) within group (order by 1);
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 38. Detail message: [INVALID_SQL_SYNTAX.FUNCTION_WITH_UNSUPPORTED_SYNTAX] Invalid SQL syntax: The function `sum` does not support WITHIN GROUP (ORDER BY ...). SQLSTATE: 42000.')
+-- !result
+select map_filter(map('a', 1, 'b', 2), true);
+-- result:
+{"a":1,"b":2}
+-- !result
+select map_filter(map('a', 1, 'b', 2), false);
+-- result:
+{}
+-- !result
+select map_filter(map('a', 1, 'b', 2), array(true));
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "map_filter(spark_map_from_arrays([\'a\',\'b\'], [1,2], 1, true), lambdafunction([true], namedlambdavariable(), namedlambdavariable()))" due to data type mismatch: The second parameter requires the "BOOLEAN" type, however "lambdafunction([true], namedlambdavariable(), namedlambdavariable())" has the type "ARRAY<BOOLEAN>". SQLSTATE: 42K09.')
+-- !result
+select elt(null, '123', '456'), get(array(1, 2, 3), null), array(1, 2)[null];
+-- result:
+None	None	None
+-- !result
+select element_at(array(1, 2), null);
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "element_at([1,2], NULL)" due to data type mismatch: The second parameter requires the "INT" type, however "NULL" has the type "VOID". SQLSTATE: 42K09.')
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+select listagg(col1) within group (order by col1) from b31f9_df;
+-- result:
+E: (1064, "Getting syntax error from line 1, column 7 to line 1, column 48. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near '('..")
+-- !result
+select elt(null, '123', '456'), get(array(1, 2, 3), null), array(1, 2)[null];
+-- result:
+None	None	None
+-- !result
+drop view b31f9_df;
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
