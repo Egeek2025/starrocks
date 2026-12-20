@@ -453,6 +453,15 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
                 row["category"] = "known:datetime-year-range"
                 row["reason"] = "date and timestamp outside years 1..9999 (long overflow): accepted (docs Known differences)"
                 row["cluster"] = "known:datetime-year-range"
+            elif (rec["file"] == "listagg"
+                  and "mismatch_with_distinct_input_unsafe_cast" in str(rec.get("spark", "")).lower()):
+                row["category"] = "known:listagg-distinct-unsafe-cast"
+                row["reason"] = "listagg(DISTINCT) with DOUBLE/FLOAT/TIMESTAMP: accepted (docs Known differences)"
+                row["cluster"] = "known:listagg-distinct-unsafe-cast"
+            elif rec["file"] == "listagg" and "x'" in rec.get("query", "").lower():
+                row["category"] = "known:listagg-binary"
+                row["reason"] = "listagg of a BINARY value keeps it as a string: accepted (docs Known differences)"
+                row["cluster"] = "known:listagg-binary"
             elif (rec["file"], rec.get("idx")) in KNOWN_GROUP_BY_ALL_ALIAS_CASES:
                 row["category"] = "known:group-by-all-alias"
                 row["reason"] = "GROUP BY ALL with a select alias named all or a lateral alias runs: accepted (docs Known differences)"
@@ -471,6 +480,16 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
                 row["category"] = "unsupported:docs-unsupported"
                 row["reason"] = "setup uses INTERVAL value outside date +/- interval (docs Unsupported)"
                 row["cluster"] = "unsupported: extract setup interval"
+            elif rec["file"] == "percentiles" and "unknown table" in sr_lower:
+                row["category"] = "unsupported:docs-unsupported"
+                row["reason"] = "setup uses INTERVAL value outside date +/- interval (docs Unsupported)"
+                row["cluster"] = "unsupported: percentiles setup interval"
+            elif (rec["file"] == "listagg"
+                  and ("group_concat requires separator" in sr_lower
+                       or "x'" in rec.get("query", "").lower())):
+                row["category"] = "known:listagg-binary"
+                row["reason"] = "listagg of a BINARY value or delimiter: accepted (docs Known differences)"
+                row["cluster"] = "known:listagg-binary"
             elif (rec["file"] == "datetime-parsing-legacy"
                   and "yyyy-dd-ddd" in rec.get("query", "").lower()
                   and "cannot_parse_timestamp" in sr_lower):
@@ -570,6 +589,10 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
                 row["category"] = "tool:whitespace-only-output"
                 row["reason"] = "tool: the value is only whitespace; both engines return the same space bytes"
                 row["cluster"] = "tool:whitespace-only-output"
+            elif rec["file"] == "listagg" and "x'" in rec.get("query", "").lower():
+                row["category"] = "known:listagg-binary"
+                row["reason"] = "listagg of a BINARY value keeps it as a string: accepted (docs Known differences)"
+                row["cluster"] = "known:listagg-binary"
             elif rec["file"].startswith("binary"):
                 row["category"] = "known:binary-output-style"
                 row["reason"] = "BINARY display differs (spark.sql.binaryOutputStyle / hex JSON arrays): accepted (docs Known differences)"

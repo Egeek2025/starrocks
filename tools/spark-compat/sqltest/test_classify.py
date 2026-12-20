@@ -134,6 +134,34 @@ class CategoryTest(unittest.TestCase):
             row = classify.classify_record(r)
             self.assertEqual(cat, row["category"], (file, idx, q))
 
+    def testFix9Reclassification(self):
+        cases = [
+            ("percentiles", "SELECT percentile_cont(0.25) WITHIN GROUP (ORDER BY dt) FROM intervals",
+             "raises where Spark returns rows", ["0-10\t2-6"],
+             "ERROR Getting analyzing error. Detail message: Unknown table 'sqltest_replay_s42a_percentiles.intervals'.",
+             "unsupported:docs-unsupported", 36),
+            ("listagg", "WITH t(col) AS (SELECT listagg(col1) FROM (VALUES (X'DEAD'), (X'BEEF'))) SELECT len(col) FROM t",
+             "rows differ", ["4\t1\t1"], ["2\t1\t1"], "known:listagg-binary", 18),
+            ("listagg", "WITH t(col) AS (SELECT listagg(col1, X'42') FROM (VALUES (X'DEAD'), (X'BEEF'))) SELECT len(col) FROM t",
+             "raises where Spark returns rows", ["5\t1\t1\t1"],
+             "ERROR Getting analyzing error. Detail message: group_concat requires separator to be of getType() STRING",
+             "known:listagg-binary", 20),
+            ("listagg", "SELECT listagg(DISTINCT col, ',') WITHIN GROUP (ORDER BY col) FROM VALUES (cast(1.1 as double))",
+             "runs where Spark raises", "ERROR INVALID_WITHIN_GROUP_EXPRESSION.MISMATCH_WITH_DISTINCT_INPUT_UNSAFE_CAST",
+             ["1.1,2.2,3.3"], "known:listagg-distinct-unsafe-cast", 48),
+            ("listagg", "SELECT listagg(c1) FROM (VALUES (ARRAY('a', 'b'))) AS t(c1)",
+             "runs where Spark raises", "ERROR DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE", ["[a, b]"], "open:P1", 39),
+            ("listagg", "SELECT listagg(DISTINCT cast(col as string), ',') WITHIN GROUP (ORDER BY col) FROM t",
+             "raises where Spark returns rows", ["1,2,10,20"],
+             "ERROR Getting analyzing error. Detail message: [INVALID_WITHIN_GROUP_EXPRESSION.MISMATCH_WITH_DISTINCT_INPUT] bad",
+             "open:P2", 31),
+        ]
+        for file, q, kind, spark, sr, cat, idx in cases:
+            r = rec(file, q, category="mismatch", kind=kind, spark=spark, sr=sr)
+            r["idx"] = idx
+            row = classify.classify_record(r)
+            self.assertEqual(cat, row["category"], (file, idx, q))
+
     def testFix8ResidualKnownAndUnsupported(self):
         cases = [
             ("binary_basic", "SELECT X'4561736F6E'", "rows differ",
