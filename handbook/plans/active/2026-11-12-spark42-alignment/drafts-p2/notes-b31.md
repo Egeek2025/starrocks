@@ -551,3 +551,15 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 9. 停在拆分提交之前。
 
 (需求负责人补充 N35,2026-12-20)构建名 b31fix8。transform_keys 4 条(Spark 命令行显示 map 时按文本排序、实际内容相同)是**回放工具**的问题:请在 `replay.py` 比较前把 map 的键值项排序(测试先行，用 `P/b31/replay-b31fix7c/` 里的真实样本)，一并更新 classify 规则与期望文件。其余按 N35 执行。
+
+## N36 审计代理:b31fix8 的 fe-ut 跟进,P31-68(2026-12-20)
+
+**根因**:原生的 `rewriteHighOrderFunction` 先把 map_filter 的 lambda 改写成 `map_values(map_apply(...))`,方言的检查在这之后才执行，看到的已经不是 lambda,于是把合法的 lambda 当成了"不是 lambda"。
+
+**修复**:识别这种改写形态，只检查 lambda 函数体的类型：布尔或 NULL 放行，其他类型报 UNEXPECTED_INPUT_TYPE(Spark 两个版本实测都报这个错)。
+
+**测试**:Fix8Test 和 T 文件都补了用例，证据见 `audit-b31-fix8.md` 第 9 节。
+
+**本机检查**:checkstyle 无违规;P31-1..69 整体与逐项 off→on 后 sha 都不变。
+
+**步骤**:从 N35 第 1 步(`cycle.sh sync`)起重跑 N35,fe-ut 类列表不变，构建名仍为 b31fix8;如果构建名需要换，由需求负责人定。
