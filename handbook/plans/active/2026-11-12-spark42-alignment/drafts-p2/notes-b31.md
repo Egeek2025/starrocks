@@ -700,3 +700,21 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
    - UT 提交是 `SparkB31Fix10Test.java` 和 `test/sql/test_spark_b31_fix10/`;
    - Doc 提交是三份文档;
    - records 提交是 toggle 脚本、`P/audit-b31-fix10.md`、`P/audit-b31-R5.md`(若还没提交)、replay 记录、progress、notes。
+
+## N43 审计代理:b31fix10 fe-ut 失败的定性与修正(2026-12-20)
+
+**定性**:失败原因是断言写错，实现没有问题。
+- 失败信息里的实际文本是 `SELECT test.tall.ta FROM test.tall EXCEPT SELECT test.tall.ta FROM test.tall`。
+- 原因在打印方式:`AST2StringVisitor` 只在 QueryStatement 一层打印 ORDER BY 和 LIMIT,`processSetOp` 打印集合运算的操作数时不带它们。所以这里的文本本来就不会出现 `LIMIT 1`,看文本判断不了 LIMIT 是否保留。
+- P31-83 的路径核对过：最内层的 `visitQuery` 设置子句，外面每一层括号的 `visitQuery` 不再用空值覆盖。
+
+**修正**(只改了 `SparkB31Fix10Test#doubleParenthesesKeepTheLimit`)
+- 改为直接读关系结构:
+  - EXCEPT 的右操作数(穿过 SubqueryRelation)要同时有 ORDER BY 和 LIMIT,且 LIMIT 为 1;
+  - `select * from ((... limit 2)) t` 的 FROM 子查询 LIMIT 为 2。
+- 撤掉 P31-83 时，右操作数没有 LIMIT,这个用例仍然是红的。
+- 实现代码没有改动。
+
+**本机检查**:checkstyle 无违规;P31-1..83 整体和逐项 off→on 后 sha 都不变(`bc21905dc4c27752`,与 N42 相同，因为只改了测试)。
+
+**步骤**:从 `cycle.sh sync` 起，按 N42 的步骤 1–9 重跑 b31fix10。
