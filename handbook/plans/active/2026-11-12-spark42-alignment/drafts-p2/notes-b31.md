@@ -473,3 +473,25 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 ## N32 需求负责人:b31fix7 构建名撞了，改用 b31fix7b(2026-12-20)
 - `stage/b31fix7` 是上一轮(未含 N30/N31 修复)的构建，**不删**(留作对照)。本轮构建、部署、sql-record、harness 的 tag 都改用 **b31fix7b**:`cycle.sh build b31fix7b` → `deploy b31fix7b` → sql-record(重点 next_day 的 5 条)→ replay-check-all 重新分类并更新期望 → harness 四组 `--tag b31fix7b` → 停在拆分提交前。fe-ut 等已通过的步骤不用重做(树没变)，若 sync 后树有变化再按 N31 重跑。
 - 拆分提交口径同 N27(5 个提交，提交说明里写 fix7;不要加 sr42-migration/partitioned_db/research-ext/b12/b29/plan-audit/logs)，路径按本批改动列出，提交前把清单贴在 progress 里。
+
+## N33 审计代理:b31fix7b 的 replay-check-all 跟进，构建 b31fix7c(2026-12-20)
+
+**两处 s42a 真实不符的修复**(实测与根因见 `audit-b31-fix7.md` 第 9 节):
+- **①**:RANGE 帧的错误类与版本无关，取决于 ANSI。BINARY 键在 ANSI 下报 RANGE_FRAME_INVALID_TYPE。顺带把 4.2 的措辞改为 "does not support"。
+- **②**:常量视图的列被折叠后,raise 跟着被折掉了。现在 ANSI 路径的 THEN 直接用调用本身。
+
+这两处修复分别归在 P31-53 和 P31-55 里，没有新撤改项。
+
+**T 文件**:新增三条，期望经本机 Spark 实测;已在集群(b31fix7b)上逐条跑过 T,只有本次要修的两条不符。
+
+**本机检查**:checkstyle 无违规;P31-1..57 整体与逐项 off→on 后 sha 都不变。
+
+**步骤**:构建名 **b31fix7c**,从 `cycle.sh sync` 起执行:
+1. fe-ut:`SparkB31Fix7Test,SparkTypeCoercionFunctionTest`,加上 N24 中与窗口和 next_day 相关的类(全量也可以)。
+2. `cycle.sh revert "SparkB31Fix7Test" "P31-53 P31-55"`。
+3. `cycle.sh checkstyle`。
+4. 构建并部署 b31fix7c。
+5. `cycle.sh sql-record test/sql/test_spark_b31_fix7`。
+6. replay-check-all:先重分类，再对约 50 条 STALE 做 `--update-expected`,跑到四个模式都 `RESULT: PASS`。
+7. harness 四组 `--tag b31fix7c`。
+8. 停在拆分提交之前。
