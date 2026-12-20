@@ -96,6 +96,44 @@ P31-36 (FE) timestamp_seconds and the one argument to_timestamp/try_to_timestamp
     SparkB31Fix5Test#numberIsSecondsSinceTheEpoch.
 P31-37 (FE) array_join writes the Spark string of its elements (SparkCollectionFunctions#sparkStringElements). off: the
     native string. Red: SparkB31Fix5Test#arrayJoinWritesTheSparkStringOfTheElements.
+P31-38 (FE) ALTER TABLE ADD COLUMNS passes empty properties (SparkStatementBuilder#visitAddTableColumns). off: null, the
+    schema change failed with "Map.size() because m is null". Red: SparkB31Fix6Test#addColumnsHasProperties.
+P31-39 (FE) a DECIMAL literal above 38 digits and a FLOAT/DOUBLE literal outside its range are parse errors
+    (SparkExprBuilder#decimal, #checkedFloating). off: a DECIMAL/an infinity. Red:
+    SparkB31Fix6Test#decimalLiteralAboveThePrecisionIsRejected, #floatingLiteralOutsideItsRangeIsRejected.
+P31-40 (FE) CAST of a number or BOOLEAN to TIMESTAMP is the seconds since the epoch, NaN/infinity CAST_INVALID_INPUT with
+    ANSI (SparkFunctionRewriter#numberCastToTimestamp from SparkDialectHooks#beforeVisit). off: the native cast (NULL,
+    a DECIMAL rejected). Red: SparkB31Fix6Test#numberCastToTimestampIsSecondsSinceTheEpoch.
+P31-41 (FE) timestamp_seconds raises long overflow / Rounding necessary / Overflow (SparkFunctionRewriter
+    #timestampSeconds). off: no raise. Red: SparkB31Fix6Test#timestampSecondsRaisesOnOverflowAndRounding.
+P31-42 (FE) Spark's implicit cast of a STRING argument: from_unixtime, next_day, trunc (spark_implicit_cast marker,
+    SparkFunctionRewriter#rewriteImplicitCast), left/right/lpad/rpad/sha2 (SparkExpressionAnalysis
+    #analyzeFunctionArguments). off: the StarRocks conversion. Red: SparkB31Fix6Test#stringArgumentTakesSparksImplicitCast.
+P31-43 (FE) an IN list with a constant computed by a spark_* function is the OR form in every ANSI setting
+    (SparkFunctionRewriter#rewriteInPredicate). off: the IN predicate ("VectorizedInPredicate value not const"). Red:
+    SparkB31Fix6Test#inListWithASparkFunctionConstantIsAnOrForm.
+P31-44 (FE) if of BINARY values is a CASE (SparkDialectHooks#beforeVisit, #isBinaryIf). off: the native if (no VARBINARY
+    form). Red: SparkB31Fix6Test#ifOfBinaryValuesIsACase.
+P31-45 (FE) a constant window partition key is dropped, constant order keys with the default or a RANGE frame drop the
+    order and the frame (SparkExprBuilder#buildOver). off: the StarRocks error. Red:
+    SparkB31Fix6Test#constantWindowKeysAreDropped.
+P31-46 (FE) timestampdiff/datediff/date_diff with a unit and timediff of 4.2 (SparkExprBuilder#visitTimestampdiff,
+    SparkExprs#timestampDiff, SparkDateTimeFunctions). off: unsupported / unknown. Red:
+    SparkB31Fix6Test#timestampdiffCountsTheUnits.
+P31-47 (FE) to_binary raises CONVERSION_INVALID_INPUT for a malformed hex/base64 string (SparkStringFunctions
+    #checkedBinary). off: no raise. Red: SparkB31Fix6Test#toBinaryRaisesForMalformedInput.
+P31-48 (FE) CAST of a scalar to ARRAY/MAP/STRUCT is CAST_WITHOUT_SUGGESTION (SparkFunctionRewriter#checkScalarToComplex
+    from SparkDialectHooks#beforeVisit). off: the native cast. Red: SparkB31Fix6Test#scalarCastToAComplexTypeIsRejected.
+P31-49 (FE) pmod of two STRING operands with ANSI is BINARY_OP_WRONG_TYPE (SparkFunctionRewriter#rewritePmod). off:
+    DOUBLE. Red: SparkB31Fix6Test#pmodOfTwoStringsIsRejectedWithAnsi.
+P31-50 (FE) from_unixtime of a NULL time is NULL whatever a pattern column holds (SparkFunctionRewriter
+    #guardPatternOfNullTime from SparkDialectHooks#beforeVisit). off: it is
+    checked. Red: SparkB31Fix6Test#fromUnixtimeOfANullTimeSkipsThePattern.
+P31-51 (FE) avg/mean of a TIMESTAMP is the DOUBLE average of the epoch seconds (SparkFunctionRewriter#rewriteAvg). off:
+    "avg requires a numeric parameter". Red: SparkB31Fix6Test#averageOfATimestampIsTheEpochSeconds.
+P31-52 (FE) two BINARY types of different lengths have the common type VARBINARY (SparkTypeCoercion
+    #tightestCommonType). off: no common type (DATA_DIFF_TYPES for CASE WHEN c THEN binary_column ELSE X'01' END). Red:
+    SparkB31Fix6Test#ifOfBinaryValuesIsACase.
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
 """
@@ -120,6 +158,8 @@ SETOPS = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/analyzer/Q
 REWRITER = os.path.join(WT, SPARK + "function/SparkFunctionRewriter.java")
 STRINGS = os.path.join(WT, SPARK + "function/SparkStringFunctions.java")
 COLLECTIONS = os.path.join(WT, SPARK + "function/SparkCollectionFunctions.java")
+COERCION = os.path.join(WT, SPARK + "SparkTypeCoercion.java")
+DATETIMES = os.path.join(WT, SPARK + "function/SparkDateTimeFunctions.java")
 
 EDITS = {
     "P31-1": [
@@ -282,11 +322,13 @@ EDITS = {
     "P31-34": [
         (STRINGS, '        register("unhex", c -> c.size() == 1 ? sparkUnhex(c) : null);\n',
          '        register("unhex", c -> null); // REVERTED P31-34\n'),
-        (STRINGS, '                    return fn("to_binary", evenHexDigits(c), str("hex"));\n',
-         '                    return fn("to_binary", c.arg(0), str("hex")); // REVERTED P31-34\n'),
-        (STRINGS, '                    return SparkExprs.caseWhen(cmp(BinaryType.EQ, c.copy(0), str("")),\n'
-         '                            fn("to_binary", str(""), str("utf8")), fn("to_binary", c.arg(0), str("encode64")));\n',
-         '                    return fn("to_binary", c.arg(0), str("encode64")); // REVERTED P31-34\n'),
+        (STRINGS, '                    return checkedBinary(c, "HEX", hexDigitsValid(c), fn("to_binary", evenHexDigits(c), '
+         'str("hex")));\n',
+         '                    return checkedBinary(c, "HEX", hexDigitsValid(c), fn("to_binary", c.arg(0), str("hex"))); '
+         '// REVERTED P31-34\n'),
+        (STRINGS, '                            str(SPARK_BASE64)), SparkExprs.caseWhen(cmp(BinaryType.EQ, c.copy(0), str("")),\n'
+         '                            fn("to_binary", str(""), str("utf8")), fn("to_binary", c.arg(0), str("encode64"))));\n',
+         '                            str(SPARK_BASE64)), fn("to_binary", c.arg(0), str("encode64"))); // REVERTED P31-34 b64\n'),
     ],
     "P31-35": [
         (STRINGS, '        register("ascii", c -> c.size() == 1 ? sparkAscii(c) : null);\n',
@@ -299,6 +341,77 @@ EDITS = {
     "P31-37": [
         (COLLECTIONS, "            List<Expr> args = Lists.newArrayList(sparkStringElements(c.arg(0)), c.arg(1));\n",
          "            List<Expr> args = Lists.newArrayList(c.arg(0), c.arg(1)); // REVERTED P31-37\n"),
+    ],
+    "P31-38": [
+        (STATEMENT, "                ? new AddColumnClause(columns.get(0), position, null, new HashMap<>(), pos(ctx))\n",
+         "                ? new AddColumnClause(columns.get(0), position, null, null, pos(ctx)) // REVERTED P31-38\n"),
+        (STATEMENT, "                : new AddColumnsClause(columns, null, new HashMap<>(), pos(ctx));\n",
+         "                : new AddColumnsClause(columns, null, null, pos(ctx)); // REVERTED P31-38 many\n"),
+    ],
+    "P31-39": [
+        (BUILDER, "        if (digits > MAX_DECIMAL_PRECISION) {\n", "        if (false) { // REVERTED P31-39 decimal\n"),
+        (BUILDER, "        if (value.abs().compareTo(max) > 0) {\n", "        if (false) { // REVERTED P31-39 floating\n"),
+    ],
+    "P31-40": [
+        (HOOKS, "            Expr seconds = SparkFunctionRewriter.numberCastToTimestamp(cast, bridge.rewriteContext(semantics));\n",
+         "            Expr seconds = null; // REVERTED P31-40\n"),
+    ],
+    "P31-41": [
+        (REWRITER, "                return replace(node, FunctionSet.COALESCE, Lists.newArrayList(timestampSeconds(value, ctx)));\n",
+         "                return replace(node, FunctionSet.COALESCE, Lists.newArrayList(microsToTimestamp(secondsToMicros(value, "
+         "ctx), ctx))); // REVERTED P31-41\n"),
+    ],
+    "P31-42": [
+        (REWRITER, "        if (value.getType() == null || !value.getType().isStringType()) {\n            return value;\n",
+         "        if (true) { // REVERTED P31-42\n            return value;\n"),
+        (ANALYSIS, "                if (node.getChildren().size() >= 2 && node.getChild(1).getType().isStringType()) {\n",
+         "                if (false) { // REVERTED P31-42 length\n"),
+        (ANALYSIS, "                if (!node.getChildren().isEmpty() && node.getChild(0).getType().isStringType()) {\n",
+         "                if (false) { // REVERTED P31-42 start\n"),
+    ],
+    "P31-43": [
+        (REWRITER, "            computed = isComputedConstant(node.getChild(i));\n",
+         "            computed = false; // REVERTED P31-43\n"),
+    ],
+    "P31-44": [
+        (HOOKS, "        if (expr instanceof FunctionCallExpr call && call.isSparkDialect() && isBinaryIf(call)) {\n",
+         "        if (expr instanceof FunctionCallExpr call && call.isSparkDialect() && isBinaryIf(call) && false) { "
+         "// REVERTED P31-44\n"),
+    ],
+    "P31-45": [
+        (BUILDER, "        partitions.removeIf(SparkExprBuilder::isConstantWindowKey);\n", "        // REVERTED P31-45 partition\n"),
+        (BUILDER, "        if (!orderBy.isEmpty() && orderBy.stream().allMatch(item -> isConstantWindowKey(item.getExpr()))\n",
+         "        if (false && orderBy.stream().allMatch(item -> isConstantWindowKey(item.getExpr())) // REVERTED P31-45\n"),
+    ],
+    "P31-46": [
+        (BUILDER, "        Expr difference = SparkExprs.timestampDiff(ctx.unit.getText(), start, end);\n",
+         "        Expr difference = null; // REVERTED P31-46\n"),
+        (DATETIMES, "            if (!SparkSemantics.current().isV42() || c.size() != 3) {\n",
+         "            if (true) { // REVERTED P31-46 timediff\n"),
+    ],
+    "P31-47": [
+        (STRINGS, '        return SparkExprs.caseWhen(isNull(fn("raise_error", argument)), result, nul());\n',
+         "        return result; // REVERTED P31-47\n"),
+    ],
+    "P31-48": [
+        (HOOKS, "            SparkFunctionRewriter.checkScalarToComplex(cast, bridge.rewriteContext(semantics));\n",
+         "            // REVERTED P31-48\n"),
+    ],
+    "P31-49": [
+        (REWRITER, "        if (ctx.semantics().ansi() && sparkPmodArgType(args.get(0)).isStringType()\n",
+         "        if (false && sparkPmodArgType(args.get(0)).isStringType() // REVERTED P31-49\n"),
+    ],
+    "P31-50": [
+        (REWRITER, "        if (literalTime || (call.getChild(1).isConstant() && !(time instanceof NullLiteral))) {\n",
+         "        if (true) { // REVERTED P31-50\n"),
+    ],
+    "P31-51": [
+        (REWRITER, "        if (args.size() == 1 && args.get(0).getType() != null && args.get(0).getType().isDatetime()) {\n",
+         "        if (false) { // REVERTED P31-51\n"),
+    ],
+    "P31-52": [
+        (COERCION, "        if (a.isBinaryType() && b.isBinaryType()) {\n",
+         "        if (false) { // REVERTED P31-52\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

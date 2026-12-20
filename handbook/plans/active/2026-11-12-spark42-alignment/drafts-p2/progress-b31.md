@@ -638,3 +638,115 @@ java.lang.UnsupportedOperationException
 - 下一步:提交后 STOP，不 sync；等审计代理三方合并 fix6 并写 N24，构建名 b31fix6
 - 需要决定:无（timestampNTZ 4 行按 N23 保留 open 归 fix6）
 - 已读 notes 到:N23
+## 2026-12-20 05:53 读 N24:fix6 已三方合并进本树，构建 b31fix6
+- 状态:进行中
+- 进度百分比:R2 fix6 约 60%，第 31 批 R2 约 80%
+- 当前步骤:按 N24 从 sync 起跑 b31fix6（sync → fe-ut → revert P31-38..51 → checkstyle → build/deploy → sql-record → replay-check-all 重分类 → harness 四组 → 停拆分提交前）
+- 做了:读 N24（fix6 P31-38..51；新测试 SparkB31Fix6Test/test_spark_b31_fix6；audit-b31-fix6 第 9、10 节合并与 timestampNTZ；timestampNTZ 4 行按已知差异归类；MSCK REPAIR 归已知差异不改原生；`concat:13` 留 open；步骤 1-9，拆分段同 N23）
+- 下一步:sync → fe-ut N19 37 类+SparkB31Fix6Test → revert P31-38..51 → checkstyle → build/deploy b31fix6 → sql-record test/sql/test_spark_b31_fix6 → replay-check-all/classify 按 audit-b31-fix6 第 1/4/6/10 节 → harness 四组 --tag b31fix6 → 停拆分提交前贴结论
+- 需要决定:无
+- 已读 notes 到:N24
+## 2026-12-20 05:57 STOP(N24 s2):b31fix6 fe-ut 5 失败 2 错误
+- 状态:暂停(STOP,等需求负责人/审计代理修 b31fix6)
+- 进度百分比:R2 fix6 约 65%,当前步骤:N24 s2 fe-ut 失败,停在 sync 后
+- 做了:
+  1. 读 N24;`cycle.sh sync` → 187 文件 SYNC OK
+  2. `cycle.sh fe-ut "<N19 37 类>,SparkB31Fix6Test" b31fix6` → rc=1、`Tests run: 470, Failures: 5, Errors: 2, Skipped: 0`、`BUILD FAILURE`
+  3. hpdev 日志 `/usr/local/devstack/tpcds-ab/cycle/fe-ut-b31fix6.log` 失败原文:
+```
+Failures:
+  SparkB18SemanticsTest.testInBetweenAndSimpleCaseOfNaN:205 CASE WHEN `test`.`tall`.`tf` IS NULL THEN CAST(NULL AS BOOLEAN) ELSE (`test`.`tall`.`tf` != `test`.`tall`.`tf`) OR (`test`.`tall`.`tf` = 1.0) END ==> expected: <true> but was: <false>
+  SparkB29DatetimePatternsTest.testFormattingTakesThePolicy:138 expected: <spark_from_unixtime(td, 'yyyy-MM-dd Q', 2)> but was: <spark_from_unixtime(spark_implicit_cast(td, 'bigint'), 'yyyy-MM-dd Q', 2)>
+  SparkB31Fix6Test.toBinaryRaisesForMalformedInput:225->assertContains:80 CASE WHEN raise_error(if((`test`.`tall`.`ta` IS NULL) OR (length(unhex(if(length(`test`.`tall`.`ta`) % 2 = 1, concat('0', `test`.`tall`.`ta`), `test`.`tall`.`ta`))) * 2 = length(if(length(`test`.`tall`.`ta`) % 2 = 1, concat('0', `test`.`tall`.`ta`), `test`.`tall`.`ta`))), CAST(NULL AS VARCHAR), concat('[CONVERSION_INVALID_INPUT] The value \'', `test`.`tall`.`ta`, '\' (\'HEX\') cannot be converted to "BINARY" because it is malformed. Correct the value as per the syntax, or change its format. Use `try_to_binary` to tolerate malformed input and return NULL instead.'))) IS NULL THEN to_binary(if(length(`test`.`tall`.`ta`) % 2 = 1, concat('0', `test`.`tall`.`ta`), `test`.`tall`.`ta`), 'hex') ELSE CAST(NULL AS VARBINARY) END ==> expected: <true> but was: <false>
+  SparkConstantFoldingTest.testAListOfValidStringConstantsKeepsTheInPredicateInAnsi:378 a list of valid constants must stay an IN predicate, it is a CaseExpr ==> expected: <true> but was: <false>
+  SparkDateTimeFormatAlignmentTest.testFromUnixtimeWithPatternUsesSparkFunction:276 expected: <spark_from_unixtime(td, 'yyyy-MM-dd')> but was: <spark_from_unixtime(spark_implicit_cast(td, 'bigint'), 'yyyy-MM-dd')>
+Errors:
+  SparkB31Fix6Test.decimalLiteralAboveThePrecisionIsRejected:105->outputs:71->SparkTestBase.analyzeSuccess:118->SparkTestBase.parseOne:114 » Parsing Getting syntax error at line 1, column 18. Detail message: [DECIMAL_PRECISION_EXCEEDS_MAX_PRECISION] Decimal precision 39 exceeds max precision 38..
+  SparkB31Fix6Test.ifOfBinaryValuesIsACase:183->output:76->outputs:71->SparkTestBase.analyzeSuccess:119 » Semantic Getting analyzing error. Detail message: [DATATYPE_MISMATCH.DATA_DIFF_TYPES] Cannot resolve "CASE WHEN (tc > 0) THEN tk ELSE '01' END" due to data type mismatch: the input types (VARBINARY(1048576), VARBINARY) have no common type..
+```
+- 下一步:等审计代理修复上述 5 失败 2 错误后,从 `cycle.sh sync` 起按 N24 重跑 b31fix6
+- 需要决定:请审计代理修上述失败/错误（未自己改代码,按 N24 要求 STOP）
+- 已读 notes 到:N24
+## 2026-12-20 06:18 读 N25:b31fix6 fe-ut 5 失败 2 错误已修，从 sync 重跑 N24
+- 状态:进行中
+- 进度百分比:R2 fix6 约 70%，第 31 批 R2 约 82%
+- 当前步骤:从 sync 按 N24 重跑 b31fix6（revert 加 P31-52）
+- 做了:读 N25（SparkB31Fix6Test 两处断言改法；新撤改项 P31-52 两个不同长度 BINARY 公共类型 VARBINARY；P31-42 from_unixtime/next_day 改分析期仅 STRING 转换；P31-43 仅 spark_cast_decimal 转 OR；checkstyle 预检 0；步骤同 N24，revert 增加 P31-52）
+- 下一步:sync → fe-ut N19 37 类+SparkB31Fix6Test → revert P31-38..52 → checkstyle → build/deploy b31fix6 → sql-record test/sql/test_spark_b31_fix6 → replay-check-all 按 audit-b31-fix6 第 1/4/6/10 节重分类 → harness 四组 --tag b31fix6 → 停拆分提交前贴结论
+- 需要决定:无
+- 已读 notes 到:N25
+## 2026-12-20 06:23 STOP(N24 s2 重跑):b31fix6 fe-ut 1 失败
+- 状态:暂停(STOP,等需求负责人/审计代理修 b31fix6)
+- 进度百分比:R2 fix6 约 75%,当前步骤:N24 s2 fe-ut 失败(仅剩 1 个),停在 sync 后
+- 做了:
+  1. 读 N25;`cycle.sh sync` → 187 文件 SYNC OK
+  2. `cycle.sh fe-ut "<N19 37 类>,SparkB31Fix6Test" b31fix6` → rc=1、`Tests run: 470, Failures: 1, Errors: 0, Skipped: 0`、`BUILD FAILURE`
+  3. hpdev 日志 `/usr/local/devstack/tpcds-ab/cycle/fe-ut-b31fix6.log` 失败原文:
+```
+Failures:
+  SparkDateTimeFormatAlignmentTest.testFromUnixtimeWithPatternUsesSparkFunction:280 expected: <spark_from_unixtime(td, ta)> but was: <spark_from_unixtime(td, if((spark_implicit_cast(td, 'bigint')) IS NULL, 'yyyy-MM-dd HH:mm:ss', ta))>
+```
+- 下一步:等审计代理修复后,从 `cycle.sh sync` 起按 N24/N25 重跑 b31fix6
+- 需要决定:请审计代理修 `SparkDateTimeFormatAlignmentTest.testFromUnixtimeWithPatternUsesSparkFunction` 剩余那条(P31-42 两参/单参形式`spark_from_unixtime(td, ta)`仍被包成 if(...);未自己改代码,按 N25 要求 STOP)
+- 已读 notes 到:N25
+## 2026-12-20 06:53 读 N26:P31-50 改到分析期，从 sync 重跑 N24
+- 状态:进行中
+- 进度百分比:R2 fix6 约 78%，第 31 批 R2 约 85%
+- 当前步骤:从 sync 按 N24/N25 重跑 b31fix6
+- 做了:读 N26（P31-50 改为分析期 SparkFunctionRewriter#guardPatternOfNullTime 由 SparkDialectHooks#beforeVisit 调用；解析树恢复 spark_from_unixtime(td, ta)，旧用例不改；可空列仍包装、数字字面量不包；P31-50 on 串已更新；checkstyle 预检 0；步骤同 N24，revert 清单同 N25 P31-38..52）
+- 下一步:sync → fe-ut N19 37 类+SparkB31Fix6Test → revert P31-38..52 → checkstyle → build/deploy b31fix6 → sql-record test/sql/test_spark_b31_fix6 → replay-check-all 按 audit-b31-fix6 第 1/4/6/10 节重分类 → harness 四组 --tag b31fix6 → 停拆分提交前贴结论
+- 需要决定:无
+- 已读 notes 到:N26
+## 2026-12-20 07:41 N24/N26 步骤 1–8:harness ANSI 两组因 pmod 过期 allowlist 失败，STOP 请授权
+- 状态:暂停(STOP,等需求负责人)
+- 进度百分比:R2 fix6 约 90%；第 31 批 R2 约 88%
+- 当前步骤:N24 步骤 1–7 完成；harness 四组中 3.5 false/4.2 false PASS，3.5 true/4.2 true 因 pmod allowlist stale 失败
+- 做了:
+  1. 读 N24/N26；`sync` 187 文件 OK
+  2. `fe-ut` N24 38 类（含 SparkB31Fix6Test）→ 470 全绿
+  3. `revert "SparkB31Fix6Test" "P31-38..52"` → `REVERT OK`（11F+4E）
+  4. `checkstyle` 0 violations；`build b31fix6` FE `5f05c754188e0cf3`、grammar `8e1d4956daca9aaa`、BE `ae04230dd247b47b`；`deploy b31fix6` 两集群一致 alive
+  5. `sql-record sql/test_spark_b31_fix6` → `1 OK`，R 与 T 注释一致
+  6. 四模式全量 replay（`P/b31/replay-b31fix6/`）：TOTAL s35 match 7319、s35a 682、s42 781、s42a 8754；按 audit-b31-fix6 第 1/4/6/10 节补充 classify（59 测试绿）并重新生成 expected：charvarchar/地图键/编码/年份范围/MSCK/timestampNTZ 等归 known/unsupported；`replay-check-all` 四模式 PASS
+  7. 计数：s35 match=7032 P0=62 P1=104 P2=430 P3=704 unsupported=1816 blocked=63 tool=131 oos=837（native-colstat 1）；s35a 682/1/19/19/55/494/0/10/0；s42 766/2/16/14/90/629/0/6/0；s42a 8225/109/110/922/1069/3027/138/300/3847（native-colstat 14）；R2 P0 剩余 0
+  8. harness 四组 `--tag b31fix6`：3.5 false PASS（21 pass，0 fail）；4.2 false PASS（21 pass，0 fail）；3.5 true FAIL、4.2 true FAIL（各 4 drifted/stale/harness failures，均 `[SCHEMA FAIL] schema_pmod_string` 与 stale `math_pmod_string`/`schema_pmod_string`）：P31-49 让 ANSI 下 `pmod('5','3')` 两侧都报错，原 phase2-later allowlist 的 pmod STRING 条目已过期；未擅自 `--prune-allowlist`
+  9. 新发现 8 行（s35/s42a 各 4）`typeCoercion/native/windowFrameCoercion:20..23` 由 fix5 `known:error-class` 变 `open:P1`：P31-45 去掉常量 ORDER BY/RANGE 后方言执行，Spark 对 string/binary/boolean/timestamp RANGE 帧报 SPECIFIED_WINDOW_FRAME_UNACCEPTED_TYPE/RANGE_FRAME_INVALID_TYPE；已保留 open:P1
+  10. `concat:13`（s42a）按 audit 留 open:P1
+- 下一步:授权清理 pmod 过期 allowlist 后重跑四组 harness → 全 PASS 后停拆分提交前贴结论
+- 需要决定:1) 是否授权 `cycle.sh harness <3.5|4.2> true --tag b31fix6 --prune-allowlist` 清理 `math_pmod_string`/`schema_pmod_string` 过期条目（3.5/4.2 × LEGACY/CORRECTED）；2) windowFrameCoercion 8 行 P1 回归归 fix7 还是 known（需补文档）；3) 拆分提交放行
+- 已读 notes 到:N26
+## 2026-12-20 07:44 读 N27:b31fix6 定性并放行拆分提交；开 R3 分诊
+- 状态:进行中
+- 进度百分比:R2 约 95%，第 31 批约 45%（R1/R2 将收尾，开 R3）
+- 当前步骤:授权 ANSI 两组 prune pmod 过期 allowlist → 四组复跑 PASS → 5 个提交 → R3 分诊（只读，不 sync）
+- 做了:读 N27（授权 ANSI 两组 `--tag b31fix6 --prune-allowlist` 串行清理 pmod 过期条目，之后四组不带 update/prune 复跑应 PASS；windowFrameCoercion 8 行定为缺陷归 fix7 提交时保持 open:P1；放行 5 个提交，trailer `Co-Authored-By: Claude Sonnet 5.5`；提交后开 R3 分诊：date*/datetime-*/timestamp*(含 timestampNTZ 非 ansi)/interval*/extract/time*(TIME 类型超范围除外)，写 `P/audit-b31-R3.md` 按簇聚类每簇 3 样本、≤1500 行，写完 STOP 贴摘要并写 R2 收尾总计数；只读不改 FE/BE 不 sync）
+- 下一步:prune 3.5/4.2 ANSI true 串行 → 四组复跑 PASS → 按 N27 拆 5 提交 → R3 分诊 → STOP
+- 需要决定:无
+- 已读 notes 到:N27
+## 2026-12-20 07:54 STOP(N27 s1):prune 后 ANSI 两组仍因 schema_pmod_string 失败（schema 检查 error 路径不查 allowlist）
+- 状态:暂停(STOP,等需求负责人定夺)
+- 进度百分比:R2 fix6 约 97%；第 31 批 R2 约 90%
+- 当前步骤:已按 N27 授权对 ANSI 两组 `--prune-allowlist`（3.5 true、4.2 true 串行），四组不带 update/prune 复跑：3.5 false/4.2 false PASS，3.5 true/4.2 true 仍 FAIL
+- 做了:
+  1. `harness 3.5 true --tag b31fix6 --prune-allowlist` 与 `harness 4.2 true --tag b31fix6 --prune-allowlist` 串行完成；共删 8 条 spark 侧 `math_pmod_string`/`schema_pmod_string` 过期条目（allowlist.csv 8 行删除）
+  2. 四组不带 update/prune 复跑：3.5 false PASS（21 schema pass, 0 fail）、4.2 false PASS（21 schema pass, 0 fail）
+  3. 3.5 true 与 4.2 true 仍 `RESULT: FAIL (non-allowlisted differences above)`，唯一剩余为 `[SCHEMA FAIL] schema_pmod_string: expected None actual None ERROR 1064 ... [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve "pmod('5','3')" ...`（3.5 无 SQLSTATE，4.2 带 SQLSTATE 42K09）
+  4. 原因定位（只读）：P31-49 后 ANSI 下 SR 对 `pmod('5','3')` 也报错，与 Spark 一致；但 `tools/spark-compat/diff/run.py` 的 schema 检查在 `if "error" in check:` 分支直接判 fail，不查 allowlist；allowlist.csv 里仍留 4 条 side=schema 的 `schema_pmod_string` 条目（3.5/4.2 × LEGACY/CORRECTED，sr_expected="double" 也已过时）
+  5. 未让 pruned 之外的 allowlist 更动，未改 run.py，未提交
+- 下一步:等需求负责人决定：是否授权修 `tools/spark-compat/diff/run.py` 对 schema 检查双方都报错的处理（以及删除 4 条 side=schema 过期条目），或指示其他处理；之后重跑四组 harness → PASS → 按 N27 拆 5 个提交 → R3 分诊
+- 需要决定:请定夺 schema_pmod_string 的处理方式（工具侧双方报错判 pass/allowlist，或保留 FAIL），是否允许改 run.py 并清理 4 条 schema 侧条目
+- 已读 notes 到:N27
+## 2026-12-20 08:28 N27/N28 完成:b31fix6 全流程通过并提交；进入 R3 只读分诊
+- 状态:进行中（提交 fix6 记录 → R3 分诊）
+- 进度百分比:R2 100%（b31fix6 完成）；第 31 批约 45%
+- 当前步骤:按 N27/N28 拆 5 个提交，然后开 R3 只读分诊（不 sync、不改 FE/BE）
+- 做了:
+  1. 按 N27 对 ANSI 两组 `--prune-allowlist`（3.5 true、4.2 true 串行）删除 8 条 spark 侧 pmod 过期条目；按 N28 测试先行改 `tools/spark-compat/diff/run.py` schema 检查：Spark/SR 两侧都报错判 pass 并记 `[SCHEMA BOTH ERROR]` 行，仅一侧报错仍 FAIL；`test_allowlist.py` 新增 3 个用例（49 测试全绿；改前 `testBothSidesErrorPasses` 红）；故障注入「SR 不报错、Spark 报错」→ `schema status: fail`
+  2. 按 N28 手工删除 4 条 side=schema 的 `schema_pmod_string` 条目（allowlist.csv 共 12 行删除：8 prune + 4 手工）
+  3. 四组 harness 不带 update/prune 复跑全 PASS：3.5 false/true、4.2 false/true（3.5 false/4.2 false schema 21 pass；ANSI 两组 `[SCHEMA BOTH ERROR] schema_pmod_string` 说明后 PASS）；均无新增失败
+  4. R2 收尾总计数：s35 match=7032 P0=62 P1=104 P2=430 P3 known=704 unsupported=1816 blocked=63 tool=131 oos=837（另 open:native-column-statistics=1）；s35a 682/1/19/19/55/494/0/10/0；s42 766/2/16/14/90/629/0/6/0；s42a 8225/109/110/922/1069/3027/138/300/3847（另 open:native-column-statistics=14）
+  5. 提交前 4 个：`cc581b6acad` Feature、`cea95e01178` UT、`9d21512d0bd` Doc、`6c5f54c6fad` Tool(含 run.py/test_allowlist.py/classify/expected/allowlist)；第 5 个提交含 toggle、audit-b31-fix6、replay-b31fix6（jsonl 已 gzip）、replay-check、progress（notes-b31 已由需求负责人 `11f0e4016e3` 提交，无改动）
+  6. N27 定性：windowFrameCoercion:20..23 8 行保持 open:P1 归 fix7；concat:13 保持 open:P1
+- 下一步:完成第 5 个提交 → 开 R3 只读分诊（date*/datetime-*/timestamp*/interval*/extract/time*，TIME 类型超范围除外）写 `P/audit-b31-R3.md`（按簇每簇 3 样本、≤1500 行）→ STOP 贴摘要
+- 需要决定:无
+- 已读 notes 到:N28

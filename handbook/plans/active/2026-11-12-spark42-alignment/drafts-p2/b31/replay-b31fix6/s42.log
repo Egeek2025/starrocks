@@ -1,0 +1,22 @@
+array	59	8	21	0
+cast	82	0	82	0
+conditional-functions	6	1	4	7
+date	68	14	20	0
+datetime-parsing-invalid	27	1	1	0
+datetime-special	0	3	1	0
+decimalArithmeticOperations	44	10	1	0
+double-quoted-identifiers	19	5	2	4
+higher-order-functions	15	31	37	0
+interval	12	5	269	0
+keywords	0	0	2	0
+literals	50	10	2	0
+map	8	2	0	0
+math	73	0	0	0
+parse-schema-string	0	0	4	0
+string-functions	168	6	79	0
+timestamp	72	6	63	0
+try_aggregates	20	0	12	0
+try_arithmetic	44	0	29	0
+try_datetime_functions	6	0	0	0
+try_element_at	8	0	0	0
+TOTAL	781	102	629	11	match/sent=51.7%	match/all=51.3%
