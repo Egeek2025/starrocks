@@ -817,3 +817,13 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
     - UT 提交:`SparkB31Fix11Test.java`、`test/sql/test_spark_b31_fix11/`,加上 `be/test/exprs/spark_math_functions_test.cpp`;
     - Doc 提交：三份文档;
     - records 提交：另加 `P/audit-b31-fix11.md`、`P/b31/open-native.md`、`P/plan-audit/toggle-fixes-dt.py`。
+
+## N48 需求负责人:b31fix11b 放行拆分提交;随后执行发布前全量门禁(2026-12-20)
+1. **审查通过**(fe-ut 560、be-ut 10、撤改两路全红、四模式 replay-check 与 harness 四组全 PASS;`with:40/97` 转 known:error-class、`listagg:48/49` 的工具判定修正都接受)。按 5 个提交落地(显式路径，不 push;末尾 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`;说明写 fix11/fix11b):
+   - **Feature** `[Feature] Spark dialect: batch 31 fixes for SQLQueryTestSuite R5 fix11`:`fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/` 下 `SparkAstBuilder.java`、`SparkExprBuilder.java`、`SparkRelationBuilder.java`、`SparkStatementBuilder.java`、`function/SparkFunctionRewriter.java`、`function/SparkStringFunctions.java`,以及 BE `be/src/exprs/spark_native_math_functions.cpp`;
+   - **UT** `[UT] Spark dialect: batch 31 fix11 tests`:`SparkB31Fix11Test.java`(新)、`test/sql/test_spark_b31_fix11/`、`be/test/exprs/spark_math_functions_test.cpp`;
+   - **Doc**:`docs/{en,zh,ja}/sql-reference/Spark_sql_dialect.md`;
+   - **Tool** `[Tool] spark-compat: batch 31 fix11 expected files and replay fixes`:`tools/spark-compat/sqltest/` 下 `replay.py`、`test_replay.py`、`expected/*.tsv`;
+   - **records** `[Tool] Spark dialect: batch 31 fix11 records and release gate`:`P/plan-audit/toggle-fixes-p31.py`、`P/plan-audit/toggle-fixes-dt.py`、`P/audit-b31-fix11.md`、`P/b31/open-native.md`、`P/b31/replay-b31fix11/`(jsonl 先 `gzip -9`)、`P/b31/replay-check/`、`P/batch31-release-gate.md`、`P/gate-b31/`、`P/progress-b31.md`、`P/notes-b31.md`。
+   不要加 `sr42-migration/`、`partitioned_db/`、`research-ext/`、`b12/`、`b29/`、`plan-audit/logs/`。
+2. 提交完成后**立即按 `P/batch31-release-gate.md` 执行发布前全量门禁**，授权见 N46(同意部署 b31rc1、同意建容器 r31-ut-base、同意部署 b30rc1、D=v0/merge1/v3 run10;`tpcds/config.sh` 的 v3 commit 填本提交后的 HEAD)。第 0 步重建 b31rc1 时 commit 即这批最后一个提交。门禁里按文档停下的点和 N46 列的"仍须停下来问"照旧;每个门禁项完成后在 progress 写一段(命令、rc、关键数字)。我会定期看，不用等我逐项放行。
