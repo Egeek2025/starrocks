@@ -39,7 +39,8 @@ SET sql_dialect = 'spark';
 - **`listagg` と `string_agg`**: 4.2 は `listagg(expr [, delimiter]) [WITHIN GROUP (ORDER BY ...)]` とその別名
   `string_agg` を持ち、`group_concat` として実行されます。値は `STRING` にキャストされ、定数の区切り文字は既定で
   `''`（`NULL` の場合も `''`）、`NULL` 値はスキップされ、値がない場合は `NULL` です。`DISTINCT` では並べ替えキーが
-  引数である必要があります。並べ替えキーが同じ行の順序は Spark と異なる場合があります。使用できないもの: `OVER` と
+  引数であるか、引数が並べ替えキーの `CAST(key AS STRING)` である必要があります（キーが `FLOAT`、`DOUBLE` の場合は
+  `MISMATCH_WITH_DISTINCT_INPUT_UNSAFE_CAST`）。`ARRAY`、`MAP`、`STRUCT` の値は `UNEXPECTED_INPUT_TYPE` になります。並べ替えキーが同じ行の順序は Spark と異なる場合があります。使用できないもの: `OVER` と
   `FILTER` の形式、`mode() WITHIN GROUP`、`BINARY` 型を保つ `BINARY` の値または区切り文字（値は文字列として連結）。
   3.5 にはこの関数がなく、`percentile_cont`/`percentile_disc` 以外の関数の後の `WITHIN GROUP` は構文エラーです。
 - **ネストした CTE 名**: 別の CTE の本体で定義した CTE は、4.2 では外側の名前を再利用できます（内側が優先）。3.5 は再利用された名前を `AMBIGUOUS_ALIAS_IN_NESTED_CTE` で拒否します。サブクエリ内の CTE は常に名前を再利用できます。
@@ -94,6 +95,8 @@ ANSI モードがオンの場合:
 - **`LIKE` パターン**：リテラルのパターンでエスケープ文字（バックスラッシュ、または `ESCAPE` の文字）が `_`、`%`、それ自身以外の文字の前にある場合や、パターンの末尾にある場合は、Spark と同様に `[INVALID_FORMAT.ESC_IN_THE_MIDDLE]` または `[INVALID_FORMAT.ESC_AT_THE_END]` になります（`'maca' LIKE 'm%aca' ESCAPE '%'`）。
 - **`div`**：関数 `div(a, b)` は `div` 演算子と同じです。`DECIMAL` のオペランドがある場合、結果はゼロ方向に切り捨てた正確な商で、型は `BIGINT` です（`div(999999999999999999999, 1000000000000000000000)` は 0）。
 - **`RANGE` フレーム上の `first` と `last`**：フレームが現在行で終わる場合（`ORDER BY` 付きウィンドウの既定のフレームがそうです）、`last` はその行の最後のピア行の値を返し、すべてのピア行が同じ値になります。現在行で始まる `RANGE` フレーム上の `first` は最初のピア行の値を返します。`IGNORE NULLS` の場合は StarRocks の `ROWS` フレームのままです。
+- **`INSERT` の前の `WITH`**: `WITH c AS (...) INSERT INTO t SELECT ... FROM c` は `INSERT INTO t WITH c AS (...) SELECT ...` として実行されます。CTE が同じ名前を持つ場合も、書き込み先はテーブルです。`WITH` の後のその他の DML 文と、クエリ自体に `WITH` がある `INSERT` は拒否されます。
+- **空のトリム文字集合**: 文字集合がリテラルの空文字列（`binary('')` を含む）の場合、`btrim(s, '')`、`trim('', s)`、`ltrim('', s)`、`rtrim('', s)` は Spark と同様に `s` を返します。
 
 ### 位置、CHAR/VARCHAR へのキャスト、パーティショニングだけを変える句 \{#positions-casts-to-charvarchar-and-clauses-that-change-only-the-partitioning}
 

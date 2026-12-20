@@ -51,7 +51,9 @@ The following behaviors follow Spark 4.2.0 when `spark_version` is `4.2`; the 3.
 - **`listagg` and `string_agg`**: 4.2 has `listagg(expr [, delimiter]) [WITHIN GROUP (ORDER BY ...)]` and its
   alias `string_agg`, which run as `group_concat`: the values are cast to `STRING`, the constant delimiter is `''`
   by default and for `NULL`, `NULL` values are skipped, and no value is `NULL`. `DISTINCT` needs the ordering to be
-  the argument. Rows that tie on the ordering keys can come in another order than in Spark. Not available: the
+  the argument or the argument to be `CAST(key AS STRING)` of the ordering key, which a `FLOAT` or `DOUBLE` key
+  cannot be (`MISMATCH_WITH_DISTINCT_INPUT_UNSAFE_CAST`); an `ARRAY`, `MAP`, or `STRUCT` value raises
+  `UNEXPECTED_INPUT_TYPE`. Rows that tie on the ordering keys can come in another order than in Spark. Not available: the
   `OVER` and `FILTER` forms, `mode() WITHIN GROUP`, and a `BINARY` value or delimiter keeping the `BINARY` type
   (the value is joined as a string). 3.5 has no such function, and `WITHIN GROUP` after another function than
   `percentile_cont`/`percentile_disc` is a syntax error there.
@@ -133,6 +135,8 @@ The following statements are translated and executed:
 - **`LIKE` patterns**: a literal pattern in which the escape character (the backslash, or the `ESCAPE` character) precedes a character other than `_`, `%`, or itself, or ends the pattern, raises `[INVALID_FORMAT.ESC_IN_THE_MIDDLE]` or `[INVALID_FORMAT.ESC_AT_THE_END]` as in Spark (`'maca' LIKE 'm%aca' ESCAPE '%'`).
 - **`div`**: the function `div(a, b)` is the `div` operator. With a `DECIMAL` operand the result is the exact quotient truncated toward zero, as a `BIGINT` (`div(999999999999999999999, 1000000000000000000000)` is 0).
 - **`first` and `last` over a `RANGE` frame**: when the frame ends at the current row, as the default frame of a window with `ORDER BY` does, `last` returns the value of the last peer of the row, and every peer gets the same value; `first` over a `RANGE` frame that starts at the current row returns the value of the first peer. With `IGNORE NULLS` the StarRocks `ROWS` frame stays.
+- **`WITH` in front of `INSERT`**: `WITH c AS (...) INSERT INTO t SELECT ... FROM c` runs as `INSERT INTO t WITH c AS (...) SELECT ...`; the target is the table even when a CTE has its name. Other DML statements after `WITH`, and an `INSERT` whose query has a `WITH` of its own, are rejected.
+- **An empty set of trim characters**: `btrim(s, '')`, `trim('', s)`, `ltrim('', s)`, and `rtrim('', s)` with a literal empty set (also `binary('')`) return `s`, as in Spark.
 
 ### Positions, casts to CHAR/VARCHAR, and clauses that change only the partitioning
 

@@ -38,7 +38,7 @@ SET sql_dialect = 'spark';
 - **`!` 作为中缀否定**：`2 ! IN (1)`、`! BETWEEN`、`! LIKE`、`! RLIKE` 和 `IS ! NULL` 在 4.2 中报 Spark 的 `SYNTAX_DISCONTINUED.BANG_EQUALS_NOT`；3.5 接受。`!true` 和 `!(...)` 在两个版本中都是前缀 `NOT`。
 - **`listagg` 与 `string_agg`**:4.2 支持 `listagg(expr [, delimiter]) [WITHIN GROUP (ORDER BY ...)]` 及其别名
   `string_agg`，按 `group_concat` 执行：值转为 `STRING`，常量分隔符默认为 `''`(为 `NULL` 时也是 `''`)，跳过 `NULL`
-  值，没有值时为 `NULL`。`DISTINCT` 要求排序键就是参数。排序键相同的行，顺序可能与 Spark 不同。不支持:`OVER` 与
+  值，没有值时为 `NULL`。`DISTINCT` 要求排序键就是参数，或参数是排序键的 `CAST(key AS STRING)`(排序键为 `FLOAT`、`DOUBLE` 时报 `MISMATCH_WITH_DISTINCT_INPUT_UNSAFE_CAST`);`ARRAY`、`MAP`、`STRUCT` 值报 `UNEXPECTED_INPUT_TYPE`。排序键相同的行，顺序可能与 Spark 不同。不支持:`OVER` 与
   `FILTER` 形式、`mode() WITHIN GROUP`，以及保持 `BINARY` 类型的 `BINARY` 值或分隔符(值按字符串拼接)。3.5 没有这个
   函数，除 `percentile_cont`/`percentile_disc` 外其他函数后接 `WITHIN GROUP` 在 3.5 中是语法错误。
 - **嵌套 CTE 名**：4.2 中，另一个 CTE 主体里定义的 CTE 可以重用外层的名字（内层优先）；3.5 以 `AMBIGUOUS_ALIAS_IN_NESTED_CTE` 拒绝重名。子查询里的 CTE 总是可以重用名字。
@@ -93,6 +93,8 @@ SET sql_dialect = 'spark';
 - **`LIKE` 模式**：字面量模式里转义字符（反斜杠，或 `ESCAPE` 指定的字符）后面跟的不是 `_`、`%` 或它自己，或者转义字符在模式末尾时，与 Spark 一样报 `[INVALID_FORMAT.ESC_IN_THE_MIDDLE]` 或 `[INVALID_FORMAT.ESC_AT_THE_END]`（`'maca' LIKE 'm%aca' ESCAPE '%'`）。
 - **`div`**：函数 `div(a, b)` 就是 `div` 运算符。操作数有 `DECIMAL` 时，结果是向零截断的精确商，类型为 `BIGINT`（`div(999999999999999999999, 1000000000000000000000)` 是 0）。
 - **`RANGE` 窗口框上的 `first` 与 `last`**：窗口框在当前行结束时（带 `ORDER BY` 的窗口的默认框即是如此），`last` 返回该行最后一个同序行（peer）的值，所有同序行得到相同的值；在当前行开始的 `RANGE` 窗口框上，`first` 返回第一个同序行的值。带 `IGNORE NULLS` 时保持 StarRocks 的 `ROWS` 窗口框。
+- **`INSERT` 前的 `WITH`**:`WITH c AS (...) INSERT INTO t SELECT ... FROM c` 按 `INSERT INTO t WITH c AS (...) SELECT ...` 执行；即使某个 CTE 与目标同名，目标仍是表。`WITH` 后的其他 DML 语句，以及查询自带 `WITH` 的 `INSERT`，仍被拒绝。
+- **空的去除字符集**：去除字符集是字面量空串（包括 `binary('')`）时,`btrim(s, '')`、`trim('', s)`、`ltrim('', s)`、`rtrim('', s)` 与 Spark 一样返回 `s`。
 
 ### 位置、CAST 到 CHAR/VARCHAR、只影响分区的子句
 
