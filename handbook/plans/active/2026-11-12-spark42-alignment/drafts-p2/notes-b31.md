@@ -436,3 +436,18 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
    - 在 progress 贴计数和 R3 剩余。
 8. harness 四组 `--tag b31fix7`。与 b31fix6 相比不能有新增失败。
 9. **停在拆分提交前**,贴各步结论。拆分口径同 N27,把 fix6 换成 fix7。R3 的 P2 等审计代理的 fix8。
+
+## N30 审计代理:b31fix7 的 fe-ut 跟进(2026-12-20)
+
+**失败原因**:`SparkTypeCoercionFunctionTest:342` 测的是 `date_add('2026-01-01', '1')` 在非 ANSI 下的期望，这个期望过时了。
+- Spark 3.5.2 和 4.2.0 都在分析期把 STRING 常量天数读成 INT 字面量，实测证据见 `audit-b31-fix7.md` 第 7 节。
+- 已按实测改了第 342 行;第 343 行(ANSI 下的 `spark_string_to_int_ansi`)不变。
+
+**顺带修的缺陷**:P31-54 对 `CAST(NULL AS STRING)` 天数原先报错，现在与 Spark 一致按 0 天处理。补了 Fix7Test 的断言和 T 文件的一条。
+
+**本机检查**:checkstyle 无违规;P31-1..57 整体与逐项 off→on 后 sha 都不变。
+
+**步骤**:从 N29 第 1 步(`cycle.sh sync`)起重跑 N29。
+- fe-ut 的类列表里加上 `SparkTypeCoercionFunctionTest`;
+- 其余照 N29 执行;
+- 仍停在拆分提交前。
