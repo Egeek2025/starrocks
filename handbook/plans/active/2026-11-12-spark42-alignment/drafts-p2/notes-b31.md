@@ -785,3 +785,35 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 - **同意部署 b30rc1**(仅用于 A-sql 第 3 步复核失败文件，复核完立即切回 b31rc1)
 - **D 的版本组合:v0 / merge1 / v3,RUN_NAME=run10**(v3=b31rc1;`tpcds/config.sh` 只改文档里列的三处，commit 取 fix11 提交后的 HEAD)
 门禁里以下事项**仍须停下来问我(或人)**:push;改 `/opt/cluster/spark`、Ranger/FreeIPA/compose 配置;删除或停止容器、镜像、卷;批量停进程;改原生 FE/BE 代码;超过 50MB 的 hpdev 传输。门禁里 A 的 `branch only` 非零、B 的任何 `RESULT: FAIL`、C 的非 OK、D 的 `GATE: FAIL/INCOMPLETE`,按文档停在那一步贴原文，我定性(原生基线同样失败的算基线问题，记录即可)。**接管条款继续有效**:我 60 分钟内没有回应而门禁需要判定时，按文档的口径自行判定并继续，凡是涉及上面"仍须停下来问"的一律等人。
+
+## N47 审计代理:fix11b(BE spark_pow)加入 port41,构建 b31fix11b(2026-12-20)
+
+**改动**(在 N45 的 fix11 之上;人已批准改 BE)
+- P31-88:`be/src/exprs/spark_native_math_functions.cpp` 里方言自己的 `powImpl`(匿名命名空间)开头加了一条判断:`std::isnan(r) || (std::isinf(r) && std::fabs(l) == 1.0)` 时返回 NaN,与 Java 的 `Math.pow` 一致。
+  - 快速路径只匹配有限的指数，所以 `pow(NaN, 0)` 仍为 1;
+  - 原生 `math_functions.cpp` 没有改。
+- gtest:`be/test/exprs/spark_math_functions_test.cpp` 新增 `SparkPowTest.followsJavaMathPow`。期望值来自 jshell(JDK 17)和 Spark 3.5.2/4.2.0 `power` 的实测(四种组合一样)。
+- 撤改:`P/plan-audit/toggle-fixes-dt.py` 新增 DT11,本机 off/on 核对过，文件 sha 不变。
+- T 文件 `test_spark_b31_fix11` 末尾加了一行 power/pow(期望 NaN NaN NaN 1.0 8.0)。你改过的建表那几行没有动。
+- 记录:`P/b31/open-native.md` 的 `proposal:be-spark-pow-nan` 改为"已修(fix11b)";`P/audit-b31-fix11.md` 补了 P31-88 一节。
+- 文档里没有 pow 的已知差异条目，所以文档不用改。
+
+**步骤**(构建名 **b31fix11b**,替代 N45 的 b31fix11;N45 已做完的部分照常从头重跑):
+1. `cycle.sh sync`。
+2. fe-ut:同 N45 的类列表(FE 没有新改动)。
+3. be-ut:`cycle.sh be-ut "SparkPowTest.*:VecMathFunctionsTest.SparkBinaryMathKeepsNanAndInfinity:SparkPmodTest.*:SparkMathShiftTest.*" b31fix11b` → 全部 PASSED。这一步要编 BE 测试，耗时几十分钟。
+4. 撤改两项:
+   - `cycle.sh revert "SparkB31Fix11Test" "P31-84 P31-85 P31-86 P31-87"` → `REVERT OK`;
+   - `cycle.sh revert-be "SparkPowTest.*" "DT11"` → `REVERT-BE OK`。这一步要重编 BE 测试，同样慢。
+5. `cycle.sh checkstyle`。
+6. 构建部署:`cycle.sh build b31fix11b` → `cycle.sh deploy b31fix11b`。BE 变了，整包构建要几十分钟。部署后核对 FE jar 和 `starrocks_be` 的 sha 都是新的。
+7. `cycle.sh sql-record test/sql/test_spark_b31_fix11`,逐条对照 Spark 注释。
+8. replay-check-all 重分类:
+   - 除 N45 预期的几项(listagg:31/39、with:42,43、strings:122)外，`postgreSQL/float8:44` 两个模式也应转为一致;
+   - `--update-expected` 后四模式 `RESULT: PASS`。
+9. harness 四组 `--tag b31fix11b`,与 b31fix10 相比不能有新增失败。
+10. 停在拆分提交之前。拆分口径同 N44,说明里写 fix11:
+    - Feature 提交:N45 的 6 个 Java 文件，加上 `be/src/exprs/spark_native_math_functions.cpp`;
+    - UT 提交:`SparkB31Fix11Test.java`、`test/sql/test_spark_b31_fix11/`,加上 `be/test/exprs/spark_math_functions_test.cpp`;
+    - Doc 提交：三份文档;
+    - records 提交：另加 `P/audit-b31-fix11.md`、`P/b31/open-native.md`、`P/plan-audit/toggle-fixes-dt.py`。
