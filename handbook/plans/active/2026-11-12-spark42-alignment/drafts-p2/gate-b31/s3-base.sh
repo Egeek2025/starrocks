@@ -11,7 +11,7 @@ awk -F'\t' '$4 != "OK"' "$SQ/branch/alone.tsv" | cut -f1 > "$SQ/base/files.txt"
 [ -s "$SQ/base/files.txt" ] || { echo "nothing to recheck on the baseline: every failing file passed alone"; exit 0; }
 cat "$SQ/base/files.txt"
 grep -q "同意部署 $BASE_STAGE" "$NOTES" 2>/dev/null || stop "notes-b31.md 里还没有\"同意部署 $BASE_STAGE\"(切共享集群)"
-hpc=$(hp "cat $W/stage/$BASE_STAGE/.commit"); { [ "$hpc" = "$BASE_COMMIT" ] || [ "$hpc" = "uncommitted on $BASE_COMMIT" ]; } || stop "stage/$BASE_STAGE/.commit ($hpc) 不是 $BASE_COMMIT"
+hpc=$(hp "cat $W/stage/$BASE_STAGE/.commit"); { [ "$hpc" = "$BASE_COMMIT" ] || [ "$hpc" = "uncommitted on $BASE_COMMIT" ] || [ "$hpc" = "$BASE_COMMIT_ALT" ] || [ "$hpc" = "uncommitted on $BASE_COMMIT_ALT" ]; } || stop "stage/$BASE_STAGE/.commit ($hpc) 不是 $BASE_COMMIT"
 hp "cd $W/stage/$BASE_STAGE && sha256sum -c --quiet MANIFEST" || stop "stage/$BASE_STAGE 的文件与它的 MANIFEST 不符"
 b=$(compat_busy; tpcds_busy); [ -z "$b" ] || { echo "$b"; stop "harness/回放或 TPC-DS 在跑，不能切集群"; }
 cluster_is "$BRANCH_STAGE" || stop "切换前集群不是 stage/$BRANCH_STAGE"

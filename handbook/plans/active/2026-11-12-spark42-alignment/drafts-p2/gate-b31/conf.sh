@@ -6,6 +6,7 @@
 UPSTREAM_COMMIT=19dcb0cfb24                  # 上游原版(与第 30 批 A 的基线相同,b30-upstream)
 UPSTREAM_HTREE=/home/app/b30-upstream        # 上游源码树(第 30 批 a1 建的;本门禁只核对未变,不重跑)
 BASE_COMMIT=2e1405bac53                      # 基线 b30rc1(第 30 批发布候选的提交)
+BASE_COMMIT_ALT=95facafd82e                  # b30rc1 的 stage/.commit 实际写的是 "uncommitted on 95facafd82e";与 BASE_COMMIT 之间只差 handbook/ 文档(fe be test gensrc thirdparty 无差异，需求负责人 2026-12-20 核对)
 BRANCH_STAGE=b31rc1                          # 本批最终制品(tpcds-ab stage 名);与 gate-b30 的 b30rc1 区分
 BASE_STAGE=b30rc1                            # 基线制品(tpcds-ab stage 名,.commit = BASE_COMMIT;第 30 批已有)
                                              # fe-core/BE 的 sha 一律从 stage/<名>/MANIFEST 读，不写在这里
