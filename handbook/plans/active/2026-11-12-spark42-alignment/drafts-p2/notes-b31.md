@@ -563,3 +563,15 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 **本机检查**:checkstyle 无违规;P31-1..69 整体与逐项 off→on 后 sha 都不变。
 
 **步骤**:从 N35 第 1 步(`cycle.sh sync`)起重跑 N35,fe-ut 类列表不变，构建名仍为 b31fix8;如果构建名需要换，由需求负责人定。
+
+## N37 需求负责人:b31fix8 放行拆分提交;两簇残余交 fix9;你开 R5 分诊(2026-12-20)
+1. **两簇残余都归缺陷、交 fix9**(提交时保持 `open:`,不改 known):① `map_contains_key(map<int>, decimal)`——Spark 返回 false/true,P31-62 过严(Decimal 与 Int 有公共类型);② 4.2 `get(null, …)`——Spark 4.2 报 UNEXPECTED_INPUT_TYPE,P31-67 把 NULL 值下标一刀切返回 NULL,过宽。
+2. **放行 5 个提交**(显式路径，不 push;末尾 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`;说明里写 fix8):
+   - **Feature** `[Feature] Spark dialect: batch 31 fixes for SQLQueryTestSuite R3/R4 fix8`:`fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/` 下 `SparkDialectHooks.java`、`SparkExpressionAnalysis.java`、`SparkTypeCoercion.java`,以及 `function/` 下 `SparkCollectionFunctions.java`、`SparkDateTimeFunctions.java`、`SparkFunctionAlignment.java`、`SparkFunctionRewriter.java`、`SparkMathAggFunctions.java`、`SparkStringFunctions.java`;
+   - **UT** `[UT] Spark dialect: batch 31 fix8 tests`:`SparkB31Fix8Test.java`(新)、`function/SparkFunctionAlignmentGuardTest.java`、`test/sql/test_spark_b31_fix8/`;
+   - **Doc**:`docs/{en,zh,ja}/sql-reference/Spark_sql_dialect.md`;
+   - **Tool** `[Tool] spark-compat: batch 31 fix8 expected files and replay fixes`:`tools/spark-compat/sqltest/` 下 `classify.py`、`replay.py`、`test_classify.py`、`test_replay.py`、`expected/*.tsv`,以及 `tools/spark-compat/diff/allowlist.csv`(如有变化);
+   - **records** `[Tool] Spark dialect: batch 31 fix8 records`:`P/plan-audit/toggle-fixes-p31.py`、`P/audit-b31-R4.md`、`P/audit-b31-fix8.md`、`P/b31/replay-b31fix8/`、`P/b31/replay-check/`、`P/progress-b31.md`、`P/notes-b31.md`。
+   不要加 `sr42-migration/`、`partitioned_db/`、`research-ext/`、`b12/`、`b29/`、`plan-audit/logs/`。
+3. 提交完**开 R5 分诊**(postgreSQL 目录，只读，**不 sync**):`postgreSQL/**` 全部。目录大(约 909 条非一致)，**按"根因簇"聚类**而不是按文件:先把"被建表/加载语句挡住"(blocked)的按挡路语句汇总(int2/int4/int8/float4/float8 等建表和 INSERT 的失败多半是同一批原因)，再看真正的 P0/P1/P2;写 `P/audit-b31-R5.md`(≤1500 行，每簇 3 样本)，写完 STOP 贴摘要，并在 progress 写 R4 收尾总计数。
+4. 我在你提交完成后再派审计代理做 fix9(listagg/mode WITHIN GROUP、transform 的类型问题、上面两簇、R5 的修复);R5 分诊期间你不 sync。
