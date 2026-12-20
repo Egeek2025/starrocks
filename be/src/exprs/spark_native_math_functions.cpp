@@ -178,6 +178,12 @@ DEFINE_UNARY_FN_WITH_IMPL(cotImpl, v) {
 }
 
 DEFINE_BINARY_FUNCTION_WITH_IMPL(powImpl, l, r) {
+    // Batch 31 fix11b (P31-88): Java's Math.pow, which Spark uses: an exponent NaN is NaN, also for a base 1, and a
+    // base of absolute value 1 with an infinite exponent is NaN, where the C pow returns 1 for both. pow(NaN, 0) is
+    // 1 in both; the fast paths below take finite exponents only.
+    if (std::isnan(r) || (std::isinf(r) && std::fabs(l) == 1.0)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
     // fast path
     if (r == 1.0) {
         return l;

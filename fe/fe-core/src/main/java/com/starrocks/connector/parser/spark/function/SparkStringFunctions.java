@@ -25,12 +25,14 @@ import com.starrocks.sql.ast.expression.BinaryType;
 import com.starrocks.sql.ast.expression.BoolLiteral;
 import com.starrocks.sql.ast.expression.CaseExpr;
 import com.starrocks.sql.ast.expression.CaseWhenClause;
+import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.CollectionElementExpr;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.LikePredicate;
 import com.starrocks.sql.ast.expression.MapExpr;
 import com.starrocks.sql.ast.expression.NullLiteral;
+import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.type.AnyMapType;
 import com.starrocks.type.IntegerType;
 import com.starrocks.type.VarcharType;
@@ -174,7 +176,8 @@ final class SparkStringFunctions {
         }
         // Spark's two argument trim functions take the characters first: trim(trimStr, str)
         for (String name : new String[] {"trim", "ltrim", "rtrim"}) {
-            register(name, c -> c.size() == 2 ? fn(c.name(), c.arg(1), c.arg(0)) : null);
+            register(name, c -> c.size() == 2 ? (isEmptyLiteral(c.arg(0)) ? c.arg(1) : fn(c.name(), c.arg(1), c.arg(0)))
+                    : null);
         }
         // the padding argument defaults to a space, and a negative length is an empty string in Spark but NULL in
         // StarRocks
@@ -228,7 +231,8 @@ final class SparkStringFunctions {
         register("bit_length", c -> c.size() == 1
                 ? arith(ArithmeticExpr.Operator.MULTIPLY,
                 fn("length", c.arg(0)), lit(8)) : null);
-        register("btrim", c -> c.size() == 1 || c.size() == 2 ? fn("trim", c.args()) : null);
+        register("btrim", c -> c.size() == 2 && isEmptyLiteral(c.arg(1)) ? c.arg(0)
+                : c.size() == 1 || c.size() == 2 ? fn("trim", c.args()) : null);
         register("replace", c -> c.size() == 2 ? fn("replace", c.arg(0), c.arg(1), str("")) : null);
         register("position", c -> c.size() == 3 ? locateWithStart(c) : (c.size() == 2 ? fn("locate", c.args()) : null));
         // batch 28 (B3): the instr call keeps the Spark marker, so its BOOLEAN/FLOAT/DOUBLE operands are cast to STRING
@@ -635,5 +639,18 @@ final class SparkStringFunctions {
         return iff(isNull(c.copy(2)), lit(0),
                 iff(anyNull, nul(),
                         iff(emptyNeedle, lit(1), fn("locate", c.arg(0), c.arg(1), c.arg(2)))));
+    }
+
+    /**
+     * Batch 31 fix11 P31-87 (R5 postgreSQL/strings 122): an empty set of characters trims nothing in Spark (3.5.2 and
+     * 4.2.0: {@code btrim(binary('\\000trim\\000'), binary(''))} is the value, {@code ltrim('', 'xx')} too), where the
+     * StarRocks trim raised "The second parameter should not be empty string". A literal empty set, also of BINARY,
+     * is the value itself; a set that is empty only at run time keeps the StarRocks error.
+     */
+    private static boolean isEmptyLiteral(Expr chars) {
+        if (chars instanceof StringLiteral literal) {
+            return literal.getValue().isEmpty();
+        }
+        return chars instanceof CastExpr cast && cast.getChildren().size() == 1 && isEmptyLiteral(cast.getChild(0));
     }
 }

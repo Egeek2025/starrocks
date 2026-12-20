@@ -81,6 +81,21 @@ public class SparkAstBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         }
     }
 
+    // batch 31 fix11 P31-86: the WITH clause in front of an INSERT, for the query of the INSERT (#takeOuterCtes)
+    private SparkSqlBaseParser.CtesContext outerCtes;
+
+    /** The WITH clause in front of a DML statement, which the next outermost query takes (null to clear). */
+    void setOuterCtes(SparkSqlBaseParser.CtesContext ctes) {
+        outerCtes = ctes;
+    }
+
+    /** The WITH clause in front of the INSERT, once: the query of the INSERT defines its names. */
+    SparkSqlBaseParser.CtesContext takeOuterCtes() {
+        SparkSqlBaseParser.CtesContext ctes = outerCtes;
+        outerCtes = null;
+        return ctes;
+    }
+
     void pushAggregationScope(SparkSqlBaseParser.AggregationClauseContext clause, boolean globalAggregate) {
         aggregationScopes.push(new AggregationScope(clause, globalAggregate));
     }

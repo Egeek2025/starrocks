@@ -159,9 +159,14 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
         queryDepth++;
         try {
             List<CTERelation> ctes = new ArrayList<>();
-            if (ctx.ctes() != null) {
-                checkCteNames(ctx);
-                for (SparkSqlBaseParser.NamedQueryContext namedQuery : ctx.ctes().namedQuery()) {
+            SparkSqlBaseParser.CtesContext with = ctx.ctes();
+            if (with == null && outermost) {
+                // batch 31 fix11 P31-86: the WITH clause in front of the INSERT whose query this is
+                with = root.takeOuterCtes();
+            }
+            if (with != null) {
+                checkCteNames(ctx, with);
+                for (SparkSqlBaseParser.NamedQueryContext namedQuery : with.namedQuery()) {
                     ctes.add(buildCte(namedQuery, scope));
                 }
             }
@@ -235,10 +240,10 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
      *   (batch 31, {@link #raisesOnNestedCteNames}).</li>
      * </ul>
      */
-    private void checkCteNames(SparkSqlBaseParser.QueryContext ctx) {
+    private void checkCteNames(SparkSqlBaseParser.QueryContext ctx, SparkSqlBaseParser.CtesContext with) {
         boolean v42 = SparkSemantics.current().isV42();
         Map<String, Integer> counts = new LinkedHashMap<>();
-        for (SparkSqlBaseParser.NamedQueryContext namedQuery : ctx.ctes().namedQuery()) {
+        for (SparkSqlBaseParser.NamedQueryContext namedQuery : with.namedQuery()) {
             String name = SparkParserUtils.identifier(namedQuery.name);
             counts.merge(v42 ? name.toLowerCase(Locale.ROOT) : name, 1, Integer::sum);
         }
@@ -259,12 +264,12 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
                 names = duplicates.stream().map(n -> "'" + n + "'").collect(Collectors.joining(", "));
                 message = "CTE definition can't have duplicate names: " + names;
             }
-            throw new SemanticException(message, pos(ctx.ctes()));
+            throw new SemanticException(message, pos(with));
         }
         if (!raisesOnNestedCteNames(v42) || !startsQuery(ctx)) {
             return;
         }
-        for (SparkSqlBaseParser.NamedQueryContext namedQuery : ctx.ctes().namedQuery()) {
+        for (SparkSqlBaseParser.NamedQueryContext namedQuery : with.namedQuery()) {
             String name = SparkParserUtils.identifier(namedQuery.name);
             if (isDefinedOutside(name.toLowerCase(Locale.ROOT))) {
                 throw new SemanticException(String.format(v42 ? AMBIGUOUS_ALIAS_IN_NESTED_CTE_42

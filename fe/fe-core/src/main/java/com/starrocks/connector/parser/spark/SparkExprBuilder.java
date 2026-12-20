@@ -1710,7 +1710,9 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             for (SparkSqlBaseParser.SortItemContext item : ctx.withinGroup) {
                 keys.add(SparkParserUtils.originalText(item.expression()));
             }
-            if (keys.size() != 1 || !keys.get(0).equalsIgnoreCase(argument)) {
+            boolean picked = keys.size() == 1
+                    && (keys.get(0).equalsIgnoreCase(argument) || isStringCastOf(argument, keys.get(0)));
+            if (!picked) {
                 throw new SemanticException("[INVALID_WITHIN_GROUP_EXPRESSION.MISMATCH_WITH_DISTINCT_INPUT] Invalid "
                         + "function `" + name + "` with WITHIN GROUP. The function is invoked with DISTINCT and WITHIN "
                         + "GROUP but expressions \"" + argument + "\" and \"" + String.join("\", \"", keys)
@@ -1718,13 +1720,36 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
                         + "inputs. SQLSTATE: 42K0K", pos);
             }
         }
+        // the Spark text of the call in an input type error: the delimiter as its value, NULL when there is none
+        String call = name + "(" + SparkErrorText.sql(args.get(0)) + ", " + (args.size() == 2
+                && args.get(1) instanceof StringLiteral literal ? literal.getValue() : "NULL") + ")";
+        Expr distinctOrderKey = distinct && orderBy.size() == 1 ? orderBy.get(0).getExpr().clone() : null;
         // a constant ordering key orders nothing (ORDER BY 1 is not a position here)
         orderBy.removeIf(item -> item.getExpr() instanceof LiteralExpr);
-        Expr value = (Expr) castOf(ctx, TypeFactory.createVarcharType(StringType.DEFAULT_STRING_LENGTH), args.get(0),
+        Expr input = SparkFunctionRewriter.listaggInput(args.get(0), call, distinctOrderKey);
+        Expr value = (Expr) castOf(ctx, TypeFactory.createVarcharType(StringType.DEFAULT_STRING_LENGTH), input,
                 false);
         List<Expr> exprs = Lists.newArrayList(value, delimiter);
         orderBy.forEach(item -> exprs.add(item.getExpr()));
         return new FunctionCallExpr(FunctionSet.GROUP_CONCAT, new FunctionParams(distinct, exprs, orderBy), pos);
+    }
+
+    // CAST(<key> AS STRING) or CAST(<key> AS BINARY), as written; see #isStringCastOf
+    private static final Pattern STRING_CAST =
+            Pattern.compile("(?is)\\s*cast\\s*\\((.*)\\s+as\\s+(string|binary)\\s*\\)\\s*");
+
+    /**
+     * Batch 31 fix11 P31-84 (N41, R4 s42a listagg:31): {@code listagg(DISTINCT CAST(col AS STRING)) WITHIN GROUP
+     * (ORDER BY col)} is allowed in Spark 4.2.0 (spark.sql.listagg.allowDistinctCastWithOrder.enabled, true by
+     * default): the argument is the cast to STRING or BINARY of the order key, so each distinct value has one order
+     * value (ListAgg#checkOrderValueDeterminism; {@code 1,2,10,20} for 10, 1, 2, 20, 2). The StarRocks group_concat
+     * deduplicates the value and sorts by the key (measured on the cluster). A FLOAT or DOUBLE key is the unsafe cast
+     * error at analysis (SparkFunctionRewriter#listaggValue). A cast to another type, CAST(col AS INT), stays
+     * MISMATCH_WITH_DISTINCT_INPUT.
+     */
+    private static boolean isStringCastOf(String argument, String key) {
+        Matcher cast = STRING_CAST.matcher(argument);
+        return cast.matches() && cast.group(1).trim().equalsIgnoreCase(key.trim());
     }
 
     /**

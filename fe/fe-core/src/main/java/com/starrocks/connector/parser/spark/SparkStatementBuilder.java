@@ -137,7 +137,21 @@ public class SparkStatementBuilder extends SparkSqlBaseParserBaseVisitor<ParseNo
     @Override
     public ParseNode visitDmlStatement(SparkSqlBaseParser.DmlStatementContext ctx) {
         if (ctx.ctes() != null) {
-            throw unsupported("WITH clause in front of a DML statement");
+            // batch 31 fix11 P31-86 (R5 postgreSQL/with 42..43): WITH c AS (...) INSERT INTO t SELECT ... FROM c (3.5.2
+            // and 4.2.0): the names are those of the query of the INSERT, the target is the table even when a name is
+            // the same (with test as (select 42) insert into test select * from test inserts 42 into the table test).
+            // It is INSERT INTO t WITH c AS (...) SELECT ..., which StarRocks runs (measured on the cluster). Other DML
+            // statements, and an INSERT whose query has a WITH of its own, stay unsupported.
+            if (!(ctx.dmlStatementNoWith() instanceof SparkSqlBaseParser.SingleInsertQueryContext insert)
+                    || insert.query().ctes() != null) {
+                throw unsupported("WITH clause in front of a DML statement");
+            }
+            root.setOuterCtes(ctx.ctes());
+            try {
+                return root.visit(ctx.dmlStatementNoWith());
+            } finally {
+                root.setOuterCtes(null);
+            }
         }
         return root.visit(ctx.dmlStatementNoWith());
     }

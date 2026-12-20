@@ -55,6 +55,7 @@ import com.starrocks.type.IntegerType;
 import com.starrocks.type.MapType;
 import com.starrocks.type.PrimitiveType;
 import com.starrocks.type.ScalarType;
+import com.starrocks.type.StructType;
 import com.starrocks.type.Type;
 import com.starrocks.type.TypeFactory;
 import com.starrocks.type.VarcharType;
@@ -3517,6 +3518,10 @@ public final class SparkFunctionRewriter {
 
     /** The value of an analyzed {@link #IMPLICIT_CAST_MARKER} call: Spark's cast of a STRING, anything else as is. */
     public static Expr implicitCastValue(FunctionCallExpr marker, Context ctx) {
+        if (marker.getChildren().size() >= 2 && marker.getChild(1) instanceof StringLiteral listagg
+                && listagg.getValue().startsWith(LISTAGG_INPUT)) {
+            return listaggValue(marker, listagg.getValue().substring(LISTAGG_INPUT.length()), ctx);
+        }
         if (marker.getChildren().size() != 2 || !(marker.getChild(1) instanceof StringLiteral name)) {
             throw new SemanticException("Spark implicit cast marker expects a value and a type name");
         }
@@ -3535,6 +3540,63 @@ public final class SparkFunctionRewriter {
             ctx.analyze(converted);
         }
         return converted;
+    }
+
+    // the type name of the listagg marker, followed by the Spark text of the call ("listagg(c1, NULL)")
+    private static final String LISTAGG_INPUT = "listagg:";
+
+    /**
+     * Batch 31 fix11 P31-85 (N41, R4 s42a listagg:39): the input of listagg/string_agg (SparkExprBuilder#listaggCall),
+     * {@code spark_implicit_cast(x, 'listagg:<call>' [, order key])}. ListAgg takes a STRING or a BINARY: an ARRAY, MAP
+     * or STRUCT is UNEXPECTED_INPUT_TYPE (Spark 4.2.0, ANSI on and off), where the cast to STRING of the dialect gave
+     * {@code [a, b]}. With DISTINCT and an order key (P31-84) the value is the string of the key, which a FLOAT or
+     * DOUBLE does not determine (0.0 and -0.0): MISMATCH_WITH_DISTINCT_INPUT_UNSAFE_CAST (ListAgg
+     * #checkOrderValueDeterminism). A TIMESTAMP key is unsafe in Spark as well, a TIMESTAMP_NTZ one is not; the
+     * dialect has one DATETIME type for both and accepts it. Anything else is the value itself.
+     */
+    private static Expr listaggValue(FunctionCallExpr marker, String call, Context ctx) {
+        Expr value = marker.getChild(0);
+        Type type = value.getType();
+        if (type != null && type.isComplexType()) {
+            throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"%s\" due to data "
+                    + "type mismatch: The first parameter requires the (\"STRING\" or \"BINARY\") type, however \"%s\" "
+                    + "has the type \"%s\". SQLSTATE: 42K09", call, sqlOf(value), sparkTypeSql(type));
+        }
+        if (marker.getChildren().size() == 3 && marker.getChild(2).getType() != null
+                && marker.getChild(2).getType().isFloatingPointType()) {
+            String function = call.substring(0, call.indexOf('('));
+            throw new SemanticException("[INVALID_WITHIN_GROUP_EXPRESSION.MISMATCH_WITH_DISTINCT_INPUT_UNSAFE_CAST] "
+                    + "Invalid function `%s` with WITHIN GROUP. The function `%s` with DISTINCT and WITHIN GROUP "
+                    + "(ORDER BY) is not supported for \"%s\" input. Explicitly cast the input to \"STRING\" before "
+                    + "passing it to both the function argument and ORDER BY expression. SQLSTATE: 42K0K", function,
+                    function, sparkTypeName(marker.getChild(2).getType()));
+        }
+        return value;
+    }
+
+    /** The Spark text of a type in a data type mismatch, with the element types: ARRAY<STRING>, MAP<INT, INT>. */
+    private static String sparkTypeSql(Type type) {
+        if (type instanceof ArrayType array) {
+            return "ARRAY<" + sparkTypeSql(array.getItemType()) + ">";
+        }
+        if (type instanceof MapType map) {
+            return "MAP<" + sparkTypeSql(map.getKeyType()) + ", " + sparkTypeSql(map.getValueType()) + ">";
+        }
+        if (type instanceof StructType struct) {
+            return "STRUCT<" + struct.getFields().stream()
+                    .map(field -> field.getName() + ": " + sparkTypeSql(field.getType()))
+                    .collect(Collectors.joining(", ")) + ">";
+        }
+        return sparkTypeName(type);
+    }
+
+    /** The listagg marker of {@link #listaggValue}; the order key is given with DISTINCT and WITHIN GROUP only. */
+    public static Expr listaggInput(Expr value, String call, Expr distinctOrderKey) {
+        List<Expr> args = Lists.newArrayList(value, new StringLiteral(LISTAGG_INPUT + call));
+        if (distinctOrderKey != null) {
+            args.add(distinctOrderKey);
+        }
+        return SparkExprs.sparkFn(IMPLICIT_CAST_MARKER, args, value.getPos());
     }
 
     /**
