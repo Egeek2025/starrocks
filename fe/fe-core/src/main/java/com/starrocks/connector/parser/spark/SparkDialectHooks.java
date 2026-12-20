@@ -69,6 +69,7 @@ import com.starrocks.type.StructType;
 import com.starrocks.type.Type;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -224,6 +225,7 @@ public final class SparkDialectHooks {
             // or a BOOLEAN is UNEXPECTED_INPUT_TYPE (measured: CAST(1 AS TINYINT) + INTERVAL 2 DAY), where the
             // StarRocks cast to DATETIME gave NULL
             checkIntervalOperand(interval);
+            stringIntervalOperand(interval, bridge);
             Type operand = interval.getChild(0).getType();
             if (operand != null && operand.isDate() && DATE_UNITS.contains(interval.getTimeUnitIdent())) {
                 // batch 31 P31-30 (R2 P0-16, P0-31): DATE +/- an INTERVAL of days, weeks, months or years is a DATE in
@@ -804,6 +806,41 @@ public final class SparkDialectHooks {
 
     // the units that keep a DATE a DATE (P31-30)
     private static final Set<String> DATE_UNITS = Set.of("YEAR", "QUARTER", "MONTH", "WEEK", "DAY");
+
+    // the units of Spark's year-month intervals
+    private static final Set<String> YEAR_MONTH_UNITS = Set.of("YEAR", "QUARTER", "MONTH");
+
+    /**
+     * Batch 31 P31-56 (R3 P1-02, P1-03): a STRING next to an INTERVAL (measured on 3.5.2 and 4.2.0). With a
+     * year-month interval Spark has no common type: BINARY_OP_DIFF_TYPES in every mode ({@code INTERVAL '2' YEAR +
+     * '3-3'}; the string is a "DOUBLE" in 3.5 without ANSI, a "STRING" otherwise). With a day-time interval the string
+     * is Spark's cast to TIMESTAMP, which raises CAST_INVALID_INPUT with ANSI
+     * ({@code '4 11:11' - INTERVAL '4 22:12' DAY TO MINUTE}) and is NULL without; the StarRocks cast was NULL in
+     * both modes.
+     */
+    private static void stringIntervalOperand(TimestampArithmeticExpr interval, Bridge bridge) {
+        Expr operand = interval.getChild(0);
+        if (operand.getType() == null || !operand.getType().isStringType()) {
+            return;
+        }
+        SparkSemantics semantics = SparkSemantics.of(interval);
+        String unit = interval.getTimeUnitIdent() == null ? "" : interval.getTimeUnitIdent().toUpperCase(Locale.ROOT);
+        if (YEAR_MONTH_UNITS.contains(unit)) {
+            String other = !semantics.isV42() && !semantics.ansi() ? "DOUBLE" : "STRING";
+            String intervalType = "INTERVAL " + unit;
+            throw new SemanticException("[DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve \"%s\" due to data "
+                    + "type mismatch: the left and right operands of the binary operator have incompatible types "
+                    + "(\"%s\" and \"%s\").%s", SparkErrorText.sql(interval),
+                    interval.isIntervalFirst() ? intervalType : other,
+                    interval.isIntervalFirst() ? other : intervalType,
+                    semantics.isV42() ? " SQLSTATE: 42K09" : "");
+        }
+        Expr converted = SparkTypeCoercion.castTo(operand, DateType.DATETIME, semantics.ansi());
+        if (converted != operand) {
+            bridge.analyze(converted);
+            interval.setChild(0, converted);
+        }
+    }
 
     private static void checkIntervalOperand(TimestampArithmeticExpr interval) {
         Expr operand = interval.getChild(0);

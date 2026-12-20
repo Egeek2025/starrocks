@@ -21,14 +21,18 @@ import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.connector.parser.spark.function.JavaDateTimePatternTranslator.UnsupportedPatternException;
 import com.starrocks.sql.ast.expression.CastExpr;
 import com.starrocks.sql.ast.expression.Expr;
+import com.starrocks.sql.ast.expression.InPredicate;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.SlotRef;
 import com.starrocks.sql.ast.expression.TypeDef;
+import com.starrocks.sql.parser.NodePosition;
 import com.starrocks.sql.parser.ParsingException;
 import com.starrocks.type.DateType;
 import com.starrocks.type.IntegerType;
 import com.starrocks.type.Type;
+import com.starrocks.type.VarcharType;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -39,8 +43,11 @@ import static com.starrocks.connector.parser.spark.function.SparkExprs.cast;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.constStr;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.evalMode;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.fn;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.iff;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.isNull;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.list;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.nul;
+import static com.starrocks.connector.parser.spark.function.SparkExprs.or;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.sparkFn;
 import static com.starrocks.connector.parser.spark.function.SparkExprs.str;
 
@@ -233,6 +240,11 @@ final class SparkDateTimeFunctions {
                 return null;
             }
             String pattern = constStr(c.arg(1));
+            if ("".equals(pattern)) {
+                // batch 31 P31-57 (R3 P0-01): the empty pattern formats to the empty string in Spark (3.5.2, 4.2.0),
+                // NULL for a NULL value; the StarRocks date_format returned NULL
+                return iff(isNull(asDatetime(c.arg(0))), cast(VarcharType.VARCHAR, nul()), str(""));
+            }
             String mysql = pattern == null ? null : exactMysqlFormat(pattern);
             if (mysql != null) {
                 // kept because SimplifiedDateColumnPredicateRule prunes partitions from date_format(t, '%Y...')
@@ -428,17 +440,60 @@ final class SparkDateTimeFunctions {
                 return null;
             }
             String dow = constStr(c.arg(1));
+            boolean ansi = SparkSemantics.current().ansi();
             if (dow != null) {
                 String normalized = DAY_OF_WEEK.get(dow.toLowerCase(Locale.ROOT));
                 if (normalized == null) {
-                    return cast(DateType.DATE, nul());
+                    // batch 31 P31-55: with ANSI an unknown day raises for a row whose start is not NULL
+                    return ansi ? illegalDayOfWeek(c.arg(0), c.copy(1), null, c.pos()) : cast(DateType.DATE, nul());
                 }
                 // batch 31 P31-42: a STRING start is Spark's cast to DATE (strict with ANSI), added at analysis
                 // time (SparkExpressionAnalysis#analyzeFunctionArguments)
                 return fn("next_day", c.arg(0), str(normalized));
             }
-            return fn("next_day", c.arg(0), fn("initcap", fn("lower", c.arg(1))));
+            // a Spark call, so the analysis casts a STRING start (P31-42) also inside the ANSI check below
+            Expr call = sparkFn("next_day", list(c.arg(0), fn("initcap", fn("lower", c.arg(1)))), c.pos());
+            // batch 31 P31-55: the StarRocks next_day raises for a day it does not know, where Spark is NULL without
+            // ANSI. The backend evaluates every branch of a CASE on every row, so the unknown day is replaced by Mon
+            // in the call and its result is NULL: CASE WHEN known THEN next_day(start, if(day IS NULL OR known, day,
+            // 'Mon')) END (measured on the cluster). With ANSI the call itself follows the raise: a CASE with a NULL
+            // branch would be folded with the raise to NULL for a constant day, a view column 'aa' included (fix7c,
+            // R2 s42a stringCastAndExpressions:24), and the rows that do not raise have a known or a NULL day
+            Expr day = iff(or(isNull(c.copy(1)), knownDay(c.copy(1))), call.getChild(1), str("Mon"));
+            call.setChild(1, day);
+            Expr known = SparkExprs.caseWhen(knownDay(c.copy(1)), call, cast(DateType.DATE, nul()));
+            return ansi ? illegalDayOfWeek(c.copy(0), c.copy(1), call.clone(), c.pos()) : known;
         });
+    }
+
+    /**
+     * Batch 31 P31-55 (R3 P1-06, P1-07): with ANSI, next_day of a day of the week that Spark does not know raises
+     * ILLEGAL_DAY_OF_WEEK in 4.2.0 and _LEGACY_ERROR_TEMP_2000 in 3.5.2 ({@code next_day('2015-07-23', 'xx')},
+     * also {@code 'MO '}); a NULL start or day is NULL (measured). Without ANSI it is NULL, as before. The raise is
+     * {@code raise_error} on a message that is NULL for a known day: {@code CASE WHEN raise_error(...) IS NULL THEN
+     * next_day(...) END}. {@code call} is null for a constant unknown day: the value is then next_day of the start and
+     * a known day, NULL on every row that does not raise (a NULL start). A NULL value would let the optimizer fold
+     * the CASE, with its raise, to NULL (b31fix7 sql-record: the constant form returned NULL with ANSI).
+     */
+    private static Expr illegalDayOfWeek(Expr start, Expr day, Expr call, NodePosition pos) {
+        boolean v42 = SparkSemantics.current().isV42();
+        Expr fine = or(or(isNull(start), isNull(day.clone())), knownDay(day));
+        Expr message = fn("concat", str(v42 ? "[ILLEGAL_DAY_OF_WEEK] Illegal input for day of week: "
+                : "[_LEGACY_ERROR_TEMP_2000] Illegal input for day of week: "), day.clone(),
+                str(v42 ? ". SQLSTATE: 22009" : ". If necessary set \"spark.sql.ansi.enabled\" to false to bypass "
+                        + "this error."));
+        Expr argument = iff(fine, cast(VarcharType.VARCHAR, nul()), message);
+        Expr value = call == null ? sparkFn("next_day", list(start.clone(), str("Mon")), pos) : call;
+        return SparkExprs.caseWhen(isNull(fn("raise_error", argument)), value, cast(DateType.DATE, nul()));
+    }
+
+    /** {@code lower(day) IN (...)}: the days of the week that Spark's next_day knows, in any case. */
+    private static Expr knownDay(Expr day) {
+        List<Expr> names = new ArrayList<>();
+        for (String name : DAY_OF_WEEK.keySet()) {
+            names.add(str(name));
+        }
+        return new InPredicate(fn("lower", day), names, false);
     }
 
     private static void registerMonthsBetween() {

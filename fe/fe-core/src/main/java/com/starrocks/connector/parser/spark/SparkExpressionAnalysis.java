@@ -33,6 +33,7 @@ import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.InPredicate;
 import com.starrocks.sql.ast.expression.IntLiteral;
 import com.starrocks.sql.ast.expression.MapExpr;
+import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.sql.ast.expression.StringLiteral;
 import com.starrocks.sql.ast.expression.Subquery;
 import com.starrocks.type.ArrayType;
@@ -564,12 +565,60 @@ public final class SparkExpressionAnalysis {
             return;
         }
         SparkSemantics semantics = SparkSemantics.of(node);
+        // before the start is cast, so the error shows the start as written
+        checkDays(node, semantics);
         if (node.getChild(0).getType().isStringType()) {
             node.setChild(0, sparkCast(node.getChild(0), DateType.DATE, semantics.ansi()));
         }
         if (node.getChild(1).getType().isStringType()) {
             node.setChild(1, sparkCast(node.getChild(1), IntegerType.INT, semantics.ansi()));
         }
+    }
+
+    /**
+     * Batch 31 P31-54 (R3 P1-01, P1-04): the days of date_add/date_sub are an INT, SMALLINT or TINYINT in Spark
+     * (DateAdd.inputTypes, 3.5.2 and 4.2.0): a BIGINT, DECIMAL, DOUBLE, BOOLEAN ... is UNEXPECTED_INPUT_TYPE in every
+     * mode ({@code date_add('2011-11-11', 1L)}, {@code 1.0}, {@code 1E1}). A STRING is implicitly cast to INT with
+     * ANSI; without ANSI a STRING column is UNEXPECTED_INPUT_TYPE, and a STRING constant is read as an INT by the
+     * strict cast at analysis time, SECOND_FUNCTION_ARGUMENT_NOT_INTEGER when it is not one ({@code
+     * date_add('2011-11-11', '1.2')}; TypeCoercion's DateAdd rule). The dialect had taken the StarRocks conversions.
+     * The rule evaluates the constant and unboxes it, so a STRING NULL constant is 0 days ({@code
+     * date_add('2011-11-11', CAST(NULL AS STRING))} is 2011-11-11, measured on both versions).
+     */
+    private static void checkDays(FunctionCallExpr node, SparkSemantics semantics) {
+        Expr days = node.getChild(1);
+        Type type = days.getType();
+        String function = node.getFunctionName().toLowerCase(Locale.ROOT).equals("days_sub") ? "date_sub" : "date_add";
+        if (type.isNull() || type.isTinyint() || type.isSmallint() || type.isInt()) {
+            return;
+        }
+        if (type.isStringType() && semantics.ansi()) {
+            return;
+        }
+        if (type.isStringType() && days instanceof CastExpr cast && cast.getChild(0) instanceof NullLiteral) {
+            IntLiteral zero = new IntLiteral(0, IntegerType.INT);
+            zero.setDialectContext(days.getDialectContext());
+            node.setChild(1, zero);
+            return;
+        }
+        if (type.isStringType() && days instanceof StringLiteral literal) {
+            String text = literal.getStringValue().trim();
+            try {
+                IntLiteral value = new IntLiteral(Integer.parseInt(text), IntegerType.INT);
+                value.setDialectContext(days.getDialectContext());
+                node.setChild(1, value);
+                return;
+            } catch (NumberFormatException e) {
+                throw new SemanticException("[SECOND_FUNCTION_ARGUMENT_NOT_INTEGER] The second argument of %s function "
+                        + "needs to be an integer.%s", function, semantics.isV42() ? " SQLSTATE: 22023" : "");
+            }
+        }
+        boolean v42 = semantics.isV42();
+        throw new SemanticException("[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"%s(%s, %s)\" due to "
+                + "data type mismatch: %s requires the (\"INT\" or \"SMALLINT\" or \"TINYINT\") type, however \"%s\" "
+                + "has the type \"%s\".%s", function, SparkErrorText.sql(node.getChild(0)), SparkErrorText.sql(days),
+                v42 ? "The second parameter" : "Parameter 2", SparkErrorText.sql(days), sparkTypeName(type),
+                v42 ? " SQLSTATE: 42K09" : "");
     }
 
     /**

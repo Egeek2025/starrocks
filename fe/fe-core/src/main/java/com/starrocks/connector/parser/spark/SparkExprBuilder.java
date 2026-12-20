@@ -1698,11 +1698,102 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         partitions.removeIf(SparkExprBuilder::isConstantWindowKey);
         if (!orderBy.isEmpty() && orderBy.stream().allMatch(item -> isConstantWindowKey(item.getExpr()))
                 && holdsEveryPeer(frame)
-                && !ORDER_DEPENDENT_WINDOW_FUNCTIONS.contains(call.getFunctionName().toLowerCase(Locale.ROOT))) {
+                && !ORDER_DEPENDENT_WINDOW_FUNCTIONS.contains(call.getFunctionName().toLowerCase(Locale.ROOT))
+                && constantRangeFrameChecked(orderBy, frame, pos)) {
             orderBy.clear();
             frame = null;
         }
         return new AnalyticExpr(call, partitions, orderBy, frame, List.of(), pos);
+    }
+
+    /**
+     * Batch 31 P31-53 (R2 windowFrameCoercion 20..23): Spark checks a RANGE frame with value bounds against the order
+     * key before the frame is evaluated, so dropping a constant order key must not skip the check (measured on 3.5.2
+     * and 4.2.0, the classes do not depend on the version but on ANSI): a STRING or BOOLEAN key with a number offset
+     * is SPECIFIED_WINDOW_FRAME_UNACCEPTED_TYPE, a BINARY key too without ANSI and an integer offset, otherwise
+     * RANGE_FRAME_INVALID_TYPE (fix7c, R2 s42a windowFrameCoercion:21); a TIMESTAMP key with a number offset and a
+     * DATE key with a non integral offset are RANGE_FRAME_INVALID_TYPE, and several order keys
+     * are RANGE_FRAME_MULTI_ORDER. A number key, a DATE key with an integer offset and a frame without value bounds
+     * pass.
+     *
+     * @return true when the order keys can be dropped; false when the type of a key or an offset is not known here
+     */
+    private static boolean constantRangeFrameChecked(List<OrderByElement> orderBy, AnalyticWindow frame,
+                                                     NodePosition pos) {
+        if (frame == null) {
+            return true;
+        }
+        AnalyticWindowBoundary lower = frame.getLeftBoundary();
+        AnalyticWindowBoundary upper = frame.getRightBoundary();
+        boolean lowerValue = lower.getBoundaryType().isOffset();
+        boolean upperValue = upper != null && upper.getBoundaryType().isOffset();
+        if (!lowerValue && !upperValue) {
+            return true;
+        }
+        boolean v42 = SparkSemantics.current().isV42();
+        boolean ansi = SparkSemantics.current().ansi();
+        String suffix = v42 ? " SQLSTATE: 42K09" : "";
+        if (orderBy.size() > 1) {
+            throw new SemanticException("[DATATYPE_MISMATCH.RANGE_FRAME_MULTI_ORDER] Cannot resolve the window "
+                    + "specification due to data type mismatch: A range window frame with value boundaries cannot be "
+                    + "used in a window specification with multiple order by expressions." + suffix, pos);
+        }
+        Type key = constantKeyType(orderBy.get(0).getExpr());
+        if (key == null) {
+            return false;
+        }
+        String frameSql = "RANGE BETWEEN " + boundSql(lower) + " AND "
+                + (upper == null ? "CURRENT ROW" : boundSql(upper));
+        for (AnalyticWindowBoundary bound : new AnalyticWindowBoundary[] {lower, upper}) {
+            if (bound == null || !bound.getBoundaryType().isOffset()) {
+                continue;
+            }
+            Type offset = bound.getExpr() == null ? null : bound.getExpr().getType();
+            if (offset == null || !offset.isNumericType()) {
+                // an INTERVAL or an unknown offset: not checked here, the key stays
+                return false;
+            }
+            // WindowFrameCoercion casts the offset to the key type when Cast.canCast allows it (ANSI: the ANSI
+            // rules), and the cast offset is then not NUMERIC; an offset that cannot be cast keeps its type and does
+            // not fit the key (measured, 3.5.2 = 4.2.0): an integer casts to BINARY without ANSI only
+            String keyName = SparkExpressionAnalysis.sparkTypeName(key);
+            boolean castToKey = key.isStringType() || key.isBoolean()
+                    || (key.isBinaryType() && !ansi && offset.isIntegerType());
+            if (castToKey) {
+                throw new SemanticException("[DATATYPE_MISMATCH.SPECIFIED_WINDOW_FRAME_UNACCEPTED_TYPE] Cannot resolve "
+                        + "\"" + frameSql + "\" due to data type mismatch: The data type of the "
+                        + (bound == lower ? "lower" : "upper") + " bound \"" + keyName
+                        + "\" does not match the expected data type (\"NUMERIC\" or \"INTERVAL DAY TO SECOND\" or "
+                        + "\"INTERVAL YEAR TO MONTH\" or \"INTERVAL\")." + suffix, pos);
+            }
+            boolean invalid = key.isBinaryType() || key.isDatetime() || (key.isDate() && !offset.isIntegerType());
+            if (invalid) {
+                throw new SemanticException("[DATATYPE_MISMATCH.RANGE_FRAME_INVALID_TYPE] Cannot resolve the window "
+                        + "specification due to data type mismatch: The data type \""
+                        + keyName + "\" used in the order specification does not " + (v42 ? "support" : "match")
+                        + " the data type \"" + SparkExpressionAnalysis.sparkTypeName(offset)
+                        + "\" which is used in the range frame." + suffix, pos);
+            }
+            if (!key.isNumericType() && !key.isDate()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The type of a constant order key ({@link #isConstantWindowKey}) as written, or null when it is not known. */
+    private static Type constantKeyType(Expr key) {
+        if (key instanceof CastExpr cast && cast.getTargetTypeDef() != null) {
+            return cast.getTargetTypeDef().getType();
+        }
+        if (key instanceof LiteralExpr) {
+            return key.getType();
+        }
+        if (key instanceof FunctionCallExpr marker && marker.getChildren().size() == 1) {
+            // the parse time cast markers (CAST(1 AS STRING) is the string source marker around the cast)
+            return constantKeyType(marker.getChild(0));
+        }
+        return null;
     }
 
     /** The default frame, or a RANGE frame from a bound before or at the current row to one at or after it. */
