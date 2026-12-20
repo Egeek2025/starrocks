@@ -1185,3 +1185,1179 @@ R: E: (1064, 'Table replication num should be less than or equal to the number o
 - 下一步:等需求负责人放行 fix11b 拆分 5 个提交（口径同 N44，说明写 fix11b；Feature 含 N45 6 个 Java + `be/src/exprs/spark_native_math_functions.cpp`；UT 含 `SparkB31Fix11Test.java`、`test/sql/test_spark_b31_fix11/`、`be/test/exprs/spark_math_functions_test.cpp`；Doc 三份文档；Tool 含 `replay.py`、`test_replay.py`、classify/expected/test 与 expected/*.tsv；records 含 toggle-fixes-p31、toggle-fixes-dt、audit-b31-fix11、open-native、replay-b31fix11、replay-check、progress）；提交后按 N46 授权执行 `P/batch31-release-gate.md` 门禁
 - 需要决定:请需求负责人确认 fix11b 结果并放行拆分提交与门禁执行；`with:40/97` 从 `unsupported:docs-unsupported` 转 `known:error-class`（P31-86 后进入错误类差异，分类按既有规则）
 - 已读 notes 到:N47
+## 2026-12-20 20:49 读 N48:fix11b 5 个提交完成，开始发布前全量门禁
+- 状态:进行中(N48 步骤 2 门禁第 0 步起)
+- 进度百分比:fix11b 100%（已提交）；R6 门禁 0%
+- 当前步骤:5 个提交已落地，准备执行 `P/batch31-release-gate.md` 第 0 步
+- 做了:
+  1. 读 N48：审查通过，放行 fix11b 5 个提交；提交后立即按 `P/batch31-release-gate.md` 执行全量门禁（N46 授权有效）
+  2. 5 个提交（显式路径，不 push）：
+     - `3a3e3eca74d` Feature `[Feature] Spark dialect: batch 31 fixes for SQLQueryTestSuite R5 fix11`（6 Java + `be/src/exprs/spark_native_math_functions.cpp`）
+     - `eee8fa04a6a` UT `[UT] Spark dialect: batch 31 fix11 tests`（SparkB31Fix11Test、test/sql/test_spark_b31_fix11/、be/test/exprs/spark_math_functions_test.cpp）
+     - `dd33573f075` Doc `[Doc] Spark dialect: batch 31 fix11 known differences`（en/zh/ja Spark_sql_dialect.md）
+     - `b1bc3283c2e` Tool `[Tool] spark-compat: batch 31 fix11 expected files and replay fixes`（replay.py、test_replay.py、expected/*.tsv）
+     - `cf9414b78ff` records `[Tool] Spark dialect: batch 31 fix11 records and release gate`（toggle p31/dt、audit-b31-fix11、open-native、replay-b31fix11、replay-check、batch31-release-gate.md、gate-b31/、progress）
+- 下一步:按门禁文档顺序执行：第 0 步（sync → a0-ship → tree verify → build b31rc1 → deploy b31rc1 → s1-check）→ A 准备 → A-BE/A-FE/A-sql/B/C 并行 → D → 收尾
+- 需要决定:无（授权见 N46；门禁 STOP 时按文档停下贴原文）
+- 已读 notes 到:N48
+## 2026-12-20 20:55 STOP(R6 门禁第 0 步 s1-check):conf.sh 的 test_spark_* 目录数 35 != C_SPARK_COUNT=34
+- 状态:暂停(STOP,等需求负责人修 `gate-b31/conf.sh` 或指示)
+- 进度百分比:fix11b 100%（已提交）；R6 门禁 5%（第 0 步停在 s1-check）
+- 当前步骤:R6 门禁第 0 步：sync/a0-ship/tree verify/build b31rc1/deploy b31rc1 均完成；`s1-check.sh` 最后一行 `result: FAIL`
+- 做了:
+  1. `cycle.sh sync` → 197 文件 SYNC OK
+  2. `cd $G && ./a0-ship.sh` → branch.manifest 12283 / base.manifest 12266 / upstream.manifest 11911，`shipped 16 scripts and 2 manifests to hpdev:/home/app/b31-gate`
+  3. `ssh hpdev "python3 /home/app/b31-gate/bin/tree-manifest.py verify ... branch.manifest"` → `checked 12283 files ... 0 differ, 0 missing, 0 wrong mode, 0 extra`
+  4. `cycle.sh build b31rc1` → FE `5107ffb7476d3475`、grammar `9ec054b733d47016`、BE `c970b3e30e4726ec`
+  5. `cycle.sh deploy b31rc1` → `on b31rc1 (b31rc1): FE_CORE 5107ffb7476d3475 BE c970b3e30e4726ec BE_ALIVE true`；两对照容器 SR-CLUSTER alive true
+  6. `cd $G && ./s1-check.sh` → **FAIL**（原文见下）
+- 下一步:等需求负责人确认 `test_spark_*` 目录 35（`test_spark_b31_*` 实际 11 个：blocked、range_natural、fix3..fix11）后修 `gate-b31/conf.sh` 的 `C_SPARK_COUNT`/注释并给 N；随后重跑 `s1-check.sh` 并继续 A 准备
+- 需要决定:`gate-b31/conf.sh` 写 `C_SPARK_COUNT=34`（注释“第 31 批新增 10 个”），实际 `ls -d test/sql/test_spark_*` 有 35 个（`test_spark_b31_*` 11 个，含 `test_spark_b31_fix11`）；按门禁文档不改脚本，请需求负责人修
+- 已读 notes 到:N48
+
+s1-check 输出尾部原文:
+```
+ok   stage/b31rc1: fe-core 5107ffb7476d3475, BE c970b3e30e4726ec
+ok   cluster = stage/b31rc1 (every fe/lib file and starrocks_be)
+     ...
+ok   stage built after the newest source file (2026-12-20 19:54:35 < 2026-12-20 20:52:26)
+ok   local worktree unchanged since a0-ship.sh
+ok   hpdev branch tree = local worktree: checked 12283 files under /usr/local/devstack/workspaces/starrocks/port41: 0 differ, 0 missing, 0 wrong mode, 0 extra
+ok   one BE, alive
+     default_replication_num = 3 (s2-run.sh sets 1 for the run and puts 3 back)
+FAIL test_spark_* 目录 35 个,conf.sh 写的是 34
+ok   Spark ANSI T files have no result blocks
+ok   tester venv
+ok   FE http 8030
+ok   tester config /home/app/workspaces/starrocks/b31-gate/sql/sr-sqltest-hpdev.conf -> 200.100.152.126:9030
+ok   no TPC-DS running
+     no harness/replay running
+result: FAIL
+```
+## 2026-12-20 21:19 门禁第 0 步完成(N49 修 C 目录数 35 后 s1-check PASS)
+- 状态:进行中(进入 A 准备)
+- 进度百分比:fix11b 100%；R6 门禁 10%
+- 当前步骤:第 0 步完成；开始 A 准备
+- 做了:
+  1. 读 N49：需求负责人把 `gate-b31/conf.sh` 的 `C_SPARK_COUNT` 改为 35（注释 11 个）、`batch31-release-gate.md` 的 34/10/38 改为 35/11/39
+  2. 重跑 `cd $G && ./s1-check.sh` → **result: PASS**（17 native + 35 Spark + 4 extra directories present；其余核对项全 ok）
+- 下一步:A 准备：`./a1-base-sync.sh` → `./a2-base-container.sh`（N46 同意建容器 r31-ut-base）→ hpdev `a3-prep.sh`/`be-env.sh`/`a4-check.sh`
+- 需要决定:无
+- 已读 notes 到:N49
+## 2026-12-20 21:22 门禁 A 准备完成(a1/a2/a3/be-env/a4 PASS)
+- 状态:进行中(进入 A-BE 分支构建)
+- 进度百分比:fix11b 100%；R6 门禁 15%
+- 当前步骤:A 准备完成；A-BE `be-build.sh branch` 开始
+- 做了:
+  1. `./a1-base-sync.sh` → rsync rc=0；compare 28 differ，git archive 28 文件（0MB）；`BASE TREE OK: /home/app/b31-base = 2e1405bac53 (12266 files)`
+  2. `./a2-base-container.sh` → created `r31-ut-base`: bridge `starrocks/dev-env-ubuntu:4.1.7` `/home/app/b31-base:/up`；docker top 只有 `sleep infinity`
+  3. hpdev `./a3-prep.sh` → root-owned 221→0（分支跳过 output*），两侧 1026 条目，基线 CMakeCache strip-debug 预置 + gensrc built，`prep done`
+  4. `./be-env.sh branch && ./be-env.sh base` → 两侧 `verbatim: ok`、`no build/run lines: ok`
+  5. `./a4-check.sh` → **result: PASS**（branch/base/upstream 树核对全 0 differ；两容器配置、java17、thrift、settings、CMakeCache 全 ok；runners 两侧相同；内存 172G）
+- 下一步:A-BE `be-build.sh branch` → base 背景构建（2–3h）；期间做分支 `be-smoke/list/run --selftest`、A-FE 分支冒烟+全量、B、C、A-sql 第 2 步
+- 需要决定:无
+- 已读 notes 到:N49
+## 2026-12-20 21:34 STOP(R6 门禁 C):test_spark_b31_fix8 失败 1 条(GATE C FAIL)
+- 状态:暂停(STOP,等需求负责人/审计处理 test_spark_b31_fix8 R 与 b31rc1 错误信息不一致)
+- 进度百分比:fix11b 100%；R6 门禁约 22%
+- 当前步骤:门禁 C `c-run.sh` 完成但 `GATE C FAIL`；停在该步
+- 做了:
+  1. 门禁 C 后台跑完 39 个目录：`gate C: 38/39 OK (39 cases)`，`GATE C FAIL`
+  2. 唯一失败：`test_spark_b31_fix8`（1 failure）；其余 38 目录 OK（含 34 个 test_spark_*、4 个 extra 与 test_spark_b31_fix11）
+- 下一步:等需求负责人修 `test_spark_b31_fix8/R`（或实现）并给 N；其余并行任务（base BE 构建、分支 FE、B、A-sql s2）继续运行中，不启动 D/A-sql 第3步
+- 需要决定:请处理 `test_spark_b31_fix8` 的 R 与当前 b31rc1 错误信息不一致（见下）
+- 已读 notes 到:N49
+
+NOT OK 行:
+```
+NOT OK: test_spark_b31_fix8	0	1	FAILED (failures=1)	2	sql/test_spark_b31_fix8/R/test_spark_b31_fix8:test_spark_b31_fix8
+gate C: 38/39 OK (39 cases)
+GATE C FAIL
+```
+
+失败段原文（`/home/app/workspaces/starrocks/b31-gate/c/test_spark_b31_fix8.log`）:
+```
+FAIL: 0    : sql/test_spark_b31_fix8/R/test_spark_b31_fix8:test_spark_b31_fix8
+AssertionError: 'Getting analyzing error from line 1, column 7 to line 1, column 50. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "map_filter(map{\\\'a\\\':1,\\\'b\\\':2}, lambdafunction(map{k:v}, namedlambdavariable(), namedlambdavariable()))" due to data type mismatch: The second parameter requires the "BOOLEAN" type, however "lambdafunction(map{k:v}, namedlambdavariable(), namedlambdavariable())" has the type "INT". SQLSTATE: 42K09 in map_filter(map{\\\'a\\\':1,\\\'b\\\':2}, (k, v) -> v).' not found in 'E: (1064, \'Getting analyzing error from line 1, column 7 to line 1, column 50. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "map_filter(map{\\\'a\\\':1,\\\'b\\\':2}, lambdafunction(map{k:coalesce(v)}, namedlambdavariable(), namedlambdavariable()))" due to data type mismatch: The second parameter requires the "BOOLEAN" type, however "lambdafunction(map{k:coalesce(v)}, namedlambdavariable(), namedlambdavariable())" has the type "INT". SQLSTATE: 42K09 in map_filter(map{\\\'a\\\':1,\\\'b\\\':2}, (k, v) -> coalesce(v)).\')'
+```
+## 2026-12-20 21:36 门禁 B 完成(GATE B PASS)；C 仍 STOP
+- 状态:暂停(C STOP 等需求负责人；B 已完成)
+- 进度百分比:fix11b 100%；R6 门禁约 25%
+- 当前步骤:门禁 B 完成；等待 C 的 N
+- 做了:
+  1. harness 四组 `--tag b31` 全 `RESULT: PASS`（3.5/4.2 × false/true；false 两组 schema 21 pass；ANSI 两组 `[SCHEMA BOTH ERROR] schema_pmod_string`）
+  2. `cycle.sh replay-check-all --out $P/b31/replay-check` → 四模式全 PASS（s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847，failed=0 stale=0 drift=0）
+  3. `b-check.py $P/b31/replay-check` → **GATE B PASS**；与 b30rc1 基线计数差：s35 match 5957→7497（+1540）、s35a 607→707（+100）、s42 702→811（+109）、s42a 7113→8940（+1827）
+- 下一步:等 C 的 N（`test_spark_b31_fix8` R 不一致）；之后 A-sql 第3步（若需要）、D、收尾
+- 需要决定:无（C 的 STOP 已另行记录）
+- 已读 notes 到:N49
+## 2026-12-20 21:38 读 N50:fix8 R 已刷新，sql-record 核对一致，重跑门禁 C
+- 状态:进行中(N50；C 重跑中)
+- 进度百分比:fix11b 100%；R6 门禁约 28%
+- 当前步骤:按 N50 核对 `test_spark_b31_fix8` R 并只重跑 C
+- 做了:
+  1. 读 N50（含补充）：`test_spark_b31_fix8/R` 因 fix9 P31-72 lambda 体包 `coalesce(body)` 刷新（已提交 `cb3c472c0db`，T 未改）；无需再提交 R
+  2. 删除旧 R 后 `cycle.sh sql-record sql/test_spark_b31_fix8` → `1 OK`；`git diff -- test/sql/test_spark_b31_fix8/R/test_spark_b31_fix8` 为空（与 `cb3c472c0db` 一致）
+  3. 将旧 `b31-gate/c` 移走后重跑 `c-run.sh`（39 目录，后台运行中）
+- 下一步:C 完成后若 `GATE C PASS`（39/39 OK）→ 按 N50 继续 A-sql 第 3 步（若需要）、D、收尾；A、B 结果不受影响不重做
+- 需要决定:无
+- 已读 notes 到:N50
+## 2026-12-20 21:45 STOP(R6 门禁 A-BE):base 全新构建失败(starcache_engine.cpp 无 update_lru_shard_refill)
+- 状态:暂停(STOP,等需求负责人处理基线树 base BE 构建失败)
+- 进度百分比:fix11b 100%；R6 门禁约 28%
+- 当前步骤:A-BE `be-build.sh base` 在 82% 时编译失败，脚本打印 STOP
+- 做了:
+  1. 分支 BE 构建 `be-build.sh branch` 已成功（rc=0，starrocks_test/starrocks_dw_test 冻结）
+  2. 基线 `be-build.sh base` 后台运行结束：`rc=2 (2026-12-20 21:44:54)`，`STOP: build failed, see /home/app/b31-gate/base/build.log`
+- 下一步:等需求负责人修/指示基线构建（不改脚本）；其余并行任务（分支 FE、B 已完成、A-sql s2、C 重跑）继续运行
+- 需要决定:基线树 `/home/app/b31-base` 构建失败，错误见下
+- 已读 notes 到:N50
+
+原文（`/home/app/b31-gate/be-build-base.log` 尾部）:
+```
+build base -> /home/app/b31-gate/base/build.log (2026-12-20 21:23:49)
+rc=2 (2026-12-20 21:44:54)
+/up/be/src/cache/disk_cache/starcache_engine.cpp:152:30: error: ‘using std::__shared_ptr_access<starcache::StarCache, __gnu_cxx::_S_atomic, false, false>::element_type = class starcache::StarCache’ {aka ‘class starcache::StarCache’} has no member named ‘update_lru_shard_refill’
+make[2]: *** [src/cache/CMakeFiles/Cache.dir/build.make:240: src/cache/CMakeFiles/Cache.dir/disk_cache/starcache_engine.cpp.o] Error 1
+make[1]: *** [CMakeFiles/Makefile2:1670: src/cache/CMakeFiles/Cache.dir/all] Error 2
+[ 82%] Built target starrocks_test_objs
+make: *** [Makefile:156: all] Error 2
+STOP: build failed, see /home/app/b31-gate/base/build.log
+```
+## 2026-12-20 21:50 门禁 C 重跑完成:GATE C PASS；A-BE base 构建仍 STOP
+- 状态:暂停(A-BE base 构建 STOP 等需求负责人；C 已完成)
+- 进度百分比:fix11b 100%；R6 门禁约 30%
+- 当前步骤:C 重跑完成；等待 A-BE base 构建的 N
+- 做了:
+  1. N50 后移走旧 `b31-gate/c` 并重跑 `./c-run.sh`（39 目录）
+  2. 结果：`gate C: 39/39 OK (39 cases)`、`GATE C PASS`（`test_spark_b31_fix8` 已 OK；A/B 不重做）
+- 下一步:等需求负责人处理 base BE 构建 STOP；之后完成 A-BE/A-FE、A-sql 第 3 步、D、收尾
+- 需要决定:无（A-BE STOP 已另行记录）
+- 已读 notes 到:N50
+## 2026-12-20 21:52 门禁 A-sql 第 2 步完成:22 runs、24 个失败文件单跑仍失败；按 N46 授权切 b30rc1 复核（第 3 步）
+- 状态:进行中(A-sql 第 3 步；A-BE base 构建 STOP 仍等需求负责人)
+- 进度百分比:fix11b 100%；R6 门禁约 35%
+- 当前步骤:s2-run.sh 完成，24 失败文件需基线 b30rc1 复核；B/C 已结束，N46 已授权同意部署 b30rc1 仅用于此步
+- 做了:
+  1. `s2-run.sh` 输出：`branch done: 22 runs, 24 failing files rerun alone, 24 still failing`；`default_replication_num back to: 3`
+  2. 失败目录行：test_datetime、test_function（及 @seq）、test_join（及 @seq）、test_json、test_cte；单跑失败文件 24 个列在 `sql/branch/alone.tsv`
+  3. 确认 B（GATE B PASS）与 C（GATE C PASS）均已结束；N46 已有“同意部署 b30rc1(仅用于 A-sql 第 3 步复核失败文件，复核完立即切回 b31rc1)”
+- 下一步:后台跑 `./s3-base.sh`（切 b30rc1 复核失败文件并 trap 切回 b31rc1）→ `./s4-report.py` 并贴 report 全文
+- 需要决定:无
+- 已读 notes 到:N50
+## 2026-12-20 21:55 STOP(R6 门禁 A-sql 第 3 步):stage/b30rc1/.commit 不是 2e1405bac53
+- 状态:暂停(STOP,等需求负责人确认基线 stage/b30rc1 的 commit)
+- 进度百分比:fix11b 100%；R6 门禁约 35%
+- 当前步骤:A-sql 第 3 步 `s3-base.sh` 在切基线前核对 `.commit` 失败；未切换集群（仍停在 b31rc1）
+- 做了:
+  1. 启动 `./s3-base.sh > /home/app/workspaces/starrocks/b31-gate/sql/s3.out`
+  2. 列出 24 个需基线复核的失败文件后，脚本打印 STOP（原文见下）
+- 下一步:等需求负责人确认 stage/b30rc1 的 `.commit` 与基线 commit（`conf.sh` `BASE_COMMIT=2e1405bac53`；实际 `uncommitted on 95facafd82e`）并给 N；另 A-BE base 构建 STOP 仍待处理
+- 需要决定:`stage/b30rc1/.commit` 是 `uncommitted on 95facafd82e`，而 `gate-b31/conf.sh` `BASE_COMMIT=2e1405bac53`；按文档不改脚本
+- 已读 notes 到:N50
+
+s3-base.sh 尾部原文:
+```
+STOP: stage/b30rc1/.commit (uncommitted on 95facafd82e) 不是 2e1405bac53
+```
+## 2026-12-20 22:18 读 N51:同步 conf.sh/s3-base.sh 后重跑 A-sql 第 3 步；base BE 构建等诊断，不重试
+- 状态:进行中(A-sql 第 3 步重跑中；base BE 构建 STOP 等诊断 N)
+- 进度百分比:fix11b 100%；R6 门禁约 36%
+- 当前步骤:按 N51 同步门禁脚本并重跑 `./s3-base.sh`
+- 做了:
+  1. 读 N51：需求负责人给 `gate-b31/conf.sh` 加 `BASE_COMMIT_ALT=95facafd82e`，`s3-base.sh` 接受该 commit；base BE 构建失败诊断中，**不重试 be-build.sh base、不动 r31-ut-base 与基线树**；D 暂不启动
+  2. 将 repo `gate-b31/conf.sh`、`s3-base.sh` 覆盖到 `$G`（同文件）与 hpdev `/home/app/b31-gate/bin/`，`cmp` 核对两处一致（`SCP_OK`、`cmp ok hpdev/G conf.sh/s3-base.sh`）
+  3. 重跑 `./s3-base.sh`（后台运行中，脚本将切 b30rc1 复核 24 个失败文件并 trap 切回 b31rc1）
+- 下一步:`s3-base.sh` 完成后跑 `./s4-report.py` 并贴 report 全文；等 base BE 构建诊断 N；之后 A-BE/A-FE base 侧、D、收尾
+- 需要决定:无
+- 已读 notes 到:N51
+## 2026-12-20 22:24 读 N52:starcache 对齐 v4.1.7 后重试 be-build.sh base
+- 状态:进行中(base BE 全新构建重跑中；A-sql 第 3 步重跑中)
+- 进度百分比:fix11b 100%；R6 门禁约 38%
+- 当前步骤:A-BE `be-build.sh base` 重试（22:23:37 开始）
+- 做了:
+  1. 读 N52：根因 `r31-ut-base` 镜像自带 starcache v4.1.4 缺 `update_lru_shard_refill`，需求负责人已将原目录改名 `starcache.v4.1.4.orig` 并从 `r5b-ut-branch` 复制 v4.1.7（22MB，`version.txt`=v4.1.7）；报告需如实写明基线容器 starcache 对齐 v4.1.7
+  2. 重跑 hpdev `./be-build.sh base`（日志 `/home/app/b31-gate/be-build-base.log`，`run-be-ut.sh -j 48` 运行中；约 2–3 小时）
+- 下一步:等待 base 构建完成；期间若 A-sql 第 3 步完成则跑 `s4-report.py`；之后 A-BE 其余步骤与 A-FE base 侧
+- 需要决定:无
+- 已读 notes 到:N52
+## 2026-12-20 22:25 STOP(R6 门禁 A-sql 第 4 步):report branch only: 14
+- 状态:暂停(STOP,等需求负责人处理 A-sql branch only 14；base BE 构建重跑中)
+- 进度百分比:fix11b 100%；R6 门禁约 40%
+- 当前步骤:A-sql 第 3/4 步完成（b30rc1 复核完毕并已切回 b31rc1）；`s4-report.py` 输出 `branch only: 14`、`not rechecked on the baseline: 0`，不符合 `branch only: 0`，按文档 STOP
+- 做了:
+  1. 按 N51 同步脚本后重跑 `./s3-base.sh` → 完成：`on b30rc1 ... BE_ALIVE true`，`version on base: UNKNOWN-UNKNOWN`，24 个失败文件在基线复核，`branch artifacts restored: identical to stage/b31rc1/MANIFEST`（集群已切回 b31rc1：FE `5107ffb7476d3475`、BE `c970b3e30e4726ec`）
+  2. `./s4-report.py` → `branch only: 14`、`not rechecked on the baseline: 0`
+- 下一步:等需求负责人看 report 并给 N；base BE 重跑完成后继续 A-BE；D 等 A/B/C 全结束
+- 需要决定:14 个 branch only 失败文件需需求负责人定性（见 report 全文）
+- 已读 notes 到:N52
+
+report 全文（`/home/app/workspaces/starrocks/b31-gate/sql/report.md`）:
+```
+# 第 31 批门禁 A:test/sql 原生目录(hpdev 集群,分支 stage/b31rc1,基线 stage/b30rc1)
+
+## directories (branch; '@seq' = the @sequential cases, -c 1 -a sequential)
+
+| run | ran | result | seconds | failing cases |
+|---|---|---|---|---|
+| test_analyzer | 3 | OK | 323 | 0 |
+| test_cast | 5 | OK | 11 | 0 |
+| test_array | 14 | OK | 29 | 0 |
+| test_array_fn | 33 | OK | 138 | 0 |
+| test_agg | 22 | OK | 454 | 0 |
+| test_agg@seq | 3 | FAILED (failures=3) | 5 | 3 |
+| test_agg_function | 40 | FAILED (failures=3) | 176 | 3 |
+| test_agg_function@seq | 1 | OK | 4 | 0 |
+| test_datetime | 15 | FAILED (failures=1) | 28 | 1 |
+| test_function | 52 | FAILED (failures=7) | 95 | 7 |
+| test_function@seq | 3 | OK | 10 | 0 |
+| test_join | 30 | FAILED (failures=1) | 165 | 1 |
+| test_join@seq | 10 | FAILED (failures=4) | 106 | 4 |
+| test_json | 26 | FAILED (failures=5) | 50 | 5 |
+| test_cte | 2 | FAILED (failures=1) | 5 | 1 |
+| test_complex_type_prune | 3 | OK | 9 | 0 |
+| test_grouping_sets | 5 | OK | 13 | 0 |
+| test_limit | 1 | OK | 6 | 0 |
+| test_push_down_predicate | 7 | OK | 18 | 0 |
+| test_olap_partition_scan_limit | 1 | OK | 5 | 0 |
+| test_extract_range_predicate_from_scalar_apply | 0 | no-summary | 1 | 0 |
+| test_extract_range_predicate_from_scalar_apply@seq | 1 | OK | 38 | 0 |
+
+## failing files, alone (-c 1, plus -a sequential when the file has such cases)
+
+| file | branch alone | failing cases (branch) | base alone | failing cases (base) | verdict |
+|---|---|---|---|---|---|
+| sql/test_agg/R/test_agg_with_exception | FAILED (failures=1) | sql/test_agg/R/test_agg_with_exception:test_agg_with_exception | FAILED (failures=1) | sql/test_agg/R/test_agg_with_exception:test_agg_with_exception | both sides |
+| sql/test_agg/R/test_agg_with_limit_seq | FAILED (failures=1) | sql/test_agg/R/test_agg_with_limit_seq:test_agg_with_limit_seq | FAILED (failures=1) | sql/test_agg/R/test_agg_with_limit_seq:test_agg_with_limit_seq | both sides |
+| sql/test_agg/R/test_streaming_agg | FAILED (failures=1) | sql/test_agg/R/test_streaming_agg:test_streaming_agg | FAILED (failures=1) | sql/test_agg/R/test_streaming_agg:test_streaming_agg | both sides |
+| sql/test_agg_function/R/test_ds_hll.sql | FAILED (failures=1) | sql/test_agg_function/R/test_ds_hll.sql:test_ds_hll | OK |  | **branch only** |
+| sql/test_agg_function/R/test_ds_theta_count_distinct.sql | FAILED (failures=1) | sql/test_agg_function/R/test_ds_theta_count_distinct.sql:test_ds_theta_count_distinct | OK |  | **branch only** |
+| sql/test_agg_function/R/test_hll_sketch_count.sql | FAILED (failures=1) | sql/test_agg_function/R/test_hll_sketch_count.sql:test_ds_hll_count_distinct | OK |  | **branch only** |
+| sql/test_cte/R/test_recursive_cte | FAILED (failures=1) | sql/test_cte/R/test_recursive_cte:test_recursive_cte | OK |  | **branch only** |
+| sql/test_datetime/R/test_jodatime_format | FAILED (failures=1) | sql/test_datetime/R/test_jodatime_format:test_jodatime_format | FAILED (failures=1) | sql/test_datetime/R/test_jodatime_format:test_jodatime_format | both sides |
+| sql/test_function/R/test_cast | FAILED (failures=2) | sql/test_function/R/test_cast:test_cast_string_to_varbinary sql/test_function/R/test_cast:test_cast_varbinary_to_string | OK |  | **branch only** |
+| sql/test_function/R/test_cast_string_to_datetime | FAILED (failures=1) | sql/test_function/R/test_cast_string_to_datetime:test_cast_string_to_datetime | OK |  | **branch only** |
+| sql/test_function/R/test_hash | FAILED (failures=1) | sql/test_function/R/test_hash:test_xxh3 | OK |  | **branch only** |
+| sql/test_function/R/test_named_argments | FAILED (failures=1) | sql/test_function/R/test_named_argments:test | FAILED (failures=1) | sql/test_function/R/test_named_argments:test | both sides |
+| sql/test_function/R/test_round | FAILED (failures=1) | sql/test_function/R/test_round:test_round | OK |  | **branch only** |
+| sql/test_function/R/test_str_to_map | FAILED (failures=1) | sql/test_function/R/test_str_to_map:test_str_to_map | OK |  | **branch only** |
+| sql/test_join/R/test_expr_key_partition_hash_join | FAILED (failures=1) | sql/test_join/R/test_expr_key_partition_hash_join:test_expr_key_partition_hash_join | FAILED (failures=1) | sql/test_join/R/test_expr_key_partition_hash_join:test_expr_key_partition_hash_join | both sides |
+| sql/test_join/R/test_force_partition_hash_join | FAILED (failures=1) | sql/test_join/R/test_force_partition_hash_join:test_force_partition_hash_join | FAILED (failures=1) | sql/test_join/R/test_force_partition_hash_join:test_force_partition_hash_join | both sides |
+| sql/test_join/R/test_join_with_exception | FAILED (failures=1) | sql/test_join/R/test_join_with_exception:test_join_with_exception | FAILED (failures=1) | sql/test_join/R/test_join_with_exception:test_join_with_exception | both sides |
+| sql/test_join/R/test_lazy_materialize | FAILED (failures=1) | sql/test_join/R/test_lazy_materialize:test_lazy_materialize | OK |  | **branch only** |
+| sql/test_join/R/test_partition_join_query_cache_lane_reset | FAILED (failures=1) | sql/test_join/R/test_partition_join_query_cache_lane_reset:test_partition_join_query_cache_lane_reset | FAILED (failures=1) | sql/test_join/R/test_partition_join_query_cache_lane_reset:test_partition_join_query_cache_lane_reset | both sides |
+| sql/test_json/R/null | FAILED (failures=1) | sql/test_json/R/null:test_json_null | OK |  | **branch only** |
+| sql/test_json/R/test_invalid_json | FAILED (failures=1) | sql/test_json/R/test_invalid_json:test_invalid_json | FAILED (failures=1) | sql/test_json/R/test_invalid_json:test_invalid_json | both sides |
+| sql/test_json/R/test_json_contains | FAILED (failures=1) | sql/test_json/R/test_json_contains:test_json_contains | OK |  | **branch only** |
+| sql/test_json/R/test_json_remove | FAILED (failures=1) | sql/test_json/R/test_json_remove:test_json_remove | OK |  | **branch only** |
+| sql/test_json/R/to_json | FAILED (failures=1) | sql/test_json/R/to_json:test_to_json | OK |  | **branch only** |
+
+runs without a summary (run.py printed no OK/FAILED line): 1 test_extract_range_predicate_from_scalar_apply
+not rechecked on the baseline: 0
+branch only: 14
+```
+## 2026-12-20 22:51 读 N53:A-sql 14 个 branch only 为环境竞态，已重跑这 14 个
+- 状态:进行中(N53 重做 A-sql；base/branch BE 主跑仍在后台)
+- 进度百分比:fix11b 100%；R6 门禁约 42%
+- 当前步骤:N53：删 14 行/移日志 → 重跑 s2-run → 跑 s3-base + s4-report
+- 做了:
+  1. 读 N53：14 个 branch only 单跑日志均因 `default_replication_num=3` 竞态（门禁 C 重跑与 A-sql 第 2 步单跑重叠），非用例问题
+  2. 确认无其他任务使用共享集群；将 `branch/alone-*.log` 中含 `replication num should be` 的 14 个日志及对应 `alone.tsv` 行删除，日志移到 `branch/redo-0/` 备份（保留其余 10 行）
+  3. 重跑 `./s2-run.sh` → 14 个文件全部单跑 OK；`branch done: 22 runs, 24 failing files rerun alone, 10 still failing`；`default_replication_num back to: 3`
+  4. 已启动 `./s3-base.sh` + `./s4-report.py`（后台）
+- 下一步:等待 s3/s4 完成并贴 report 全文；若仍 branch only 则逐个贴日志原文
+- 需要决定:无
+- 已读 notes 到:N53
+## 2026-12-20 22:53 门禁 A-BE 主跑进度（约 20 分钟）
+- 状态:进行中(两侧 be-run 主跑中；A-sql s3/s4 后台)
+- 进度百分比:fix11b 100%；R6 门禁约 42%
+- 当前步骤:A-BE 主跑（branch/base 并行）
+- 做了:两侧 be-run 进度查看
+- 下一步:等待主跑结束 → SLOW → recheck → be-report final；A-sql s3/s4 结果
+- 需要决定:无
+- 已读 notes 到:N53
+- branch: `[1794/2306] pass rc=0 run=6 ok=6 0s starrocks_test SliceTest.*`；results.tsv 1794 行
+- base: `[1835/2305] pass rc=0 run=12 ok=12 1s starrocks_test LogFormats/GrepLogTimeFilterTest.*`；results.tsv 1835 行
+## 2026-12-20 22:55 门禁 A-sql 完成(branch only: 0, not rechecked: 0)
+- 状态:进行中(A-sql 完成；等 A-BE 主跑)
+- 进度百分比:fix11b 100%；R6 门禁约 45%
+- 当前步骤:A-sql 第 4 步 report 复核完成
+- 做了:
+  1. N53 重跑 `./s2-run.sh` 14 个文件全 OK 后，`./s3-base.sh` → `branch artifacts restored: identical to stage/b31rc1/MANIFEST`（集群回 b31rc1）
+  2. `./s4-report.py` → **`branch only: 0`、`not rechecked on the baseline: 0`**；10 个 both sides 失败（两侧相同，可接受）；14 个 `passes alone (flaky in the directory run)`
+- 下一步:继续 A-BE 主跑 → SLOW/recheck/report → A-FE base 侧 → D → 收尾
+- 需要决定:无
+- 已读 notes 到:N53
+
+report 全文（`/home/app/workspaces/starrocks/b31-gate/sql/report.md`）:
+```
+# 第 31 批门禁 A:test/sql 原生目录(hpdev 集群,分支 stage/b31rc1,基线 stage/b30rc1)
+
+## directories (branch; '@seq' = the @sequential cases, -c 1 -a sequential)
+
+| run | ran | result | seconds | failing cases |
+|---|---|---|---|---|
+| test_analyzer | 3 | OK | 323 | 0 |
+| test_cast | 5 | OK | 11 | 0 |
+| test_array | 14 | OK | 29 | 0 |
+| test_array_fn | 33 | OK | 138 | 0 |
+| test_agg | 22 | OK | 454 | 0 |
+| test_agg@seq | 3 | FAILED (failures=3) | 5 | 3 |
+| test_agg_function | 40 | FAILED (failures=3) | 176 | 3 |
+| test_agg_function@seq | 1 | OK | 4 | 0 |
+| test_datetime | 15 | FAILED (failures=1) | 28 | 1 |
+| test_function | 52 | FAILED (failures=7) | 95 | 7 |
+| test_function@seq | 3 | OK | 10 | 0 |
+| test_join | 30 | FAILED (failures=1) | 165 | 1 |
+| test_join@seq | 10 | FAILED (failures=4) | 106 | 4 |
+| test_json | 26 | FAILED (failures=5) | 50 | 5 |
+| test_cte | 2 | FAILED (failures=1) | 5 | 1 |
+| test_complex_type_prune | 3 | OK | 9 | 0 |
+| test_grouping_sets | 5 | OK | 13 | 0 |
+| test_limit | 1 | OK | 6 | 0 |
+| test_push_down_predicate | 7 | OK | 18 | 0 |
+| test_olap_partition_scan_limit | 1 | OK | 5 | 0 |
+| test_extract_range_predicate_from_scalar_apply | 0 | no-summary | 1 | 0 |
+| test_extract_range_predicate_from_scalar_apply@seq | 1 | OK | 38 | 0 |
+
+## failing files, alone (-c 1, plus -a sequential when the file has such cases)
+
+| file | branch alone | failing cases (branch) | base alone | failing cases (base) | verdict |
+|---|---|---|---|---|---|
+| sql/test_agg/R/test_agg_with_exception | FAILED (failures=1) | sql/test_agg/R/test_agg_with_exception:test_agg_with_exception | FAILED (failures=1) | sql/test_agg/R/test_agg_with_exception:test_agg_with_exception | both sides |
+| sql/test_agg/R/test_agg_with_limit_seq | FAILED (failures=1) | sql/test_agg/R/test_agg_with_limit_seq:test_agg_with_limit_seq | FAILED (failures=1) | sql/test_agg/R/test_agg_with_limit_seq:test_agg_with_limit_seq | both sides |
+| sql/test_agg/R/test_streaming_agg | FAILED (failures=1) | sql/test_agg/R/test_streaming_agg:test_streaming_agg | FAILED (failures=1) | sql/test_agg/R/test_streaming_agg:test_streaming_agg | both sides |
+| sql/test_agg_function/R/test_ds_hll.sql | OK |  | OK |  | passes alone (flaky in the directory run) |
+| sql/test_agg_function/R/test_ds_theta_count_distinct.sql | OK |  | OK |  | passes alone (flaky in the directory run) |
+| sql/test_agg_function/R/test_hll_sketch_count.sql | OK |  | OK |  | passes alone (flaky in the directory run) |
+| sql/test_cte/R/test_recursive_cte | OK |  | OK |  | passes alone (flaky in the directory run) |
+| sql/test_datetime/R/test_jodatime_format | FAILED (failures=1) | sql/test_datetime/R/test_jodatime_format:test_jodatime_format | FAILED (failures=1) | sql/test_datetime/R/test_jodatime_format:test_jodatime_format | both sides |
+| sql/test_function/R/test_cast | OK |  | OK |  | passes alone (flaky in the directory run) |
+| sql/test_function/R/test_cast_string_to_datetime | OK |  | OK |  | passes alone (flaky in the directory run) |
+| sql/test_function/R/test_hash | OK |  | OK |  | passes alone (flaky in the directory run) |
+| sql/test_function/R/test_named_argments | FAILED (failures=1) | sql/test_function/R/test_named_argments:test | FAILED (failures=1) | sql/test_function/R/test_named_argments:test | both sides |
+| sql/test_function/R/test_round | OK |  | OK |  | passes alone (flaky in the directory run) |
+| sql/test_function/R/test_str_to_map | OK |  | OK |  | passes alone (flaky in the directory run) |
+| sql/test_join/R/test_expr_key_partition_hash_join | FAILED (failures=1) | sql/test_join/R/test_expr_key_partition_hash_join:test_expr_key_partition_hash_join | FAILED (failures=1) | sql/test_join/R/test_expr_key_partition_hash_join:test_expr_key_partition_hash_join | both sides |
+| sql/test_join/R/test_force_partition_hash_join | FAILED (failures=1) | sql/test_join/R/test_force_partition_hash_join:test_force_partition_hash_join | FAILED (failures=1) | sql/test_join/R/test_force_partition_hash_join:test_force_partition_hash_join | both sides |
+| sql/test_join/R/test_join_with_exception | FAILED (failures=1) | sql/test_join/R/test_join_with_exception:test_join_with_exception | FAILED (failures=1) | sql/test_join/R/test_join_with_exception:test_join_with_exception | both sides |
+| sql/test_join/R/test_lazy_materialize | OK |  | OK |  | passes alone (flaky in the directory run) |
+| sql/test_join/R/test_partition_join_query_cache_lane_reset | FAILED (failures=1) | sql/test_join/R/test_partition_join_query_cache_lane_reset:test_partition_join_query_cache_lane_reset | FAILED (failures=1) | sql/test_join/R/test_partition_join_query_cache_lane_reset:test_partition_join_query_cache_lane_reset | both sides |
+| sql/test_json/R/null | OK |  | OK |  | passes alone (flaky in the directory run) |
+| sql/test_json/R/test_invalid_json | FAILED (failures=1) | sql/test_json/R/test_invalid_json:test_invalid_json | FAILED (failures=1) | sql/test_json/R/test_invalid_json:test_invalid_json | both sides |
+| sql/test_json/R/test_json_contains | OK |  | OK |  | passes alone (flaky in the directory run) |
+| sql/test_json/R/test_json_remove | OK |  | OK |  | passes alone (flaky in the directory run) |
+| sql/test_json/R/to_json | OK |  | OK |  | passes alone (flaky in the directory run) |
+
+runs without a summary (run.py printed no OK/FAILED line): 1 test_extract_range_predicate_from_scalar_apply
+not rechecked on the baseline: 0
+branch only: 0
+```
+## 2026-12-20 23:09 门禁 A-BE 主跑完成(两侧)，开始 SLOW 用例
+- 状态:进行中(A-BE SLOW 中)
+- 进度百分比:fix11b 100%；R6 门禁约 50%
+- 当前步骤:A-BE 两侧主跑完成；`plan-slow.tsv` 两侧并行运行中
+- 做了:
+  1. branch 主跑完成：`done: 2306 lines in results.tsv`、`binaries unchanged: ok`
+  2. base 主跑完成：`done: 2305 lines in results.tsv`、`binaries unchanged: ok`
+  3. 非 pass 仅 2 个 suite（两侧相同）：`KVStoreTest.*`（calc_rocksdb_write_buffer_size_test、iterate_with_compact_on_timeout_test）、`LakeDataSourceTest.*`（test_warmup_pk_index_sst_files）
+  4. 启动两侧 `be-run.sh <side> plan-slow.tsv` 后台并行
+- 下一步:SLOW 完成 → `be-report.py recheck` → `be-run.sh <side> plan-recheck.tsv` → `be-report.py final` 并贴 report 全文
+- 需要决定:无
+- 已读 notes 到:N53
+## 2026-12-20 23:14 门禁 A-BE 完成(branch only: 0;新用例 not ok: 0)
+- 状态:进行中(A-BE 完成；开始 A-FE base 侧)
+- 进度百分比:fix11b 100%；R6 门禁约 58%
+- 当前步骤:A-BE SLOW/recheck/final 完成；启动 A-FE base smoke+full run
+- 做了:
+  1. 两侧 `plan-slow.tsv` 完成：11/11 pass（branch 2317 lines、base 2316 lines，binaries unchanged: ok）
+  2. `be-report.py recheck` → 两侧 `plan-recheck.tsv 0 cases from 0 suites`；重跑 recheck 完成
+  3. `be-report.py final` → **`branch only: 0; both sides: 3; new: 1 (not ok 0)`**（新用例 `SparkPowTest.followsJavaMathPow` ok；both sides 3：KVStoreTest.calc_rocksdb_write_buffer_size_test、LakeDataSourceTest.test_warmup_pk_index_sst_files、ParquetCLIReaderTest.SLOW_ReadArrowFuzzingParquetFiles）
+- 下一步:A-FE base `fe-smoke.sh base` → `fe-run.sh base` → `fe-report.py` → `fe-recheck.sh branch/base` → `fe-report.py`；之后 D、收尾
+- 需要决定:无（注：基线容器 starcache 已对齐 v4.1.7，见 N52）
+- 已读 notes 到:N53
+
+be-report.md 全文（`/home/app/b31-gate/be-report.md`）:
+```
+# 第 31 批门禁 A:BE 单测报告
+
+## counts
+
+- branch: crash=1, excluded-disabled=13, excluded-s3=40, failed=2, ok=11285, skipped=55
+- base: absent=1, crash=1, excluded-disabled=13, excluded-s3=40, failed=2, ok=11284, skipped=55
+
+## branch only (0)
+
+| binary | test | branch | base |
+|---|---|---|---|
+
+## both sides (3)
+
+| binary | test | branch | base |
+|---|---|---|---|
+| starrocks_dw_test | KVStoreTest.calc_rocksdb_write_buffer_size_test | failed | failed |
+| starrocks_dw_test | LakeDataSourceTest.test_warmup_pk_index_sst_files | failed | failed |
+| starrocks_test | ParquetCLIReaderTest.SLOW_ReadArrowFuzzingParquetFiles | crash | crash |
+
+## new in the branch (1, not ok: 0)
+
+| binary | test | branch |
+|---|---|---|
+| starrocks_test | SparkPowTest.followsJavaMathPow | ok |
+```
+## 2026-12-21 00:27 门禁 A-FE 完成(branch only 2 复核后无 not ok/ok 或 not ok/absent；new not ok 0)
+- 状态:进行中(A-FE 完成；准备 D)
+- 进度百分比:fix11b 100%；R6 门禁约 70%
+- 当前步骤:A-FE 复核与最终 report 完成；准备 TPC-DS D 阶段
+- 做了:
+  1. base FE：`fe-smoke.sh base` SMOKE PASS（113 tests）；`fe-run.sh base` rc=0、`Tests run: 23235, Failures: 0, Errors: 0, Skipped: 92`、BUILD SUCCESS
+  2. 首次 `fe-report.py`：`branch only 2, new not ok 0, both sides 9, to recheck 11`
+  3. `fe-recheck.sh branch/base` 并行完成（各 11 lines）；再次 `fe-report.py` 最终报告：branch only 2 条复核结果为 IcebergPartitionUtilsTest.testNormalizeTimePartitionName `not ok / not ok`、ProcProfileCollectorTest.runAfterCatalogReady `ok / ok`（无 `not ok / ok` 或 `not ok / absent`）；`new tests that are not ok (0)`；Trino 表两侧 not ok 数相同；9 个 crash/no-result 类两侧相同 `crash / crash`
+  4. 说明：本批前端测试新增类 11 个均 0 not ok；已按 N52 注明基线容器 starcache 对齐 v4.1.7
+- 下一步:D：`tpcds/run-all.sh ship` → `gate-b31/d-check.sh` → `tpcds/run-all.sh all`（RUN_NAME=run10；独占 hpdev）
+- 需要决定:无
+- 已读 notes 到:N53
+
+fe/report.md 全文（`/home/app/b31-gate/fe/report.md`）:
+```
+# 第 31 批门禁 A:FE 单测报告
+
+## counts
+
+- branch: error=1, failure=1, no-result=9, pass=23300, skipped=91  (test classes in sources: 2070)
+- base: no-result=9, pass=23185, skipped=92  (test classes in sources: 2059)
+
+## classpath of fe-core tests (N19: each side's own fe-parser)
+
+- branch: /workspace/fe/fe-type/target/fe-type-4.1.jar, /workspace/fe/fe-parser/target/fe-parser-4.1.jar
+- base: /up/fe/fe-type/target/fe-type-4.1.jar, /up/fe/fe-parser/target/fe-parser-4.1.jar
+
+## branch only (2)
+
+recheck = the class run alone (fe-recheck.sh), branch / base
+
+| class | test | branch | base | recheck |
+|---|---|---|---|---|
+| com.starrocks.connector.iceberg.IcebergPartitionUtilsTest | testNormalizeTimePartitionName | error | pass | not ok / not ok |
+| com.starrocks.memory.ProcProfileCollectorTest | runAfterCatalogReady | failure | pass | ok / ok |
+
+## new tests that are not ok (0)
+
+| class | test | branch | base | recheck |
+|---|---|---|---|---|
+
+## both sides (9)
+
+| class | test | branch | base |
+|---|---|---|---|
+| com.starrocks.analysis.DropMaterializedViewStmtTest | * | no-result | no-result |
+| com.starrocks.backup.BackupJobInfoTest | * | no-result | no-result |
+| com.starrocks.backup.RestoreJobMaterializedViewTest | * | no-result | no-result |
+| com.starrocks.connector.elasticsearch.EsTestCase | * | no-result | no-result |
+| com.starrocks.connector.iceberg.TestTables | * | no-result | no-result |
+| com.starrocks.planner.IcebergMetadataScanNodeTest | * | no-result | no-result |
+| com.starrocks.pseudocluster.BalanceTest | * | no-result | no-result |
+| com.starrocks.sql.plan.LiteralJoinTest | * | no-result | no-result |
+| plugin.PluginTest | * | no-result | no-result |
+
+## crashed or no result, compared alone (9)
+
+| class | branch (full run) | base (full run) | recheck branch / base |
+|---|---|---|---|
+| com.starrocks.analysis.DropMaterializedViewStmtTest | not ok | not ok | crash / crash |
+| com.starrocks.backup.BackupJobInfoTest | not ok | not ok | crash / crash |
+| com.starrocks.backup.RestoreJobMaterializedViewTest | not ok | not ok | crash / crash |
+| com.starrocks.connector.elasticsearch.EsTestCase | not ok | not ok | crash / crash |
+| com.starrocks.connector.iceberg.TestTables | not ok | not ok | crash / crash |
+| com.starrocks.planner.IcebergMetadataScanNodeTest | not ok | not ok | crash / crash |
+| com.starrocks.pseudocluster.BalanceTest | not ok | not ok | crash / crash |
+| com.starrocks.sql.plan.LiteralJoinTest | not ok | not ok | crash / crash |
+| plugin.PluginTest | not ok | not ok | crash / crash |
+
+## Trino (batch5b §9, 5a D2)
+
+| class | branch run / not ok | base run / not ok |
+|---|---|---|
+| com.starrocks.connector.parser.trino.TrinoCtasTest | 5 / 0 | 5 / 0 |
+| com.starrocks.connector.parser.trino.TrinoDialectDowngradeTest | 5 / 0 | 5 / 0 |
+| com.starrocks.connector.parser.trino.TrinoDropTableTest | 1 / 0 | 1 / 0 |
+| com.starrocks.connector.parser.trino.TrinoFunctionTransformTest | 18 / 0 | 18 / 0 |
+| com.starrocks.connector.parser.trino.TrinoInsertTest | 4 / 0 | 4 / 0 |
+| com.starrocks.connector.parser.trino.TrinoParserNotSupportTest | 11 / 0 | 11 / 0 |
+| com.starrocks.connector.parser.trino.TrinoQueryTest | 55 / 0 | 55 / 0 |
+| com.starrocks.connector.parser.trino.TrinoTPCDSTest | 103 / 0 | 103 / 0 |
+| com.starrocks.connector.parser.trino.TrinoTPCHTest | 28 / 0 | 28 / 0 |
+| com.starrocks.connector.parser.trino.TrinoTemporalClauseBaselineTest | 1 / 0 | 1 / 0 |
+| com.starrocks.connector.parser.trino.TrinoTimeTravelTest | 10 / 0 | 10 / 0 |
+| com.starrocks.connector.parser.trino.TrinoTimestampWithTimeZoneTest | 9 / 0 | 9 / 0 |
+| com.starrocks.connector.trino.TrinoViewTest | 4 / 0 | 4 / 0 |
+| com.starrocks.sql.parser.SqlParserInternalTest | 5 / 0 | 5 / 0 |
+
+## new test classes on the branch (11)
+
+| class | tests | not ok |
+|---|---|---|
+| com.starrocks.connector.parser.spark.SparkB31BlockedStatementsTest | 12 | 0 |
+| com.starrocks.connector.parser.spark.SparkB31Fix10Test | 8 | 0 |
+| com.starrocks.connector.parser.spark.SparkB31Fix11Test | 4 | 0 |
+| com.starrocks.connector.parser.spark.SparkB31Fix3Test | 13 | 0 |
+| com.starrocks.connector.parser.spark.SparkB31Fix4Test | 14 | 0 |
+| com.starrocks.connector.parser.spark.SparkB31Fix5Test | 17 | 0 |
+| com.starrocks.connector.parser.spark.SparkB31Fix6Test | 15 | 0 |
+| com.starrocks.connector.parser.spark.SparkB31Fix7Test | 5 | 0 |
+| com.starrocks.connector.parser.spark.SparkB31Fix8Test | 11 | 0 |
+| com.starrocks.connector.parser.spark.SparkB31Fix9Test | 6 | 0 |
+| com.starrocks.connector.parser.spark.SparkB31QueryFixesTest | 11 | 0 |
+```
+## 2026-12-21 00:29 STOP(R6 门禁 D):d-check FAIL，stage/v3 残留第 30 批制品(commit 2e1405bac53)
+- 状态:暂停(STOP,等需求负责人处理 stage/v3 残留)
+- 进度百分比:fix11b 100%；R6 门禁约 70%
+- 当前步骤:D `run-all.sh ship` 完成；`d-check.sh` 返回 `result: FAIL`，停在该步
+- 做了:
+  1. `tpcds/run-all.sh ship` → `queries: 103 statements (expected 103)`、`shipped to hpdev:/usr/local/devstack/tpcds-ab/bin`（rc=0）
+  2. `gate-b31/d-check.sh` → 除 stage/v3 外其余 ok（无单测/harness/replay/test_sql/tpcds 在跑；cluster=stage/b31rc1；stage/v0、merge1 一致；hpdev config/07-report 与本地一致；数据完整；245G 空闲；cpu idle 97%）；**`FAIL stage/v3 .commit '2e1405bac53', config cf9414b78ff`** → `result: FAIL`
+- 下一步:等需求负责人指示如何处理已有 `stage/v3`（第 30 批 b30rc1 = 2e1405bac53）后重跑 d-check 并启动 `run-all.sh all`
+- 需要决定:stage/v3 目录已被第 30 批占用且 commit 不同；按文档不改脚本/不擅自删除，等待指示
+- 已读 notes 到:N53
+
+d-check.sh 输出尾部原文:
+```
+ok   no unit test on hpdev
+ok   no harness/replay
+ok   no test/sql on dev03
+ok   no other TPC-DS run
+ok   cluster = stage/b31rc1
+ok   stage/v0 .commit 19dcb0cfb24
+ok   stage/v0 files = MANIFEST
+ok   stage/merge1 .commit 9c0ebc018b0
+ok   stage/merge1 files = MANIFEST
+FAIL stage/v3 .commit '2e1405bac53', config cf9414b78ff
+ok   hpdev bin/config.sh = local
+ok   hpdev bin/07-report.py = local (fixed)
+ok   data complete (24 tables, StarRocks and Parquet)
+ok   /usr/local/devstack/tpcds-ab: 245G free
+ok   cpu idle 97%
+result: FAIL
+```
+## 2026-12-21 00:49 读 N54:重跑 d-check PASS，启动 D run-all all(run10)
+- 状态:进行中(D `run-all.sh all` 后台运行中)
+- 进度百分比:fix11b 100%；R6 门禁约 75%
+- 当前步骤:D 阶段：d-check PASS 后启动 `run-all.sh all`
+- 做了:
+  1. 读 N54：需求负责人把第 30 批 `stage/v3` 改名为 `stage/v3.b30rc1` 保留（未删除）；报告需记录此句
+  2. 重跑 `./d-check.sh` → **result: PASS**（`stage/v3 will be copied from .../stage/b31rc1/fe-lib`、`BASELINE v3 takes stage/b31rc1`、`RUN_NAME run10: 0 passes already done (restartable)`、data complete、cpu idle 97%）
+  3. 检查 `run10/stages` 存在但为空（无旧内容），未删除
+  4. 启动 `cd $P/tpcds && ./run-all.sh all > /home/app/workspaces/starrocks/b31-gate/tpcds-run10.log 2>&1`（后台，约 3 小时）
+- 下一步:`run-all.sh all` 完成 → 检查 `run10/report.md` 末行 `GATE: PASS` 与 `variants.md` DIFF=0 → `gate-b31/z-final.sh` 收尾
+- 需要决定:无
+- 已读 notes 到:N54
+## 2026-12-21 03:04 门禁 D 与收尾完成:GATE: PASS、z-final result: PASS
+- 状态:完成(发布前全量门禁全部通过；等待需求负责人审查/后续指示)
+- 进度百分比:fix11b 100%；R6 门禁 100%
+- 当前步骤:D `run-all.sh all` 完成（GATE: PASS）；`z-final.sh` 完成（result: PASS）
+- 做了:
+  1. `run-all.sh all`（RUN_NAME=run10）完成：stage/spark-ref/native-ab(12 blocks)/variants/report/restore 全完成
+  2. `run10/report.md`：native 版本间 DIFF=0、总耗时比 v3/v0=0.9870、v3/merge1=1.0052；legacy DIFF=0、v3/merge1=1.0101；ansi DIFF=0、v3/merge1=0.9935（不含报错 q84）；**`GATE: PASS`**
+  3. `variants.md`：**DIFF = 0**（通过）；restore：`IDENTICAL: all 556 fe/lib files and starrocks_be match the sha256 manifest of v3`，集群 alive，FE `5107ffb7476d3475`、BE `c970b3e30e4726ec`
+  4. 记录：第 30 批 `stage/v3` 已改名为 `stage/v3.b30rc1` 保留；基线容器 r31-ut-base 的 starcache 已对齐 v4.1.7（N52，原 v4.1.4 目录改名 starcache.v4.1.4.orig）
+  5. `gate-b31/z-final.sh ../b31/replay-check` → **result: PASS**（集群 stage/b31rc1、BE alive、default_replication_num=3、无门禁进程；汇总 A BE branch only 0、A FE new not ok 0、A-sql branch only 0、B PASS、C 39/39 OK、D GATE: PASS）
+- 下一步:等需求负责人审查门禁结果；如需把 `tpcds/config.sh` / 本 progress 等收尾提交，按放行路径提交（未 push）
+- 需要决定:无（门禁全部 PASS；`tpcds/config.sh` 本地 4 处修改未提交，等指示）
+- 已读 notes 到:N54
+
+run10/report.md 全文（`/usr/local/devstack/tpcds-ab/run10/report.md`）:
+```
+# TPC-DS SF100 对比报告 (hpdev,单 BE)
+
+## 0 制品与数据
+
+### 制品(sha256 前 16 位)
+
+| 版本 | 提交 | fe-core | fe-parser | BE | fe/lib 文件数 |
+|---|---|---|---|---|---|
+| v0 | 初版 19dcb0cfb24 | 908ccdbac392a5a5 | 28e606179e3c8080 | 4e0f59b9e6944d7d | 555 |
+| merge1 | 上一发布版 9c0ebc018b0(od-4.1-spark-internal-20261204,stage/merge1) | a925a70fde97a513 | 2efda6bc24e53ba7 | 86d5e54f5a897416 | 556 |
+| v3 | 第 31 批发布候选(HEAD cf9414b78ff,stage/b31rc1) | 5107ffb7476d3475 | 2af46decf96d08a9 | c970b3e30e4726ec | 556 |
+
+### 数据行数(规范值 = StarRocks = Parquet;03-data.sh 逐表核对后才删原始文本)
+
+| 表 | 规范行数 | Parquet 行数 |
+|---|---|---|
+| call_center | 30 | 30 |
+| catalog_page | 20400 | 20400 |
+| catalog_returns | 14404374 | 14404374 |
+| catalog_sales | 143997065 | 143997065 |
+| customer | 2000000 | 2000000 |
+| customer_address | 1000000 | 1000000 |
+| customer_demographics | 1920800 | 1920800 |
+| date_dim | 73049 | 73049 |
+| household_demographics | 7200 | 7200 |
+| income_band | 20 | 20 |
+| inventory | 399330000 | 399330000 |
+| item | 204000 | 204000 |
+| promotion | 1000 | 1000 |
+| reason | 55 | 55 |
+| ship_mode | 20 | 20 |
+| store | 402 | 402 |
+| store_returns | 28795080 | 28795080 |
+| store_sales | 287997024 | 287997024 |
+| time_dim | 86400 | 86400 |
+| warehouse | 15 | 15 |
+| web_page | 2040 | 2040 |
+| web_returns | 7197670 | 7197670 |
+| web_sales | 72001237 | 72001237 |
+| web_site | 24 | 24 |
+
+### 比较规则
+
+```
+Result-set comparison shared by 07-report.py. A result file holds the rows as the mysql client (-N --batch) or
+spark-ref.scala wrote them: tab separated, NULL spelled NULL, \\t \\n \\\\ escaped.
+
+Normalisation (written into the report):
+  - a field equal to NULL or \\N is the NULL value (the spelling of NULL does not matter);
+  - trailing spaces of a field are removed (CHAR(n) padding);
+  - the rows are compared as a multiset (sorted): the order of rows is not compared;
+  - a field that reads as a number (integer, decimal, scientific) is compared as a number with a relative tolerance of
+    NUM_TOL (config.sh, 1e-9: |a-b| <= NUM_TOL * max(1,|a|,|b|)), so 5 = 5.00 = 5.0E0 and double sums that differ in the last bits are equal;
+    every other field is compared as text.
+Categories: same (identical after NULL/space normalisation), tol (equal only through the numeric rule), DIFF.
+```
+
+## 1 StarRocks 原生方言(103 条 query*.sql)
+
+| 版本 | 提交 | 计时轮数 |
+|---|---|---|
+| v0 | 初版 19dcb0cfb24 | 4 |
+| merge1 | 上一发布版 9c0ebc018b0(od-4.1-spark-internal-20261204,stage/merge1) | 4 |
+| v3 | 第 31 批发布候选(HEAD cf9414b78ff,stage/b31rc1) | 4 |
+
+### 1.1 各版本与 v3 之间的结果一致性
+
+汇总:{'same': 202, 'tol': 4};DIFF = 0
+
+只列不是 same 的语句:
+
+| 语句 | v0 vs v3 | merge1 vs v3 | 各版本轮间稳定(v0/merge1/v3) | 行数 | 说明 |
+|---|---|---|---|---|---|
+| query39-1 | tol | tol | nnn | 7367 |  |
+| query39-2 | tol | tol | nnn | 297 |  |
+
+计时轮里报错的语句:0
+
+### 1.2 性能
+
+| 版本 | 各语句中位数之和 (s) | 各轮总耗时 (s) |
+|---|---|---|
+| v0 | 72.2 | 71.6, 72.5, 72.6, 72.6 |
+| merge1 | 70.9 | 70.6, 70.9, 71.2, 71.2 |
+| v3 | 71.3 | 71.4, 71.5, 71.7, 72.0 |
+
+- v3/v0 = 0.9870
+- v3/merge1 = 1.0052
+- merge1/v0 = 0.9819
+- 门禁:v3/其他版本 均 <= 1.02
+
+#### 标记:较慢且超出噪声 (0)(比值 > 1.05,中位数差 > 0.2s,两版各轮不重叠)
+
+| 语句 | 较慢版本 | 对比版本 | 较慢中位数 (s) | 较快中位数 (s) | 比值 |
+|---|---|---|---|---|---|
+
+#### 1.3 每条语句(中位数秒)
+
+| 语句 | v0 | merge1 | v3 | v3/v0 | v3/merge1 |
+|---|---|---|---|---|---|
+| query01 | 0.41 | 0.39 | 0.39 | 0.958 | 0.992 |
+| query02 | 0.35 | 0.34 | 0.34 | 0.981 | 0.988 |
+| query03 | 0.14 | 0.14 | 0.13 | 0.978 | 0.924 |
+| query04 | 2.46 | 2.40 | 2.33 | 0.948 | 0.972 |
+| query05 | 0.43 | 0.41 | 0.42 | 0.983 | 1.037 |
+| query06 | 0.27 | 0.27 | 0.28 | 1.031 | 1.029 |
+| query07 | 0.33 | 0.36 | 0.38 | 1.147 | 1.049 |
+| query08 | 0.24 | 0.23 | 0.23 | 0.981 | 1.017 |
+| query09 | 0.71 | 0.67 | 0.68 | 0.960 | 1.016 |
+| query10 | 0.34 | 0.34 | 0.34 | 0.996 | 1.009 |
+| query11 | 1.51 | 1.47 | 1.50 | 0.995 | 1.021 |
+| query12 | 0.17 | 0.17 | 0.17 | 1.000 | 0.991 |
+| query13 | 0.32 | 0.32 | 0.33 | 1.009 | 1.035 |
+| query15 | 0.24 | 0.23 | 0.25 | 1.021 | 1.058 |
+| query16 | 0.43 | 0.44 | 0.43 | 1.000 | 0.990 |
+| query17 | 0.57 | 0.56 | 0.58 | 1.007 | 1.027 |
+| query18 | 0.38 | 0.38 | 0.38 | 1.000 | 1.013 |
+| query19 | 0.26 | 0.26 | 0.26 | 1.004 | 0.985 |
+| query20 | 0.19 | 0.19 | 0.19 | 0.992 | 1.013 |
+| query21 | 0.15 | 0.15 | 0.15 | 0.977 | 1.014 |
+| query22 | 5.23 | 5.27 | 4.94 | 0.945 | 0.937 |
+| query25 | 0.50 | 0.48 | 0.53 | 1.050 | 1.095 |
+| query26 | 0.25 | 0.25 | 0.28 | 1.089 | 1.089 |
+| query27 | 0.28 | 0.30 | 0.30 | 1.080 | 1.007 |
+| query28 | 0.68 | 0.68 | 0.69 | 1.009 | 1.011 |
+| query29 | 0.56 | 0.55 | 0.56 | 1.006 | 1.026 |
+| query30 | 0.28 | 0.28 | 0.28 | 1.022 | 1.013 |
+| query31 | 0.59 | 0.63 | 0.61 | 1.037 | 0.965 |
+| query32 | 0.22 | 0.21 | 0.22 | 0.993 | 1.019 |
+| query33 | 0.35 | 0.36 | 0.35 | 1.016 | 0.975 |
+| query34 | 0.36 | 0.36 | 0.38 | 1.045 | 1.037 |
+| query35 | 0.44 | 0.45 | 0.44 | 0.991 | 0.978 |
+| query36 | 0.29 | 0.29 | 0.29 | 1.005 | 0.993 |
+| query37 | 0.29 | 0.29 | 0.29 | 1.014 | 0.986 |
+| query38 | 0.66 | 0.66 | 0.67 | 1.015 | 1.023 |
+| query40 | 0.24 | 0.23 | 0.23 | 0.961 | 1.015 |
+| query41 | 0.11 | 0.10 | 0.10 | 0.958 | 0.995 |
+| query42 | 0.17 | 0.18 | 0.18 | 1.014 | 0.989 |
+| query43 | 0.40 | 0.40 | 0.41 | 1.016 | 1.019 |
+| query44 | 0.27 | 0.26 | 0.26 | 0.972 | 1.021 |
+| query45 | 0.23 | 0.23 | 0.21 | 0.956 | 0.937 |
+| query46 | 0.33 | 0.32 | 0.33 | 1.011 | 1.041 |
+| query47 | 0.91 | 0.91 | 0.89 | 0.985 | 0.985 |
+| query48 | 0.34 | 0.34 | 0.34 | 0.994 | 1.018 |
+| query49 | 0.45 | 0.43 | 0.47 | 1.053 | 1.103 |
+| query50 | 0.31 | 0.31 | 0.32 | 1.030 | 1.052 |
+| query51 | 1.39 | 1.37 | 1.41 | 1.014 | 1.025 |
+| query52 | 0.19 | 0.19 | 0.20 | 1.047 | 1.034 |
+| query53 | 0.20 | 0.19 | 0.20 | 1.008 | 1.058 |
+| query54 | 0.33 | 0.32 | 0.34 | 1.017 | 1.043 |
+| query55 | 0.19 | 0.18 | 0.19 | 0.997 | 1.003 |
+| query56 | 0.32 | 0.32 | 0.33 | 1.006 | 1.030 |
+| query57 | 0.65 | 0.63 | 0.65 | 0.998 | 1.028 |
+| query58 | 0.32 | 0.31 | 0.31 | 0.975 | 0.989 |
+| query59 | 1.65 | 1.64 | 1.63 | 0.987 | 0.992 |
+| query60 | 0.34 | 0.34 | 0.34 | 1.006 | 1.007 |
+| query61 | 0.38 | 0.37 | 0.37 | 0.972 | 0.991 |
+| query62 | 0.23 | 0.22 | 0.23 | 0.978 | 1.027 |
+| query63 | 0.19 | 0.19 | 0.19 | 0.987 | 0.997 |
+| query64 | 0.59 | 0.57 | 0.59 | 0.997 | 1.033 |
+| query65 | 0.99 | 1.01 | 0.99 | 0.996 | 0.980 |
+| query66 | 0.39 | 0.37 | 0.38 | 0.964 | 1.005 |
+| query67 | 6.22 | 6.08 | 6.19 | 0.995 | 1.019 |
+| query68 | 0.42 | 0.38 | 0.42 | 1.016 | 1.105 |
+| query69 | 0.33 | 0.32 | 0.33 | 0.997 | 1.038 |
+| query70 | 0.75 | 0.73 | 0.76 | 1.018 | 1.047 |
+| query71 | 1.34 | 1.33 | 1.37 | 1.028 | 1.035 |
+| query72 | 1.27 | 1.19 | 1.24 | 0.977 | 1.040 |
+| query73 | 0.25 | 0.24 | 0.23 | 0.915 | 0.981 |
+| query74 | 1.35 | 1.32 | 1.31 | 0.970 | 0.992 |
+| query75 | 1.28 | 1.22 | 1.25 | 0.974 | 1.025 |
+| query76 | 0.27 | 0.27 | 0.28 | 1.007 | 1.009 |
+| query77 | 0.47 | 0.47 | 0.47 | 1.008 | 0.988 |
+| query78 | 2.20 | 2.12 | 2.16 | 0.983 | 1.021 |
+| query79 | 0.50 | 0.49 | 0.48 | 0.968 | 0.986 |
+| query80 | 0.61 | 0.59 | 0.59 | 0.963 | 1.005 |
+| query81 | 0.32 | 0.31 | 0.31 | 0.980 | 1.018 |
+| query82 | 0.24 | 0.23 | 0.24 | 1.000 | 1.022 |
+| query83 | 0.20 | 0.20 | 0.21 | 1.017 | 1.017 |
+| query84 | 0.18 | 0.18 | 0.19 | 1.039 | 1.028 |
+| query85 | 0.40 | 0.39 | 0.40 | 0.994 | 1.024 |
+| query86 | 0.20 | 0.20 | 0.20 | 0.995 | 1.015 |
+| query87 | 0.69 | 0.69 | 0.69 | 1.004 | 1.010 |
+| query88 | 0.86 | 0.85 | 0.86 | 0.999 | 1.011 |
+| query89 | 0.28 | 0.27 | 0.27 | 0.991 | 1.011 |
+| query90 | 0.17 | 0.18 | 0.17 | 1.000 | 0.980 |
+| query91 | 0.17 | 0.16 | 0.16 | 0.970 | 0.991 |
+| query92 | 0.18 | 0.18 | 0.18 | 1.006 | 1.014 |
+| query93 | 0.26 | 0.25 | 0.25 | 0.941 | 1.000 |
+| query94 | 0.28 | 0.28 | 0.28 | 1.005 | 1.020 |
+| query95 | 0.97 | 0.92 | 0.78 | 0.805 | 0.846 |
+| query96 | 0.21 | 0.20 | 0.21 | 0.988 | 1.007 |
+| query97 | 0.94 | 0.93 | 0.94 | 0.996 | 1.017 |
+| query98 | 0.92 | 0.92 | 0.92 | 0.999 | 1.005 |
+| query99 | 0.31 | 0.29 | 0.31 | 0.974 | 1.037 |
+| query14-1 | 1.31 | 1.33 | 1.28 | 0.976 | 0.963 |
+| query14-2 | 1.20 | 1.20 | 1.20 | 0.995 | 0.997 |
+| query23-1 | 4.96 | 4.85 | 4.93 | 0.994 | 1.015 |
+| query23-2 | 5.08 | 4.80 | 4.95 | 0.974 | 1.031 |
+| query24-1 | 0.36 | 0.36 | 0.37 | 1.036 | 1.022 |
+| query24-2 | 0.33 | 0.34 | 0.32 | 0.943 | 0.936 |
+| query39-1 | 0.61 | 0.60 | 0.60 | 0.985 | 0.997 |
+| query39-2 | 0.35 | 0.34 | 0.33 | 0.957 | 0.972 |
+
+## 2 Spark 方言 legacy(sql_dialect='spark'; spark_version='3.5'; spark_ansi_enabled=false;; spark-sql-perf 103 条)
+
+| 版本 | 提交 | 计时轮数 |
+|---|---|---|
+| merge1 | 上一发布版 9c0ebc018b0(od-4.1-spark-internal-20261204,stage/merge1) | 4 |
+| v3 | 第 31 批发布候选(HEAD cf9414b78ff,stage/b31rc1) | 4 |
+
+### 2.1 各版本与 v3 之间的结果一致性
+
+汇总:{'same': 101, 'tol': 2};DIFF = 0
+
+只列不是 same 的语句:
+
+| 语句 | merge1 vs v3 | 各版本轮间稳定(merge1/v3) | 行数 | 说明 |
+|---|---|---|---|---|
+| q39a | tol | nn | 7367 |  |
+| q39b | tol | nn | 297 |  |
+
+计时轮里报错的语句:0
+
+### 2.2 性能
+
+| 版本 | 各语句中位数之和 (s) | 各轮总耗时 (s) |
+|---|---|---|
+| merge1 | 74.7 | 74.4, 74.5, 74.8, 76.1 |
+| v3 | 75.4 | 74.8, 75.4, 75.8, 75.8 |
+
+- v3/merge1 = 1.0101
+- 门禁:v3/其他版本 均 <= 1.02
+
+#### 标记:较慢且超出噪声 (0)(比值 > 1.05,中位数差 > 0.2s,两版各轮不重叠)
+
+| 语句 | 较慢版本 | 对比版本 | 较慢中位数 (s) | 较快中位数 (s) | 比值 |
+|---|---|---|---|---|---|
+
+#### 2.3 每条语句(中位数秒)
+
+| 语句 | merge1 | v3 | v3/merge1 |
+|---|---|---|---|
+| q1 | 0.42 | 0.41 | 0.986 |
+| q2 | 0.35 | 0.36 | 1.006 |
+| q3 | 0.15 | 0.14 | 0.973 |
+| q4 | 2.79 | 2.80 | 1.002 |
+| q5 | 0.42 | 0.42 | 0.981 |
+| q6 | 0.27 | 0.27 | 1.013 |
+| q7 | 0.30 | 0.28 | 0.941 |
+| q8 | 0.24 | 0.24 | 0.994 |
+| q9 | 0.73 | 0.72 | 0.986 |
+| q10 | 0.32 | 0.37 | 1.138 |
+| q11 | 1.56 | 1.60 | 1.028 |
+| q12 | 0.17 | 0.17 | 1.042 |
+| q13 | 0.34 | 0.36 | 1.063 |
+| q15 | 0.24 | 0.23 | 0.977 |
+| q16 | 0.38 | 0.38 | 1.003 |
+| q17 | 0.50 | 0.51 | 1.024 |
+| q18 | 0.39 | 0.40 | 1.015 |
+| q19 | 0.25 | 0.25 | 1.002 |
+| q20 | 0.19 | 0.19 | 0.984 |
+| q21 | 0.15 | 0.15 | 1.016 |
+| q22 | 5.23 | 5.04 | 0.963 |
+| q25 | 0.49 | 0.50 | 1.017 |
+| q26 | 0.25 | 0.25 | 1.006 |
+| q27 | 0.30 | 0.31 | 1.028 |
+| q28 | 0.67 | 0.67 | 1.007 |
+| q29 | 0.54 | 0.54 | 1.005 |
+| q30 | 0.30 | 0.28 | 0.917 |
+| q31 | 0.58 | 0.59 | 1.021 |
+| q32 | 0.21 | 0.21 | 1.002 |
+| q33 | 0.34 | 0.34 | 0.991 |
+| q34 | 0.29 | 0.29 | 0.988 |
+| q35 | 0.44 | 0.43 | 0.992 |
+| q36 | 0.28 | 0.28 | 1.011 |
+| q37 | 0.28 | 0.27 | 0.991 |
+| q38 | 0.64 | 0.64 | 1.009 |
+| q40 | 0.27 | 0.27 | 0.991 |
+| q41 | 0.11 | 0.12 | 1.036 |
+| q42 | 0.19 | 0.19 | 1.016 |
+| q43 | 0.41 | 0.42 | 1.013 |
+| q44 | 0.27 | 0.28 | 1.020 |
+| q45 | 0.23 | 0.22 | 0.959 |
+| q46 | 0.34 | 0.32 | 0.950 |
+| q47 | 0.94 | 0.91 | 0.976 |
+| q48 | 0.36 | 0.36 | 1.017 |
+| q49 | 0.51 | 0.50 | 0.982 |
+| q50 | 0.34 | 0.32 | 0.946 |
+| q51 | 1.46 | 1.42 | 0.974 |
+| q52 | 0.20 | 0.19 | 0.968 |
+| q53 | 0.20 | 0.20 | 0.988 |
+| q54 | 0.35 | 0.34 | 0.964 |
+| q55 | 0.19 | 0.18 | 0.987 |
+| q56 | 0.32 | 0.32 | 1.006 |
+| q57 | 0.66 | 0.65 | 0.978 |
+| q58 | 0.31 | 0.31 | 0.998 |
+| q59 | 1.65 | 1.65 | 1.002 |
+| q60 | 0.35 | 0.34 | 0.960 |
+| q61 | 0.38 | 0.36 | 0.951 |
+| q62 | 0.22 | 0.21 | 0.954 |
+| q63 | 0.19 | 0.19 | 0.997 |
+| q64 | 0.60 | 0.58 | 0.956 |
+| q65 | 1.01 | 1.05 | 1.042 |
+| q66 | 0.40 | 0.40 | 0.996 |
+| q67 | 6.12 | 6.23 | 1.019 |
+| q68 | 0.37 | 0.38 | 1.017 |
+| q69 | 0.33 | 0.33 | 1.003 |
+| q70 | 0.73 | 0.73 | 0.988 |
+| q71 | 1.33 | 1.32 | 0.988 |
+| q72 | 1.26 | 1.21 | 0.958 |
+| q73 | 0.23 | 0.24 | 1.062 |
+| q74 | 1.33 | 1.33 | 1.002 |
+| q75 | 1.28 | 1.29 | 1.009 |
+| q76 | 0.27 | 0.27 | 0.993 |
+| q77 | 0.47 | 0.46 | 0.993 |
+| q78 | 2.14 | 2.26 | 1.054 |
+| q79 | 0.47 | 0.48 | 1.027 |
+| q80 | 0.59 | 0.60 | 1.008 |
+| q81 | 0.31 | 0.31 | 0.998 |
+| q82 | 0.23 | 0.23 | 0.991 |
+| q83 | 0.21 | 0.21 | 1.000 |
+| q84 | 0.19 | 0.19 | 1.000 |
+| q85 | 0.40 | 0.42 | 1.041 |
+| q86 | 0.20 | 0.20 | 0.975 |
+| q87 | 0.69 | 0.68 | 0.992 |
+| q88 | 0.85 | 0.85 | 1.002 |
+| q89 | 0.28 | 0.27 | 0.977 |
+| q90 | 0.18 | 0.18 | 0.972 |
+| q91 | 0.17 | 0.16 | 0.941 |
+| q92 | 0.18 | 0.18 | 0.995 |
+| q93 | 0.26 | 0.25 | 0.966 |
+| q94 | 0.28 | 0.29 | 1.018 |
+| q95 | 0.88 | 1.09 | 1.236 |
+| q96 | 0.21 | 0.21 | 0.983 |
+| q97 | 0.99 | 1.01 | 1.024 |
+| q98 | 0.86 | 0.86 | 1.004 |
+| q99 | 0.30 | 0.32 | 1.057 |
+| q14a | 1.43 | 1.47 | 1.028 |
+| q14b | 1.32 | 1.32 | 0.999 |
+| q23a | 4.99 | 5.15 | 1.033 |
+| q23b | 4.98 | 5.23 | 1.051 |
+| q24a | 1.56 | 1.64 | 1.054 |
+| q24b | 1.37 | 1.41 | 1.028 |
+| q39a | 0.60 | 0.59 | 0.988 |
+| q39b | 0.34 | 0.33 | 0.987 |
+
+## 3 Spark 方言 ansi(sql_dialect='spark'; spark_version='4.2'; spark_ansi_enabled=true;; spark-sql-perf 103 条)
+
+| 版本 | 提交 | 计时轮数 |
+|---|---|---|
+| merge1 | 上一发布版 9c0ebc018b0(od-4.1-spark-internal-20261204,stage/merge1) | 4 |
+| v3 | 第 31 批发布候选(HEAD cf9414b78ff,stage/b31rc1) | 4 |
+
+### 3.1 各版本与 v3 之间的结果一致性
+
+汇总:{'same': 100, 'both-error': 1, 'tol': 2};DIFF = 0
+
+只列不是 same 的语句:
+
+| 语句 | merge1 vs v3 | 各版本轮间稳定(merge1/v3) | 行数 | 说明 |
+|---|---|---|---|---|
+| q84 | both-error | yy | 0 |  |
+| q39a | tol | nn | 7367 |  |
+| q39b | tol | nn | 297 |  |
+
+计时轮里报错的语句:2
+- merge1 q84: ERR ERROR 1064 (HY000) at line 1: Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve "coalesce(`tpcds_sf100`.`customer`.`c_last_name`, '') + ', '" due to data
+- v3 q84: ERR ERROR 1064 (HY000) at line 1: Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve "(coalesce(c_last_name, '') + ', ')" due to data type mismatch: the binar
+
+### 3.2 性能
+
+| 版本 | 各语句中位数之和 (s) | 各轮总耗时 (s) |
+|---|---|---|
+| merge1 | 75.2 | 74.2, 75.0, 76.1, 76.3 |
+| v3 | 74.7 | 74.4, 74.9, 75.2, 75.8 |
+
+- v3/merge1 = 0.9935
+- 门禁:v3/其他版本 均 <= 1.02
+
+报错的语句(q84)在失败前也耗时(内存超限等);去掉它们后的总耗时(s):merge1 75.1, v3 74.6;比值 v3/merge1 = 0.9935
+
+#### 标记:较慢且超出噪声 (0)(比值 > 1.05,中位数差 > 0.2s,两版各轮不重叠)
+
+| 语句 | 较慢版本 | 对比版本 | 较慢中位数 (s) | 较快中位数 (s) | 比值 |
+|---|---|---|---|---|---|
+
+#### 3.3 每条语句(中位数秒)
+
+| 语句 | merge1 | v3 | v3/merge1 |
+|---|---|---|---|
+| q1 | 0.41 | 0.41 | 0.991 |
+| q2 | 0.35 | 0.36 | 1.025 |
+| q3 | 0.14 | 0.14 | 1.018 |
+| q4 | 2.79 | 2.74 | 0.982 |
+| q5 | 0.40 | 0.40 | 1.019 |
+| q6 | 0.27 | 0.27 | 0.996 |
+| q7 | 0.28 | 0.30 | 1.046 |
+| q8 | 0.24 | 0.24 | 1.011 |
+| q9 | 0.73 | 0.71 | 0.982 |
+| q10 | 0.35 | 0.33 | 0.941 |
+| q11 | 1.54 | 1.53 | 0.989 |
+| q12 | 0.16 | 0.16 | 0.973 |
+| q13 | 0.35 | 0.34 | 0.977 |
+| q15 | 0.24 | 0.24 | 1.019 |
+| q16 | 0.41 | 0.41 | 1.020 |
+| q17 | 0.50 | 0.50 | 1.002 |
+| q18 | 0.39 | 0.38 | 0.980 |
+| q19 | 0.25 | 0.25 | 1.006 |
+| q20 | 0.19 | 0.19 | 0.997 |
+| q21 | 0.16 | 0.16 | 1.000 |
+| q22 | 5.57 | 5.21 | 0.935 |
+| q25 | 0.51 | 0.50 | 0.987 |
+| q26 | 0.29 | 0.25 | 0.859 |
+| q27 | 0.34 | 0.30 | 0.897 |
+| q28 | 0.69 | 0.66 | 0.959 |
+| q29 | 0.55 | 0.54 | 0.983 |
+| q30 | 0.29 | 0.28 | 0.979 |
+| q31 | 0.61 | 0.58 | 0.964 |
+| q32 | 0.21 | 0.21 | 0.991 |
+| q33 | 0.35 | 0.34 | 0.986 |
+| q34 | 0.29 | 0.29 | 1.009 |
+| q35 | 0.43 | 0.43 | 0.983 |
+| q36 | 0.28 | 0.27 | 0.991 |
+| q37 | 0.28 | 0.27 | 0.965 |
+| q38 | 0.65 | 0.65 | 0.993 |
+| q40 | 0.28 | 0.27 | 0.961 |
+| q41 | 0.11 | 0.11 | 1.028 |
+| q42 | 0.19 | 0.19 | 1.005 |
+| q43 | 0.42 | 0.42 | 1.007 |
+| q44 | 0.29 | 0.32 | 1.118 |
+| q45 | 0.23 | 0.23 | 1.000 |
+| q46 | 0.35 | 0.34 | 0.969 |
+| q47 | 0.94 | 0.92 | 0.978 |
+| q48 | 0.37 | 0.36 | 0.953 |
+| q49 | 0.52 | 0.52 | 0.988 |
+| q50 | 0.33 | 0.32 | 0.973 |
+| q51 | 1.42 | 1.44 | 1.009 |
+| q52 | 0.19 | 0.20 | 1.023 |
+| q53 | 0.20 | 0.20 | 0.983 |
+| q54 | 0.35 | 0.34 | 0.958 |
+| q55 | 0.20 | 0.19 | 0.959 |
+| q56 | 0.33 | 0.34 | 1.018 |
+| q57 | 0.67 | 0.65 | 0.972 |
+| q58 | 0.31 | 0.32 | 1.024 |
+| q59 | 1.64 | 1.65 | 1.006 |
+| q60 | 0.34 | 0.35 | 1.026 |
+| q61 | 0.39 | 0.36 | 0.939 |
+| q62 | 0.22 | 0.22 | 1.007 |
+| q63 | 0.19 | 0.19 | 0.997 |
+| q64 | 0.60 | 0.59 | 0.988 |
+| q65 | 1.02 | 1.02 | 0.999 |
+| q66 | 0.42 | 0.41 | 0.968 |
+| q67 | 6.11 | 6.17 | 1.009 |
+| q68 | 0.37 | 0.39 | 1.038 |
+| q69 | 0.32 | 0.34 | 1.037 |
+| q70 | 0.73 | 0.72 | 0.992 |
+| q71 | 1.32 | 1.32 | 1.002 |
+| q72 | 1.20 | 1.21 | 1.003 |
+| q73 | 0.23 | 0.23 | 1.013 |
+| q74 | 1.32 | 1.30 | 0.989 |
+| q75 | 1.30 | 1.32 | 1.010 |
+| q76 | 0.27 | 0.27 | 0.996 |
+| q77 | 0.47 | 0.46 | 0.982 |
+| q78 | 2.55 | 2.55 | 1.002 |
+| q79 | 0.48 | 0.46 | 0.952 |
+| q80 | 0.59 | 0.58 | 0.971 |
+| q81 | 0.31 | 0.31 | 1.006 |
+| q82 | 0.24 | 0.23 | 0.985 |
+| q83 | 0.21 | 0.20 | 0.976 |
+| q84 | 0.06 | 0.06 | 0.992 |
+| q85 | 0.40 | 0.40 | 0.997 |
+| q86 | 0.19 | 0.19 | 0.977 |
+| q87 | 0.68 | 0.69 | 1.015 |
+| q88 | 0.85 | 0.84 | 0.989 |
+| q89 | 0.28 | 0.27 | 0.984 |
+| q90 | 0.18 | 0.17 | 0.955 |
+| q91 | 0.17 | 0.16 | 0.968 |
+| q92 | 0.19 | 0.18 | 0.965 |
+| q93 | 0.25 | 0.25 | 0.994 |
+| q94 | 0.28 | 0.28 | 0.982 |
+| q95 | 0.83 | 0.87 | 1.050 |
+| q96 | 0.21 | 0.21 | 0.981 |
+| q97 | 0.61 | 0.60 | 0.976 |
+| q98 | 0.86 | 0.87 | 1.009 |
+| q99 | 0.32 | 0.31 | 0.949 |
+| q14a | 1.39 | 1.40 | 1.005 |
+| q14b | 1.33 | 1.32 | 0.990 |
+| q23a | 5.04 | 5.11 | 1.015 |
+| q23b | 5.11 | 5.26 | 1.030 |
+| q24a | 1.49 | 1.53 | 1.024 |
+| q24b | 1.48 | 1.43 | 0.963 |
+| q39a | 0.60 | 0.60 | 0.996 |
+| q39b | 0.34 | 0.34 | 0.994 |
+
+## 4 与真 Spark 的结果对比(只比结果)
+
+数据:同一份文本转成的 Parquet;Spark local 模式,空 SPARK_CONF_DIR。类别:一致 = same,相等 = tol(只在数值容差规则下相等),不一致 = DIFF,报错 = 任一侧报错。
+
+| StarRocks 模式 | 对照 | 版本 | 一致 | 相等(容差内) | 不一致 | 报错(Spark 侧) | 报错(StarRocks 侧) | 两侧都报错 |
+|---|---|---|---|---|---|---|---|---|
+| legacy | Spark 3.5.2 (spark.sql.ansi.enabled=false) | merge1 | 93 | 10 | 0 | 0 | 0 | 0 |
+| legacy | Spark 3.5.2 (spark.sql.ansi.enabled=false) | v3 | 93 | 10 | 0 | 0 | 0 | 0 |
+| ansi | Spark 4.2.0 (spark.sql.ansi.enabled=true) | merge1 | 92 | 10 | 0 | 0 | 0 | 1 |
+| ansi | Spark 4.2.0 (spark.sql.ansi.enabled=true) | v3 | 92 | 10 | 0 | 0 | 0 | 1 |
+
+### legacy / merge1:不一致与报错明细 (0)
+
+| 语句 | 类别 | 说明 |
+|---|---|---|
+
+### legacy / v3:不一致与报错明细 (0)
+
+| 语句 | 类别 | 说明 |
+|---|---|---|
+
+### ansi / merge1:不一致与报错明细 (1)
+
+| 语句 | 类别 | 说明 |
+|---|---|---|
+| q84 | 两侧都报错 | Spark: ERR ExtendedAnalysisException: [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve "(coalesce(c_ / SR: ERR ERROR 1064 (HY000) at line 1: Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY |
+
+### ansi / v3:不一致与报错明细 (1)
+
+| 语句 | 类别 | 说明 |
+|---|---|---|
+| q84 | 两侧都报错 | Spark: ERR ExtendedAnalysisException: [DATATYPE_MISMATCH.BINARY_OP_WRONG_TYPE] Cannot resolve "(coalesce(c_ / SR: ERR ERROR 1064 (HY000) at line 1: Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY |
+
+## 门禁结论
+
+- native: 版本间 DIFF = 0;总耗时比 v3/v0 = 0.9870, v3/merge1 = 1.0052;门禁 通过
+- legacy: 版本间 DIFF = 0;总耗时比 v3/merge1 = 1.0101;门禁 通过
+- ansi: 版本间 DIFF = 0;总耗时比 v3/merge1 = 0.9935(不含报错的 q84);门禁 通过
+
+
+GATE: PASS
+```
+
+z-final.sh 输出全文:
+```
+== environment
+ok   cluster = stage/b31rc1
+ok   BE alive
+ok   default_replication_num 3
+ok   nothing of the gate still running on hpdev
+     r5b-ut-branch: Error response from daemon: Couldn't find PID field in ps output
+     r31-ut-base: Error response from daemon: Couldn't find PID field in ps output
+     sr-sparkcompat-35: running sr-sparkcompat:1.2
+     sr-sparkcompat-42: running sr-sparkcompat:1.2
+     cluster fe-core 5107ffb7476d3475 be c970b3e30e4726ec
+     plugin od_runtime_collector: not installed
+== gate A: BE (/home/app/b31-gate/be-report.md)
+- branch: crash=1, excluded-disabled=13, excluded-s3=40, failed=2, ok=11285, skipped=55
+- base: absent=1, crash=1, excluded-disabled=13, excluded-s3=40, failed=2, ok=11284, skipped=55
+## branch only (0)
+== gate A: FE (/home/app/b31-gate/fe/report.md)
+- branch: error=1, failure=1, no-result=9, pass=23300, skipped=91  (test classes in sources: 2070)
+- base: no-result=9, pass=23185, skipped=92  (test classes in sources: 2059)
+- branch: /workspace/fe/fe-type/target/fe-type-4.1.jar, /workspace/fe/fe-parser/target/fe-parser-4.1.jar
+- base: /up/fe/fe-type/target/fe-type-4.1.jar, /up/fe/fe-parser/target/fe-parser-4.1.jar
+## branch only (2)
+## new tests that are not ok (0)
+== gate A: test/sql (/home/app/workspaces/starrocks/b31-gate/sql/report.md)
+runs without a summary (run.py printed no OK/FAILED line): 1 test_extract_range_predicate_from_scalar_apply
+not rechecked on the baseline: 0
+branch only: 0
+== gate B
+== harness
+ok   3.5 ansi=false: 1 RESULT lines: RESULT: PASS
+ok   3.5 ansi=true: 1 RESULT lines: RESULT: PASS
+ok   4.2 ansi=false: 1 RESULT lines: RESULT: PASS
+ok   4.2 ansi=true: 1 RESULT lines: RESULT: PASS
+== replay-check-all
+ok   s35: RESULT=RESULT: PASS; CHECK passed=10343 oos=837 failed=0 stale=0 drift=0
+     TOTAL match/mismatch/unsupported/skipped: baseline (5957, 2146, 1907, 1170) -> gate (7497, 1199, 1757, 727) (match Δ +1540)
+ok   s35a: RESULT=RESULT: PASS; CHECK passed=1280 oos=0 failed=0 stale=0 drift=0
+     TOTAL match/mismatch/unsupported/skipped: baseline (607, 144, 510, 19) -> gate (707, 58, 500, 15) (match Δ +100)
+ok   s42: RESULT=RESULT: PASS; CHECK passed=1523 oos=0 failed=0 stale=0 drift=0
+     TOTAL match/mismatch/unsupported/skipped: baseline (702, 161, 645, 15) -> gate (811, 72, 629, 11) (match Δ +109)
+ok   s42a: RESULT=RESULT: PASS; CHECK passed=13914 oos=3847 failed=0 stale=0 drift=0
+     TOTAL match/mismatch/unsupported/skipped: baseline (7113, 3643, 5022, 1983) -> gate (8940, 2739, 4718, 1364) (match Δ +1827)
+GATE B PASS
+ok   gate B
+== gate C (/home/app/workspaces/starrocks/b31-gate/c/dirs.tsv)
+ok   gate C: 39/39 OK
+== gate D
+     GATE: PASS
+     - native: 版本间 DIFF = 0;总耗时比 v3/v0 = 0.9870, v3/merge1 = 1.0052;门禁 通过
+     - legacy: 版本间 DIFF = 0;总耗时比 v3/merge1 = 1.0101;门禁 通过
+     - ansi: 版本间 DIFF = 0;总耗时比 v3/merge1 = 0.9935(不含报错的 q84);门禁 通过
+     **门禁:DIFF = 0** (通过)
+ok   TPC-DS report GATE: PASS
+result: PASS
+```

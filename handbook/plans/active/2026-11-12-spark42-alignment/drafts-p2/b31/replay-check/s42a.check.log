@@ -206,7 +206,7 @@ subquery/in-subquery/in-count-bug	5	16	0	0
 subquery/in-subquery/in-group-by	16	11	0	0
 subquery/in-subquery/in-having	9	3	0	0
 subquery/in-subquery/in-joins	27	1	6	0
-subquery/in-subquery/in-limit	18	20	0	0
+subquery/in-subquery/in-limit	20	18	0	0
 subquery/in-subquery/in-multiple-columns	3	0	5	0
 subquery/in-subquery/in-null-semantics	24	10	0	0
 subquery/in-subquery/in-nullability	5	4	0	0
@@ -330,6 +330,6 @@ view-with-default-collation	28	14	20	58
 window	22	19	30	0
 window-with-aggregates	9	13	0	0
 xml-functions	3	0	53	0
-TOTAL	8938	2741	4718	1364	match/sent=54.5%	match/all=50.3%
+TOTAL	8940	2739	4718	1364	match/sent=54.5%	match/all=50.3%
 CHECK passed=13914 oos=3847 failed=0 stale=0 drift=0
 RESULT: PASS

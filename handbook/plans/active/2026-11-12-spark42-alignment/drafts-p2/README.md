@@ -38,7 +38,7 @@
 | 28 已完成(2026-12-17,提交 fe0a7596205..cec06659c43,共 4 个;B0 堵住 percentile 致 BE 崩溃的 Spark 路径，B1–B8;已知差异文档与中文补齐) | 第 27 批回放抓到的 R1–R11(GROUPING SETS 以外：bool_or 等全 NULL 组、整数 CAST 到 BINARY、4.2 ANSI 的 mod/div 0、USING 连接 t.* 少列等)与约 60 条函数参数检查 | 27 之后 | 待写 |
 | 29 已完成(2026-12-18,提交 6e899c2c010..3854f6835f1,共 6 个;并入人定"发布前修"的 ANSI 字符串除法与 FLOAT 拓宽，audit-b29 §13) | Spark 方言日期模式按 Spark 3.5/4.2 默认(CORRECTED/DateTimeFormatter)解析，不再按 LEGACY(to_timestamp 等的 S、可选段、zzz 等);复核以往用本机 spark-sql 3.5(conf 为 LEGACY)实测的日期期望 | 28 之后 | `batch29-datetime-patterns.md` |
 | 30 已完成(2026-12-18,发布门禁 b30rc1 四项全部通过;记录 73f4b56d2be) | 发布前全量门禁：原生方言全量回归(FE/BE/test/sql,对基线 19dcb0cfb24)、harness 四组与回放子集、全部 Spark test/sql、TPC-DS 三版本 A/B | 29 之后 | `batch30-release-gate.md` |
-| 31 计划中(2026-12-18 需求负责人评估;发布后持续做) | Spark 自带测试(SQLQueryTestSuite)全量移植：期望文件与 `replay-check` 门禁、四种模式逐条分诊、P0/P1 清零(范围内 6 682 条非一致，见计划第 0 节) | 30 之后 | `batch31-spark-sqltests-port.md`、`PROMPT-b31.md` |
+| 31 ✅ 通过(2026-12-21,`batch31-completion-report.md`;发布前全量门禁 A/B/C/D 全 PASS;提交未 push) | Spark 自带测试(SQLQueryTestSuite)全量移植：期望文件与 `replay-check` 门禁、四种模式逐条分诊，一致 3.5 5957→7497、4.2 ANSI 7113→8940，静默错值(结果不同、该报错却执行)基本清零；方言修复 fix1–fix11b(P31-1..88、DT11)，后端 `spark_pow` 一处 | 30 之后 | `batch31-spark-sqltests-port.md`、`batch31-completion-report.md`、`batch31-release-gate.md` |
 | 21 已完成(2026-12-16,提交 254af5c8f2a..e1405b0a2a1,共 6 个;人定"先做1,2",原生哈希统一暂缓) | 浮点值在哈希与分组里的处理：等值连接 0.0/-0.0 不匹配、多键连接 NaN 匹配 NaN、GROUP BY 与 count distinct 对 ±0 不一致，以及第 18 批待确认的 GROUP BY/DISTINCT/JOIN/ORDER BY/max/min 里的 NaN 与 -0.0;默认方言是否跟随需人定 | 20 之后 | 待写 |
 
 **T1 从第 1 批挪到第 3 批**。规格把 T1 排在 T3 之前，但删掉 `applyAnsiSqlMode` 之后、BE 报错变体就位之前,`SET spark.sql.ansi.enabled=true` 下的 `1/0` 会从报错退化成 NULL。T1 与 T3 同批交付就没有这段退化。
@@ -55,7 +55,7 @@
    (3.5/4.2 × ANSI 关/开)、全部 Spark test/sql、TPC-DS A/B。
 5. 中文、日文文档补齐。(第 3、5 条已完成，2026-12-18:en 的已知差异在 36e3e3c5857 已写齐;第 14 批 R1/R2 已由第 15 批修复，不列;
    zh 对齐、ja 补成完整版见 72759682b0f)
-6. Spark 自带测试全量移植(约 2–3 周)发布后持续做(2026-12-17 人定)。
+6. Spark 自带测试全量移植:第 31 批已完成(2026-12-21，见 `batch31-completion-report.md`)。
 7. 不计入工期、由人定:push、sr-deploy 方案 A/B/C、第 12 批是否纳入本次发布。
 
 进度(2026-12-18):第 24–30 批已完成;第 30 批发布门禁(b30rc1,HEAD 2e1405bac53 构建)四项全部通过:原生 FE/BE/test/sql 无分支独有失败、harness 四组 PASS 与回放子集 3.5 1087 / 4.2 1255、全部 Spark test/sql OK、TPC-DS 三版本 GATE: PASS(v3/v0 0.9896,Spark 方言 v3/merge1 0.988,DIFF 0),见 progress-b30.md 与 b30/。第 29 批(日期模式)并入人定"发布前修"的两个既有缺陷(ANSI 下字符串参与 `/`、
