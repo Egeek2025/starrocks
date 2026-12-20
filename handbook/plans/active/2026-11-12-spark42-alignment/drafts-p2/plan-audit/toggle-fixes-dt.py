@@ -45,6 +45,9 @@ DT10 (FE) a FLOAT constant converts with its FLOAT value in the Spark dialect (C
     cast to an integer (SparkFunctionRewriter#constantFloating, #constantIntegral), off: CAST(CAST(16777217 AS FLOAT)
     AS BIGINT) folds to 16777217. Red: SparkB29StringDivideAndFloatConstantTest#testFloatConstantWidensWithTheFloatValue,
     #testExponentLiteralIsADouble.
+DT11 (BE, batch 31 fix11b, audit-b31-fix11.md P31-88) spark_pow follows Java's Math.pow: an exponent NaN is NaN and a
+    base of absolute value 1 with an infinite exponent is NaN (spark_native_math_functions.cpp powImpl). off: the C pow
+    (1). Red: SparkPowTest.followsJavaMathPow.
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
 """
@@ -64,6 +67,7 @@ ANALYSIS = os.path.join(WT, SPARK + "SparkExpressionAnalysis.java")
 BUILDER = os.path.join(WT, SPARK + "SparkExprBuilder.java")
 CONSTANT = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/operator/scalar/ConstantOperator.java")
 REDUCE = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/rewrite/scalar/ReduceCastRule.java")
+MATH = os.path.join(WT, "be/src/exprs/spark_native_math_functions.cpp")
 
 EDITS = {
     "DT1": [
@@ -136,6 +140,10 @@ EDITS = {
          "            return value; // REVERTED DT10\n"),
         (REWRITER, "            if (source != null && isIntegral(source) && target != null && isIntegral(target)\n",
          "            if (source != null && isIntegral(source) || false && target != null // REVERTED DT10\n"),
+    ],
+    "DT11": [
+        (MATH, "    if (std::isnan(r) || (std::isinf(r) && std::fabs(l) == 1.0)) {\n",
+         "    if (false) { // REVERTED DT11\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

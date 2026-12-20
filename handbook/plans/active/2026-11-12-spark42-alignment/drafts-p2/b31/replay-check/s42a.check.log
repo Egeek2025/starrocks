@@ -26,7 +26,7 @@ count	13	1	7	0
 cross-join	13	0	0	0
 csv-functions	2	0	37	0
 cte	37	18	0	0
-cte-command	8	4	2	0
+cte-command	11	2	1	0
 cte-legacy	setup errors: ['ERROR 1064 (HY000) at line 18: Spark SQL syntax is not supported yet: spark.sql.legacy.ctePrecedencePolicy=LEGACY, the Spark dialect resolves a nested CTE name with the CORRECTED or EXCEPTION policy only']
 cte-legacy	9	15	0	0
 cte-nested	20	4	0	0
@@ -99,8 +99,8 @@ like-all	13	0	1	0
 like-any	13	0	1	0
 limit	7	0	7	0
 linear-regression	9	0	26	0
-listagg	33	12	6	0
-listagg-collations	1	3	11	0
+listagg	37	8	6	0
+listagg-collations	4	0	11	0
 literals	50	10	2	0
 map	10	0	0	0
 mask-functions	0	0	57	0
@@ -141,7 +141,7 @@ postgreSQL/comments	6	0	0	0
 postgreSQL/create_view	95	68	6	26
 postgreSQL/date	37	15	8	0
 postgreSQL/float4	43	0	0	0
-postgreSQL/float8	91	3	0	1
+postgreSQL/float8	92	2	0	1
 postgreSQL/groupingsets	44	10	1	0
 postgreSQL/insert	9	0	0	0
 postgreSQL/int2	35	0	0	0
@@ -155,7 +155,7 @@ postgreSQL/select	36	0	1	0
 postgreSQL/select_distinct	19	0	0	0
 postgreSQL/select_having	19	3	0	0
 postgreSQL/select_implicit	32	6	0	0
-postgreSQL/strings	110	7	7	0
+postgreSQL/strings	111	6	7	0
 postgreSQL/text	20	0	22	0
 postgreSQL/timestamp	27	0	3	0
 postgreSQL/union	62	10	0	0
@@ -163,7 +163,7 @@ postgreSQL/window_part1	34	8	0	1
 postgreSQL/window_part2	6	25	0	0
 postgreSQL/window_part3	14	15	1	0
 postgreSQL/window_part4	38	1	0	0
-postgreSQL/with	49	55	4	3
+postgreSQL/with	51	55	2	3
 pred-pushdown	4	0	0	0
 predicate-functions	88	5	2	0
 qualify	2	0	7	0
@@ -206,7 +206,7 @@ subquery/in-subquery/in-count-bug	5	16	0	0
 subquery/in-subquery/in-group-by	16	11	0	0
 subquery/in-subquery/in-having	9	3	0	0
 subquery/in-subquery/in-joins	27	1	6	0
-subquery/in-subquery/in-limit	19	19	0	0
+subquery/in-subquery/in-limit	18	20	0	0
 subquery/in-subquery/in-multiple-columns	3	0	5	0
 subquery/in-subquery/in-null-semantics	24	10	0	0
 subquery/in-subquery/in-nullability	5	4	0	0
@@ -330,6 +330,6 @@ view-with-default-collation	28	14	20	58
 window	22	19	30	0
 window-with-aggregates	9	13	0	0
 xml-functions	3	0	53	0
-TOTAL	8925	2751	4721	1364	match/sent=54.4%	match/all=50.3%
+TOTAL	8938	2741	4718	1364	match/sent=54.5%	match/all=50.3%
 CHECK passed=13914 oos=3847 failed=0 stale=0 drift=0
 RESULT: PASS

@@ -198,6 +198,14 @@ P31-82 (FE) first/last over a RANGE frame that ends (starts) at the current row 
     SparkB31Fix10Test#lastOfThePeers.
 P31-83 (FE) ((query ORDER BY ... LIMIT n)) keeps its ORDER BY and LIMIT (SparkRelationBuilder#visitQuery). off: they
     are reset. Red: SparkB31Fix10Test#doubleParenthesesKeepTheLimit.
+P31-84 (FE) listagg(DISTINCT CAST(key AS STRING)) WITHIN GROUP (ORDER BY key) is allowed (SparkExprBuilder
+    #isStringCastOf). off: MISMATCH_WITH_DISTINCT_INPUT. Red: SparkB31Fix11Test#listaggDistinctOfAStringCast.
+P31-85 (FE) the input of listagg is a STRING or BINARY, a FLOAT/DOUBLE key of DISTINCT is the unsafe cast error
+    (SparkFunctionRewriter#listaggValue). off: the cast to STRING of anything. Red: SparkB31Fix11Test#listaggOfAnArray.
+P31-86 (FE) WITH ... INSERT INTO t SELECT is INSERT INTO t WITH ... SELECT (SparkStatementBuilder#visitDmlStatement).
+    off: the CTE is lost. Red: SparkB31Fix11Test#withInFrontOfAnInsert.
+P31-87 (FE) trim/ltrim/rtrim/btrim with a literal empty set of characters is the value (SparkStringFunctions
+    #isEmptyLiteral). off: the StarRocks error. Red: SparkB31Fix11Test#emptyTrimCharacters.
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
 """
@@ -617,6 +625,24 @@ EDITS = {
     "P31-83": [
         (RELATION, "            if (hasOrganization || !(relation.hasOrderByClause() || relation.hasLimit())) {\n",
          "            if (true) { // REVERTED P31-83\n"),
+    ],
+    "P31-84": [
+        (BUILDER, "                    && (keys.get(0).equalsIgnoreCase(argument) || isStringCastOf(argument, keys.get(0)));\n",
+         "                    && keys.get(0).equalsIgnoreCase(argument); // REVERTED P31-84\n"),
+    ],
+    "P31-85": [
+        (BUILDER, "        Expr input = SparkFunctionRewriter.listaggInput(args.get(0), call, distinctOrderKey);\n",
+         "        Expr input = args.get(0); // REVERTED P31-85\n"),
+    ],
+    "P31-86": [
+        (STATEMENT, "            root.setOuterCtes(ctx.ctes());\n",
+         "            root.setOuterCtes(null); // REVERTED P31-86\n"),
+    ],
+    "P31-87": [
+        (STRINGS, "            register(name, c -> c.size() == 2 ? (isEmptyLiteral(c.arg(0)) ? c.arg(1) : fn(c.name(), c.arg(1), c.arg(0)))\n",
+         "            register(name, c -> c.size() == 2 ? (false ? c.arg(1) : fn(c.name(), c.arg(1), c.arg(0))) // REVERTED P31-87\n"),
+        (STRINGS, "        register(\"btrim\", c -> c.size() == 2 && isEmptyLiteral(c.arg(1)) ? c.arg(0)\n",
+         "        register(\"btrim\", c -> false ? c.arg(0) // REVERTED P31-87\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

@@ -1102,3 +1102,86 @@ BUILD FAILURE
 - 下一步:等需求负责人审查 fix10 结果 → 放行拆分提交（5 个提交：Feature/UT/Doc/Tool/records，说明写 fix10，显式路径不 push；Tool 含 classify/expected/test_classify/expected.py/test_expected 与 expected/*.tsv；records 含 toggle、audit-b31-fix10、audit-b31-R5、replay-b31fix10、replay-b31fix9-t1t9、replay-check、progress、notes）
 - 需要决定:无阻塞；`date:48-53` 按 N42 归 known:legacy-interval-display（实际 SR 报 unsupported，已在 expected_tuple 特判）；`window_part1:18` 按 audit 归 known:ties；`postgreSQL/create_view:193` 仍 open:P2
 - 已读 notes 到:N43
+## 2026-12-20 18:56 N44 完成:fix10 五个提交落地；R6 门禁准备完成（未执行）
+- 状态:暂停(等 fix11 合并 N45；不 sync)
+- 进度百分比:fix10 100%（已提交）；R6 门禁准备 100%；第 31 批约 100%（主体完成，R6 待跑）
+- 当前步骤:fix10 5 个提交完成；已写 `P/gate-b31/` 与 `P/batch31-release-gate.md`，未执行、未 sync
+- 做了:
+  1. 读 N44（fix10 放行 5 提交；提交后不 sync，等 fix11/N45；等待期间准备 R6 门禁）
+  2. 按 N44 建 fix10 5 个提交（显式路径，不 push，说明写 fix10）：
+     - `6b6f5b20cac` Feature `[Feature] Spark dialect: batch 31 fixes for SQLQueryTestSuite R5 fix10`（5 个 Java 文件）
+     - `9d40d7cdbf3` UT `[UT] Spark dialect: batch 31 fix10 tests`（SparkB31Fix10Test、test/sql/test_spark_b31_fix10/）
+     - `52153fb8b1a` Doc `[Doc] Spark dialect: batch 31 fix10 known differences`
+     - `879e5f968b9` Tool `[Tool] spark-compat: batch 31 fix10 expected files and reclassification`（classify.py、expected.py、test_classify.py、test_expected.py、expected/*.tsv）
+     - `4a26a0ead3a` records `[Tool] Spark dialect: batch 31 fix10 records`（toggle-fixes-p31、audit-b31-fix10、audit-b31-R5、replay-b31fix10、replay-b31fix9-t1t9、replay-check、progress）
+  3. 参照 gate-b30 写 `P/gate-b31/`（全部脚本复制后按第 31 批调整；bash -n / py_compile 通过）：
+     - `conf.sh`: `BRANCH_STAGE=b31rc1`、`BASE_STAGE=b30rc1`、`BASE_COMMIT=2e1405bac53`、基线树 `/home/app/b31-base`、基线容器 `r31-ut-base`；上游 `b30-upstream`=19dcb 只读核对；`C_SPARK_COUNT=34`（含 10 个 b31 目录）+4 extra=38；B 计数参考 `P/b31-assess/full-*.summary.tsv`
+     - `a0-ship.sh` 生成 branch/base/upstream 三份清单；`a4-check.sh` 增加 upstream 树未变核对；`s3-base.sh` 接受 `uncommitted on 2e1405bac53` 的 `.commit`；`b-check.py` 改为检查 harness 四组 + `replay-check-all` 四模式 + 四模式 TOTAL 计数对比基线 b30rc1；`z-final.sh` 传入 replay-check 目录
+  4. 写 `P/batch31-release-gate.md`（207 行）：基线口径（主基线 b30rc1 + 上游 b30-upstream 只读核对）、门禁 0/A-BE/A-FE/A-sql/B/C/D/收尾、所需授权（同意部署 b31rc1、同意建容器 r31-ut-base、同意部署 b30rc1 做 A-sql 基线复核、D 版本组合）、时间预估（约 9–11h）、并行约束（B 两容器并行、C 与 B/A 单测并行、A-sql 第3步/D 独占共享集群/hpdev）
+  5. 按 N44 提交后没有执行 `sync`；未改 Java；gate-b31 与 batch31-release-gate.md 未提交，等需求负责人审查/后续提交安排
+- 下一步:等审计代理合并 fix11 并写 N45 → 按 N45 跑 b31fix11；R6 门禁等 fix11 提交后按 N44 放行再执行
+- 需要决定:请确认门禁基线口径（主基线 b30rc1 新建 `/home/app/b31-base`+`r31-ut-base`；上游 b30-upstream 仅核对树未变、结果沿用第30批，本批 branch-only 与 b30rc1 为 0 传递到上游）；以及是否同意上述 D 配置修改方式（仅改 `tpcds/config.sh`，RUN_NAME=run10）
+- 已读 notes 到:N44
+## 2026-12-20 19:32 STOP(N45 s6):b31fix11 sql-record 的 P31-86（T 建表缺 replication_num=1，create table 失败）
+- 状态:暂停(STOP,等审计代理/需求负责人修 test/sql/test_spark_b31_fix11/T)
+- 进度百分比:fix11 约 55%，第 31 批约 100%（R6 前最后一轮）
+- 当前步骤:N45 步骤 1–5 完成；步骤 6 sql-record 对照 T 注释发现 P31-86 不符，停在该处
+- 做了:
+  1. 读 N45（fix11 合并进 port41：P31-84..87，构建名 b31fix11；步骤 1–9 停拆分提交前）
+  2. `cycle.sh sync` → 195 文件 SYNC OK
+  3. `cycle.sh fe-ut`（SparkB31Fix11Test + N45 受影响旧类 + N24 全量类）→ **687 全绿 BUILD SUCCESS**
+  4. `cycle.sh revert "SparkB31Fix11Test" "P31-84 P31-85 P31-86 P31-87"` → `REVERT OK`（3F+1E 全红，恢复后一致）
+  5. `cycle.sh checkstyle` → 0 violations；`cycle.sh build b31fix11` → FE `c3965fb815131356`、grammar `eb3441a1eacf639a`、BE `ae04230dd247b47b`；`deploy b31fix11` 两集群一致 alive
+  6. `cycle.sh sql-record sql/test_spark_b31_fix11` → `1 OK`；对照 T 注释：P31-84/85/87 均符合；**P31-86 不符**（T 注释期望 `42 / 43`，R 里 `create table b31f11_t (i int) using parquet;` 报复制数错误，后续 insert/select/drop 全部连带失败）:
+```
+T: create table b31f11_t (i int) using parquet;   -- 无 tblproperties
+R: E: (1064, 'Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [11001], table=b31f11_t, replication_num=3, default_replication_num=3')
+   with ... insert: E: Table b31f11_t is not found.
+   select * from b31f11_t: E: Unknown table...
+   drop table b31f11_t: E: Unknown table...
+```
+   对照：其他 b31 T 文件建表都写 `tblproperties ('replication_num' = '1')`（如 test_spark_b31_blocked、fix6），fix11 T 漏了
+- 下一步:等审计代理在 `test/sql/test_spark_b31_fix11/T` 的 `create table b31f11_t ...` 补 `tblproperties ('replication_num' = '1')`（或按 test/sql 约定修正），收到 N 后从 `cycle.sh sync` 起按 N45 重跑（删旧 R 后重新 sql-record → replay-check-all 重分类 → harness 四组 --tag b31fix11）
+- 需要决定:请审计代理修 `test/sql/test_spark_b31_fix11/T` 的 `create table b31f11_t (i int) using parquet;`（缺 `tblproperties ('replication_num' = '1')`，测试集群只有 1 个可用 backend，create table 失败导致 P31-86 整段不符）
+- 已读 notes 到:N45
+## 2026-12-20 19:33 读 N46:门禁授权已记录；仍停在 N45 s6 的 T 建表问题
+- 状态:暂停(STOP,等 T 修复；fix11 未完成、门禁未开始)
+- 进度百分比:fix11 约 55%，第 31 批约 100%（R6 门禁未开始）
+- 当前步骤:N45 步骤 1–5 完成、步骤 6 sql-record P31-86 失败；N46 收到但 fix11 尚未提交，不能开始门禁
+- 做了:
+  1. 读 N46：记录门禁授权（同意部署 b31rc1、同意建容器 r31-ut-base、同意部署 b30rc1 仅 A-sql 第3步、D 版本 v0/merge1/v3 + RUN_NAME=run10）；先按 N45 完成 fix11 5 个提交后再按 batch31-release-gate.md 执行
+  2. 确认 `test/sql/test_spark_b31_fix11/T` 仍未补 `replication_num=1`，P31-86 仍会失败；未改 T、未重跑
+- 下一步:等审计代理修 `test/sql/test_spark_b31_fix11/T` 的 `create table b31f11_t` 后给 N；随后从 sync 重跑 N45 剩余步骤并拆 5 个 fix11 提交，再按 N46 授权开始门禁
+- 需要决定:请审计代理在 `test/sql/test_spark_b31_fix11/T` 的 `create table b31f11_t (i int) using parquet;` 补 `tblproperties ('replication_num' = '1')`
+- 已读 notes 到:N46
+## 2026-12-20 19:43 读 N47:fix11b(BE spark_pow)合并，构建 b31fix11b，开始重跑
+- 状态:进行中(N47 步骤 1–10)
+- 进度百分比:fix11b 约 10%，第 31 批约 100%（R6 门禁未开始）
+- 当前步骤:N47 已读；T 已补 replication_num=1 并加 P31-88 power/pow 行；准备从 sync 起按 N47 重跑
+- 做了:
+  1. 读 N47：BE `spark_native_math_functions.cpp` powImpl 对齐 Java Math.pow（P31-88，DT11），构建名 b31fix11b 替代 b31fix11；N45 已做部分照常从头重跑
+  2. 核对 `test/sql/test_spark_b31_fix11/T/test_spark_b31_fix11` 已修（create table b31f11_t 带 PROPERTIES replication_num=1，末尾加 P31-88 power/pow 期望 NaN NaN NaN 1.0 8.0）
+- 下一步:按 N47 步骤 1–9：sync → fe-ut → be-ut → revert(两路) → checkstyle → build/deploy b31fix11b → sql-record → replay-check-all → harness 四组 → 停拆分提交前
+- 需要决定:无
+- 已读 notes 到:N47
+## 2026-12-20 20:34 完成 N47:fix11b(b31fix11b) 步骤 1–9，停在拆分提交前
+- 状态:暂停(停在拆分提交前，等需求负责人放行 fix11b 5 个提交；未开始 R6 门禁)
+- 进度百分比:fix11b 约 98%，第 31 批约 100%（R6 门禁未开始）
+- 当前步骤:N47 步骤 1–9 完成；步骤 10 停在拆分提交前
+- 做了:
+  1. 读 N47：BE P31-88（`spark_native_math_functions.cpp` powImpl 对齐 Java Math.pow，DT11），构建名 b31fix11b 替代 b31fix11；T 已补 `replication_num=1` 并加 P31-88 行
+  2. `cycle.sh sync` → 197 文件 SYNC OK
+  3. `cycle.sh fe-ut`（SparkB31Fix11Test + N45 受影响旧类 + N24 类列表）→ **560 全绿 BUILD SUCCESS**
+  4. `cycle.sh be-ut "SparkPowTest.*:VecMathFunctionsTest.SparkBinaryMathKeepsNanAndInfinity:SparkPmodTest.*:SparkMathShiftTest.*" b31fix11b` → **10 tests PASSED**（SparkPowTest 1 + SparkPmodTest 5 + SparkMathShiftTest 3 + VecMathFunctionsTest.SparkBinaryMathKeepsNanAndInfinity 1）
+  5. 撤改：`cycle.sh revert "SparkB31Fix11Test" "P31-84 P31-85 P31-86 P31-87"` → `REVERT OK`（3F+1E 全红）；`cycle.sh revert-be "SparkPowTest.*" "DT11"` → `REVERT-BE OK`（SparkPowTest.followsJavaMathPow FAILED）
+  6. `cycle.sh checkstyle` → 0 violations / BUILD SUCCESS
+  7. `cycle.sh build b31fix11b` → FE `279140513f5691ba`、grammar `e6418412c326e651`、BE `c970b3e30e4726ec`（均与 b31fix11 不同）；`deploy b31fix11b` 两集群一致 alive
+  8. `cycle.sh sql-record sql/test_spark_b31_fix11`（路径按 cycle.sh 口径；N47 写的 `test/sql/...` 会 STOP）→ `1 OK`；对照 T 注释：P31-84/85/86/87 全符合，P31-88 输出 `nan nan nan 1.0 8.0`（Spark NaN 值一致）
+  9. 四模式全量 replay（`P/b31/replay-b31fix11/`，jsonl 已 gzip -9）：s35 TOTAL 7496、s35a 707、s42 811、s42a 8938。发现工具误判：`listagg:48/49` 错误类已与 Spark 相同（`INVALID_WITHIN_GROUP_EXPRESSION.MISMATCH_WITH_DISTINCT_INPUT_UNSAFE_CAST`），但消息含 "not supported for DOUBLE input" 被通用 UNSUPPORTED 规则归为 unsupported；测试先行改 `replay.py`（新增 `same_error_class`/`is_dialect_rejection`，错误类一致且非方言特意拒绝时判 match）与 `test_replay.py`；`test_replay`/`test_classify`/`test_expected` 共 76 测试绿；修复后重跑四模式 replay
+  10. 重生成四模式 expected 并复制入仓（`expected/{s35,s35a,s42,s42a}.tsv`）：`listagg:31/39/48/49`、`listagg-collations:9/11/13`、`cte-command:4/5/7`、`postgreSQL/with:42/43`、`postgreSQL/float8:44`、`strings:122` 转 match；`postgreSQL/with:40`（s35）/`:97`（s42a）转 `known:error-class`；`subquery/in-subquery/in-limit:3/15` kind 清空（仍 tool:nondeterministic-limit）
+  11. `cycle.sh replay-check-all` → **四模式全 PASS**（s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847；failed=0 stale=0 drift=0）
+  12. 最新计数：s35 match=7208 P0=37 P1=7 P2=291 P3=0 known=734 unsupported=1889 blocked=48 tool=128 oos=837（native-colstat 1）；s35a 707/0/3/3/58/500/0/9/0；s42 796/0/0/5/88/629/0/5/0；s42a match=8410 P0=76 P1=64 P2=722 known=1091 unsupported=3117 blocked=123 tool=297 oos=3847（native-colstat 14）
+  13. harness 四组 `--tag b31fix11b` 全 `RESULT: PASS`（3.5/4.2 × false/true；false 两组 schema 21 pass；ANSI 两组 `[SCHEMA BOTH ERROR] schema_pmod_string`），与 b31fix10 相比 summary 除时间戳外完全一致，无新增失败
+- 下一步:等需求负责人放行 fix11b 拆分 5 个提交（口径同 N44，说明写 fix11b；Feature 含 N45 6 个 Java + `be/src/exprs/spark_native_math_functions.cpp`；UT 含 `SparkB31Fix11Test.java`、`test/sql/test_spark_b31_fix11/`、`be/test/exprs/spark_math_functions_test.cpp`；Doc 三份文档；Tool 含 `replay.py`、`test_replay.py`、classify/expected/test 与 expected/*.tsv；records 含 toggle-fixes-p31、toggle-fixes-dt、audit-b31-fix11、open-native、replay-b31fix11、replay-check、progress）；提交后按 N46 授权执行 `P/batch31-release-gate.md` 门禁
+- 需要决定:请需求负责人确认 fix11b 结果并放行拆分提交与门禁执行；`with:40/97` 从 `unsupported:docs-unsupported` 转 `known:error-class`（P31-86 后进入错误类差异，分类按既有规则）
+- 已读 notes 到:N47
