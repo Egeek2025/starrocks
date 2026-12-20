@@ -469,3 +469,7 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 - `sql-record test/sql/test_spark_b31_fix7`,重点看 next_day 四处:非 ANSI 的两条、新加的混排一条、ANSI 的常量两条;
 - 其余照 N29 执行;
 - 仍停在拆分提交前。
+
+## N32 需求负责人:b31fix7 构建名撞了，改用 b31fix7b(2026-12-20)
+- `stage/b31fix7` 是上一轮(未含 N30/N31 修复)的构建，**不删**(留作对照)。本轮构建、部署、sql-record、harness 的 tag 都改用 **b31fix7b**:`cycle.sh build b31fix7b` → `deploy b31fix7b` → sql-record(重点 next_day 的 5 条)→ replay-check-all 重新分类并更新期望 → harness 四组 `--tag b31fix7b` → 停在拆分提交前。fe-ut 等已通过的步骤不用重做(树没变)，若 sync 后树有变化再按 N31 重跑。
+- 拆分提交口径同 N27(5 个提交，提交说明里写 fix7;不要加 sr42-migration/partitioned_db/research-ext/b12/b29/plan-audit/logs)，路径按本批改动列出，提交前把清单贴在 progress 里。
