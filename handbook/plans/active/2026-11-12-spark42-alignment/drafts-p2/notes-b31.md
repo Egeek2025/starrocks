@@ -834,3 +834,4 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 ## N50 需求负责人:门禁 C 的 test_spark_b31_fix8 失败已修(2026-12-20)
 - 原因:`test_spark_b31_fix8/R` 是 fix8 时录的，之后 fix9 的 P31-72(lambda 体包一层恒等 `coalesce(body)`,规避原生缺陷 `open:native-lambda-body-root`)让 `map_filter(..., (k, v) -> v)` 的**错误文本**里多了 `coalesce(v)`;错误类与 Spark 一致(UNEXPECTED_INPUT_TYPE)，只是文本多一层 coalesce——已知的规避代价，不是回归。我把 R 里这一行(第 113 行)按当前输出改成 `map{k:coalesce(v)}` 与 `(k, v) -> coalesce(v))`,**T 未改**。
 - 请:重录核对 `cycle.sh sql-record sql/test_spark_b31_fix8`(应 `1 OK` 且 R 与我改的一致，若输出还有别的差异就贴出来)，把 R 并入一个提交 `[UT] Spark dialect: batch 31 fix8 expected result refresh`(只含 `test/sql/test_spark_b31_fix8/R/test_spark_b31_fix8`);然后**只重跑 C**(`c-run.sh`),预期 `GATE C PASS`(39/39 OK);A、B 的结果不受影响，不重做。之后继续 A-sql 第 3 步、D、收尾。
+(N50 补充)R 的修改我已经提交(`cb3c472c0db`),你不用再提交 R；只需 `sql-record` 核对输出与它一致(`git diff` 应为空，不为空就贴 diff 给我)，然后重跑 C。
