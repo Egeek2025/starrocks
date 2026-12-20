@@ -1031,3 +1031,74 @@ BUILD FAILURE
 - 下一步:等需求负责人审查 fix9 结果与上述 2 条残余 → 放行拆分提交（Feature/UT/Doc/Tool/records，说明写 fix9，显式路径不 push；Feature 加 g4）
 - 需要决定:请定夺 `listagg:31/39` 两处残余归 fix10 或 known/unsupported；当前 replay-check-all 与 harness 四组均 PASS
 - 已读 notes 到:N39
+## 2026-12-20 17:06 N40/N41 完成:fix9 五个提交落地；回放工具 T1–T9 完成并提交
+- 状态:进行中(完成 T1–T9，等待 N42 fix10 执行)
+- 进度百分比:fix9 100%（已提交）；回放工具 T1–T9 100%；第 31 批约 99%
+- 当前步骤:N40 步骤 1–2 完成；fix10 合并（N42）已进入工作树，待按 N42 从 sync 起跑
+- 做了:
+  1. 读 N40/N41/N42（fix9 放行直接提交；listagg:31/39 保持 open 记 R6；T1–T9 工具修复；fix10 合并 P31-76..83，构建名 b31fix10，依赖 T1 新口径）
+  2. 按 N40/N41 建 fix9 5 个提交（显式路径，不 push；说明写 fix9）：
+     - `04d6ed019b9` Feature `[Feature] Spark dialect: batch 31 fixes for SQLQueryTestSuite R3/R4 fix9`（含 SparkExprBuilder.java、SparkSqlBaseParser.g4）
+     - `7fdd9f8b618` UT `[UT] Spark dialect: batch 31 fix9 tests`（SparkB31Fix9Test、SparkVersionAlignmentTest、test/sql/test_spark_b31_fix9/）
+     - `0aa3b0f2af7` Doc `[Doc] Spark dialect: batch 31 fix9 known differences`
+     - `c0a3c2f3a72` Tool `[Tool] spark-compat: batch 31 fix9 expected files and replay fixes`
+     - `2da988fca74` records `[Tool] Spark dialect: batch 31 fix9 records`（含 audit-b31-fix9.md、audit-b31-R5.md、replay-b31fix9/、replay-check/、open-native.md）
+  3. 按 N40 完成回放工具 T1–T9（只改 `tools/spark-compat/sqltest/` Python，测试先行，样本取 replay-b31fix9 真实记录）：
+     - T1：新增 `session_settings(mode, stem)`，对 `postgreSQL/` 目录自动 `spark_ansi_enabled=true` 并追加 `spark.sql.legacy.intervalEnabled = true`（最小改动，不影响其他目录；s35 从 results/postgreSQL 取期望、s35a/s42 无 postgres 文件、s42a 本来 ANSI 再补 legacy interval）；
+     - T2：`booleq/boolne/vol` 归 `Spark test UDF` fixture 跳过（6 条）；
+     - T3/T4/T5：比较前实际值与 golden 行尾空格 `rstrip(" ")`、反转义 `\\`、`#\d+`→`#x`；
+     - T6：新增 `strip_comments`（保留换行、支持嵌套块注释、保留 `/*+ ... */` hint、未闭合注释返回原文不掩盖 Spark 错误）；
+     - T7：`rewrite` 对 `TRUNCATE` 目标使用重写后的 `__replay_base` 表；
+     - T8：允许 `temp_view_test` 与 `testviewschm2` 的 schema/USE/带库名 DDL（建同名库、init 清理、finally 清理），带库名语句不再跳过；
+     - T9：classify 对 `ERROR INVALID_TEMP_OBJ_REFERENCE` 归 `tool:temporary-view-reference`；
+     - 新增/更新 `test_replay.py`、`test_classify.py` 用例；`test_replay`/`test_classify`/`test_expected` 共 73 测试绿
+  4. 四模式全量 replay（`P/b31/replay-b31fix9-t1t9/`，jsonl 已 gzip -9）：s35 TOTAL match 7456、s35a 707、s42a 8887、s42 811；重新生成 expected 并 `replay-check-all` → **四模式 PASS**（s35 10343/837、s35a 1280、s42 1523、s42a 13914/3847）
+  5. **T1 前后 s35 计数对比**：
+     - 改动前（fix9 最终 expected）：match=7092 P0=55 P1=71 P2=332 known=710 unsupported=1888 blocked=63 tool=131 oos=837（native-colstat 1）
+     - 改动后（T1–T9 最终 expected）：match=7170 P0=42 P1=15 P2=321 known=723 unsupported=1890 blocked=53 tool=128 oos=837（native-colstat 1）
+     - P1 71→15（-56，约符合 N40 预期的 ~53）、P0 55→42（-13）、blocked 63→53（-10）
+  6. 其他模式最终计数：s35a match=707 P0=0 P1=3 P2=3 known=58 unsupported=500 blocked=0 tool=9；s42 796/0/0/5/88/629/0/5；s42a 8361/83/74/756/1082/3119/128/297/3847（native-colstat 14）
+  7. 工具回放残余 1 条新 open：`postgreSQL/create_view:193` `DROP VIEW temp_table`（T8 取消跳过后 SR 报 Unknown table，Spark 成功；open:P2）；`postgreSQL/date:55` 仍 open（P0→P2，make_date(-44) 在 ANSI 下报错）；listagg:31/39 按 N41 保持 open
+- 下一步:提交 T1–T9 工具修复 → 按 N42 从 `cycle.sh sync` 起跑 b31fix10（fe-ut/revert/checkstyle/build/deploy/sql-record/replay-check-all 新 T1 口径重分类/harness 四组 → 停拆分提交前）
+- 需要决定:无（`postgreSQL/create_view:193` 可归 R6/fix10 或 known；当前按 open 保留）
+- 已读 notes 到:N42
+## 2026-12-20 17:10 STOP(N42 s2):b31fix10 fe-ut 1 Failure（SparkB31Fix10Test.doubleParenthesesKeepTheLimit）
+- 状态:暂停(STOP,等审计代理/需求负责人修 b31fix10 fe-ut)
+- 进度百分比:fix10 约 6%，第 31 批约 99%
+- 当前步骤:N42 步骤 1 完成；步骤 2 fe-ut 失败，停在 sync 后
+- 做了:
+  1. 读 N42（fix10 合并进 port41，P31-76..83，构建名 b31fix10，依赖已提交的 T1 口径；步骤 1–9 停拆分提交前）
+  2. `cycle.sh sync` → 194 文件 SYNC OK
+  3. `cycle.sh fe-ut`（N42 本批/旧类列表 + N24 全量类）→ rc=1、`Tests run: 667, Failures: 1, Errors: 0, Skipped: 0`、`BUILD FAILURE`
+  4. hpdev 日志 `/usr/local/devstack/tpcds-ab/cycle/fe-ut-b31fix10.log` 失败原文:
+```
+Failures: 
+  SparkB31Fix10Test.doubleParenthesesKeepTheLimit:187->assertContains:86 SELECT test.tall.ta FROM test.tall EXCEPT SELECT test.tall.ta FROM test.tall ==> expected: <true> but was: <false>
+Tests run: 667, Failures: 1, Errors: 0, Skipped: 0
+BUILD FAILURE
+  mvn <args> -rf :fe-core
+```
+- 下一步:等审计代理修复 `SparkB31Fix10Test.doubleParenthesesKeepTheLimit`（P31-83 两层括号保留 ORDER BY/LIMIT 的断言）后，从 `cycle.sh sync` 起按 N42 重跑
+- 需要决定:请审计代理核查 `SparkB31Fix10Test.doubleParenthesesKeepTheLimit:187`（期望包含 `SELECT test.tall.ta FROM test.tall EXCEPT SELECT test.tall.ta FROM test.tall`，实际不含），修好后给 N 条目
+- 已读 notes 到:N42
+## 2026-12-20 18:14 N42/N43 完成:b31fix10 前 8 步通过；停在拆分提交前
+- 状态:暂停(STOP,停在拆分提交前等需求负责人审查 fix10)
+- 进度百分比:fix10 约 98%，第 31 批约 100%（R5/fix10 主体完成，R6 待派）
+- 当前步骤:N42/N43 步骤 1–8 完成；停在拆分提交前（步骤 9）
+- 做了:
+  1. 读 N42（fix10：P31-76..83，构建名 b31fix10，依赖 T1 口径）与 N43（`SparkB31Fix10Test.doubleParenthesesKeepTheLimit` 改读关系结构，实现未变）
+  2. `cycle.sh sync` → 194 文件 SYNC OK（语法未改）
+  3. `cycle.sh fe-ut`（N42 本批/旧类 + N24 全量类）→ **667 全绿 BUILD SUCCESS**
+  4. `cycle.sh revert "SparkB31Fix10Test" "P31-76..P31-83"` → `REVERT OK`（3F+5E 全红，恢复后一致）
+  5. `cycle.sh checkstyle` → 0 violations / BUILD SUCCESS
+  6. `cycle.sh build b31fix10` → FE `6aad274ca1fe899c`、grammar `2f72e018ff1db5dd`、BE `ae04230dd247b47b`；`deploy b31fix10` 两集群一致 alive
+  7. `cycle.sh sql-record sql/test_spark_b31_fix10` → `1 OK`；对照 T 注释一致（日期/时间戳特殊值、DATE 字面量形状、LIKE ESCAPE、NULL AND/OR、div/DECIMAL div、RANGE last/first peers、两层括号保留 LIMIT/ORDER BY）
+  8. 四模式全量 replay（`P/b31/replay-b31fix10/`，jsonl 已 gzip -9）：s35 TOTAL match 7492、s35a 707、s42a 8924、s42 811
+  9. 重分类规则（测试先行；`test_replay`/`test_classify`/`test_expected` 共 75 测试绿）：postgreSQL/date:48-53→`known:legacy-interval-display`（并在 expected_tuple 特判该 known 类对应 raw unsupported），date:44,45,55→`known:date-range`，window_part1:17/18 mismatch→`known:ties`（17 实际 match、18 仍 rows differ）
+  10. `cycle.sh replay-check-all` → **四模式全 PASS**（s35 10343/837、s35a 1280、s42 1523、s42a 13914/3847；failed=0 stale=0 drift=0）
+  11. 最新计数：s35 match=7204 P0=39 P1=7 P2=292 known=733 unsupported=1891 blocked=48 tool=128 oos=837（native-colstat 1）；s35a 707/0/3/3/58/500/0/9/0；s42 796/0/0/5/88/629/0/5/0；s42a 8396/80/65/727/1092/3120/123/297/3847（native-colstat 14）
+  12. harness 四组 `--tag b31fix10` 全 `RESULT: PASS`（3.5 false/true、4.2 false/true；false 两组 schema 21 pass；ANSI 两组 `[SCHEMA BOTH ERROR] schema_pmod_string`），与 b31fix9 相比无新增失败
+  13. 与 fix9+T1 后对比（s35）：match 7170→7204、P0 42→39、P1 15→7、P2 321→292、known 723→733、unsupported 1890→1891、blocked 53→48；s42a：match 8361→8396、P0 83→80、P1 74→65、P2 756→727、known 1082→1092、blocked 128→123
+- 下一步:等需求负责人审查 fix10 结果 → 放行拆分提交（5 个提交：Feature/UT/Doc/Tool/records，说明写 fix10，显式路径不 push；Tool 含 classify/expected/test_classify/expected.py/test_expected 与 expected/*.tsv；records 含 toggle、audit-b31-fix10、audit-b31-R5、replay-b31fix10、replay-b31fix9-t1t9、replay-check、progress、notes）
+- 需要决定:无阻塞；`date:48-53` 按 N42 归 known:legacy-interval-display（实际 SR 报 unsupported，已在 expected_tuple 特判）；`window_part1:18` 按 audit 归 known:ties；`postgreSQL/create_view:193` 仍 open:P2
+- 已读 notes 到:N43

@@ -19,7 +19,7 @@ column-resolution-sort	4	1	0	0
 columnresolution	10	29	1	15
 columnresolution-negative	9	14	0	15
 columnresolution-views	9	7	0	1
-comments	9	3	0	0
+comments	10	2	0	0
 comparator	10	0	0	0
 conditional-functions	6	1	4	7
 count	13	1	7	0
@@ -27,8 +27,8 @@ cross-join	13	0	0	0
 csv-functions	2	0	37	0
 cte	37	18	0	0
 cte-command	8	4	2	0
-cte-legacy	9	15	0	0
 cte-legacy	setup errors: ['ERROR 1064 (HY000) at line 18: Spark SQL syntax is not supported yet: spark.sql.legacy.ctePrecedencePolicy=LEGACY, the Spark dialect resolves a nested CTE name with the CORRECTED or EXCEPTION policy only']
+cte-legacy	9	15	0	0
 cte-nested	20	4	0	0
 cte-nonlegacy	20	4	0	0
 cte-recursion	16	85	0	0
@@ -115,7 +115,7 @@ natural-join	18	16	0	0
 non-excludable-rule	4	1	1	0
 null-handling	31	0	0	0
 null-propagation	4	0	0	0
-operators	64	1	12	0
+operators	65	0	12	0
 order-by	22	6	9	0
 order-by-alias	11	7	0	0
 order-by-all	3	15	0	0
@@ -132,16 +132,16 @@ percentiles	15	12	26	0
 pipe-operators	33	18	266	0
 pivot	15	10	9	0
 postgreSQL/aggregates_part1	43	5	9	0
-postgreSQL/aggregates_part2	19	3	7	0
+postgreSQL/aggregates_part2	21	1	7	0
 postgreSQL/aggregates_part3	3	1	1	0
 postgreSQL/aggregates_part4	3	0	1	0
-postgreSQL/boolean	88	4	0	0
-postgreSQL/case	34	1	0	0
-postgreSQL/comments	5	1	0	0
-postgreSQL/create_view	81	62	4	48
-postgreSQL/date	35	24	1	0
+postgreSQL/boolean	88	2	0	2
+postgreSQL/case	34	0	0	1
+postgreSQL/comments	6	0	0	0
+postgreSQL/create_view	95	68	6	26
+postgreSQL/date	37	15	8	0
 postgreSQL/float4	43	0	0	0
-postgreSQL/float8	89	5	0	1
+postgreSQL/float8	91	3	0	1
 postgreSQL/groupingsets	44	10	1	0
 postgreSQL/insert	9	0	0	0
 postgreSQL/int2	35	0	0	0
@@ -150,16 +150,16 @@ postgreSQL/int8	90	1	0	0
 postgreSQL/interval	0	0	24	0
 postgreSQL/join	161	16	21	1
 postgreSQL/limit	11	0	2	0
-postgreSQL/numeric	542	35	21	8
+postgreSQL/numeric	546	31	21	8
 postgreSQL/select	36	0	1	0
 postgreSQL/select_distinct	19	0	0	0
 postgreSQL/select_having	19	3	0	0
 postgreSQL/select_implicit	32	6	0	0
-postgreSQL/strings	100	17	7	0
-postgreSQL/text	19	1	22	0
-postgreSQL/timestamp	11	16	3	0
-postgreSQL/union	61	11	0	0
-postgreSQL/window_part1	33	9	0	1
+postgreSQL/strings	110	7	7	0
+postgreSQL/text	20	0	22	0
+postgreSQL/timestamp	27	0	3	0
+postgreSQL/union	62	10	0	0
+postgreSQL/window_part1	34	8	0	1
 postgreSQL/window_part2	6	25	0	0
 postgreSQL/window_part3	14	15	1	0
 postgreSQL/window_part4	38	1	0	0
@@ -188,7 +188,7 @@ sql-udf	33	166	198	173
 sql-udf-name-precedence	3	11	14	12
 sql-udf-name-precedence-legacy	2	12	14	12
 st-functions	4	0	103	0
-string-functions	168	6	79	0
+string-functions	169	5	79	0
 struct	7	3	4	0
 subexp-elimination	2	0	8	0
 subquery/exists-subquery/exists-aggregate	16	2	0	0
@@ -206,7 +206,7 @@ subquery/in-subquery/in-count-bug	5	16	0	0
 subquery/in-subquery/in-group-by	16	11	0	0
 subquery/in-subquery/in-having	9	3	0	0
 subquery/in-subquery/in-joins	27	1	6	0
-subquery/in-subquery/in-limit	20	18	0	0
+subquery/in-subquery/in-limit	19	19	0	0
 subquery/in-subquery/in-multiple-columns	3	0	5	0
 subquery/in-subquery/in-null-semantics	24	10	0	0
 subquery/in-subquery/in-nullability	5	4	0	0
@@ -283,7 +283,7 @@ udaf/udaf-group-by	3	0	1	30
 udaf/udaf-group-by-ordinal	1	0	1	27
 udaf/udaf-grouping-set	1	0	0	14
 udf/postgreSQL/udf-aggregates_part1	4	0	9	43
-udf/postgreSQL/udf-aggregates_part2	7	2	3	13
+udf/postgreSQL/udf-aggregates_part2	9	0	3	13
 udf/postgreSQL/udf-aggregates_part3	0	0	0	2
 udf/postgreSQL/udf-aggregates_part4	3	0	1	0
 udf/postgreSQL/udf-case	18	0	0	16
@@ -330,6 +330,6 @@ view-with-default-collation	28	14	20	58
 window	22	19	30	0
 window-with-aggregates	9	13	0	0
 xml-functions	3	0	53	0
-TOTAL	8867	2799	4712	1383	match/sent=54.1%	match/all=49.9%
+TOTAL	8925	2751	4721	1364	match/sent=54.4%	match/all=50.3%
 CHECK passed=13914 oos=3847 failed=0 stale=0 drift=0
 RESULT: PASS

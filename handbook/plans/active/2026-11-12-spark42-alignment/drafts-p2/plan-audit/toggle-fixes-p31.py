@@ -180,6 +180,24 @@ P31-74 (FE) map_filter of a body that is not a lambda (SparkCollectionFunctions)
     SparkB31Fix9Test#mapFilterOfABoolean.
 P31-75 (FE) a NULL position of an ARRAY is NULL (SparkDialectHooks). off: the StarRocks error. Red:
     SparkB31Fix9Test#nullPositionOfAnArray.
+P31-76 (FE) the special values epoch/now/today/yesterday/tomorrow of a DATE or TIMESTAMP literal (SparkExprBuilder
+    #specialDateTimeValue). off: an invalid literal. Red: SparkB31Fix10Test#specialDateTimeValues.
+P31-77 (FE) a DATE literal of Spark's stringToDate: yyyy, yyyy-[m]m, anything after the day and a space or T ignored
+    (SparkExprBuilder#parseDate). off: the StarRocks date parse. Red: SparkB31Fix10Test#dateLiteralShapes.
+P31-78 (FE) a LIKE pattern literal with the escape character before another character or at the end is
+    INVALID_FORMAT.ESC_IN_THE_MIDDLE / ESC_AT_THE_END (SparkExprBuilder#checkLikePattern). off: no check. Red:
+    SparkB31Fix10Test#likeEscapeInTheMiddle.
+P31-79 (FE) NULL AND NULL, NULL OR NULL are BOOLEAN (SparkExpressionAnalysis#analyzeCompoundPredicate). off: the
+    BINARY_OP_DIFF_TYPES error. Red: SparkB31Fix10Test#andOfTwoNulls.
+P31-80 (FE) the function div(a, b) is the div operator (SparkMathAggFunctions). off: no such function. Red:
+    SparkB31Fix10Test#divFunction.
+P31-81 (FE) div of a DECIMAL is the exact quotient (a - a % b) / b as BIGINT (SparkFunctionRewriter
+    #rewriteDecimalIntDivide). off: the native DOUBLE operator. Red: SparkB31Fix10Test#divOfADecimal.
+P31-82 (FE) first/last over a RANGE frame that ends (starts) at the current row is the value of the last (first) peer:
+    partitioned by the order keys too (SparkExprBuilder#endsAtPeer). off: the native ROWS frame. Red:
+    SparkB31Fix10Test#lastOfThePeers.
+P31-83 (FE) ((query ORDER BY ... LIMIT n)) keeps its ORDER BY and LIMIT (SparkRelationBuilder#visitQuery). off: they
+    are reset. Red: SparkB31Fix10Test#doubleParenthesesKeepTheLimit.
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
 """
@@ -565,6 +583,40 @@ EDITS = {
     "P31-75": [
         (HOOKS, "                && element.getChild(0).getType() instanceof ArrayType array && element.getChild(1).getType() != null\n",
          "                && element.getChild(0).getType() instanceof ArrayType array && false // REVERTED P31-75\n"),
+    ],
+    "P31-76": [
+        (BUILDER, "        String special = specialDateTimeValue(value);\n",
+         "        String special = null; // REVERTED P31-76\n"),
+        (BUILDER, "        String specialValue = specialDateTimeValue(value);\n",
+         "        String specialValue = null; // REVERTED P31-76\n"),
+    ],
+    "P31-77": [
+        (BUILDER, "                return new DateLiteral(parseDate(value, pos), DateType.DATE);\n",
+         "                return new DateLiteral(parseDateTime(value, pos), DateType.DATE); // REVERTED P31-77\n"),
+    ],
+    "P31-78": [
+        (BUILDER, "        for (int i = 0; i < pattern.length(); i++) {\n",
+         "        for (int i = pattern.length(); i < pattern.length(); i++) { // REVERTED P31-78\n"),
+    ],
+    "P31-79": [
+        (ANALYSIS, "        boolean nulls = left.isNull() && right.isNull();\n",
+         "        boolean nulls = false; // REVERTED P31-79\n"),
+    ],
+    "P31-80": [
+        (MATHAGG, "        register(\"div\", c -> c.size() == 2 ? arith(ArithmeticExpr.Operator.INT_DIVIDE, c.arg(0), c.arg(1))\n",
+         "        register(\"div_p31_80\", c -> c.size() == 2 ? arith(ArithmeticExpr.Operator.INT_DIVIDE, c.arg(0), c.arg(1)) // REVERTED P31-80\n"),
+    ],
+    "P31-81": [
+        (REWRITER, "            return rewriteDecimalIntDivide(left, right, ctx);\n",
+         "            return null; // REVERTED P31-81\n"),
+    ],
+    "P31-82": [
+        (BUILDER, "        if (!orderBy.isEmpty() && endsAtPeer(call, frame)) {\n",
+         "        if (false) { // REVERTED P31-82\n"),
+    ],
+    "P31-83": [
+        (RELATION, "            if (hasOrganization || !(relation.hasOrderByClause() || relation.hasLimit())) {\n",
+         "            if (true) { // REVERTED P31-83\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

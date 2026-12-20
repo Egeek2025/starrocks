@@ -9,7 +9,7 @@ column-resolution-sort	4	1	0	0
 columnresolution	10	29	1	15
 columnresolution-negative	9	14	0	15
 columnresolution-views	9	7	0	1
-comments	9	3	0	0
+comments	10	2	0	0
 comparator	10	0	0	0
 count	13	1	7	0
 cross-join	13	0	0	0
@@ -87,34 +87,34 @@ parse-schema-string	0	0	4	0
 percentiles	9	6	26	0
 pivot	15	8	9	0
 postgreSQL/aggregates_part1	43	5	9	0
-postgreSQL/aggregates_part2	19	3	7	0
+postgreSQL/aggregates_part2	21	1	7	0
 postgreSQL/aggregates_part3	3	1	1	0
 postgreSQL/aggregates_part4	3	0	1	0
-postgreSQL/boolean	69	23	0	0
-postgreSQL/case	34	1	0	0
-postgreSQL/comments	5	1	0	0
-postgreSQL/create_view	81	62	4	48
-postgreSQL/date	32	27	1	0
-postgreSQL/float4	32	11	0	0
-postgreSQL/float8	84	10	0	1
+postgreSQL/boolean	88	2	0	2
+postgreSQL/case	34	0	0	1
+postgreSQL/comments	6	0	0	0
+postgreSQL/create_view	95	68	6	26
+postgreSQL/date	34	18	8	0
+postgreSQL/float4	43	0	0	0
+postgreSQL/float8	91	3	0	1
 postgreSQL/groupingsets	44	10	1	0
 postgreSQL/insert	9	0	0	0
 postgreSQL/int2	35	0	0	0
-postgreSQL/int4	47	6	0	0
-postgreSQL/int8	79	12	0	0
+postgreSQL/int4	53	0	0	0
+postgreSQL/int8	90	1	0	0
 postgreSQL/interval	0	0	24	0
 postgreSQL/join	161	16	15	1
 postgreSQL/limit	11	0	2	0
-postgreSQL/numeric	542	35	21	8
+postgreSQL/numeric	546	31	21	8
 postgreSQL/select	36	0	1	0
 postgreSQL/select_distinct	19	0	0	0
-postgreSQL/select_having	18	4	0	0
+postgreSQL/select_having	19	3	0	0
 postgreSQL/select_implicit	32	6	0	0
-postgreSQL/strings	100	17	7	0
-postgreSQL/text	17	3	22	0
-postgreSQL/timestamp	11	16	3	0
-postgreSQL/union	60	12	0	0
-postgreSQL/window_part1	33	9	0	1
+postgreSQL/strings	110	7	7	0
+postgreSQL/text	20	0	22	0
+postgreSQL/timestamp	27	0	3	0
+postgreSQL/union	62	10	0	0
+postgreSQL/window_part1	34	8	0	1
 postgreSQL/window_part2	6	25	0	0
 postgreSQL/window_part3	15	14	1	0
 postgreSQL/window_part4	38	1	0	0
@@ -130,7 +130,7 @@ show-tblproperties	2	1	8	2
 show-views	4	2	9	5
 show_columns	4	16	0	5
 sql-compatibility-functions	13	1	0	0
-string-functions	146	2	48	0
+string-functions	147	1	48	0
 struct	5	0	4	0
 subexp-elimination	2	0	8	0
 subquery/exists-subquery/exists-aggregate	11	0	0	0
@@ -145,7 +145,7 @@ subquery/in-subquery/in-basic	3	0	4	0
 subquery/in-subquery/in-group-by	11	7	1	0
 subquery/in-subquery/in-having	9	3	0	0
 subquery/in-subquery/in-joins	27	1	6	0
-subquery/in-subquery/in-limit	15	3	0	0
+subquery/in-subquery/in-limit	17	1	0	0
 subquery/in-subquery/in-multiple-columns	3	0	5	0
 subquery/in-subquery/in-null-semantics	19	10	0	0
 subquery/in-subquery/in-nullability	5	4	0	0
@@ -209,7 +209,7 @@ udaf/udaf-group-by	3	0	1	30
 udaf/udaf-group-by-ordinal	1	0	1	27
 udaf/udaf-grouping-set	1	0	0	14
 udf/postgreSQL/udf-aggregates_part1	4	0	9	43
-udf/postgreSQL/udf-aggregates_part2	7	2	3	13
+udf/postgreSQL/udf-aggregates_part2	9	0	3	13
 udf/postgreSQL/udf-aggregates_part3	0	0	0	2
 udf/postgreSQL/udf-aggregates_part4	3	0	1	0
 udf/postgreSQL/udf-case	18	0	0	16
@@ -240,6 +240,6 @@ unpivot	2	0	6	0
 url-functions	14	1	0	0
 using-join	18	23	0	0
 window	18	16	29	0
-TOTAL	7377	1307	1750	746	match/sent=70.7%	match/all=66.0%
+TOTAL	7493	1201	1759	727	match/sent=71.7%	match/all=67.0%
 CHECK passed=10343 oos=837 failed=0 stale=0 drift=0
 RESULT: PASS

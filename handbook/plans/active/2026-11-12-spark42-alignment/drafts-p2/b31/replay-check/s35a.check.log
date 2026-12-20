@@ -16,12 +16,12 @@ literals	45	8	2	0
 map	10	0	0	0
 math	62	0	0	0
 parse-schema-string	0	0	4	0
-string-functions	146	2	48	0
+string-functions	147	1	48	0
 timestamp	60	8	34	0
 try_aggregates	20	0	12	0
 try_arithmetic	40	0	29	0
 try_datetime_functions	6	0	0	0
 try_element_at	8	0	0	0
-TOTAL	706	59	500	15	match/sent=55.8%	match/all=55.2%
+TOTAL	707	58	500	15	match/sent=55.9%	match/all=55.2%
 CHECK passed=1280 oos=0 failed=0 stale=0 drift=0
 RESULT: PASS
