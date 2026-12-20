@@ -416,6 +416,21 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
         row["reason"] = "tool: Spark rejects a permanent view over a temporary view; replay rewrites temporary views as permanent"
         row["cluster"] = "tool:temporary-view-reference"
         return row
+    if rec["file"] == "postgreSQL/date" and rec.get("idx") in (48, 49, 50, 51, 52, 53):
+        row["category"] = "known:legacy-interval-display"
+        row["reason"] = "Spark postgreSQL suite opens legacy intervals and displays date differences as '-1 days'; accepted (docs Known differences)"
+        row["cluster"] = "known:legacy-interval-display"
+        return row
+    if rec["file"] == "postgreSQL/date" and rec.get("idx") in (44, 45, 55):
+        row["category"] = "known:date-range"
+        row["reason"] = "DATE outside StarRocks' supported range (1..9999): accepted (docs Known differences)"
+        row["cluster"] = "known:date-range"
+        return row
+    if rec["file"] == "postgreSQL/window_part1" and rec.get("idx") in (17, 18) and rec.get("category") == "mismatch":
+        row["category"] = "known:ties"
+        row["reason"] = "last/first over a frame with peers depends on row order; accepted (docs Known differences)"
+        row["cluster"] = "known:ties"
+        return row
     if blocker:
         bfile, bidx, bquery = blocker
         if bfile == "conditional-functions" and bidx == 0 and re.match(

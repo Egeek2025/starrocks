@@ -199,6 +199,12 @@ class CheckTest(unittest.TestCase):
         exp2 = [expected_row(expected.observed_rows(sk)[0], "known:ctas-type", reason="native CTAS")]
         self.assertEqual("PASS", expected.check_results(sk, exp2)["result"])
 
+    def testKnownLegacyIntervalDisplayCoversUnsupported(self):
+        rec = record(query="SELECT date 'yesterday' - date 'today'", category="unsupported",
+                     spark=["-1 days"], sr="ERROR Getting analyzing error. Detail message: Spark interval result is not supported yet")
+        exp = [expected_row(expected.observed_rows([rec])[0], "known:legacy-interval-display", reason="legacy interval")]
+        self.assertEqual("PASS", expected.check_results([rec], exp)["result"])
+
     def testKnownAfterUnsupportedConfAcceptsAnyResult(self):
         for rec in (
             record(query="select 1", category="mismatch", kind="rows differ", spark=["1"], sr=["2"]),

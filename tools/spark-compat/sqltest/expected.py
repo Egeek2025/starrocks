@@ -179,6 +179,8 @@ def expected_tuple(row):
         return ("mismatch", kind) if kind else ("unsupported", "")
     if cat == "known:ctas-type":
         return ("skipped", kind) if kind.startswith("skipped:") else ("mismatch", kind)
+    if cat == "known:legacy-interval-display":
+        return ("unsupported", "")
     if cat == "known:after-unsupported-conf":
         return ("any", None)
     if cat in ("tool:nondeterministic-limit", "tool:nondeterministic-window-order"):

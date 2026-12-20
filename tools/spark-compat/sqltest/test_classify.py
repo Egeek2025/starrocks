@@ -134,6 +134,26 @@ class CategoryTest(unittest.TestCase):
             row = classify.classify_record(r)
             self.assertEqual(cat, row["category"], (file, idx, q))
 
+    def testFix10KnownDateAndWindowDifferences(self):
+        cases = [
+            ("postgreSQL/date", "SELECT date 'yesterday' - date 'today' AS `One day`", "unsupported",
+             None, ["-1 days"], "ERROR Getting analyzing error. Detail message: Spark interval result is not supported yet",
+             "known:legacy-interval-display", 48),
+            ("postgreSQL/date", "SELECT date '5874897-12-31'", "mismatch", "raises where Spark returns rows",
+             ["+5874897-12-31"], "ERROR Getting syntax error. Detail message: Invalid date or timestamp literal: 5874897-12-31",
+             "known:date-range", 44),
+            ("postgreSQL/date", "select make_date(-44, 3, 15)", "mismatch", "raises where Spark returns rows",
+             ["-0044-03-15"], "ERROR [DATETIME_FIELD_OUT_OF_BOUNDS] Invalid value for Year: -44",
+             "known:date-range", 55),
+            ("postgreSQL/window_part1", "SELECT last(ten) OVER (PARTITION BY four), ten, four FROM foo",
+             "mismatch", "rows differ", ["4\t0\t0"], ["0\t0\t0"], "known:ties", 18),
+        ]
+        for file, q, cat, kind, spark, sr, want, idx in cases:
+            r = rec(file, q, category=cat, kind=kind, spark=spark, sr=sr)
+            r["idx"] = idx
+            row = classify.classify_record(r)
+            self.assertEqual(want, row["category"], (file, idx, q))
+
     def testReplayTemporaryViewReferenceIsTool(self):
         r = rec("postgreSQL/create_view", "CREATE VIEW v1_temp AS SELECT * FROM temp_table",
                 category="mismatch", kind="runs where Spark raises",
