@@ -1,0 +1,119 @@
+-- name: test_spark_b31_fix10
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select date 'epoch', timestamp_ntz 'epoch', date 'yesterday' < date 'today', date 'tomorrow EST' > date 'today', date 'Now' = current_date(), timestamp 'today' = date_trunc('day', current_timestamp());
+-- result:
+1970-01-01	1970-01-01 00:00:00	1	1	1	1
+-- !result
+select timestamp 'now EST';
+-- result:
+E: (1064, 'Getting syntax error from line 1, column 7 to line 1, column 17. Detail message: Invalid date or timestamp literal: now EST.')
+-- !result
+select timestamp 'epoch xyz';
+-- result:
+E: (1064, 'Getting syntax error from line 1, column 7 to line 1, column 17. Detail message: Invalid date or timestamp literal: epoch xyz.')
+-- !result
+select date '2020', date '2020-02', date '2020-01-01 garbage', date '4714-11-24 BC', date ' +2020-1-1T99 ';
+-- result:
+2020-01-01	2020-02-01	2020-01-01	4714-11-24	2020-01-01
+-- !result
+select date '20200101';
+-- result:
+E: (1064, 'Getting syntax error from line 1, column 7 to line 1, column 12. Detail message: Invalid date or timestamp literal: 20200101.')
+-- !result
+select date '2020-01 x';
+-- result:
+E: (1064, 'Getting syntax error from line 1, column 7 to line 1, column 12. Detail message: Invalid date or timestamp literal: 2020-01 x.')
+-- !result
+select date '2020-02-30';
+-- result:
+E: (1064, 'Getting syntax error from line 1, column 7 to line 1, column 12. Detail message: Invalid date or timestamp literal: 2020-02-30.')
+-- !result
+select 'maca' like 'm%aca' escape '%';
+-- result:
+E: (1064, "Getting analyzing error from line 1, column 14 to line 1, column 34. Detail message: [INVALID_FORMAT.ESC_IN_THE_MIDDLE] The format is invalid: 'm%aca'. The escape character is not allowed to precede 'a'. SQLSTATE: 42601.")
+-- !result
+select 'ab' like 'a\\';
+-- result:
+E: (1064, "Getting analyzing error from line 1, column 12 to line 1, column 17. Detail message: [INVALID_FORMAT.ESC_AT_THE_END] The format is invalid: 'a\\\\'. The escape character is not allowed to end with. SQLSTATE: 42601.")
+-- !result
+select 'a' like any ('a\\b', 'a');
+-- result:
+E: (1064, "Getting analyzing error from line 1, column 11 to line 1, column 32. Detail message: [INVALID_FORMAT.ESC_IN_THE_MIDDLE] The format is invalid: 'a\\\\b'. The escape character is not allowed to precede 'b'. SQLSTATE: 42601.")
+-- !result
+select 'a#b' like 'a##b' escape '#', 'a_b' like 'a#_b' escape '#';
+-- result:
+1	1
+-- !result
+select (null and null) is null, (null or null) is null, null and true, null or false;
+-- result:
+1	1	None	None
+-- !result
+select null and 1;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES] Cannot resolve "(NULL) AND (1)" due to data type mismatch: the left and right operands of the binary operator have incompatible types ("VOID" and "INT")..')
+-- !result
+select div(7, 2), div(cast(999999999999999999999 as decimal(38, 0)), 1000000000000000000000), 70.0 div 70, div(-7.5, 2);
+-- result:
+3	0	1	-3
+-- !result
+select div(cast(-9999999999999999999999 as decimal(38, 0)), 1000000000000000000000);
+-- result:
+-9
+-- !result
+select div(cast(-9999999999999999999999 as decimal(38, 0)), 1000000000000000000000) * 1000000000000000000000 + mod(cast(-9999999999999999999999 as decimal(38, 0)), 1000000000000000000000);
+-- result:
+-9999999999999999999999
+-- !result
+select div(1, 2, 3);
+-- result:
+E: (1064, "Getting analyzing error from line 1, column 7 to line 1, column 18. Detail message: [WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `div` requires 2 parameters but the actual number is 3. Please, refer to 'https://spark.apache.org/docs/latest/sql-ref-functions.html' for a fix..")
+-- !result
+select div(7.5, 0);
+-- result:
+E: (1064, '[DIVIDE_BY_ZERO] Division by zero: BE:11001')
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+select div(7.5, 0);
+-- result:
+None
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+select k, count(distinct l), count(distinct f) from (select k, last(x) over (order by k) l, first(x) over (order by k range between current row and unbounded following) f from values (1, 1), (1, 3), (2, 5), (2, 4), (null, 7), (null, 8) as t(k, x)) s group by k order by k;
+-- result:
+None	1	1
+1	1	1
+2	1	1
+-- !result
+select k, x, last(x) over (order by k) l, first(x) over (order by k range between current row and unbounded following) f from values (1, 1), (1, 1), (2, 5), (2, 5), (null, 7) as t(k, x) order by k, x;
+-- result:
+None	7	7	7
+1	1	1	1
+1	1	1	1
+2	5	5	5
+2	5	5	5
+-- !result
+select q from values (1), (2), (3) as t(q) except (((select q from values (1), (2), (3) as t(q) order by q limit 1))) order by 1;
+-- result:
+2
+3
+-- !result
+select * from (((select q from values (3), (1), (2) as t(q) order by q limit 2))) order by 1;
+-- result:
+1
+2
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result

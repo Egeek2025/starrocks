@@ -1,0 +1,43 @@
+-- name: test_spark_b31_fix10
+-- Phase 2 batch 31, audit-b31-fix10.md: P31-76 .. P31-83 (R5 postgreSQL). Every expected value in a comment is the
+-- output of Spark 3.5.2 and 4.2.0 with ANSI on and off (local runs; the same in all four); "error X" is the error class.
+set sql_dialect = 'spark';
+set spark_version = '4.2';
+set spark_ansi_enabled = true;
+-- P31-76: 1970-01-01 1970-01-01 00:00:00 true true true true
+select date 'epoch', timestamp_ntz 'epoch', date 'yesterday' < date 'today', date 'tomorrow EST' > date 'today', date 'Now' = current_date(), timestamp 'today' = date_trunc('day', current_timestamp());
+-- error INVALID_TYPED_LITERAL (each)
+select timestamp 'now EST';
+select timestamp 'epoch xyz';
+-- P31-77: 2020-01-01 2020-02-01 2020-01-01 4714-11-24 2020-01-01
+select date '2020', date '2020-02', date '2020-01-01 garbage', date '4714-11-24 BC', date ' +2020-1-1T99 ';
+-- error INVALID_TYPED_LITERAL (each)
+select date '20200101';
+select date '2020-01 x';
+select date '2020-02-30';
+-- P31-78: error INVALID_FORMAT.ESC_IN_THE_MIDDLE / ESC_AT_THE_END / ESC_IN_THE_MIDDLE / true true
+select 'maca' like 'm%aca' escape '%';
+select 'ab' like 'a\\';
+select 'a' like any ('a\\b', 'a');
+select 'a#b' like 'a##b' escape '#', 'a_b' like 'a#_b' escape '#';
+-- P31-79: true true NULL NULL / error DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES
+select (null and null) is null, (null or null) is null, null and true, null or false;
+select null and 1;
+-- P31-80, P31-81: 3 0 1 -3 / -9 / -9999999999999999999999 / error WRONG_NUM_ARGS.WITHOUT_SUGGESTION
+select div(7, 2), div(cast(999999999999999999999 as decimal(38, 0)), 1000000000000000000000), 70.0 div 70, div(-7.5, 2);
+select div(cast(-9999999999999999999999 as decimal(38, 0)), 1000000000000000000000);
+select div(cast(-9999999999999999999999 as decimal(38, 0)), 1000000000000000000000) * 1000000000000000000000 + mod(cast(-9999999999999999999999 as decimal(38, 0)), 1000000000000000000000);
+select div(1, 2, 3);
+-- ANSI on: error DIVIDE_BY_ZERO; off: NULL
+select div(7.5, 0);
+set spark_ansi_enabled = false;
+select div(7.5, 0);
+set spark_ansi_enabled = true;
+-- P31-82: every peer has the same last and first: NULL 1 1 / 1 1 1 / 2 1 1
+select k, count(distinct l), count(distinct f) from (select k, last(x) over (order by k) l, first(x) over (order by k range between current row and unbounded following) f from values (1, 1), (1, 3), (2, 5), (2, 4), (null, 7), (null, 8) as t(k, x)) s group by k order by k;
+-- NULL 7 7 7 / 1 1 1 1 / 1 1 1 1 / 2 5 5 5 / 2 5 5 5
+select k, x, last(x) over (order by k) l, first(x) over (order by k range between current row and unbounded following) f from values (1, 1), (1, 1), (2, 5), (2, 5), (null, 7) as t(k, x) order by k, x;
+-- P31-83: 2 / 3 // 1 / 2
+select q from values (1), (2), (3) as t(q) except (((select q from values (1), (2), (3) as t(q) order by q limit 1))) order by 1;
+select * from (((select q from values (3), (1), (2) as t(q) order by q limit 2))) order by 1;
+set sql_dialect = 'starrocks';
