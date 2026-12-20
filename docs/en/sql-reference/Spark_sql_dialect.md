@@ -632,10 +632,19 @@ mode, are not repeated here.
 - **Dates and timestamps outside the years 1 to 9999.**
   *Symptom*: `make_date(999999, 3, 18)` raises `DATETIME_FIELD_OUT_OF_BOUNDS`, and `DATE '999999-03-18'`,
   `DATE '-0001-1-28'`, and `TIMESTAMP '-1969-12-31 16:00:00'` are invalid literals, where Spark returns
-  `+999999-03-18` and the other values.
+  `+999999-03-18` and the other values. Beyond the year 294247, where Spark raises `long overflow`
+  (`to_timestamp('294248', 'y')`), the dialect returns `NULL` as for any year above 9999.
   *Applies to*: the Spark dialect, both versions.
   *Cause*: the StarRocks `DATE` and `DATETIME` types hold the years 1 to 9999 only.
   *Workaround*: none.
+
+- **A day of the month and a day of the year in one `LEGACY` pattern.**
+  *Symptom*: under `spark_time_parser_policy = 'LEGACY'`, `to_timestamp('2020-30-365', 'yyyy-dd-DDD')` is `NULL`,
+  where Spark returns `2020-12-30 00:00:00` because the two fields name the same day (Spark is `NULL` too when they
+  disagree, as in `to_timestamp('2020-12-31', 'yyyy-dd-DDD')`).
+  *Applies to*: the Spark dialect, both versions, `LEGACY` policy.
+  *Cause*: the dialect's `SimpleDateFormat` port rejects a pattern that sets the day twice.
+  *Workaround*: use one of the two fields.
 
 - **`MAP` with an `ARRAY`, `MAP`, or `STRUCT` key.**
   *Symptom*: `map(array(1), 1)` fails with `Map key doesn't support type: ARRAY<BIGINT>`, where Spark builds the map.

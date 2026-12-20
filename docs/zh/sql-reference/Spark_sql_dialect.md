@@ -500,10 +500,19 @@ SET sql_dialect = 'spark';
 
 - **1 至 9999 年以外的日期与时间戳。**
   *现象*：`make_date(999999, 3, 18)` 报 `DATETIME_FIELD_OUT_OF_BOUNDS`，`DATE '999999-03-18'`、`DATE '-0001-1-28'`、
-  `TIMESTAMP '-1969-12-31 16:00:00'` 是无效字面量，而 Spark 返回 `+999999-03-18` 等值。
+  `TIMESTAMP '-1969-12-31 16:00:00'` 是无效字面量，而 Spark 返回 `+999999-03-18` 等值。超过 294247 年时 Spark 报
+  `long overflow`(`to_timestamp('294248', 'y')`)，方言与其他大于 9999 的年份一样返回 `NULL`。
   *适用范围*：Spark 方言，两个版本。
   *原因*：StarRocks 的 `DATE` 与 `DATETIME` 类型只能表示 1 至 9999 年。
   *规避办法*：无。
+
+- **同一个 `LEGACY` 格式中同时有月中日与年中日。**
+  *现象*：`spark_time_parser_policy = 'LEGACY'` 时，`to_timestamp('2020-30-365', 'yyyy-dd-DDD')` 为 `NULL`，而 Spark
+  返回 `2020-12-30 00:00:00`(两个字段指同一天;两者不一致时 Spark 也返回 `NULL`，如
+  `to_timestamp('2020-12-31', 'yyyy-dd-DDD')`)。
+  *适用范围*：Spark 方言，两个版本，`LEGACY` 策略。
+  *原因*：方言移植的 `SimpleDateFormat` 拒绝重复设置日期的格式。
+  *规避办法*：只使用其中一个字段。
 
 - **键为 `ARRAY`、`MAP` 或 `STRUCT` 的 `MAP`。**
   *现象*：`map(array(1), 1)` 报 `Map key doesn't support type: ARRAY<BIGINT>`，而 Spark 可以构造该 map。

@@ -516,9 +516,19 @@ StarRocks に同等機能があるものの動作が同一でない場合、こ�
 - **1 年から 9999 年の範囲外の日付とタイムスタンプ。**
   *症状*: `make_date(999999, 3, 18)` は `DATETIME_FIELD_OUT_OF_BOUNDS` を報告し、`DATE '999999-03-18'`、
   `DATE '-0001-1-28'`、`TIMESTAMP '-1969-12-31 16:00:00'` は無効なリテラルですが、Spark は `+999999-03-18` などを返します。
+  294247 年を超えると Spark は `long overflow` を報告しますが（`to_timestamp('294248', 'y')`）、方言は 9999 年を超える
+  ほかの年と同じく `NULL` を返します。
   *適用範囲*: Spark 方言、両バージョン。
   *原因*: StarRocks の `DATE` と `DATETIME` 型は 1 年から 9999 年だけを表せます。
   *回避策*: ありません。
+
+- **1 つの `LEGACY` パターンでの月内の日と年内の日。**
+  *症状*: `spark_time_parser_policy = 'LEGACY'` では `to_timestamp('2020-30-365', 'yyyy-dd-DDD')` は `NULL` ですが、
+  Spark は 2 つのフィールドが同じ日を指すため `2020-12-30 00:00:00` を返します（一致しない場合は Spark も `NULL`。例:
+  `to_timestamp('2020-12-31', 'yyyy-dd-DDD')`）。
+  *適用範囲*: Spark 方言、両バージョン、`LEGACY` ポリシー。
+  *原因*: 方言の `SimpleDateFormat` 移植は日を 2 回設定するパターンを拒否します。
+  *回避策*: どちらか一方のフィールドだけを使います。
 
 - **キーが `ARRAY`、`MAP`、`STRUCT` の `MAP`。**
   *症状*: `map(array(1), 1)` は `Map key doesn't support type: ARRAY<BIGINT>` で失敗しますが、Spark は map を作ります。
