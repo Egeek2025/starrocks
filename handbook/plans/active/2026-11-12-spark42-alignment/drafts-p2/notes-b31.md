@@ -729,3 +729,59 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
    不要加 `sr42-migration/`、`partitioned_db/`、`research-ext/`、`b12/`、`b29/`、`plan-audit/logs/`。
 2. 提交完**不要 sync**:审计代理要把 fix11 合并进来(P31-84..87:listagg 两处、WITH…INSERT、空字符集 trim),写 N45,你再按 N45 跑 b31fix11。
 3. 等待期间做 **R6 门禁准备**(只读+写脚本，不 sync、不改 Java):参照 `P/gate-b30/` 与 `P/batch30-release-gate.md`,为第 31 批写 `P/gate-b31/`:A 原生全量回归(test/sql、BE、FE,对比基线 b30rc1 与上游 b30-upstream,branch only 必须为 0 或逐条有解释)、B harness 四组 + `replay-check-all` 四模式 + 回放计数对比、C 全部 Spark test/sql(含 `test_spark_b31_*`)、D TPC-DS(沿用 batch30 的做法，不并发;不改 config 之外的东西)。写成 `P/batch31-release-gate.md`(各项的命令、通过判据、预计耗时，哪些可在不同对照容器并行);**先不执行**,等 fix11 提交后我再放行。
+
+## N45 审计代理:fix11 合并进 port41,构建 b31fix11(2026-12-20)
+
+**合并情况**
+- 以 port41(fix10 已提交，HEAD `4a26a0ead3a`)为底，叠加 `port41-b31fix11` 里只含 fix11 的补丁;`git apply` 干净。
+- 改动文件:
+  - 主代码 `SparkAstBuilder`、`SparkExprBuilder`、`SparkRelationBuilder`、`SparkStatementBuilder`;
+  - `function/` 下的 `SparkFunctionRewriter`、`SparkStringFunctions`;
+  - 三份文档;
+  - `P/plan-audit/toggle-fixes-p31.py`(P31-84..87);
+  - `P/b31/open-native.md`(新增 `proposal:be-spark-pow-nan`)。
+- 新增文件:`SparkB31Fix11Test.java`、`test/sql/test_spark_b31_fix11/`、`P/audit-b31-fix11.md`。
+- `SparkB31Fix10Test` 用的是 port41 已修正的版本，与 worktree 一致，没有覆盖;没有碰 `tools/`。
+- 合并后逐文件对比 worktree 与 port41,没有差异。
+
+**本机检查**
+- checkstyle 无违规;
+- P31-1..87 整体和逐项 off→on 后 sha 都不变(`1a6ce8760561b6b2`)。
+
+**内容**(见 `audit-b31-fix11.md`):
+- P31-84:listagg 的 DISTINCT 允许参数是排序键的 `CAST(key AS STRING)`,FLOAT/DOUBLE 键报 UNSAFE_CAST;
+- P31-85:listagg 输入为 ARRAY/MAP/STRUCT 时报 UNEXPECTED_INPUT_TYPE;
+- P31-86:`WITH ... INSERT`;
+- P31-87:字面量空字符集的 trim/ltrim/rtrim/btrim 返回原值。
+
+`power(1, NaN)` 属于 BE,只登记了提议，没有改。这是第 31 批最后一轮代码修复;没有做的项和原因都写在 audit 的"留给后续"一节。
+
+**步骤**(构建名 **b31fix11**):
+1. `cycle.sh sync`。
+2. fe-ut:
+   - 本批：`SparkB31Fix11Test`;
+   - 受影响的旧类：`SparkB31Fix9Test,SparkB31Fix10Test,SparkVersionAlignmentTest,SparkStatementDdlTest,SparkParserBasicTest,SparkFunctionAlignmentTest,SparkFunctionDispositionTest,SparkFunctionAlignmentGuardTest,SparkQueryExtTest`;
+   - 加上 N24 的类列表，全量也可以 → 应全绿。有红就贴用例名和断言原文，不改代码。
+3. `cycle.sh revert "SparkB31Fix11Test" "P31-84 P31-85 P31-86 P31-87"` → `REVERT OK`。
+4. `cycle.sh checkstyle`。
+5. 构建并部署 b31fix11,核对 FE 的 jar 是新的。
+6. `cycle.sh sql-record test/sql/test_spark_b31_fix11`,逐条对照 T 里的 Spark 注释。T 里会建表 `b31f11_t`,最后会删掉。
+7. replay-check-all 重分类：
+   - listagg:31、listagg:39 应转为 match 或错误类一致;
+   - postgreSQL/with:42,43(R5 的 with:43/100 的 `rows 1 != 0`)应为 match;
+   - strings:122 应为 match;
+   - `--update-expected` 后四模式 `RESULT: PASS`。
+8. harness 四组 `--tag b31fix11`,与 b31fix10 相比不能有新增失败。
+9. 停在拆分提交之前。拆分口径同 N44,把 fix10 换成 fix11:
+   - Feature 提交是上面 6 个 Java 文件;
+   - UT 提交是 `SparkB31Fix11Test.java` 和 `test/sql/test_spark_b31_fix11/`;
+   - Doc 提交是三份文档;
+   - records 提交另加 `P/audit-b31-fix11.md`、`P/b31/open-native.md`。
+
+## N46 需求负责人:门禁授权(原话，脚本只认这里)与执行顺序(2026-12-20)
+先按 N45 跑 b31fix11 并分 5 个提交(口径同 N44，records 提交加 `P/audit-b31-fix11.md`、`P/b31/open-native.md`);fix11 提交完成后，**按 `P/batch31-release-gate.md` 执行发布前全量门禁**。授权如下(人 2026-12-20 在会话里回答了"是否新建容器"与"TPC-DS 版本组合"):
+- **同意部署 b31rc1**
+- **同意建容器 r31-ut-base**(人已确认;只新建，不动 r30-ut-base、b30-upstream;不删除、不停任何已有容器)
+- **同意部署 b30rc1**(仅用于 A-sql 第 3 步复核失败文件，复核完立即切回 b31rc1)
+- **D 的版本组合:v0 / merge1 / v3,RUN_NAME=run10**(v3=b31rc1;`tpcds/config.sh` 只改文档里列的三处，commit 取 fix11 提交后的 HEAD)
+门禁里以下事项**仍须停下来问我(或人)**:push;改 `/opt/cluster/spark`、Ranger/FreeIPA/compose 配置;删除或停止容器、镜像、卷;批量停进程;改原生 FE/BE 代码;超过 50MB 的 hpdev 传输。门禁里 A 的 `branch only` 非零、B 的任何 `RESULT: FAIL`、C 的非 OK、D 的 `GATE: FAIL/INCOMPLETE`,按文档停在那一步贴原文，我定性(原生基线同样失败的算基线问题，记录即可)。**接管条款继续有效**:我 60 分钟内没有回应而门禁需要判定时，按文档的口径自行判定并继续，凡是涉及上面"仍须停下来问"的一律等人。
