@@ -110,7 +110,7 @@ def tool_candidate(rec):
 
 
 def _err_class(text):
-    m = re.search(r"\[([A-Z][A-Z0-9_]*(?:\.[A-Z][A-Z0-9_]*)*)\]", text)
+    m = re.search(r"\[([A-Z_][A-Z0-9_]*(?:\.[A-Z_][A-Z0-9_]*)*)\]", text)
     return m.group(1) if m else None
 
 

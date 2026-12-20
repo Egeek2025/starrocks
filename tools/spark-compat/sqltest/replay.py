@@ -80,7 +80,7 @@ DDL_DML = re.compile(r"^\s*(create|drop|alter|insert|truncate|delete|update|merg
 QUALIFIED = re.compile(r"(?<![\w'`\"])`?[A-Za-z_][\w]*`?\.`?[A-Za-z_][\w]*`?(?=\s*(\(|\s|$|,|;))")
 TEMP_VIEW = re.compile(r"\bcreate\s+(or\s+replace\s+)?(global\s+)?temp(orary)?\s+view\b", re.I)
 UNSUPPORTED = re.compile(r"not supported", re.I)
-ERROR_CLASS = re.compile(r"\[([A-Z][A-Z0-9_]*(?:\.[A-Z][A-Z0-9_]*)*)\]")
+ERROR_CLASS = re.compile(r"\[([A-Z_][A-Z0-9_]*(?:\.[A-Z_][A-Z0-9_]*)*)\]")
 NOT_FOUND = re.compile(r"Unknown table|not found|cannot be found|cannot be resolved|does not exist", re.I)
 
 
