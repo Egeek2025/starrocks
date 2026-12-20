@@ -400,3 +400,8 @@ N4 部署 b31fix1 后的 `replay-check-all` 里，这三项与 fix1 一起体现
    - **`[Tool] Spark dialect: batch 31 fix6 records`**:`P/plan-audit/toggle-fixes-p31.py`、`P/audit-b31-fix6.md`、`P/b31/replay-b31fix6/`(jsonl 先 `gzip -9`)、`P/b31/replay-check/`、`P/progress-b31.md`、`P/notes-b31.md`。
    不要加 `sr42-migration/`、`partitioned_db/`、`research-ext/`、`b12/`、`b29/`、`plan-audit/logs/`。
 4. 提交完成后**开 R3 分诊**(只读，不改 FE/BE 代码，**不 sync**,因为审计代理要在这棵树上做 fix7):目录 `date*`、`datetime-*`、`timestamp*`(含 timestampNTZ 的非 ansi 文件)、`interval*`、`extract`、`time*`(TIME 类型为超范围除外)等日期时间簇;写 `P/audit-b31-R3.md`，**按簇聚类，每簇 3 条样本，总长 ≤1500 行**;写完 STOP 贴摘要，并在 progress 里写 R2 收尾总计数。
+
+## N28 需求负责人:schema_pmod_string 的处理(2026-12-20)
+- **授权改 `tools/spark-compat/diff/run.py`**(harness 工具，非 FE/BE):schema 检查里 **Spark 与 SR 两侧都报错**时判通过(记一行说明，两侧错误类可以不同但都必须是报错)；**只有一侧报错仍判 FAIL**。测试先行:`test_*.py` 里加红绿用例(两侧都错→pass、只有 Spark 错→fail、只有 SR 错→fail)，并按"断言新增须证明能失败"的口径做一次故障注入(临时让 SR 侧不报错，harness 应 FAIL)，贴证据。
+- **同时删除 4 条 `side=schema` 的 `schema_pmod_string` 过期条目**(3.5/4.2 × LEGACY/CORRECTED,`sr_expected="double"` 已过时),**用 prune 之外的手工删除**，只删这 4 行。
+- 之后四组 harness 不带 update/prune 复跑，全 PASS 再按 N27 拆 5 个提交(`run.py`、其单测与 `allowlist.csv` 放进 `[Tool] spark-compat: batch 31 fix6 expected files` 那个提交);然后开 R3 分诊(N27 第 4 点)。
