@@ -630,3 +630,11 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 ## N39 需求负责人:b31fix9 的 fe-ut 旧用例已改，从 sync 重跑 N38(2026-12-20)
 - `SparkVersionAlignmentTest.testSpark42FunctionsAreRejectedInSpark42` 的列表里有 `listagg`(旧期望"4.2 拒绝")。P31-73 之后 listagg 在 4.2 是已支持函数(Spark 4.2 实测支持，`SparkB31Fix9Test` 有用例覆盖),所以把它从拒绝列表里删掉，其余 6 个函数不变。
 - 从 `cycle.sh sync` 起按 N38 重跑 b31fix9(fe-ut 类列表不变)。
+
+## N40 需求负责人:b31fix9 放行后做回放工具的 9 项修复(T1–T9);fix10 随后合并(2026-12-20)
+1. **b31fix9**:按 N38/N39 跑完后，拆分提交口径同 N37(Feature 提交加上 `fe/fe-grammar-spark/src/main/antlr/com/starrocks/sql/parser/spark/gen/SparkSqlBaseParser.g4`、`SparkExprBuilder.java`;records 提交加上 `P/audit-b31-fix9.md`、`P/b31/open-native.md`;提交说明写 fix9;不要加无关目录)。同意直接提交(无需再等我)，把提交号贴进 progress 即可。
+2. **提交完后做回放工具修复 T1–T9**(只改 `tools/spark-compat/sqltest/` 下的 Python，测试先行，样本取 `P/b31/replay-b31fix8/` 或 fix9 的真实记录;**不 sync、不改 Java**):
+   - **T1(最重要)**:Spark 套件对 `postgreSQL/` 目录在所有版本都开 ANSI 和 `spark.sql.legacy.intervalEnabled`(3.5.2 `SQLQueryTestSuite.scala:514`,4.2 同文件第 334 行)。回放 s35/s42 对 `postgreSQL/*` 目录要按 ANSI+legacy interval 的设置发送并取 Spark 期望(s35→按 ansi 重放的模式，即在 s35a 里加入 postgreSQL 目录，或让 s35 对该目录自动开 ANSI——选**改动最小且不影响其他目录结果**的做法，在 progress 写明)。预期 s35 约 53 条 P1 和若干 P0 消失。
+   - T2:`booleq`、`boolne`、`vol` 是套件注册的 UDF，归 fixture 跳过(6 条)。T3:golden 行尾空白被去掉，实际值比较前也去行尾空白。T4:mysql 批处理输出把反斜杠转义成 `\\`,比较前反转义。T5:实际值也把 `#\d+` 规范化成 `#x`。T6:语句拼成一行时块注释里的 `--` 会注释掉后面整行——拼接时按行保留换行或去掉注释。T7:首列 DOUBLE 的表被改写成"基表+视图"后 TRUNCATE 落在视图上——改写时对 TRUNCATE 目标用基表。T8:带库名的 `temp_view_test.*` 不再跳过(为这类语句建同名库或改写库名)。T9:临时视图被转成永久视图后 INVALID_TEMP_OBJ_REFERENCE 比不出——能识别的归 `tool:` 并说明。
+   - 做完重新生成四模式 expected(classify)，`replay-check-all` 四模式 PASS，按 `[Tool] spark-compat: batch 31 replay tool fixes T1-T9` 单独提交。T1 动了 s35/s42 的口径，在 progress 里贴改动前后的 s35 计数对比。
+3. fix10 合并由审计代理在 b31fix9 提交完后做;你完成 T1–T9 后看 notes 里的 N41。
