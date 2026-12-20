@@ -844,3 +844,12 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 - **根因**(诊断代理，我复核过):`r31-ut-base` 容器里的 `/var/local/thirdparty/installed/starcache` 是镜像自带的 **v4.1.4**(没有 `update_lru_shard_refill`);分支容器 `r5b-ut-branch` 的同名目录在 2026-11-12 被覆盖成 **v4.1.7**(头文件与 `libstarcache.a` 都含它)。分支侧 `starcache_engine.cpp.o` 是 12-16 的旧产物，这次增量构建没有重编，所以分支侧"编过"了，基线侧是全新构建才暴露。
 - **处理**(已做，在新建的 `r31-ut-base` 里，可还原):把原目录改名为 `starcache.v4.1.4.orig`,从 `r5b-ut-branch` 复制 v4.1.7 的 `starcache` 过去(22MB，`version.txt`=v4.1.7，`app`(1026)可读)。这样基线与分支用同一版 starcache，对比公平;**在门禁报告里如实写明**:基线容器的 starcache 与分支容器对齐到 v4.1.7。没有动 `r5b-ut-branch`、`r30-ut-base` 或镜像。
 - **请**:重跑 `./be-build.sh base`(全新构建约 2–3 小时，门禁文档已写)。构建完成后按文档继续 A-BE 其余步骤。若又在别处编译失败，贴原文停下。
+
+## N53 需求负责人:A-sql 的 14 个 branch only 是环境竞态,重跑这 14 个单跑(2026-12-20)
+- **定性**:14 个 `branch only` 文件的分支侧单跑日志(`b31-gate/sql/branch/alone-*.log`)失败原因**全是** `Table replication num should be less than or equal to the number of available backends ... default_replication_num=3`(日志里能看到),不是用例本身的问题。原因:门禁 C 的重跑(21:38–21:50,`c-run.sh` 内部的 sql-record 结束时会把 `default_replication_num` 改回 3)和 A-sql 第 2 步的"单跑"阶段(21:50–21:52,依赖它被设为 1)在共享集群上**时间重叠**——这是我写门禁文档时"C 与 A-sql 第 2 步可并行"的错误，两者都改同一个 FE 配置。基线侧(第 3 步单独跑)没有这个问题，所以显示 `OK`。
+- **请这样重做(只重做这 14 个，不重跑整个 A-sql)**:
+  1. 确认**没有其他任务**在用共享集群(`c-run.sh`、`cycle.sh sql-record/sql`、harness 等都不能同时跑);
+  2. 在 `$G/../sql/branch/alone.tsv`(即 `/home/app/workspaces/starrocks/b31-gate/sql/branch/alone.tsv`)里删掉这 14 行:对应日志 `branch/alone-*.log` 里含 `replication num should be` 的那 14 个文件(`grep -l 'replication num should be' branch/alone-*.log` 列出)——并把这 14 个 `alone-*.log`(及同名 `.seq` 文件)移到 `branch/redo-0/` 备份目录;**其余 10 行(两边都失败的)不动**;
+  3. 重跑 `./s2-run.sh`(会跳过已有行，只重新单跑被删掉的 14 个，默认副本数它自己设 1 并恢复),再 `./s3-base.sh`(只复核仍失败的)和 `./s4-report.py`,贴 report 全文。
+  4. 若仍有 `branch only`,逐个看它的单跑日志的错误原文，贴给我。
+- 以后**门禁里凡是会改共享集群 FE 配置的步骤(C、A-sql 第 2/3 步、D)一律串行**。我已在 `P/batch31-release-gate.md` 的并行约束里改了这一句。

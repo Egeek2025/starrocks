@@ -54,7 +54,7 @@
 ```
 
 - 同一棵树同一时刻只跑一路(BE 或 FE),脚本里有 `assert_idle`;两侧的 BE 构建必须串行。
-- **并行**:B 的两个 harness(3.5/4.2)可并行、replay-check-all 内部先 s35/s42a 再 s35a/s42;两只 Spark 对照容器各跑一路。C 与 A-sql 第 2 步用共享集群，可与 B(对照容器)并行，也可与 A 的单测并行；但 **A-sql 第 3 步(切换基线 b30rc1)和 D 会切共享集群**，开始前 B、C、A-sql 第 2 步必须都已结束。
+- **并行**:B 的两个 harness(3.5/4.2)可并行、replay-check-all 内部先 s35/s42a 再 s35a/s42;两只 Spark 对照容器各跑一路。**C 与 A-sql 第 2/3 步、D 都会改共享集群 FE 的 `default_replication_num`,必须串行(不能同时跑；第 31 批实测并行会让单跑阶段副本数变回 3，产生假失败)**;它们都可以与 B(对照容器)、A 的单测并行。另外 **A-sql 第 3 步(切换基线 b30rc1)和 D 会切共享集群**，开始前 B、C、A-sql 第 2 步必须都已结束。
 - D 要独占 hpdev:所有单测、harness、回放、test/sql 都结束后才开始(`d-check.sh` 检查)。
 
 ---
