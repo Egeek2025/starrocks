@@ -411,6 +411,11 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
         row["reason"] = "after a rejected semantic SET in the same file; the dialect runs with the default"
         row["cluster"] = "known:after-unsupported-conf"
         return row
+    if str(rec.get("spark", "")) == "ERROR INVALID_TEMP_OBJ_REFERENCE":
+        row["category"] = "tool:temporary-view-reference"
+        row["reason"] = "tool: Spark rejects a permanent view over a temporary view; replay rewrites temporary views as permanent"
+        row["cluster"] = "tool:temporary-view-reference"
+        return row
     if blocker:
         bfile, bidx, bquery = blocker
         if bfile == "conditional-functions" and bidx == 0 and re.match(

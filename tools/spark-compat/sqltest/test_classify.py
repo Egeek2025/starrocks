@@ -134,6 +134,18 @@ class CategoryTest(unittest.TestCase):
             row = classify.classify_record(r)
             self.assertEqual(cat, row["category"], (file, idx, q))
 
+    def testReplayTemporaryViewReferenceIsTool(self):
+        r = rec("postgreSQL/create_view", "CREATE VIEW v1_temp AS SELECT * FROM temp_table",
+                category="mismatch", kind="runs where Spark raises",
+                spark="ERROR INVALID_TEMP_OBJ_REFERENCE", sr=[])
+        r["idx"] = 27
+        self.assertEqual("tool:temporary-view-reference", classify.classify_record(r)["category"])
+        s = rec("postgreSQL/create_view", "CREATE VIEW temp_view_test.v3_temp AS SELECT * FROM temp_table",
+                category="skipped", reason="depends on a failed setup statement",
+                spark="ERROR INVALID_TEMP_OBJ_REFERENCE", sr=[])
+        s["idx"] = 32
+        self.assertEqual("tool:temporary-view-reference", classify.classify_record(s)["category"])
+
     def testFix9Reclassification(self):
         cases = [
             ("percentiles", "SELECT percentile_cont(0.25) WITHIN GROUP (ORDER BY dt) FROM intervals",

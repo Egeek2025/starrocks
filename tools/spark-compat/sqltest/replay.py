@@ -65,12 +65,27 @@ MODES = {
     "s42a": ("", "4.2", "true"),
 }
 
+
+def session_settings(mode, stem):
+    """(spark_version, spark_ansi_enabled, extra SET lines for this file).
+
+    Spark's SQLQueryTestSuite runs the postgreSQL/ directory with ANSI and legacy intervals on in both versions,
+    independent of the mode's golden directory; no other directory gets these overrides."""
+    _, version, ansi = MODES[mode]
+    extra = []
+    if stem.startswith("postgreSQL/"):
+        ansi = "true"
+        extra.append("spark.sql.legacy.intervalEnabled = true")
+    return version, ansi, extra
+
+
 # statements that could reach past the scratch database, or Spark test fixtures with no StarRocks counterpart
 UNSAFE = [
     (re.compile(r"^\s*(use|set\s+catalog|set\s+schema|set\s+namespace)\b", re.I), "switches database"),
     (re.compile(r"\b(database|schema|namespace|catalog)\b", re.I), "names a database/catalog"),
     (re.compile(r"^\s*(add|list)\s+(jar|file|archive)", re.I), "resource command"),
     (re.compile(r"\bcreate\s+(or\s+replace\s+)?(temporary\s+)?function\b", re.I), "temporary function"),
+    (re.compile(r"\b(booleq|boolne|vol)\s*\(", re.I), "Spark test UDF"),
     (re.compile(r"\b(udf|udaf|udtf)\s*\(", re.I), "Spark test UDF"),
     (re.compile(r"\bload\s+data\b", re.I), "LOAD DATA"),
     (re.compile(r"\bset\s+(global|persist)\b", re.I), "global variable"),
@@ -78,6 +93,11 @@ UNSAFE = [
 DDL_DML = re.compile(r"^\s*(create|drop|alter|insert|truncate|delete|update|merge|msck|refresh|analyze|cache|"
                      r"uncache|replace)\b", re.I)
 QUALIFIED = re.compile(r"(?<![\w'`\"])`?[A-Za-z_][\w]*`?\.`?[A-Za-z_][\w]*`?(?=\s*(\(|\s|$|,|;))")
+SUITE_SCHEMAS = ("temp_view_test", "testviewschm2")
+TEMP_VIEW_TEST_STMT = re.compile(
+    r"^\s*(?:create\s+(?:schema|database)\s+(?:if\s+not\s+exists\s+)?(?:temp_view_test|testviewschm2)"
+    r"|drop\s+(?:schema|database)\s+(?:if\s+exists\s+)?(?:temp_view_test|testviewschm2)(?:\s+cascade)?"
+    r"|use\s+(?:temp_view_test|testviewschm2))\b", re.I)
 TEMP_VIEW = re.compile(r"\bcreate\s+(or\s+replace\s+)?(global\s+)?temp(orary)?\s+view\b", re.I)
 UNSUPPORTED = re.compile(r"not supported", re.I)
 ERROR_CLASS = re.compile(r"\[([A-Z_][A-Z0-9_]*(?:\.[A-Z_][A-Z0-9_]*)*)\]")
@@ -107,6 +127,59 @@ def parse_golden(path):
         while b["output"] and b["output"][-1] == "":
             b["output"].pop()
     return blocks
+
+
+def strip_comments(text):
+    """Remove SQL comments outside quoted strings, keeping newlines so a line comment cannot hide later lines."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in "'\"`":
+            q = c
+            out.append(c)
+            i += 1
+            while i < n:
+                out.append(text[i])
+                if text[i] == "\\" and q == "'" and i + 1 < n:
+                    out.append(text[i + 1])
+                    i += 2
+                    continue
+                if text[i] == q:
+                    i += 1
+                    break
+                i += 1
+            continue
+        if c == "-" and i + 1 < n and text[i + 1] == "-":
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "*":
+            if i + 2 < n and text[i + 2] == "+":
+                j = text.find("*/", i + 3)
+                if j < 0:
+                    return text
+                out.append(text[i:j + 2])
+                i = j + 2
+                continue
+            depth, i = 1, i + 2
+            while i < n and depth:
+                if text[i] == "/" and i + 1 < n and text[i + 1] == "*":
+                    depth += 1
+                    i += 2
+                    continue
+                if text[i] == "*" and i + 1 < n and text[i + 1] == "/":
+                    depth -= 1
+                    i += 2
+                    continue
+                if text[i] == "\n":
+                    out.append("\n")
+                i += 1
+            if depth:
+                return text
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
 
 
 def spark_error(output):
@@ -185,11 +258,15 @@ def unescape(value):
         m.group(1), m.group(0)), value)
 
 
+def _norm_hash(text):
+    return re.sub(r"#\d+", "#x", text)
+
+
 def same_raw_output(spark_rows, sr_rows):
     """Golden output text comparison for rows whose strings contain newlines: Spark's golden file holds the raw
     row text, so a value newline breaks the line into fragments that must be joined back with a newline."""
-    exp = "\n".join(spark_rows)
-    act = "\n".join("\t".join(unescape(v) for v in row.split("\t")) for row in sr_rows)
+    exp = "\n".join(_norm_hash(x.rstrip(" ")) for x in spark_rows)
+    act = "\n".join(_norm_hash("\t".join(unescape(v) for v in row.rstrip(" ").split("\t"))) for row in sr_rows)
     return exp == act
 
 
@@ -303,7 +380,8 @@ def same_rows(spark_rows, sr_rows, types, ordered):
     if len(spark_rows) != len(sr_rows):
         return False
     def row_eq(a, b):
-        ca, cb = a.split("\t"), [unescape(v) for v in b.split("\t")]
+        ca = [_norm_hash(x) for x in a.rstrip(" ").split("\t")]
+        cb = [_norm_hash(unescape(v)) for v in b.rstrip(" ").split("\t")]
         if len(ca) != len(cb):
             return False
         return all(same_value(x, y, types[i] if i < len(types) else "") for i, (x, y) in enumerate(zip(ca, cb)))
@@ -478,14 +556,21 @@ def same_ordered_segments(spark_rows, sr_rows, types, keys):
 
 
 def static_skip(query, db):
+    if TEMP_VIEW_TEST_STMT.match(query):
+        return None
     for pattern, reason in UNSAFE:
         if pattern.search(query):
             return reason
     if DDL_DML.match(query):
         body = re.sub(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"", "''", query)
+        suite_query = any(s in query.lower() for s in SUITE_SCHEMAS)
         for m in QUALIFIED.finditer(body):
-            if not m.group(0).strip("`").lower().startswith(db.lower() + "."):
-                return "qualified name in DDL/DML"
+            name = m.group(0).strip("`").lower()
+            if name.startswith(db.lower() + ".") or any(name.startswith(s + ".") for s in SUITE_SCHEMAS):
+                continue
+            if suite_query and m.start() > 0 and body[m.start() - 1] == ".":
+                continue
+            return "qualified name in DDL/DML"
     return None
 
 
@@ -497,6 +582,7 @@ FIRST_COL_BAD = re.compile(r"^\s*(?:float|double|real|map\s*<|array\s*<)", re.I)
 INSERT_TARGET = re.compile(r"^(\s*insert\s+(?:into|overwrite)\s+(?:table\s+)?)`?([A-Za-z_][\w]*)`?"
                            r"(\s*(?:\([^)]*\))?)(\s+values\b)(.*)$", re.I | re.S)
 DROP_TABLE = re.compile(r"^\s*drop\s+table\s+(if\s+exists\s+)?`?([A-Za-z_][\w]*)`?\s*;?\s*$", re.I)
+TRUNCATE_TABLE = re.compile(r"^(\s*truncate\s+(?:table\s+)?)`?([A-Za-z_][\w]*)`?(\s*;?\s*)$", re.I | re.S)
 ALLOW_ALIAS = "spark_allow_auto_generated_alias_for_view"
 
 
@@ -647,10 +733,15 @@ def rewrite(query, replication_num, replay_tables=None):
             rewritten = f"DROP VIEW IF EXISTS {name}; DROP TABLE IF EXISTS {base}"
             changed = True
         else:
-            ins = _rewrite_insert(rewritten, replay_tables)
-            if ins:
-                rewritten = ins
+            tm = TRUNCATE_TABLE.match(rewritten)
+            if tm and tm.group(2).lower() in replay_tables:
+                rewritten = f"{tm.group(1)}{replay_tables[tm.group(2).lower()]}{tm.group(3)}"
                 changed = True
+            else:
+                ins = _rewrite_insert(rewritten, replay_tables)
+                if ins:
+                    rewritten = ins
+                    changed = True
     return rewritten, changed
 
 
@@ -719,23 +810,31 @@ def setup_tables(db, data_dir, text):
 
 
 def run_file(args, stem, golden, inputs, mode):
-    sub, version, ansi = MODES[mode]
+    version, ansi, extra_settings = session_settings(mode, stem)
     db = re.sub(r"\W", "_", f"{args.db_prefix}_{stem}").lower()[:60]
     blocks = parse_golden(golden)
+    queries = [strip_comments(b["query"]) for b in blocks]
+    suite_schemas = [s for s in SUITE_SCHEMAS if any(s in q.lower() for q in queries)]
     init = ["set sql_dialect = 'starrocks'", f"drop database if exists {db} force", f"create database {db}",
             f"use {db}", f"set query_timeout = {args.query_timeout}",
             # SparkFunSuite fixes the JVM time zone of every golden file
             "set time_zone = 'America/Los_Angeles'"]
-    text = " ".join(b["query"] for b in blocks)
+    if suite_schemas:
+        init[1:1] = [f"drop database if exists {s} force" for s in suite_schemas]
+    text = " ".join(queries)
     init += setup_tables(db, args.data_dir, text) if not args.no_tables else []
     init += ["set sql_dialect = 'spark'", f"set spark_version = '{version}'", f"set spark_ansi_enabled = {ansi}"]
     init += ["set " + s for s in file_settings(inputs)]
+    if stem.startswith("postgreSQL/"):
+        init.append("set spark_ansi_enabled = true")
+    init += ["set " + s for s in extra_settings]
     script = [s + ";" for s in init] + ["select '@@INIT';"]
     plan = []
     replay_tables = {}
     for i, b in enumerate(blocks):
-        reason = static_skip(b["query"], db)
-        query, rewritten = rewrite(b["query"], args.replication_num, replay_tables if reason is None else None)
+        query_text = queries[i]
+        reason = static_skip(query_text, db)
+        query, rewritten = rewrite(query_text, args.replication_num, replay_tables if reason is None else None)
         plan.append((reason, query, rewritten))
         if reason is None:
             script.append(f"select '@@Q{i}';")
@@ -745,7 +844,10 @@ def run_file(args, stem, golden, inputs, mode):
         out = mysql(args, "\n".join(script) + "\n", args.timeout)
     finally:
         if not args.keep_db:
-            mysql(args, f"set sql_dialect = 'starrocks'; drop database if exists {db} force;\n", 120)
+            cleanup = f"set sql_dialect = 'starrocks'; use {db}; drop database if exists {db} force;"
+            for s in suite_schemas:
+                cleanup += f" drop database if exists {s} force;"
+            mysql(args, cleanup + "\n", 120)
     sections, cur = {}, "PRE"
     for line in out.split("\n"):
         m = re.match(r"^@@(INIT|END|Q\d+)$", line)
