@@ -36,6 +36,11 @@ SET sql_dialect = 'spark';
 - **`to_char` 的输入**：4.2 接受 DATE 或 TIMESTAMP（按日期模式规则格式化），以及格式为常量 `'hex'`、`'base64'` 或 `'utf-8'` 的 BINARY；3.5 两者都拒绝。其他二进制格式一律拒绝。
 - **空分组集**：`GROUP BY GROUPING SETS (())` 作为唯一的分组集、且没有其他 GROUP BY 表达式时，4.2 中是全局聚合（空输入返回一行）；3.5 不返回行。其他分组集写法保持 StarRocks 的 grouping sets 计划。
 - **`!` 作为中缀否定**：`2 ! IN (1)`、`! BETWEEN`、`! LIKE`、`! RLIKE` 和 `IS ! NULL` 在 4.2 中报 Spark 的 `SYNTAX_DISCONTINUED.BANG_EQUALS_NOT`；3.5 接受。`!true` 和 `!(...)` 在两个版本中都是前缀 `NOT`。
+- **`listagg` 与 `string_agg`**:4.2 支持 `listagg(expr [, delimiter]) [WITHIN GROUP (ORDER BY ...)]` 及其别名
+  `string_agg`，按 `group_concat` 执行：值转为 `STRING`，常量分隔符默认为 `''`(为 `NULL` 时也是 `''`)，跳过 `NULL`
+  值，没有值时为 `NULL`。`DISTINCT` 要求排序键就是参数。排序键相同的行，顺序可能与 Spark 不同。不支持:`OVER` 与
+  `FILTER` 形式、`mode() WITHIN GROUP`，以及保持 `BINARY` 类型的 `BINARY` 值或分隔符(值按字符串拼接)。3.5 没有这个
+  函数，除 `percentile_cont`/`percentile_disc` 外其他函数后接 `WITHIN GROUP` 在 3.5 中是语法错误。
 - **嵌套 CTE 名**：4.2 中，另一个 CTE 主体里定义的 CTE 可以重用外层的名字（内层优先）；3.5 以 `AMBIGUOUS_ALIAS_IN_NESTED_CTE` 拒绝重名。子查询里的 CTE 总是可以重用名字。
 - **CTE 名的大小写**：4.2 拒绝同一个 `WITH` 里只有大小写不同的两个 CTE 名（`DUPLICATED_CTE_NAMES`），3.5 对两个完全相同的名字做同样的检查。
 - **新语法**：`::` 是类型转换，`<<`、`>>`、`>>>` 是按 Java 语义的移位（移位量按位宽取模；结果类型是左操作数的类型；TINYINT/SMALLINT 操作数扩宽为 INT；BIGINT 保持 BIGINT）。3.5 把它们都当作语法错误拒绝。`|>`、`QUALIFY`、`SELECT * EXCEPT`、`COLLATE`、`col:path`、SQL 脚本、`CALL`、`EXECUTE IMMEDIATE`、VARIANT/TIME/GEO 类型和 `$$` 字符串报 "Spark 4.2 syntax is not supported yet"。

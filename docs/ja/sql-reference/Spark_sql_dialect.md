@@ -36,6 +36,12 @@ SET sql_dialect = 'spark';
 - **`to_char` の入力**: 4.2 は DATE または TIMESTAMP（日付パターンのルールでフォーマット）と、定数フォーマット `'hex'`、`'base64'`、`'utf-8'` を伴う BINARY を受け付けます。3.5 はどちらも拒否します。その他のバイナリフォーマットは拒否されます。
 - **空のグルーピングセット**: 他の GROUP BY 式がなく、唯一のグルーピングセットとして `GROUP BY GROUPING SETS (())` を書いた場合、4.2 ではグローバル集約になります（空の入力で 1 行）。3.5 は行を返しません。その他の形のグルーピングセットは StarRocks の grouping sets の計画を維持します。
 - **中置否定としての `!`**: `2 ! IN (1)`、`! BETWEEN`、`! LIKE`、`! RLIKE`、`IS ! NULL` は、4.2 では Spark の `SYNTAX_DISCONTINUED.BANG_EQUALS_NOT` メッセージで拒否されます。3.5 は受け付けます。`!true` と `!(...)` はどちらのバージョンでも前置の `NOT` です。
+- **`listagg` と `string_agg`**: 4.2 は `listagg(expr [, delimiter]) [WITHIN GROUP (ORDER BY ...)]` とその別名
+  `string_agg` を持ち、`group_concat` として実行されます。値は `STRING` にキャストされ、定数の区切り文字は既定で
+  `''`（`NULL` の場合も `''`）、`NULL` 値はスキップされ、値がない場合は `NULL` です。`DISTINCT` では並べ替えキーが
+  引数である必要があります。並べ替えキーが同じ行の順序は Spark と異なる場合があります。使用できないもの: `OVER` と
+  `FILTER` の形式、`mode() WITHIN GROUP`、`BINARY` 型を保つ `BINARY` の値または区切り文字（値は文字列として連結）。
+  3.5 にはこの関数がなく、`percentile_cont`/`percentile_disc` 以外の関数の後の `WITHIN GROUP` は構文エラーです。
 - **ネストした CTE 名**: 別の CTE の本体で定義した CTE は、4.2 では外側の名前を再利用できます（内側が優先）。3.5 は再利用された名前を `AMBIGUOUS_ALIAS_IN_NESTED_CTE` で拒否します。サブクエリ内の CTE は常に名前を再利用できます。
 - **CTE 名の大文字と小文字**: 4.2 は、1 つの `WITH` の中で大文字と小文字だけが異なる 2 つの CTE 名を拒否します（`DUPLICATED_CTE_NAMES`）。3.5 でも、まったく同じ 2 つの名前には同じチェックが適用されます。
 - **新しい構文**: `::` はキャストで、`<<`、`>>`、`>>>` は Java のセマンティクスによるシフトです（シフト量はビット幅を法とし、結果の型は左オペランドの型、TINYINT/SMALLINT のオペランドは INT に拡張、BIGINT は BIGINT のまま）。3.5 はこれらをすべて構文エラーとして拒否します。`|>`、`QUALIFY`、`SELECT * EXCEPT`、`COLLATE`、`col:path`、SQL スクリプト、`CALL`、`EXECUTE IMMEDIATE`、VARIANT/TIME/GEO 型、`$$` 文字列は "Spark 4.2 syntax is not supported yet" と報告されます。

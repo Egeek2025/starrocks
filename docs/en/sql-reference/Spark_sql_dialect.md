@@ -48,6 +48,13 @@ The following behaviors follow Spark 4.2.0 when `spark_version` is `4.2`; the 3.
 - **`!` as an infix negation**: `2 ! IN (1)`, `! BETWEEN`, `! LIKE`, `! RLIKE`, and `IS ! NULL` are rejected in
   4.2 with Spark's `SYNTAX_DISCONTINUED.BANG_EQUALS_NOT` message; 3.5 accepts them. `!true` and `!(...)` are the
   prefix `NOT` in both versions.
+- **`listagg` and `string_agg`**: 4.2 has `listagg(expr [, delimiter]) [WITHIN GROUP (ORDER BY ...)]` and its
+  alias `string_agg`, which run as `group_concat`: the values are cast to `STRING`, the constant delimiter is `''`
+  by default and for `NULL`, `NULL` values are skipped, and no value is `NULL`. `DISTINCT` needs the ordering to be
+  the argument. Rows that tie on the ordering keys can come in another order than in Spark. Not available: the
+  `OVER` and `FILTER` forms, `mode() WITHIN GROUP`, and a `BINARY` value or delimiter keeping the `BINARY` type
+  (the value is joined as a string). 3.5 has no such function, and `WITHIN GROUP` after another function than
+  `percentile_cont`/`percentile_disc` is a syntax error there.
 - **Nested CTE names**: a CTE defined in the body of another CTE may reuse an outer name in 4.2 (the inner one
   wins); 3.5 rejects the reused name with `AMBIGUOUS_ALIAS_IN_NESTED_CTE`. A CTE inside a subquery may always
   reuse the name.
