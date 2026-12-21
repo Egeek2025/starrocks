@@ -156,7 +156,10 @@ public class ScalarApply2AnalyticRule extends TransformationRule {
         OptExpression apply = input.inputAt(0).inputAt(0);
         LogicalApplyOperator applyOp = (LogicalApplyOperator) apply.getOp();
         // Or-Scope is same with And-Scope
-        return applyOp.isScalar() && !SubqueryUtils.containsCorrelationSubquery(apply);
+        // The predicate of the apply is the HAVING of the subquery (PushDownApplyFilterRule). The window computes the
+        // aggregate for every row and has no place for it, so the rewrite would drop the groups the HAVING filters out.
+        return applyOp.isScalar() && applyOp.getPredicate() == null
+                && !SubqueryUtils.containsCorrelationSubquery(apply);
     }
 
     @Override

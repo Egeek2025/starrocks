@@ -1,0 +1,13 @@
+-- name: test_spark_b31_native_scalar_having_analytic
+CREATE TABLE sha_w (c1 int, c2 int) DUPLICATE KEY(c1) DISTRIBUTED BY HASH(c1) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE sha_w2 (y int, name varchar(8), z int) DUPLICATE KEY(y) DISTRIBUTED BY HASH(y) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+INSERT INTO sha_w VALUES (1, 10), (1, 20), (2, 5), (3, 7), (3, 7);
+INSERT INTO sha_w2 VALUES (1, 'ming', 10), (1, 'ming', 20), (2, 'ming', 5), (3, 'ming', 7), (3, 'ming', 7), (2, 'x', 100);
+-- expected rows from Spark 4.2.0. y = 2 has one 'ming' row, so the HAVING filters its group out and the subquery is
+-- NULL there: no (2,5). The window rewrite of the subquery dropped the HAVING and returned (2,5).
+-- C1: (1,20) (1,20) (3,7) (3,7) (3,7) (3,7)
+SELECT sha_w.c1, sha_w2.z FROM sha_w, sha_w2 WHERE sha_w.c1 = sha_w2.y AND sha_w2.name = 'ming' AND sha_w2.z >= (SELECT avg(sha_w2.z) FROM sha_w2 WHERE sha_w2.y = sha_w.c1 AND sha_w2.name = 'ming' HAVING count(*) > 1) ORDER BY 1, 2;
+-- C2: (1,20) (1,20) (3,7) (3,7) (3,7) (3,7)
+SELECT sha_w.c1, sha_w2.z FROM sha_w, sha_w2 WHERE sha_w.c1 = sha_w2.y AND sha_w2.name = 'ming' AND sha_w2.z >= (SELECT max(sha_w2.z) FROM sha_w2 WHERE sha_w2.y = sha_w.c1 AND sha_w2.name = 'ming' HAVING min(sha_w2.z) > 6) ORDER BY 1, 2;
+-- C4, no HAVING (still the window rewrite): (1,20) (1,20) (2,5) (3,7) (3,7) (3,7) (3,7)
+SELECT sha_w.c1, sha_w2.z FROM sha_w, sha_w2 WHERE sha_w.c1 = sha_w2.y AND sha_w2.name = 'ming' AND sha_w2.z >= (SELECT avg(sha_w2.z) FROM sha_w2 WHERE sha_w2.y = sha_w.c1 AND sha_w2.name = 'ming') ORDER BY 1, 2;
