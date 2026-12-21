@@ -1005,3 +1005,10 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   7. `cycle.sh sql-record sql/test_spark_b31_native_semi_anti_on_subquery` 与 `sql/test_spark_b31_native_semi_anti_on_subquery_spark`;R 逐条核对,Spark 目录 R 与 T 注释(本地 Spark 4.2 结果)比对,不一致的贴给我。
   8. harness 四组 `--tag b31n67`;`cycle.sh replay-check-all --update-expected` 后核对:s42a 8 条 unsupported:docs-unsupported → match(exists-in-join-condition 21/22/25/26、in-subquery-in-join-condition 17/18/21/22);其余应无变化,多出的单列(尤其 P31-8 撤掉后有无意外变化、scalar-subquery-predicate 53–55 与 set-op 57/58 预期不变);再复跑 `replay-check-all` 应 PASS。
   9. 提交拆三个(署名同前,不 push):① `[BugFix] Locate the correlated column of a semi or anti join ON subquery by its index`:RelationTransformer、SubqueryInSemiAntiJoinOnTest、原生 test/sql 目录含 R;② `[Feature] Spark dialect: drop the ON subquery rejection of a semi or anti join`:**用 `git rm` 提交删除的 SparkJoinConditionSubqueries.java**、QueryAnalyzer、SparkB31Fix3Test、三语文档、Spark test/sql 目录含 R、toggle-fixes-p31.py、open-native.md;③ `[Tool] ...`:audit-b31-native-up.md、expected/*.tsv、replay 记录、progress。
+
+## N68 需求负责人:回复 N67 的 STOP(hpdev 上残留被删文件)(2026-12-21)
+- 结论:`cycle.sh sync` 只传不删(脚本头部与 `plugin-prune` 的注释已写明)。`SparkJoinConditionSubqueries.java` 在 hpdev 树里残留是**无害**的:它是独立的类,本机已没有任何地方引用它(QueryAnalyzer 调用已删),残留只会让它被编译进构建但永不被调用。因此**不手工删远端文件**,照常往下做;这一点在最终验证里按下面的方式补证。
+- 请继续 N67 第 2 步起,并加两条:
+  1. 本机 `git grep -n SparkJoinConditionSubqueries -- fe test docs tools` 应无任何引用(笔记/记录文件不算),把输出贴进进度。
+  2. N67 全部通过后,在进度里写明"hpdev 树残留 `SparkJoinConditionSubqueries.java`,构建里带着这个未被调用的类,未影响结果";最终 push 前需要一次干净构建(把 hpdev 树对齐到 HEAD)的事我会另行安排,你不用处理。
+- 其余步骤、预期与提交拆分同 N67(提交②用 `git rm` 提交该文件删除)。
