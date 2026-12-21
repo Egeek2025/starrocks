@@ -1042,3 +1042,8 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   4. `cycle.sh replay-check-all`(不加 `--update-expected`)→ 四模式应全 PASS;harness 四组 `--tag b31reg`。
   5. 汇总写 `P/regression-b31/report.md`(新文件):制品 sha/FE 启动时间、各段命令与结果、失败清单(类/目录/首行)、未跑项与原因;进度记录一条"全量回归第一段完成",并提交(`[spark-dialect] 第 31 批:全量回归第一段报告`,不 push)。
 - 失败处理:任何失败先贴给我,不要改代码、不要回退;全部结束后我归因(是否既有、是否与 P31-89..97 相关)。
+
+## N71 补(需求负责人,2026-12-22 01:30):connector 段 1 Error 的归因与处理
+- `IcebergPartitionUtilsTest.testNormalizeTimePartitionName`:`IOException: Couldn't create folders null`,栈顶 `TableTestBase.newFolder`(Iceberg 测试基类建临时目录失败)。这是测试基础设施/环境问题(临时目录),不涉及分析器、优化器、方言代码,与 P31-89..97 无关的可能性很大;**暂定"环境/偶发",不阻塞**。
+- 做法:继续第 3 段及后续步骤,不动代码。N71 全部做完、hpdev 空闲后,**单独重跑一次** `cycle.sh fe-ut "IcebergPartitionUtilsTest" b31reg-iceberg-rerun` 并贴结果:过 = 偶发(记入报告),仍红 = 贴完整栈,我再归因(届时在不含本批改动的基线上对照)。
+- 第 1 段 sql 7441 个用例全绿的结果我已读到,谢谢。
