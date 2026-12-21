@@ -1065,3 +1065,14 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   6. 重录三份 R(源码没改,沿用 b31reg,不必重建):`test_spark_b31_native_order_by_duplicate_output_spark` 先 `git rm` 旧 R 再 `sql-record`;上游 `test_join_using_comprehensive` 与 `test_not_in` 的 R 只接受上面说的两处变化(Test 73 变 5 行 `(1,1,t1_1,t2_1,1,t5_1,NULL,MEDIUM)` 为首;test_not_in 第 24、25 行变 2 行),其它差异原样贴回,不要接受。上游 R 的重录方式:用该目录的 `cycle.sh sql-record` 不适用(R 已存在)时 STOP 问我,不要自己拼命令。
   7. 再跑 `sql/test_join`、`sql/test_subquery` 全目录;harness 与 `replay-check-all`(预期无变化);提交拆两份(不 push):上游 R 重录(说明依据:P31-93 + 基线对照 + Spark 4.2 对照);Spark 方言 T/R、`JoinUsingQualifiedNameTest` 与记录。
 - 另有 5 个 `replication_num=3` 的用例(test_recursive_cte、test_lazy_materialize、test_union_all_with_topn、test_window_function 两个)**暂不处理**:验证它们需要把共享 FE 的 `default_replication_num` 临时改成 1(FE 配置,重启即失效),这属于改配置,我已向人请示,有结论后另发 N73。
+
+## N73 需求负责人:上游 R 的重录方式(2026-12-22)
+- 基线对照结果我已读到并认可:`test_not_in` 在 `b31fix11b` 上同样返回 2 行(R 本来就错,与本批无关);`test_join_using_comprehensive` 基线通过、b31reg 失败属 P31-93 的预期变化(与 Spark 4.2 一致);`test_lazy_materialize` 基线也失败(replication_num,环境限制)。结论:**无回归**。
+- 上游目录不能用 `sql-record`(白名单、且要求 R 不存在)。用**复制到方言批次命名的临时目录录制,再对 R 做受控替换**的办法,不拼别的命令:
+  1. 建两个临时目录(**不提交**):`test/sql/test_spark_b31_tmp_join_using/T/test_join_using_comprehensive.sql`(从 `test/sql/test_join/T/test_join_using_comprehensive.sql` 原样复制)与 `test/sql/test_spark_b31_tmp_not_in/T/test_not_in`(从 `test/sql/test_subquery/T/test_not_in` 原样复制)。
+  2. `cycle.sh sql-record sql/test_spark_b31_tmp_join_using`、`cycle.sh sql-record sql/test_spark_b31_tmp_not_in`(当前部署的 b31reg)。
+  3. 把新 R 与上游旧 R 做 `diff`:`test_join_using_comprehensive` **只允许** Test 73 一处变化(报错行 → 5 行结果,首行 `(1,1,t1_1,t2_1,1,t5_1,NULL,MEDIUM)`);`test_not_in` **只允许** 第 24、25 行两处(空 → 2 行 `2 2 None None None` / `1 1 None None None`)。把两份 diff 原样贴进进度。**有其它任何差异就不要替换,贴给我。**
+  4. diff 符合时,用新 R 覆盖上游旧 R:`test/sql/test_join/R/test_join_using_comprehensive.sql`、`test/sql/test_subquery/R/test_not_in`;然后删除两个临时目录(不要留在工作树里,也不要提交)。
+  5. 再跑 `sql/test_join`、`sql/test_subquery` 全目录:预期只剩 `test_lazy_materialize` 一个失败(环境限制,基线同样失败),`test_subquery` 应全过。
+  6. harness 与 `replay-check-all`(预期无变化);提交拆两份(不 push):`[Test] Re-record upstream results changed by the USING join qualified names and a correlated NOT IN`(两份上游 R,提交说明写依据:P31-93、基线 b31fix11b 对照、Spark 4.2 对照、三值逻辑);`[Spark] ...`(Spark 方言 T/R、`JoinUsingQualifiedNameTest` 新用例、audit-b31-native-up.md、progress)。
+- 另 4 个 `replication_num=3` 的用例暂不处理,等人对"临时改 default_replication_num"的答复。
