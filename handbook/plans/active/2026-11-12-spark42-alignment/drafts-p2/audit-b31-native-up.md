@@ -1456,3 +1456,79 @@ s42a 预计 8 条由 unsupported:docs-unsupported 转 match:
     - 原生 + 方言钩子 + 方言测试:`Scope.java`、`SelectAnalyzer.java`、`QueryTransformer.java`、`SparkClauseNames.java`、`SparkB31OrderByFallbackTest.java`、T 含 R、toggle、open-native;
     - 文档 3 语言 + `classify.py` + `test_classify.py`;
     - 记录与回放 expected。
+
+## 项 I(全量回归归因,审计代理,2026-12-22;基于 fdce262af26 / b31reg,只读集群)
+
+临时库 `b31tmp_ju`、`b31tmp_ni` 已 drop,`show databases like 'b31tmp%'` 为空。
+
+### (1) test_join_using_comprehensive Test 73:不是回归，是 P31-93 修好的行为，R 是上游录的旧报错
+
+- **方向与原描述相反**。上游 R(`test/sql/test_join/R/test_join_using_comprehensive.sql`,最近一次提交是上游的 20f06c7da7e)对这条语句记录的是报错 `E: (1064, "... Column '`agg`.`id`' cannot be resolved.")`;现在 SR 出行。报告第 3 节里 "First has 1 E ... / Second has 1 '1 1 t1_1 ...'" 的 First 是 R,Second 是实际结果。
+- **集群复现(b31reg)**:按 T 开头的 t1–t6 建表、插数据，原句返回 5 行:
+  - (1,1,t1_1,t2_1,1,t5_1,NULL,MEDIUM)
+  - (2,1,t1_2,t2_2,0,NULL,t6_2,LOW)
+  - (3,1,NULL,NULL,1,t5_3,NULL,MEDIUM)
+  - (5,1,NULL,NULL,1,NULL,t6_5,MEDIUM)
+  - (30,1,NULL,NULL,1,NULL,NULL,MEDIUM)
+
+  小例 `select agg.id, t5.v5, t6.v6, id from (select id, count(*) c from t1 group by id) agg left join t5 using(id) full outer join t6 using(id)` 返回 9 行，其中 `agg.id` 是 agg 自己的列(t6 独有的行为 NULL),`id` 是合并列。
+- **Spark 4.2.0(本地，同样的数据与列类型)**:原句返回完全相同的 5 行，小例也返回完全相同的 9 行。Spark 里 USING 连接后两侧的限定名(`agg.id`、`t6.id`)仍指各自那一侧的列;FULL OUTER JOIN 时与合并列不同。这正是 P31-93 的语义(见项 C)。
+- **原因(读 0fe3b66a45c)**:
+  - 上游 FULL OUTER JOIN USING 的合并字段是 `new Field(colName, type, null, coalesce(...))`,relationAlias 为 null;两侧键列又被去掉，所以 `agg.id` 解析不到，上游 R 录下了这个报错。
+  - P31-93 把两侧键列以 `usingHidden` 字段保留(FULL OUTER 两侧都保留),限定名能解析到 agg 那一侧的列，所以现在能跑。
+  - "合并列保留左侧 relationAlias、`agg.id` 解析到合并列"的说法不对：上游 FULL OUTER 的合并列从来没有 relationAlias。现在 `agg.id` 解析到隐藏的 agg 键列，值是 agg 的 id 而不是 coalesce,与 Spark 一致。
+- **结论**:不需要改代码，需要重录 R(上游用例的期望随 P31-93 有意改变;R 中这一段改为上面 5 行)。
+- 回归用例已加在 `JoinUsingQualifiedNameTest#qualifiedNamesAreTheColumnsOfEachSide`:`select a.v1, b.v1, c.v1, v1 from t0 a left join t0 b using (v1) full outer join t0 c using (v1)`,断言 `OUTPUT EXPRS:1: v1 | 4: v1 | 7: v1 | ` 与 `coalesce(1: v1, 7: v1)`。撤改 P31-93 后 a.v1 解析不到，预期红。列号是按 PlanTestBase 推的，未运行。
+
+### (2) test_subquery/test_not_in:现在的结果正确，上游 R 与 SQL 语义和 Spark 都不符;不是 P31 引入
+
+- **失败的是哪一条**:不是指示里写的 `x1.v3 = x2.v3 + x1.v2`(R 本来就期望 2 行，现在也是 2 行),而是 T 第 24、25 行(同一句写了两次):`select * from t0 x1 where x1.v2 not in (select x2.v2 from t0 x2 where x1.v3 = x2.v2);`。R 期望空，现在返回 (2,2,NULL,NULL,NULL)(1,1,NULL,NULL,NULL)。
+- **集群逐条复现(b31reg)**:只有第 24、25 行与 R 不同，其余 9 条与 R 一致(含 `x1.v3 = x2.v3 + x1.v2` 的 2 行和 select 列表那条的报错)。
+- **三值逻辑**:x1.v3 为 NULL,相关条件 `x1.v3 = x2.v2` 对每个 x2 都是 NULL。子查询的 WHERE 把行全部滤掉，对每个 x1 行，子查询都是空集。`x1.v2 NOT IN (空集)` 为 TRUE,所以两行都应返回。"子查询结果含 NULL 时 NOT IN 为 NULL"在这里不适用：子查询结果为空，不是含 NULL。
+- **对照**:
+  - Spark 4.2.0 同数据返回两行;
+  - 集群上等价的 `NOT EXISTS (... x1.v3 = x2.v2 AND (x1.v2 = x2.v2 OR x1.v2 IS NULL OR x2.v2 IS NULL))` 返回两行;
+  - 改成非等值的 `x1.v3 > x2.v2`(走另一种 NOT IN 计划)也返回两行。
+  - 所以上游 R 的"空"是错的期望。
+- **计划**(EXPLAIN VERBOSE):`NULL AWARE LEFT ANTI JOIN`,`equal join conjunct: 2: v2 = 7: v2`,`other join predicates: 3: v3 = 7: v2`。第二个谓词为 NULL 时，现在不消去探测行。
+- **是否 P31 引入**:逐个看了 P31-90–97 的 diff(`git show --stat`)。它们改的是 RelationTransformer 的 ON 子查询(90、91、96)、ScalarApplyNormalizeCountRule(92)、USING 字段(93)、ScalarApply2AnalyticRule(94)、ORDER BY(95、97),都不经过 WHERE 里相关 NOT IN → NULL AWARE ANTI JOIN 的路径。分支独有的提交里也没有碰 `be/src/exec/join`、hash joiner、QuantifiedApply 或 null-aware 相关代码的(`git log 959c9f70565^2..HEAD` 按路径和 `-S NULL_AWARE` 检索为空)。
+- notes-b31 显示上游 test_subquery 等目录这是第一次在本项目集群上跑，没有更早的基线结果。哪个提交改变了这个行为(是上游 merge 带来的，还是上游 R 本来就与上游二进制不符)无法从源码确定，需要用旧构建二分;**未在 SR 上用旧构建验证**。
+- **结论**:不修代码;重录 R(第 24、25 行改为两行)。若要定位引入点，可用合并点前的构建(如 b31n59 之前的上游基线)跑这一句。
+
+### (3) test_spark_b31_native_order_by_duplicate_output_spark:R 过期
+
+- 已改 T:B 段说明改为 "B (P31-97): ... resolves in the FROM clause, t.k.",两条语句各写期望:`select a as k, b as k ... order by k` (30,200)(20,100)(10,300);`select a as k, k ... order by k` (30,1)(20,2)(10,3)。删掉了 "not fixed" 的说明。
+- 本地 Spark 4.2.0 重跑这两条，结果同上;集群 b31reg 的 Spark 方言也是这两组行，与 Spark 一致。
+- 重录 R:`git rm test/sql/test_spark_b31_native_order_by_duplicate_output_spark/R/test_spark_b31_native_order_by_duplicate_output_spark`,然后 `sql-record sql/test_spark_b31_native_order_by_duplicate_output_spark`。
+- 与 `test_spark_b31_native_order_by_fallback_spark` 的关系：那边用 obf_t/obf_u 表，这边用 VALUES;B1、B4 形态重复，但数据来源不同、期望一致，不冲突。若要去重，可删本目录这两条，保留 A 类;我没删。
+
+### (4) 其余 5 个失败：环境限制
+
+5 个 T 在分支上都没有改动过(`git log 959c9f70565^2..HEAD` 为 0 条),与上游合并点版本相同。它们有的表没写 `replication_num`(test_lazy_materialize 4 张、test_union_all_with_topn 2 张、test_window_functions_with_hll_bitmap 1 张全部没写;test_recursive_cte、test_window_function_with_join 只有部分表写了 1),按集群 `default_replication_num=3` 建表，而共享集群只有 1 个 BE(报错原文为 `Current available backends: [11001] ... default_replication_num=3`)。
+
+结论：这是上游用例依赖 3 个 BE(默认副本数)的环境限制，与本分支改动无关。
+
+### 本次工作树改动(未编译、未提交)
+
+- `fe/fe-core/src/test/java/com/starrocks/sql/plan/JoinUsingQualifiedNameTest.java`:+5(上面的回归用例)。
+- `test/sql/test_spark_b31_native_order_by_duplicate_output_spark/T/...`:B 段注释与期望。
+- 没有源码改动。
+
+### N72 步骤草稿
+
+1. sync。
+2. fe-ut:`JoinUsingQualifiedNameTest` + `SubqueryInOuterJoinOnTest`、`SubqueryTest`、`JoinTest` + N24 类列表。
+3. checkstyle。
+4. `toggle-fixes-p31.py off P31-93` → `JoinUsingQualifiedNameTest` 新断言须红 → `on`(REVERT OK)。
+5. 不需要新构建;若要 tag,可沿用 b31reg,或按惯例 build b31n72 → deploy。
+6. 复跑失败的两个目录:
+   - `sql/test_join` 的 `test_join_using_comprehensive`:先确认 Test 73 现在的 5 行与项 I 一致;
+   - `sql/test_subquery` 的 `test_not_in`:确认第 24、25 行为两行。
+7. 重录 R:
+   - `test_join_using_comprehensive`、`test_not_in`(上游用例：只接受上面两处变化，其它差异都要单列回报);
+   - `test_spark_b31_native_order_by_duplicate_output_spark`(先 `git rm` 旧 R)。
+8. 重跑 `sql/test_join`、`sql/test_subquery` 全目录。
+9. harness 四组与 `replay-check-all`,预期无变化。
+10. 提交拆两份:
+    - 上游 R 重录(test_join_using_comprehensive、test_not_in),提交说明注明 P31-93 / 三值逻辑与 Spark 对照;
+    - Spark 方言 T/R + JoinUsingQualifiedNameTest + 记录。

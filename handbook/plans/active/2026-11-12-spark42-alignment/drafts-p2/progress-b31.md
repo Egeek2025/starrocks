@@ -3183,3 +3183,224 @@ java.io.IOException: Couldn't create folders null
 - 下一步:等需求负责人归因 test/sql 6 目录 8 例与 Iceberg 重跑红，及 N72 全量回归第二段
 - 需要决定:请归因 test/sql 8 个失败用例与 `IcebergPartitionUtilsTest` 重跑仍红
 - 已读 notes 到:N71 补 2
+## 2026-12-22 03:38 进行中(N72 step1):基线对照开工，开始 deploy b31fix11b
+- 状态:进行中
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 100%；N72 约 5%
+- 当前步骤:N72 第 1 步：部署基线 `b31fix11b` 并核对制品与 FE 启动时间
+- 做了:
+  1. 读 N72：`test_join_using_comprehensive`、`test_not_in` 做基线对照；部署授权已给 `b31fix11b` 与后续切回 `b31reg`；5 个 `replication_num=3` 用例暂不处理
+  2. `cycle.sh status` 确认 stage 中有 `b31fix11b`、`b31reg`
+- 下一步:`cycle.sh deploy b31fix11b` → 核对制品/启动时间 → 基线跑 `cycle.sh sql sql/test_subquery`、`cycle.sh sql sql/test_join`
+- 需要决定:无
+- 已读 notes 到:N72
+## 2026-12-22 03:41 已部署(N72 step1):b31fix11b 基线已部署，开始基线跑 test_subquery / test_join
+- 状态:已部署
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 100%；N72 约 20%
+- 当前步骤:N72 第 2 步：基线 `b31fix11b` 上跑 `cycle.sh sql sql/test_subquery`、`cycle.sh sql sql/test_join`
+- 做了:
+  1. `cycle.sh deploy b31fix11b` → `rc=0`：`FE_CORE 279140513f5691ba BE c970b3e30e4726ec BE_ALIVE true`；共享 FE 进程启动 `Tue Dec 22 03:39:19 2026`、BE `03:39:09`；`sr-sparkcompat-35/42` 均 `fe-core 279140513f5691ba be c970b3e30e4726ec alive true`
+- 下一步:基线跑两目录，逐条记录失败用例（重点 `test_not_in`、`test_join_using_comprehensive`）→ 第 3 步 `deploy b31reg`
+- 需要决定:无
+- 已读 notes 到:N72
+## 2026-12-22 03:47 判定完成(N72 step2):基线对照结果，`test_not_in` 基线同样 2 行（R 错），`test_join_using_comprehensive` 基线通过；开始 deploy b31reg
+- 状态:进行中
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 100%；N72 约 40%
+- 当前步骤:N72 第 3 步：切回 `b31reg` 并核对 FE 启动时间
+- 做了:
+  1. 基线 `b31fix11b`（FE `279140513f5691ba`）跑 `cycle.sh sql sql/test_subquery` → `3 FAILED (failures=1)`，仅 `test_not_in` 失败，首个差异：`AssertionError: '' != '2\t2\tNone\tNone\tNone\n1\t1\tNone\tNone\tNone'`（与 b31reg 完全相同，返回 2 行）
+  2. 基线跑 `cycle.sh sql sql/test_join` → `30 FAILED (failures=1)`，仅 `test_lazy_materialize` 失败（`replication_num` 建表报错）；`test_join_using_comprehensive` **基线通过**
+  3. 判定：① `test_not_in` 判定②（基线也返回 2 行，R 错，按下一步重录）；② `test_join_using_comprehensive` 基线通过、b31reg 失败属预期（P31-93 修复），可重录
+- 下一步:`cycle.sh deploy b31reg` → 核对 FE 启动时间 → 第 5 步 `sync`、fe-ut、checkstyle、revert P31-93
+- 需要决定:无
+- 已读 notes 到:N72
+## 2026-12-22 03:49 已部署(N72 step3-4):b31reg 已切回，开始第 5 步 sync / fe-ut / checkstyle / revert P31-93
+- 状态:已部署
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 100%；N72 约 50%
+- 当前步骤:N72 第 5 步：`sync` → `fe-ut`（新用例 + N24 类列表，tag b31n72）→ `checkstyle` → `revert JoinUsingQualifiedNameTest P31-93`
+- 做了:
+  1. `cycle.sh deploy b31reg` → `rc=0`：`FE_CORE cffc5cf65de4217e BE c970b3e30e4726ec BE_ALIVE true`；共享 FE 进程启动 `Tue Dec 22 03:47:46 2026`、BE `03:47:36`；`sr-sparkcompat-35/42` 均 alive
+- 下一步:跑 `cycle.sh sync`、fe-ut 后按顺序做 checkstyle 与 revert P31-93
+- 需要决定:无
+- 已读 notes 到:N72
+## 2026-12-22 03:59 绿(N72 step5):fe-ut / checkstyle / revert P31-93 全部通过；开始 Spark R 重录
+- 状态:绿
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 100%；N72 约 65%
+- 当前步骤:N72 第 6 步 R 重录：先重录 Spark `order_by_duplicate_output_spark`
+- 做了:
+  1. `cycle.sh sync` → `files 214, total 6MB`、`SYNC OK: 214 个文件两边 sha256 一致`
+  2. `cycle.sh fe-ut "JoinUsingQualifiedNameTest,SubqueryInOuterJoinOnTest,SubqueryTest,JoinTest,<N24 类列表>" b31n72` → `BUILD SUCCESS`（JoinUsingQualifiedNameTest 2、SubqueryInOuterJoinOnTest 2、SubqueryTest 58、JoinTest 122/1 skip 等全绿）
+  3. `cycle.sh checkstyle` → `rc=0`、`You have 0 Checkstyle violations.`、`BUILD SUCCESS`
+  4. `cycle.sh revert JoinUsingQualifiedNameTest P31-93` → `P31 fixes off P31-93`，fe-ut revert `rc=1`：`Tests run: 2, Failures: 1, Errors: 1`（新用例 `qualifiedNamesAreTheColumnsOfEachSide` 报 `Column '`b`.`v1`' cannot be resolved.`；`qualifiedStarIncludesTheKeyFirst` 断言失败）；`P31 fixes on P31-93` → `REVERT OK`
+- 下一步:`git rm` 旧 R 后 `cycle.sh sql-record sql/test_spark_b31_native_order_by_duplicate_output_spark`；上游 `test_join_using_comprehensive` 与 `test_not_in` 的 R 重录方式将按 N72 要求 STOP 询问
+- 需要决定:无
+- 已读 notes 到:N72
+## 2026-12-22 04:00 STOP(N72 step6):Spark R 已重录并通过；上游 R 重录 `cycle.sh sql-record` 不适用，请给方式
+- 状态:待决定
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 100%；N72 约 70%
+- 当前步骤:N72 第 6 步：Spark R 已重录；上游 `test_join_using_comprehensive` 与 `test_not_in` 的 R 重录方式阻塞
+- 做了:
+  1. `git rm test/sql/test_spark_b31_native_order_by_duplicate_output_spark/R/test_spark_b31_native_order_by_duplicate_output_spark` 后 `cycle.sh sql-record sql/test_spark_b31_native_order_by_duplicate_output_spark` → `rc=0`、`1 OK`；新 R 逐条符合 T 注释（A1 `(30,1)(20,2)(10,3)`、A2 `(10,3)(20,2)(30,1)`、A3 `(30,9,1)(20,8,2)(10,7,3)`、B1 `(30,200)(20,100)(10,300)`、B2 `(30,1)(20,2)(10,3)`）；`cycle.sh sql sql/test_spark_b31_native_order_by_duplicate_output_spark` → `1 OK`
+  2. 尝试上游目录固定入口 `cycle.sh sql-record sql/test_join` → `rc=4`、`STOP: 只录 sql/test_spark_bNN_xxx 这样的方言批次用例目录(第 19 批另加 sql/test_runtime_filter_nan,第 20 批另加 sql/test_zonemap_nan,第 21 批另加 sql/test_sort_nan,第 23 批另加 sql/test_multi_distinct_const): sql/test_join`
+  3. `cycle.sh sql-record sql/test_subquery` → `rc=4`、同样 `STOP: 只录 sql/test_spark_bNN_xxx ...: sql/test_subquery`
+  4. 按 N72 第 6 步“用该目录的 cycle.sh sql-record 不适用(R 已存在)时 STOP 问我,不要自己拼命令”，未自行拼重录命令，未改上游 R；工作树中已有审计代理的 `JoinUsingQualifiedNameTest` +5、Spark T B 段改动
+- 下一步:等需求负责人给出上游 R 重录方式；收到后重录 `test_join_using_comprehensive`（只接受 Test 73 变 5 行，首行 `(1,1,t1_1,t2_1,1,t5_1,NULL,MEDIUM)`）与 `test_not_in`（只接受第 24、25 行变 2 行），其它差异原样回贴；再跑 `sql/test_join`、`sql/test_subquery` 全目录、harness 与 `replay-check-all`，按 N72 第 7 步拆两份提交（不 push）
+- 需要决定:上游 R（`sql/test_join`、`sql/test_subquery`）的重录方式请指示；`cycle.sh sql-record` 不接受这两个目录且要求 R 不存在，需要固定入口或明确授权的替代命令
+- 已读 notes 到:N72
+## 2026-12-22 04:28 STOP(N73 step2):临时目录 T 文件名与 sql-record 守卫不匹配，`cycle.sh sql-record` 拒绝
+- 状态:待决定
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 100%；N72 约 80%；N73 约 10%
+- 当前步骤:N73 第 1–2 步：按 N73 建立两个临时目录（T 使用原文件名），`cycle.sh sql-record` 在守卫处 STOP
+- 做了:
+  1. 读 N73：上游 R 用复制到方言批次命名的临时目录录制，再对 R 做受控替换；创建（未提交）：
+     - `test/sql/test_spark_b31_tmp_join_using/T/test_join_using_comprehensive.sql`（从 `test/sql/test_join/T/test_join_using_comprehensive.sql` 原样复制）
+     - `test/sql/test_spark_b31_tmp_not_in/T/test_not_in`（从 `test/sql/test_subquery/T/test_not_in` 原样复制）
+  2. `cycle.sh sql-record sql/test_spark_b31_tmp_join_using` → `rc=4`、`STOP: 没有 T 文件: test/sql/test_spark_b31_tmp_join_using/T/test_spark_b31_tmp_join_using`
+  3. 原因（读脚本 `cycle.sh` 第 590 行）：`sql-record` 要求 `T/$(basename "$t")` 存在；N73 给的 T 文件名为原用例名（`test_join_using_comprehensive.sql` / `test_not_in`），与目录名不一致，故在录制前即 STOP；未继续、未录制、未改上游 R；两个临时目录暂留在工作树未跟踪（未提交）
+- 下一步:等需求负责人指示临时 T 文件命名；之后继续录制、diff 核对、替换上游 R、重跑两目录、harness、replay-check-all、拆两份提交
+- 需要决定:请确认临时目录内 T 文件是改名为 `T/test_spark_b31_tmp_join_using` 与 `T/test_spark_b31_tmp_not_in`，还是改用其它固定入口/目录命名（`cycle.sh sql-record` 要求 `T/$(basename "$t")` 存在）
+- 已读 notes 到:N73
+## 2026-12-22 05:29 STOP(N74):新 R 已录制，diff 仅预期差异 + test_not_in 末尾换行差异，按 N73 暂不替换
+
+- 状态:待决定
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 100%；N72 约 85%；N74 约 20%
+- 当前步骤:N74/N73 第 3 步 diff 核对：发现 test_not_in 末尾换行差异，按 N73“有其它任何差异就不要替换,贴给我”先停下
+- 做了:
+  1. 按 N74 将临时 T 改名为 `T/test_spark_b31_tmp_join_using`、`T/test_spark_b31_tmp_not_in`（内容不变）
+  2. `cycle.sh sql-record sql/test_spark_b31_tmp_join_using` → `rc=0`、`1 OK`；生成 `test/sql/test_spark_b31_tmp_join_using/R/test_spark_b31_tmp_join_using`
+  3. `cycle.sh sql-record sql/test_spark_b31_tmp_not_in` → `rc=0`、`1 OK`；生成 `test/sql/test_spark_b31_tmp_not_in/R/test_spark_b31_tmp_not_in`
+  4. 新 R 与上游 R diff 原文如下；未替换上游 R，两个临时目录仍在工作树未跟踪
+- 下一步:等需求负责人确认 test_not_in 末尾换行差异是否可接受（或指示处理方式）；确认后按 N73 第 4 步替换上游 R、删除临时目录、重跑两目录、harness、replay-check-all、拆两份提交
+- 需要决定:test_not_in 的 diff 除第 24、25 行两处外，还有文件末尾换行差异（上游 R 末尾有换行，新 R 无）；是否允许替换（或先补末尾换行再替换）
+- 已读 notes 到:N74
+
+test_join_using_comprehensive diff:
+```
+--- test/sql/test_join/R/test_join_using_comprehensive.sql	2026-11-07 19:19:41.479227627 +0800
++++ test/sql/test_spark_b31_tmp_join_using/R/test_spark_b31_tmp_join_using	2026-12-22 05:28:46.930581922 +0800
+@@ -1555,7 +1555,11 @@
+ ORDER BY agg.l1_count DESC, agg.id
+ LIMIT 50;
+ -- result:
+-E: (1064, "Getting analyzing error. Detail message: Column '`agg`.`id`' cannot be resolved.")
++1	1	t1_1	t2_1	1	t5_1	None	MEDIUM
++2	1	t1_2	t2_2	0	None	t6_2	LOW
++3	1	None	None	1	t5_3	None	MEDIUM
++5	1	None	None	1	None	t6_5	MEDIUM
++30	1	None	None	1	None	None	MEDIUM
+ -- !result
+ WITH branch1 AS (
+     SELECT id, v1 AS value, 'BRANCH1' AS source
+```
+test_not_in diff:
+```
+--- test/sql/test_subquery/R/test_not_in	2026-11-07 19:19:41.611229273 +0800
++++ test/sql/test_spark_b31_tmp_not_in/R/test_spark_b31_tmp_not_in	2026-12-22 05:28:51.254636146 +0800
+@@ -31,9 +31,13 @@
+ -- !result
+ select * from t0 x1 where x1.v2 not in (select x2.v2 from t0 x2 where x1.v3 = x2.v2);
+ -- result:
++2	2	None	None	None
++1	1	None	None	None
+ -- !result
+ select * from t0 x1 where x1.v2 not in (select x2.v2 from t0 x2 where x1.v3 = x2.v2);
+ -- result:
++2	2	None	None	None
++1	1	None	None	None
+ -- !result
+ select * from t0 x1 where x1.v4 not in (select x2.v2 from t0 x2 where x1.v2 = x2.v2);
+ -- result:
+@@ -57,4 +61,4 @@
+ select x1.v2 not in (select x2.v2 from t0 x2 where x1.v3 = x2.v3 + x1.v2) from t0 x1;
+ -- result:
+ E: (1064, 'Getting analyzing error. Detail message: IN subquery not supported the correlation predicate of the WHERE clause that used multiple outer-table columns at the same time.')
+--- !result
++-- !result
+\ No newline at end of file
+```
+## 2026-12-22 06:28 进行中(N75):已替换上游 R（仅预期两处），删除临时目录，开始重跑 test_join / test_subquery
+- 状态:进行中
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 100%；N72/N73/N74/N75 约 90%
+- 当前步骤:N75/N73 第 4–5 步：上游 R 已替换、末尾换行已按 N75 处理、两个临时目录已删除；开始重跑 `sql/test_join`、`sql/test_subquery`
+- 做了:
+  1. 读 N75：两份 diff 认可；`test_not_in` 可补末尾换行；替换上游 R 后贴最终 `git diff --stat` 与 `git diff`，删除两个临时目录，重跑两目录、harness、replay-check-all、拆两份提交
+  2. 用临时录制的新 R 覆盖 `test/sql/test_join/R/test_join_using_comprehensive.sql` 与 `test/sql/test_subquery/R/test_not_in`
+  3. 对 `test_not_in` 文件末尾没有换行时补一个换行（`printf '\n' >>`）；`test_join_using_comprehensive.sql` 核对旧 R 与录制 R 均无末尾换行、未改（保持无末尾换行），最终 diff 无 `\ No newline at end of file`
+  4. 删除临时目录 `test/sql/test_spark_b31_tmp_join_using`、`test/sql/test_spark_b31_tmp_not_in`
+  5. 最终 `git diff --stat` / `git diff` 原文：
+ test/sql/test_join/R/test_join_using_comprehensive.sql | 6 +++++-
+ test/sql/test_subquery/R/test_not_in                   | 4 ++++
+ 2 files changed, 9 insertions(+), 1 deletion(-)
+```
+diff --git a/test/sql/test_join/R/test_join_using_comprehensive.sql b/test/sql/test_join/R/test_join_using_comprehensive.sql
+index bbe24077504..d25d47f42d4 100644
+--- a/test/sql/test_join/R/test_join_using_comprehensive.sql
++++ b/test/sql/test_join/R/test_join_using_comprehensive.sql
+@@ -1555,7 +1555,11 @@ WHERE agg.id IS NOT NULL
+ ORDER BY agg.l1_count DESC, agg.id
+ LIMIT 50;
+ -- result:
+-E: (1064, "Getting analyzing error. Detail message: Column '`agg`.`id`' cannot be resolved.")
++1	1	t1_1	t2_1	1	t5_1	None	MEDIUM
++2	1	t1_2	t2_2	0	None	t6_2	LOW
++3	1	None	None	1	t5_3	None	MEDIUM
++5	1	None	None	1	None	t6_5	MEDIUM
++30	1	None	None	1	None	None	MEDIUM
+ -- !result
+ WITH branch1 AS (
+     SELECT id, v1 AS value, 'BRANCH1' AS source
+diff --git a/test/sql/test_subquery/R/test_not_in b/test/sql/test_subquery/R/test_not_in
+index 2df8a5021fe..fab0e21f478 100644
+--- a/test/sql/test_subquery/R/test_not_in
++++ b/test/sql/test_subquery/R/test_not_in
+@@ -31,9 +31,13 @@ select * from t0 x1 where x1.v3 not in (select x2.v4 from t0 x2 where x1.v2 = x2
+ -- !result
+ select * from t0 x1 where x1.v2 not in (select x2.v2 from t0 x2 where x1.v3 = x2.v2);
+ -- result:
++2	2	None	None	None
++1	1	None	None	None
+ -- !result
+ select * from t0 x1 where x1.v2 not in (select x2.v2 from t0 x2 where x1.v3 = x2.v2);
+ -- result:
++2	2	None	None	None
++1	1	None	None	None
+ -- !result
+ select * from t0 x1 where x1.v4 not in (select x2.v2 from t0 x2 where x1.v2 = x2.v2);
+ -- result:
+```
+- 下一步:跑 `cycle.sh sql sql/test_join`、`cycle.sh sql sql/test_subquery` 全目录（预期只剩 `test_lazy_materialize` 环境限制失败，`test_subquery` 全过）→ harness 四组 → `replay-check-all` → 按 N73 第 6 步拆两份提交（不 push）
+- 需要决定:无
+- 已读 notes 到:N75
+## 2026-12-22 06:34 绿(N75 step5):test_join 仅环境限制失败、test_subquery 全过；开始 harness 四组
+- 状态:绿
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 100%；N72/N73/N74/N75 约 95%
+- 当前步骤:N75/N73 第 5 步重跑完成；第 6 步 harness 四组（`--tag b31n72`）与 `replay-check-all`
+- 做了:
+  1. `cycle.sh sql sql/test_join` → `30 FAILED (failures=1)`，仅 `sql/test_join/R/test_lazy_materialize:test_lazy_materialize`（`replication_num` 环境限制，基线同样失败），`test_join_using_comprehensive` 通过
+  2. `cycle.sh sql sql/test_subquery` → `3 OK`（`test_not_in` 等全部通过）
+- 下一步:harness 四组 `--tag b31n72` → `replay-check-all`（不加 --update-expected，预期无变化）→ 按 N73 第 6 步拆两份提交（不 push）
+- 需要决定:无
+- 已读 notes 到:N75
+## 2026-12-22 06:40 绿(N75):harness 四组 PASS；开始 replay-check-all
+- 状态:绿
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 100%；N72/N73/N74/N75 约 98%
+- 当前步骤:N75/N73 第 6 步：harness 通过；`replay-check-all`（不加 --update-expected）
+- 做了:
+  1. harness 四组 `--tag b31n72`（3.5/4.2 × false/true）→ 四组均 `rc=0`、`RESULT: PASS`；false 组 `schema checks: 21 pass, 0 allowlisted, 0 fail`
+- 下一步:`replay-check-all`（预期无变化）→ 拆两份提交（不 push）并追加完成进度
+- 需要决定:无
+- 已读 notes 到:N75
+## 2026-12-22 06:47 完成(N72/N73/N74/N75):上游 R 重录、重跑、harness、replay-check-all 完成并拆两份提交（不 push）
+- 状态:完成
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 100%；N72/N73/N74/N75 100%
+- 当前步骤:按 N72/N73/N75 全部步骤完成并提交
+- 做了:
+  1. 基线对照（N72）：`deploy b31fix11b`（FE `279140513f5691ba`、BE `c970b3e30e4726ec`，共享 FE 启动 `Tue Dec 22 03:39:19 2026`）上 `sql/test_subquery` 同样 `3 FAILED (failures=1)` 仅 `test_not_in`，返回同样的 2 行（`2 2 None None None` / `1 1 None None None`）→ R 错；`sql/test_join` `30 FAILED (failures=1)` 仅 `test_lazy_materialize`（`replication_num` 环境限制），`test_join_using_comprehensive` 通过 → P31-93 后的变化符合预期；随后 `deploy b31reg`（FE `cffc5cf65de4217e`，FE 启动 `Tue Dec 22 03:47:46 2026`）
+  2. N72 第 5 步：`sync` 214 文件一致；`fe-ut "JoinUsingQualifiedNameTest,SubqueryInOuterJoinOnTest,SubqueryTest,JoinTest,<N24 类列表>" b31n72` → `BUILD SUCCESS`；`checkstyle` → 0 violations；`revert JoinUsingQualifiedNameTest P31-93` → `REVERT OK`（撤改后 2 用例 1F+1E）
+  3. 第 6 步：`git rm` 旧 R 后 `cycle.sh sql-record sql/test_spark_b31_native_order_by_duplicate_output_spark` → `1 OK`，新 R 与 T 注释一致；`cycle.sh sql sql/test_spark_b31_native_order_by_duplicate_output_spark` → `1 OK`
+  4. N73/N74/N75：临时目录 T 改名为 `T/test_spark_b31_tmp_join_using`、`T/test_spark_b31_tmp_not_in` 后 `cycle.sh sql-record` 两目录均 `1 OK`；diff 仅预期两处（join Test 73 旧报错 → 5 行，首行 `(1,1,t1_1,t2_1,1,t5_1,None,MEDIUM)`；not_in 第 24、25 行各加 2 行），`test_not_in` 末尾补换行、`test_join_using_comprehensive.sql` 保持无末尾换行，最终 `git diff --stat`：join 6+5-1、not_in 4+；替换上游 R 后删除两个临时目录
+  5. 重跑：`cycle.sh sql sql/test_join` → `30 FAILED (failures=1)` 仅 `test_lazy_materialize`（环境限制）；`cycle.sh sql sql/test_subquery` → `3 OK`
+  6. `harness` 四组 `--tag b31n72` 全 `RESULT: PASS`；`replay-check-all`（不加 --update-expected）→ `REPLAY-CHECK ALL: PASS`（s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847；failed=0 stale=0 drift=0）。备注：`b31/replay-check/s35.check.log` 汇总 `subquery/in-subquery/in-limit` 由 17 match/1 mismatch 变为 16/2、TOTAL 7541→7540，是 `tool:nondeterministic-limit` 随机数据行在重跑间翻转（CHECK 仍 passed=10343、期望文件未变）
+  7. 拆两份提交（不 push）：① `[Test] Re-record upstream results changed by the USING join qualified names and a correlated NOT IN`（`test_join/R/test_join_using_comprehensive.sql`、`test_subquery/R/test_not_in`；依据 P31-93、基线 b31fix11b 对照、Spark 4.2 对照、三值逻辑）；② `[Spark] Spark dialect: update ORDER BY duplicate output records and P31-93 coverage`（Spark T/R、`JoinUsingQualifiedNameTest` 新用例、`audit-b31-native-up.md`、`b31/replay-check/s35.check.log`、progress）
+- 下一步:等需求负责人下一条 N 与人对 4 个 `replication_num=3` 用例（临时改 `default_replication_num`）的答复；未 push
+- 需要决定:无
+- 已读 notes 到:N75

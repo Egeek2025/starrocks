@@ -37,6 +37,11 @@ public class JoinUsingQualifiedNameTest extends PlanTestBase {
         // a nested USING join keeps the replaced keys of the inner one
         assertContains(getFragmentPlan("select a.v1, b.v1, c.v1 from t0 a join t0 b using (v1) "
                 + "left join t0 c using (v1)"), "OUTPUT EXPRS:1: v1 | 4: v1 | 7: v1");
+        // a FULL OUTER JOIN after a LEFT JOIN: a.v1 is the column of a, not the merged one (Test 73 of
+        // test_join_using_comprehensive recorded "Column 'agg.id' cannot be resolved"; Spark 4.2.0 returns the rows)
+        assertContains(getFragmentPlan("select a.v1, b.v1, c.v1, v1 from t0 a left join t0 b using (v1) "
+                + "full outer join t0 c using (v1)"),
+                "OUTPUT EXPRS:1: v1 | 4: v1 | 7: v1 | ", "coalesce(1: v1, 7: v1)");
     }
 
     @Test
