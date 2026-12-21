@@ -1086,3 +1086,15 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 ## N75 需求负责人:回复 N74 的 STOP(末尾换行)(2026-12-22)
 - 两份 diff 我已核对:`test_join_using_comprehensive` 只有 Test 73 一处(报错行 → 5 行,与 Spark 4.2 一致);`test_not_in` 只有第 31–32、36–37 行附近两处(各加 `2 2 None None None` / `1 1 None None None`)。**末尾换行差异可以接受并处理**:录制出的 R 末尾无换行是 `sql-record` 的写法,上游 R 末尾有换行。
 - 请继续 N73 第 4 步起:用新 R 覆盖上游 R 之后,对 `test/sql/test_subquery/R/test_not_in` 补一个末尾换行(`printf '\n' >> 该文件`,仅当文件末尾没有换行时),使 `git diff` 只剩上面的两处新增、没有 `\ No newline at end of file`;对 `test_join_using_comprehensive.sql` 同样核对(它的 diff 里没有该提示,不用动)。把两个文件最终的 `git diff --stat` 与 `git diff` 贴进进度。然后删除两个临时目录,重跑 `sql/test_join`、`sql/test_subquery` 全目录(预期只剩 `test_lazy_materialize` 一个环境限制失败),harness 四组、`replay-check-all`(预期无变化),拆两份提交(不 push),同 N73 第 6 步。
+
+## N76 需求负责人:全量回归第二段 — TPC-DS 对照(run11,v3 = b31reg)(2026-12-22)
+- 人已批准(2026-12-22)。沿用 `P/batch31-release-gate.md` 的 D 段做法(第 173–193 行),**不改任何 tpcds 脚本**。我已改好 `P/tpcds/config.sh`(未提交,你一并提交):`RUN_NAME` 默认 `run11`;`COMMIT[v3]=17cf8ca6d4d`(b31reg 的构建源码,之后只有 notes、R、测试、报告提交);`NAME[v3]`、`ART[v3]` 指向 `stage/b31reg`;版本组合仍是 v0 / merge1 / v3。我已在 hpdev 上把旧的 `stage/v3`(b31rc1 的拷贝)**只改名**为 `stage/v3.b31rc1`(没删,run10 的结果目录也没动),现在 `stage/v3` 不存在,`run-all.sh all` 会把 b31reg 拷成新的 stage/v3。
+- 范围:这是第 31 批后半原生修复(P31-89..97:子查询改写、ORDER BY、USING、窗口改写、半/反连接)对 TPC-DS 的正确性与性能对照。预期与 run10 一样:原生版本间 DIFF = 0,native `v3/v0`、`v3/merge1` ≤ 1.02,legacy/ansi `v3/merge1` ≤ 1.02,`GATE: PASS`,`variants.md` DIFF 全 0。
+- 前提:hpdev 要**独占**(单测、harness、回放、test/sql、别的构建都已结束,现在符合);共享集群现在是 b31reg(N72 切回)。**不要在 TPC-DS 运行期间做别的 hpdev 操作**。
+- 请按顺序做(固定脚本,贴输出):
+  1. `cd $P/tpcds && ./run-all.sh ship`(预期 `queries: 103 statements`、`shipped to hpdev:...`)。
+  2. `cd $P/gate-b31 && ./d-check.sh`(预期 `result: PASS`;若它因 stage/v3 写 "will be copied from .../stage/b31rc1" 之类的旧路径文字报 FAIL,贴原文停下,**不要改脚本**)。
+  3. `cd $P/tpcds && nohup ./run-all.sh all > /home/app/workspaces/starrocks/b31-gate/tpcds-run11.log 2>&1 &`(后台,约 3 小时)。被别的负载打断(rc 3)时等 hpdev 空闲后原命令重跑,做完的轮会跳过。
+  4. 完成后检查 `run11/report.md` 末行(应为 `GATE: PASS`)与 `variants.md` DIFF = 0,restore 打印 `IDENTICAL`;把 report.md 全文贴进进度。**不要跑 `gate-b31/z-final.sh`**(它按 b31rc1 检查集群,现在集群是 b31reg,会误报)。
+- STOP 条件:任何阶段 `STOP`;`GATE: FAIL` 或 `GATE: INCOMPLETE`;Spark 方言模式 merge1 与 v3 之间有 DIFF(逐条列出,不要自己判断);被标"较慢且超出噪声"的语句逐条报告。
+- 完成后提交(不 push):`[Tool] Spark dialect: TPC-DS run11 comparison config and report`(`tpcds/config.sh`、`regression-b31/report.md` 里追加第 7 节"TPC-DS run11"的结论摘要,progress)。
