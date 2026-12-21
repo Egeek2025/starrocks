@@ -861,6 +861,20 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 
 ## N55 需求负责人:撤掉 P31-26 的 hex() 绕开,摘上游 #86435(2026-12-21)
 - 已提交 `f439a8dde10`(摘 #86435,`ConstantOperator#compareTo` 按字节比较 VARBINARY 常量,上游 main、branch-4.1、branch-4.2 都已合入)和 `488a4963d70`(删 `SparkExpressionAnalysis` 里比较与 IN 的 hex 改写、`hexOf`/`allConstant`;`SparkB31Fix5Test` 的相应用例改为断言不再出现 `hex(`;`toggle-fixes-p31.py` 删 P31-26)。
-- 请这样验证(固定脚本):`sync` → `fe-ut "SparkB31Fix5Test+SparkB31Fix6Test+SparkVersionAlignmentTest" b31-n55` → `checkstyle`(预期 0;若报未使用的 import `VarcharType`/`Lists` 等,告诉我) → `revert "SparkB31Fix5Test" "P31-25 P31-27 P31-28 P31-29 P31-30 P31-31 P31-32 P31-33 P31-34 P31-35 P31-36 P31-37"`(须全红)。
+- 请这样验证(固定脚本):`sync` → `fe-ut "SparkB31Fix5Test,SparkB31Fix6Test,SparkVersionAlignmentTest" b31-n55` → `checkstyle`(预期 0;若报未使用的 import `VarcharType`/`Lists` 等,告诉我) → `revert "SparkB31Fix5Test" "P31-25 P31-27 P31-28 P31-29 P31-30 P31-31 P31-32 P31-33 P31-34 P31-35 P31-36 P31-37"`(须全红)。
 - 摘来的 `ConstantOperator` 改动要进 FE 构建:`build b31n55` → `deploy`(自动 compat-deploy)→ 跑 `select X'31' = X'31'`、`select ' ' > X'001F'`、`select cast('1' as binary) = '1'`、`select X'31' in (X'31', X'32')` 在 `set sql_dialect='spark'` 下的结果,应为 1、1、1、1;再 `sql-record` 重录 `test_spark_b31_fix5`(R 里这几条结果不应变)、`replay-check-all` 四模式 PASS、harness 四组。贴结果。
 - 这是个小改,不必再跑全量门禁;之后若发布再并入。
+
+## N56 需求负责人:原生缺陷修复(lambda 根节点、外连接 ON 子查询),与 N55 一起验证(2026-12-21)
+- 人定:原生缺陷先在 port41 修、验证,通过后推 fork(Egeek2025/starrocks);**不要 push,推送我来问人**。审计代理写好了两项(未编译、未跑测试),详见 `P/audit-b31-native-up.md`:
+  - **P31-89 lambda 体根节点**:`ExpressionAnalyzer#visitLambdaFunctionExpr` 改成 `node.setChild(0, analyzeExpression(...))`;新测试 `LambdaBodyRootAnalyzeTest`(`replacedRootOfALambdaBodyIsKept` 修复后绿、撤改后红;`bodyThatIsNotReplacedIsUnchanged` 前后都绿)。
+  - **P31-90 外连接 ON 子查询**:`RelationTransformer#parseJoinOnPredicate` 对要保留全部行的一侧不再按 semi/anti join 过滤(+8/-2 行);新测试 `SubqueryInOuterJoinOnTest`;新 `test/sql/test_subquery_in_outer_join_on/T`,R 待录。
+- 请按顺序做(固定脚本,贴输出):
+  1. `cycle.sh sync`;`cycle.sh fe-ut "<N24 的类列表>,LambdaBodyRootAnalyzeTest,SubqueryInOuterJoinOnTest,SparkB31Fix5Test,SparkB31Fix6Test,SparkB31Fix9Test,SparkB31Fix8Test,SubqueryTest,JoinTest" b31n56` → 应全绿;有红贴用例名和断言原文，**不改代码**(尤其 `SubqueryTest`、`JoinTest` 里计划文本若变了，原文贴给我)。
+  2. `cycle.sh checkstyle` → 0(N55 若报未用 import 也一并贴)。
+  3. `cycle.sh revert LambdaBodyRootAnalyzeTest P31-89`、`cycle.sh revert SubqueryInOuterJoinOnTest P31-90` → 都应 `REVERT OK`(撤改后新用例必须红)。
+  4. `cycle.sh build b31n56` → `deploy`(自动 compat-deploy)。
+  5. 集群上手工(默认方言 `set sql_dialect='starrocks'`)跑 `test/sql/test_subquery_in_outer_join_on/T` 里的语句,与 T 文件注释里的期望行逐条核对,再**另加一条 FULL OUTER JOIN 的 ON 子查询**(两侧各引用一次)看结果是否合理(应保留两侧所有行),把语句和结果贴给我;用临时库,用完 `drop database ... force`。
+  6. `cycle.sh sql-record test/sql/test_subquery_in_outer_join_on` 录 R(不并入提交,贴给我核对);N55 的各项(二进制比较、`sql-record test_spark_b31_fix5`、`replay-check-all` 四模式、harness 四组)在这个构建上一起做,不用再单独构建 b31n55。
+- 暂**不要**动方言侧:P31-72 的 coalesce 包装、P31-8 的拒绝等要等这一轮通过后我再放行(清单在 audit-b31-native-up.md 各节)。
+- 另三项(USING 限定名、标量 count+HAVING、EXISTS 里 UNION 的统计错误)审计代理只交了根因与方案,还没实现,等人定。
