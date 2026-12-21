@@ -926,3 +926,12 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   6. `cycle.sh sql-record sql/test_spark_b31_native_using_qualifier` → R 逐条核对后并入提交;harness 的 `test_spark_b31_*` 全量(四组 `--tag b31n59`)。
   7. `cycle.sh replay-check-all --update-expected`,再跑一次 `replay-check-all` 应 PASS。预期转 match(以实际输出为准,多出的单列):s35 36 条、s42a 37 条 —— using-join(s35/s42a:4 18 26 34 原 P0;5 6 7 8 10 19 20 21 22 27 28 29 30 31 35 36 37 39 40 原 P2;41 仅 s42a),natural-join(12 15 22 26 30 原 P0;16 17 18 19 20 23 27 29 原 P2)。**不应变**:natural-join 32、33(c1 ambiguous,另因)、24(known:error-class)。s35a/s42 预期无分类变化。贴 expected 变化条数。
   8. 提交拆三个(署名同前,**不 push**):① `[BugFix] Resolve the qualified names of the columns of a USING join`:五个原生文件、JoinUsingQualifiedNameTest、test/sql 新目录含 R;② `[Feature] Spark dialect: ...`:SparkViewAliases 与 en/zh/ja 文档;③ `[Tool] ...`:toggle-fixes-p31.py、open-native.md、audit-b31-native-up.md、replay expected 与记录。
+
+## N60 需求负责人:回复 N59 的 q3 STOP(2026-12-21)
+- 结论:q3 的 `ORDER BY k` 歧义是 SR 既有的 ORDER BY 规则(输出层有三个同名 k 即报歧义,不回落到 FROM 层),与 P31-93 无关,代码**不修**;审计代理已把 T 的 q3 改成 `ORDER BY 3, uq2.v2`(第 3 列即合并列 k),期望行不变,本地 Spark 4.2 实测一致。定位记录在 `P/audit-b31-native-up.md` "项 C 补"。
+- 继续 N59 的步骤 5 之后,**不用重新构建、不重跑 fe-ut 与 revert**(b31n59 保持):
+  1. 先 `cycle.sh sync`(T 已改);在 b31n59 上手工重跑 q3(新写法)应得 5 行 (NULL,four,four)(one,one,one)(one,one,one)(three,NULL,three)(two,two,two),其余 7 条已核对过不用重做。
+  2. `cycle.sh sql-record sql/test_spark_b31_native_using_qualifier`(注意是 `sql/` 前缀,R 目前不存在),逐条核对 R 与 T 注释,贴给我 R 的 q3 部分;R 并入提交 ①。
+  3. harness 的 `test_spark_b31_*` 全量与四组 `--tag b31n59`。
+  4. `replay-check-all --update-expected`,再跑一次 `replay-check-all` 应 PASS;变化清单按 N59 第 7 步核对(s35 36 条、s42a 37 条转 match;natural-join 32、33、24 不变),多出的单列。
+  5. 按 N59 第 8 步拆三个提交,不 push。
