@@ -165,7 +165,6 @@ SET sql_dialect = 'spark';
 - 带 `FILTER` 子句的 `DISTINCT` 聚合，例如 `count(DISTINCT x) FILTER (WHERE c)`：直接拒绝，不会忽略过滤条件执行。非 `DISTINCT` 聚合的 `FILTER` 子句受支持。
 - `spark.sql.legacy.ctePrecedencePolicy = LEGACY`（外层 CTE 定义优先于内层同名定义）：支持 `CORRECTED` 和 `EXCEPTION`，见[会话变量与配置](#会话变量与配置)。
 - StarRocks 规划器无法执行的查询写法，按其自身的报错拒绝：`EXCEPT ALL` 和 `INTERSECT ALL`；关联条件不是等值（`Not support Non-EQ correlated predicate`）、关联列不在 `WHERE` 子句中、位于集合运算的分支中（`EXISTS (SELECT ... WHERE z.c = t.c UNION SELECT ...)`，`UNION`、`INTERSECT` 或 `EXCEPT` 均报 `Not support the subquery!`；Spark 4.2 能执行，Spark 3.5 同样报错）、以常量做量化比较（`1 = ANY (SELECT ... WHERE t.c = ...)`）或带聚合的 `IN` 子查询（`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`）这类关联子查询；带 `ORDER BY ... LIMIT` 或窗口函数的 `EXISTS` 子查询；`ORDER BY` 中的子查询；两端都是有界偏移的 `RANGE` 窗口框架；`STRUCT` 的 `max`/`min`；以 `ARRAY` 或 `STRUCT` 为键的 `MAP` 作 `GROUP BY` 键；以及 Spark 4.2 的 `JOIN ... APPROX NEAREST n BY SIMILARITY`。
-- `LEFT SEMI` 或 `LEFT ANTI JOIN` 的 `ON` 条件中引用右侧的子查询（`x LEFT SEMI JOIN y ON x1 = y1 AND EXISTS (SELECT ... WHERE z2 = y2)`）：StarRocks 规划器无法规划。外连接或反连接 `ON` 条件中引用连接保留行一侧的子查询，结果与 Spark 一致。
 - `TRANSFORM ... USING`。
 - `INSERT OVERWRITE [LOCAL] DIRECTORY`：StarRocks 的 `INSERT INTO FILES(...)` 是导出（unload），没有覆盖（清理目录）语义，也不支持 TEXTFILE/JSON 格式。
 - 按百分比、`BUCKET` 或字节数进行的 `TABLESAMPLE`。仅支持 `TABLESAMPLE (n ROWS)`。

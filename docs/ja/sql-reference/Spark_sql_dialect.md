@@ -167,7 +167,6 @@ Databricks との既知の違い:
 - `FILTER` 句を持つ `DISTINCT` 集約（`count(DISTINCT x) FILTER (WHERE c)` など）: フィルターを無視して実行せず、拒否します。`DISTINCT` でない集約の `FILTER` 句はサポートされます。
 - `spark.sql.legacy.ctePrecedencePolicy = LEGACY`（外側の CTE 定義が内側の同名の定義より優先される）: `CORRECTED` と `EXCEPTION` はサポートされます。[セッション変数と設定](#session-variables-and-configuration)を参照してください。
 - StarRocks のプランナーが実行できないクエリの形は、プランナー自身のメッセージで拒否されます: `EXCEPT ALL` と `INTERSECT ALL`、相関条件が等値でない（`Not support Non-EQ correlated predicate`）、相関列が `WHERE` 句の外にある、集合演算の分岐の中にある（`EXISTS (SELECT ... WHERE z.c = t.c UNION SELECT ...)`。`UNION`、`INTERSECT`、`EXCEPT` のいずれも `Not support the subquery!`。Spark 4.2 は実行でき、Spark 3.5 も拒否します）、定数を量化比較する（`1 = ANY (SELECT ... WHERE t.c = ...)`）、または集約を含む `IN` サブクエリ（`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`）である相関サブクエリ、`ORDER BY ... LIMIT` やウィンドウ関数を含む `EXISTS` サブクエリ、`ORDER BY` 内のサブクエリ、両端が有界オフセットの `RANGE` ウィンドウフレーム、`STRUCT` の `max`/`min`、`ARRAY` または `STRUCT` をキーとする `MAP` の `GROUP BY` キー、そして Spark 4.2 の `JOIN ... APPROX NEAREST n BY SIMILARITY`。
-- `LEFT SEMI` または `LEFT ANTI JOIN` の `ON` 条件で右側を参照するサブクエリ（`x LEFT SEMI JOIN y ON x1 = y1 AND EXISTS (SELECT ... WHERE z2 = y2)`）: StarRocks のプランナーが計画できません。外部結合またはアンチ結合の `ON` 条件で、結合が行を保持する側を参照するサブクエリは Spark と同じ結果になります。
 - `TRANSFORM ... USING`。
 - `INSERT OVERWRITE [LOCAL] DIRECTORY`: StarRocks の `INSERT INTO FILES(...)` はアンロードであり、上書き（ディレクトリのクリーンアップ）のセマンティクスがなく、TEXTFILE/JSON 形式にも対応していません。
 - パーセンテージ、`BUCKET`、バイト数による `TABLESAMPLE`。サポートされるのは `TABLESAMPLE (n ROWS)` のみです。

@@ -24,10 +24,8 @@ P31-6 (FE) spark_cte_precedence_policy / spark.sql.legacy.ctePrecedencePolicy de
     SparkB31QueryFixesTest#ctePrecedencePolicyExceptionAndCorrected.
 P31-7 (FE) spark.sql.analyzer.lowerEmptyGroupingSetToGlobalAggregate.enabled=false is refused (SparkConfMapper
     SEMANTIC_DEFAULTS). off: an unknown key, ignored. Red: SparkB31QueryFixesTest#groupingSetGrandTotalKillSwitchIsRefused.
-P31-8 (FE) an IN/EXISTS/NOT EXISTS subquery in the ON condition of a LEFT SEMI or LEFT ANTI join that refers to the
-    right side is rejected (SparkJoinConditionSubqueries, from QueryAnalyzer#visitJoin); the planner fails on it.
-    The rejection of a subquery on the kept side of an outer or anti join is withdrawn (fixed natively, P31-90).
-    off: "Unknown error" from the planner. Red: SparkB31Fix3Test#subqueryOnTheRightSideOfASemiOrAntiJoinIsRejected.
+P31-8 (FE) withdrawn: the Spark dialect rejected a subquery of the right side in the ON condition of a LEFT SEMI or
+    LEFT ANTI join (SparkJoinConditionSubqueries). The planner plans it since P31-96, the class is deleted; no edit.
 P31-9 (FE) EXISTS of an aggregate without GROUP BY/HAVING/LIMIT 0/OFFSET is TRUE after analysis
     (SparkDialectHooks#existsOfOneRow, Q-C). off: the semi join. Red: SparkB31Fix3Test#existsOfAnAggregateWithoutGroupByIsTrue.
 P31-10 (FE) commutative grouping set expressions are unified (SparkGroupingClauses#unifyCommutative). off: as written.
@@ -226,6 +224,11 @@ P31-94 (FE, native) ScalarApply2AnalyticRule does not rewrite a correlated scala
 P31-95 (FE, native) QueryTransformer#projectForOrder maps an unqualified output column whose name is ambiguous among
     the outputs (v2 AS v1, v1) to its own output field instead of resolving it by name, which failed every ORDER BY.
     off: "Column 'v1' is ambiguous". Red: OrderByDuplicateOutputNamesTest#duplicateOutputNamesAreSorted.
+P31-96 (FE, native) RelationTransformer#isJoinLeftRelatedSubquery takes the side of a column of the ON scope that a
+    subquery is correlated to from its index (left first), not from the fields of the join (only the left side for a
+    semi or anti join) and the alias of the side (none for a nested join). off: "Index 3 out of bounds for length 2"
+    ("Unknown error" once the JVM drops the message) and "Cannot find field ... in outer scope". Red:
+    SubqueryInSemiAntiJoinOnTest#subqueryOfTheRightSideOfASemiOrAntiJoin, #subqueryOfANestedJoinOnTheLeft.
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
 """
@@ -240,7 +243,6 @@ STATEMENT = os.path.join(WT, SPARK + "SparkStatementBuilder.java")
 RELATION = os.path.join(WT, SPARK + "SparkRelationBuilder.java")
 HOOKS = os.path.join(WT, SPARK + "SparkDialectHooks.java")
 GROUPING = os.path.join(WT, SPARK + "SparkGroupingClauses.java")
-JOINSUB = os.path.join(WT, SPARK + "SparkJoinConditionSubqueries.java")
 GROUPBYALL = os.path.join(WT, SPARK + "SparkGroupByAll.java")
 NATURALJOIN = os.path.join(WT, SPARK + "SparkNaturalJoin.java")
 CLAUSENAMES = os.path.join(WT, SPARK + "SparkClauseNames.java")
@@ -295,10 +297,6 @@ EDITS = {
         # fix4: the entry is no longer the last one of the map (P31-23 follows it)
         (CONF, 'Map.entry("spark.sql.analyzer.loweremptygroupingsettoglobalaggregate.enabled", "true"),\n',
          'Map.entry("spark.sql.analyzer.loweremptygroupingsettoglobalaggregate.reverted", "true"), // REVERTED P31-7\n'),
-    ],
-    "P31-8": [
-        (JOINSUB, "        if (on == null || !(join.getDialectContext() instanceof SparkSemantics)) {\n",
-         "        if (true || on == null) { // REVERTED P31-8\n"),
     ],
     "P31-9": [
         (HOOKS, "            Expr constant = existsOfOneRow(exists);\n",
@@ -698,6 +696,10 @@ EDITS = {
         (QUERYTRANSFORMER,
          "                && scope.getRelationFields().resolveFields(slot).size() > 1;\n",
          "                && scope.getRelationFields().resolveFields(slot).size() > 1 && false; // REVERTED P31-95\n"),
+    ],
+    "P31-96": [
+        (RELTRANSFORMER, "            if (onScopeId.equals(correlatedFieldId.getRelationId())) {\n",
+         "            if (false && onScopeId.equals(correlatedFieldId.getRelationId())) { // REVERTED P31-96\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

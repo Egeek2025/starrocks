@@ -47,7 +47,6 @@ import com.starrocks.common.profile.Tracers;
 import com.starrocks.connector.parser.spark.SparkCaseInsensitiveNames;
 import com.starrocks.connector.parser.spark.SparkDialectHooks;
 import com.starrocks.connector.parser.spark.SparkGenerators;
-import com.starrocks.connector.parser.spark.SparkJoinConditionSubqueries;
 import com.starrocks.connector.parser.spark.SparkNaturalJoin;
 import com.starrocks.connector.parser.spark.SparkSetOperations;
 import com.starrocks.connector.parser.spark.SparkTemporalClause;
@@ -1224,8 +1223,6 @@ public class QueryAnalyzer {
                     joinEqual = analyzedJoinEqual;
                     join.setOnPredicate(joinEqual);
                 }
-                // Spark dialect (batch 31): a subquery of a semi/anti join ON condition that the planner cannot plan
-                SparkJoinConditionSubqueries.check(join, joinEqual, leftScope, rightScope);
 
                 AnalyzerUtils.verifyNoAggregateFunctions(joinEqual, "JOIN");
                 AnalyzerUtils.verifyNoWindowFunctions(joinEqual, "JOIN");

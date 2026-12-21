@@ -29,10 +29,11 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 /**
- * Batch 31 fix3 (audit-b31-fix3.md): Q-B (P31-8), Q-C (P31-9), R1 clusters I (P31-10), J (P31-11) and M (P31-12),
- * and the P2 items P31-13 (a join without a condition) and P31-14 (grouping__id). Expected behaviour from the golden
- * files of Spark 3.5.2 / 4.2.0 (exists-in-join-condition, in-subquery-in-join-condition, in-joins, exists-count-bug,
- * grouping_set, group-by-filter, join-empty-relation, group-analytics) and local runs of both versions.
+ * Batch 31 fix3 (audit-b31-fix3.md): Q-B (P31-8, withdrawn by P31-96), Q-C (P31-9), R1 clusters I (P31-10), J (P31-11)
+ * and M (P31-12), and the P2 items P31-13 (a join without a condition) and P31-14 (grouping__id). Expected behaviour
+ * from the golden files of Spark 3.5.2 / 4.2.0 (exists-in-join-condition, in-subquery-in-join-condition, in-joins,
+ * exists-count-bug, grouping_set, group-by-filter, join-empty-relation, group-analytics) and local runs of both
+ * versions.
  */
 public class SparkB31Fix3Test extends SparkTestBase {
     private static final String X = "(select * from values (2, 1), (1, 1), (3, 4) t(x1, x2)) x";
@@ -63,17 +64,17 @@ public class SparkB31Fix3Test extends SparkTestBase {
     // ------------------------------------------------ P31-8 (Q-B) ------------------------------------------------
 
     @Test
-    public void subqueryOnTheRightSideOfASemiOrAntiJoinIsRejected() {
-        // the planner failed with "Unknown error" (exists-in-join-condition:21,22,25,26)
+    public void subqueryOnTheRightSideOfASemiOrAntiJoinIsPlanned() throws Exception {
+        // rejected until the planner placed it (P31-96, SubqueryInSemiAntiJoinOnTest); the rows against Spark are
+        // test/sql test_spark_b31_native_semi_anti_on_subquery_spark (exists-in-join-condition:21,22,25,26,
+        // in-subquery-in-join-condition:17,18,21,22)
         for (String type : new String[] {"left semi", "left anti"}) {
-            for (String predicate : new String[] {"exists", "not exists"}) {
-                analyzeFail("select * from " + X + " " + type + " join " + Y + " on x1 = y1 and " + predicate
-                        + " (select * from " + Z + " where z2 = y2)", "refers to the right side");
+            for (String predicate : new String[] {"exists (select * from " + Z + " where z2 = y2)",
+                    "not exists (select * from " + Z + " where z2 = y2)",
+                    "y2 in (select z1 from " + Z + " where z2 = y2)"}) {
+                getFragmentPlan("select * from " + X + " " + type + " join " + Y + " on x1 = y1 and " + predicate);
             }
         }
-        // NOT EXISTS on the left side of an anti join is planned correctly (exists-in-join-condition:24)
-        analyzeSuccess("select * from " + X + " left anti join " + Y + " on x1 = y1 and not exists (select * from "
-                + Z + " where z2 = x2)");
     }
 
     @Test
