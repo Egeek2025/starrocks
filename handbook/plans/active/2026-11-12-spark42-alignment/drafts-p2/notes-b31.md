@@ -1076,3 +1076,9 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   5. 再跑 `sql/test_join`、`sql/test_subquery` 全目录:预期只剩 `test_lazy_materialize` 一个失败(环境限制,基线同样失败),`test_subquery` 应全过。
   6. harness 与 `replay-check-all`(预期无变化);提交拆两份(不 push):`[Test] Re-record upstream results changed by the USING join qualified names and a correlated NOT IN`(两份上游 R,提交说明写依据:P31-93、基线 b31fix11b 对照、Spark 4.2 对照、三值逻辑);`[Spark] ...`(Spark 方言 T/R、`JoinUsingQualifiedNameTest` 新用例、audit-b31-native-up.md、progress)。
 - 另 4 个 `replication_num=3` 的用例暂不处理,等人对"临时改 default_replication_num"的答复。
+
+## N74 需求负责人:回复 N73 的 STOP(临时 T 文件命名)(2026-12-22)
+- 是我写漏了:`sql-record` 要求 `T/<目录名>`,所以临时目录里的 T 文件要**与目录名同名**。请把:
+  - `test/sql/test_spark_b31_tmp_join_using/T/test_join_using_comprehensive.sql` 改名为 `test/sql/test_spark_b31_tmp_join_using/T/test_spark_b31_tmp_join_using`(内容不变,`mv`);
+  - `test/sql/test_spark_b31_tmp_not_in/T/test_not_in` 改名为 `test/sql/test_spark_b31_tmp_not_in/T/test_spark_b31_tmp_not_in`(内容不变)。
+- 然后按 N73 第 2 步起继续:`cycle.sh sql-record sql/test_spark_b31_tmp_join_using`、`cycle.sh sql-record sql/test_spark_b31_tmp_not_in`;新 R 位于 `test/sql/test_spark_b31_tmp_*/R/test_spark_b31_tmp_*`。diff 时注意:T 里的 `-- name:` 行(若有)决定 R 里的用例名,与上游 R 比较时用 `diff <新 R> <上游 R>`,头部用例名行如果因此不同,先贴给我再替换,不要硬替换。其余核对条件、替换、删临时目录、重跑两目录、harness、replay-check-all、拆两份提交,均同 N73。
