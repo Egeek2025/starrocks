@@ -27,8 +27,8 @@ cross-join	13	0	0	0
 csv-functions	2	0	37	0
 cte	37	18	0	0
 cte-command	11	2	1	0
-cte-legacy	setup errors: ['ERROR 1064 (HY000) at line 18: Spark SQL syntax is not supported yet: spark.sql.legacy.ctePrecedencePolicy=LEGACY, the Spark dialect resolves a nested CTE name with the CORRECTED or EXCEPTION policy only']
 cte-legacy	9	15	0	0
+cte-legacy	setup errors: ['ERROR 1064 (HY000) at line 18: Spark SQL syntax is not supported yet: spark.sql.legacy.ctePrecedencePolicy=LEGACY, the Spark dialect resolves a nested CTE name with the CORRECTED or EXCEPTION policy only']
 cte-nested	20	4	0	0
 cte-nonlegacy	20	4	0	0
 cte-recursion	16	85	0	0
@@ -196,7 +196,7 @@ subquery/exists-subquery/exists-basic	10	3	0	0
 subquery/exists-subquery/exists-count-bug	13	5	0	0
 subquery/exists-subquery/exists-cte	8	0	0	0
 subquery/exists-subquery/exists-having	3	5	0	0
-subquery/exists-subquery/exists-in-join-condition	36	2	11	0
+subquery/exists-subquery/exists-in-join-condition	43	2	4	0
 subquery/exists-subquery/exists-joins-and-set-ops	17	8	0	0
 subquery/exists-subquery/exists-orderby-limit	21	9	0	0
 subquery/exists-subquery/exists-outside-filter	14	0	1	0
@@ -205,14 +205,14 @@ subquery/in-subquery/in-basic	3	0	4	0
 subquery/in-subquery/in-count-bug	5	16	0	0
 subquery/in-subquery/in-group-by	16	11	0	0
 subquery/in-subquery/in-having	9	3	0	0
-subquery/in-subquery/in-joins	27	1	6	0
-subquery/in-subquery/in-limit	20	18	0	0
+subquery/in-subquery/in-joins	33	1	0	0
+subquery/in-subquery/in-limit	18	20	0	0
 subquery/in-subquery/in-multiple-columns	3	0	5	0
 subquery/in-subquery/in-null-semantics	24	10	0	0
 subquery/in-subquery/in-nullability	5	4	0	0
 subquery/in-subquery/in-order-by	14	4	0	0
 subquery/in-subquery/in-set-operations	13	15	0	0
-subquery/in-subquery/in-subquery-in-join-condition	27	0	18	0
+subquery/in-subquery/in-subquery-in-join-condition	39	2	4	0
 subquery/in-subquery/in-with-cte	13	0	0	0
 subquery/in-subquery/nested-not-in	19	0	2	0
 subquery/in-subquery/not-in-group-by	6	2	0	0
@@ -226,10 +226,10 @@ subquery/negative-cases/invalid-correlation	4	6	0	0
 subquery/negative-cases/subq-input-typecheck	5	3	2	0
 subquery/resolution-edge-cases	6	7	0	0
 subquery/scalar-subquery/nested-scalar-subquery-count-bug	10	4	0	0
-subquery/scalar-subquery/scalar-subquery-count-bug	14	7	0	0
+subquery/scalar-subquery/scalar-subquery-count-bug	16	5	0	0
 subquery/scalar-subquery/scalar-subquery-group-by	8	16	0	0
 subquery/scalar-subquery/scalar-subquery-predicate	22	38	0	0
-subquery/scalar-subquery/scalar-subquery-select	29	18	2	0
+subquery/scalar-subquery/scalar-subquery-select	30	17	2	0
 subquery/scalar-subquery/scalar-subquery-set-op	3	56	0	0
 subquery/subquery-in-from	3	0	3	0
 subquery/subquery-nested-data	17	6	7	0
@@ -330,6 +330,6 @@ view-with-default-collation	28	14	20	58
 window	22	19	30	0
 window-with-aggregates	9	13	0	0
 xml-functions	3	0	53	0
-TOTAL	8940	2739	4718	1364	match/sent=54.5%	match/all=50.3%
+TOTAL	8966	2740	4691	1364	match/sent=54.7%	match/all=50.5%
 CHECK passed=13914 oos=3847 failed=0 stale=0 drift=0
 RESULT: PASS

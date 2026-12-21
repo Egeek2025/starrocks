@@ -2361,3 +2361,140 @@ ok   gate C: 39/39 OK
 ok   TPC-DS report GATE: PASS
 result: PASS
 ```
+## 2026-12-21 08:40 STOP(N55):revert 后 sync --check 两边不一致
+- 状态:暂停(STOP,等需求负责人/审计处理 hpdev 与本地差异)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N55 约 40%
+- 当前步骤:N55 `revert "SparkB31Fix5Test" "P31-25 P31-27 .. P31-37"` 撤改全红后 toggle on 恢复，但 `sync --check` 不一致 STOP（rc=4）
+- 做了:
+  1. 读 N55：审计已提交 `f439a8dde10`（摘 #86435 ConstantOperator 按字节比较 VARBINARY 常量）与 `488a4963d70`（删 SparkExpressionAnalysis 的 hex 改写，SparkB31Fix5Test 改断言，toggle-fixes-p31.py 删 P31-26）
+  2. `cycle.sh sync` → 199 文件 SYNC OK
+  3. `cycle.sh fe-ut "SparkB31Fix5Test,SparkB31Fix6Test,SparkVersionAlignmentTest" b31-n55` → **66 全绿 BUILD SUCCESS**（Fix5 17、Fix6 15、VersionAlignment 34）
+  4. `cycle.sh checkstyle` → 0 violations / BUILD SUCCESS（无未使用 import 报错）
+  5. `cycle.sh revert "SparkB31Fix5Test" "P31-25 P31-27 P31-28 P31-29 P31-30 P31-31 P31-32 P31-33 P31-34 P31-35 P31-36 P31-37"` → `SparkB31Fix5Test` 输出 `Tests run: 17, Failures: 15, Errors: 1` 全红（`RED SparkB31Fix5Test`），但恢复后 `sync --check` 报 STOP
+- 下一步:等需求负责人/审计处理两边不一致；修复后再继续 N55 后续（build b31n55 → deploy → 4 条 SQL 验证 → sql-record → replay-check-all → harness）
+- 需要决定:hpdev 树与本地 5 个文件不一致（见下）
+- 已读 notes 到:N55
+
+revert 输出尾部原文:
+```
+  SparkB31Fix5Test.hourMinuteSecondOfAStringReadATimestamp:150 CAST(hour('10:11:12') AS INT) ==> expected: <true> but was: <false>
+  SparkB31Fix5Test.implicitStringConversionWritesTheSparkString:135 expected: <true> but was: <false>
+  SparkB31Fix5Test.inSubqueryComparesAtTheWiderType:189 PLAN FRAGMENT 0
+  SparkB31Fix5Test.inWithoutACommonTypeIsDataDiffTypes:107->SparkTestBase.analyzeFail:127 Miss an exception for: select tc in (true) from tall
+  SparkB31Fix5Test.intervalArithmeticTakesADateOrATimestamp:199->SparkTestBase.analyzeFail:127 Miss an exception for: select tc + interval 2 day from tall
+  SparkB31Fix5Test.setOperationColumnsTakeTheSparkWiderType:163 varchar ==> expected: <true> but was: <false>
+  SparkB31Fix5Test.setOperationOfASelectStarKeepsTheSourceTypes:181 PLAN FRAGMENT 0
+  SparkB31Fix5Test.timestampStringDropsTheTrailingZerosOfTheFraction:231 expected: <true> but was: <false>
+  SparkB31Fix5Test.unaryPlusOfANonNumericLiteralIsRejected:222->SparkTestBase.analyzeFail:127 Miss an exception for: select +date '1999-01-01'
+  SparkB31Fix5Test.unhexAndToBinaryReadAnOddNumberOfDigits:250 unhex(`test`.`tall`.`ta`) ==> expected: <true> but was: <false>
+Errors: 
+  SparkB31Fix5Test.numberIsSecondsSinceTheEpoch:268->output:73->outputs:68->SparkTestBase.analyzeSuccess:119 » Semantic Getting analyzing error. Detail message: [DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve "timestamp_seconds(tc)" due to data type mismatch: Parameter 1 requires the "NUMERIC" type, however "tc" has the type "INT"..
+Tests run: 17, Failures: 15, Errors: 1, Skipped: 0
+BUILD FAILURE
+  mvn <args> -rf :fe-core
+P31 fixes on P31-25 P31-27 P31-28 P31-29 P31-30 P31-31 P31-32 P31-33 P31-34 P31-35 P31-36 P31-37
+RED  SparkB31Fix5Test
+files 202, total 6MB
+105c105
+< 5baef693d32f9f1274382709069981937a99fdcb29ea42cb664e02bb9102bd74  fe/fe-core/src/main/java/com/starrocks/sql/analyzer/ExpressionAnalyzer.java
+---
+> 95b823ccb276e924dc33aa4094bb15d2501e7f788a211b93b6c43afa84122cb4  fe/fe-core/src/main/java/com/starrocks/sql/analyzer/ExpressionAnalyzer.java
+125c125
+< 0a5064bcbb8c3e247a2d467a181bfc6699d656bd3b5b10793c2f0c6b5fc2ec2a  fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/RelationTransformer.java
+---
+> d97da4aa45b989dc1b081963314595690b8261c627c84a655cd7eb5c9574751d  fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/RelationTransformer.java
+166c166
+< 1a08d06ffd24eeb371cd384f820cc6d9e7e2b3c3b821e9679183712ffc8b3314  fe/fe-core/src/test/java/com/starrocks/sql/analyzer/LambdaBodyRootAnalyzeTest.java
+---
+> sha256sum: fe/fe-core/src/test/java/com/starrocks/sql/analyzer/LambdaBodyRootAnalyzeTest.java: No such file or directory
+171c171
+< 311021478d08715da8648ac898feeaee19c21a9602d61f2f64371db377fc140e  fe/fe-core/src/test/java/com/starrocks/sql/plan/SubqueryInOuterJoinOnTest.java
+---
+> sha256sum: fe/fe-core/src/test/java/com/starrocks/sql/plan/SubqueryInOuterJoinOnTest.java: No such file or directory
+191c191
+< d4277362010579c2e36f8fb451f86c4c523e81c6099eeaa462ba524f79135eb0  handbook/plans/active/2026-11-12-spark42-alignment/drafts-p2/plan-audit/toggle-fixes-p31.py
+---
+> 81ade72ef0e2288bc6bd85811eb2215f416a12b5aa737a00fbc6b1ea02d684d6  handbook/plans/active/2026-11-12-spark42-alignment/drafts-p2/plan-audit/toggle-fixes-p31.py
+STOP: 两边不一致
+STOP: toggle on 之后 hpdev 树和本机不一致
+```
+## 2026-12-21 09:04 N56 验证进行中；sql-record 新目录被脚本限制 STOP（N55 各项继续）
+- 状态:进行中(harness/replay-check-all 后台；N56 R 录制 STOP 等需求负责人)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N55/N56 约 70%
+- 当前步骤:N56 步骤 1–5 完成；步骤 6 `sql-record test_spark_b31_native_outer_join_on_subquery` 被 cycle.sh 方言目录正则拒绝 STOP；N55 4 查询/重录 fix5/harness/replay 继续
+- 做了:
+  1. N56 步骤 1：`cycle.sh sync` → 202 文件 SYNC OK；`fe-ut`（N24 类列表 + LambdaBodyRootAnalyzeTest、SubqueryInOuterJoinOnTest、SparkB31Fix5Test/6/9/8、SubqueryTest、JoinTest）→ 全绿 BUILD SUCCESS（LambdaBodyRootAnalyzeTest 2、SubqueryInOuterJoinOnTest 2、SubqueryTest 58、JoinTest 122/1 skip）
+  2. 步骤 2：`checkstyle` → 0 violations / BUILD SUCCESS
+  3. 步骤 3：`revert LambdaBodyRootAnalyzeTest P31-89` → `REVERT OK`（replacedRootOfALambdaBodyIsKept 红）；`revert SubqueryInOuterJoinOnTest P31-90` → `REVERT OK`（subqueryOfTheKeptSideIsNotAFilter 红）
+  4. 步骤 4：`build b31n56` → FE `9a88566eb76e8c4b`、grammar `2ad00d0f8cd508b0`、BE `c970b3e30e4726ec`；`deploy b31n56` 两集群 alive
+  5. 步骤 5：集群默认方言手工跑 T 全部语句与 T 注释逐条一致；另加 FULL OUTER JOIN 实验（`select 'q6' ... FROM ojx FULL OUTER JOIN ojy ON ojx.x1 = ojy.y1 AND ojx.x1 IN (SELECT z1 FROM ojz) AND ojy.y1 IN (SELECT z1 FROM ojz)`）结果含 `(NULL,200)`、`(1,100)`、`(2,NULL)`、`(3,300)`、`(4,NULL)`、`(5,NULL)`，两侧所有行保留；已 drop 临时库
+  6. 步骤 6：`cycle.sh sql-record test/sql/test_spark_b31_native_outer_join_on_subquery` → **STOP**：`只录 sql/test_spark_bNN_xxx 这样的方言批次用例目录...: sql/test_spark_b31_native_outer_join_on_subquery`（且 cycle.sh 要求 `sql/...` 路径；此目录不在允许正则中）
+  7. N55 项（同一 b31n56 构建）：4 条比较查询结果均 `1`（`select X'31'=X'31'`、`select ' ' > X'001F'`、`select cast('1' as binary)='1'`、`select X'31' in (X'31',X'32')`）；删除旧 R 后 `sql-record sql/test_spark_b31_fix5` → `1 OK`，`git diff` 为空（R 结果未变）；harness 四组 `--tag b31n56` + `replay-check-all` 后台运行中
+- 下一步:等需求负责人修 `sql-record` 允许 `test_spark_b31_native_outer_join_on_subquery` 或给录 R 方法；harness/replay 完成后贴结果
+- 需要决定:`cycle.sh sql-record` 仅接受 `sql/test_spark_bNN_*`（及 4 个白名单），`sql/test_spark_b31_native_outer_join_on_subquery` 被拒绝；请指示录 R 方式
+- 已读 notes 到:N56
+## 2026-12-21 09:16 N55 harness/replay 通过；N56 R 录制仍待需求负责人指示
+- 状态:暂停(N56 的 R 录制 STOP 等需求负责人；N55 项与 harness/replay 全部完成)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N55/N56 约 85%
+- 当前步骤:N55 项全部 PASS；N56 仅剩 `sql-record test_spark_b31_native_outer_join_on_subquery` 白名单限制
+- 做了:
+  1. harness 四组 `--tag b31n56`（3.5/4.2 × false/true）全 `RESULT: PASS`（false 两组 schema 21 pass；ANSI 两组 `[SCHEMA BOTH ERROR] schema_pmod_string`）
+  2. `cycle.sh replay-check-all` 四模式全 PASS（s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847，failed=0 stale=0 drift=0）
+  3. N55 4 查询结果均 1；`sql-record sql/test_spark_b31_fix5` → 1 OK 且 diff 为空
+- 下一步:等需求负责人给 `test_spark_b31_native_outer_join_on_subquery` 录 R 的允许方式/脚本修订；之后录 R 并汇报
+- 需要决定:如上次记录，`cycle.sh sql-record` 白名单不含 `test_spark_b31_native_outer_join_on_subquery`
+- 已读 notes 到:N56
+## 2026-12-21 11:12 读 N56 追加(P31-91/92)并重跑 1–3；需新构建名
+- 状态:暂停(等需求负责人给包含 P31-91/92 的新构建名；`stage/b31n56` 已存在)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N55/N56 约 80%
+- 当前步骤:N56 追加验证完成 sync/fe-ut/checkstyle/revert；下一步 build 需要新名
+- 做了:
+  1. 发现 N56 被更新：目录改名为 `test_spark_b31_native_outer_join_on_subquery`（`sql-record` 路径改 `sql/` 前缀）、追加 P31-91（集合运算关联列）与 P31-92（标量 count+HAVING），审计代理在 10:32 改了工作树
+  2. 重跑 `cycle.sh sync` → 205 文件 SYNC OK
+  3. 重跑 `cycle.sh fe-ut`（N24 类列表 + 新类 `LambdaBodyRootAnalyzeTest`、`SubqueryInOuterJoinOnTest`、`SubqueryInSetOperationTest`、`ScalarSubqueryCountHavingTest`、`SubqueryTest`、`JoinTest` 等）→ **全绿 BUILD SUCCESS**（新类 2/2/2/2；`SubqueryTest` 58、`JoinTest` 122/1 skip）
+  4. `cycle.sh checkstyle` → 0 violations / BUILD SUCCESS
+  5. 四个 revert：`P31-89`、`P31-90`、`P31-91`、`P31-92` 均 `REVERT OK`（各自新用例红、恢复一致）
+  6. **阻塞**：N56 追加写“不用另外构建,同一个 b31n56”，但 `stage/b31n56` 已在 08:53（P31-91/92 提交前）构建并部署，内容不含 P31-91/92；`cycle.sh build b31n56` 会因 stage 已存在拒绝。需要新构建名或指示如何重建
+- 下一步:等需求负责人给新构建名（如 b31n56b）→ `build`/`deploy` → 手工跑三个新 T 目录 + 附加查询 → `sql-record` 三个目录 → N55 的 4 查询 + fix5 R + replay-check-all（无 --update-expected，贴差异清单）+ harness 四组
+- 需要决定:请给含 P31-91/92 的新构建名并确认磁盘上旧 `stage/b31n56` 保留/替换方式（不擅自删除）
+- 已读 notes 到:N56（含 10:36 追加）
+## 2026-12-21 11:44 N57 完成：b31n56b 手工/SQL-record/harness；replay 差异待需求负责人定分类
+- 状态:暂停(等需求负责人对 replay STALE 定分类后再更新 expected；R 不并入提交待核对)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N55/N56/N57 约 95%
+- 当前步骤:N57 全部执行到 replay-check-all 差异清单；未更新 expected
+- 做了:
+  1. `sync` 205 文件一致；`build b31n56b` → FE `cad8088923898417`、grammar `f1195b47b1602403`、BE `c970b3e30e4726ec`；`deploy b31n56b` 两集群 alive；旧 `stage/b31n56` 保留未动
+  2. 手工（临时库 b31n56_manual，用完已 drop）：三个新 T 目录逐条符合 T 注释；`outer_join_on_subquery` 5 条与先前一致；`exists_union` 两相关分支 ERROR 1064 `Not support the subquery!`、不相关分支 4 行；`scalar_count_having` 三查询结果 `(1,2)(2,NULL)(3,NULL)` / `(1,NULL)(2,1)(3,0)` / `(1,2)(2,NULL)(3,NULL)`；附加对照：不相关 `EXISTS(SELECT 1 UNION SELECT 2)` 返回 eue 全 4 行、无 HAVING 的 `count` 标量子查询返回 `(1,2)(2,1)(3,0)`
+  3. `sql-record` 三个目录均 `1 OK`（R 已生成、未并入提交）：`test_spark_b31_native_outer_join_on_subquery`、`test_spark_b31_native_exists_union`、`test_spark_b31_native_scalar_count_having`
+  4. N55 在新构建复核：4 条比较查询结果均 `1`；`sql-record sql/test_spark_b31_fix5` → `1 OK` 且 `git diff` 为空
+  5. harness 四组 `--tag b31n56b` 全 `RESULT: PASS`（false 两组 schema 21 pass；ANSI 两组 `[SCHEMA BOTH ERROR] schema_pmod_string`）
+  6. `replay-check-all`（未加 `--update-expected`）在 s35/s42a 返回 FAIL（STALE），s35a/s42 手动 `replay-check` 均 PASS；差异清单（仅 STALE，failed=0 drift=0）:
+```
+STALE subquery/scalar-subquery/scalar-subquery-count-bug idx=7 sha1=a35e13a54caa occ=1 expected=open:P0/rows differ actual=match/ :: expected non-match now matches; update expected
+STALE subquery/scalar-subquery/scalar-subquery-count-bug idx=8 sha1=40e6cd5d630c occ=1 expected=open:P0/rows differ actual=match/ :: expected non-match now matches; update expected
+STALE subquery/scalar-subquery/scalar-subquery-select idx=43 sha1=96d6dbebf020 occ=1 expected=open:P0/rows differ actual=match/ :: expected non-match now matches; update expected
+```
+     - s35: 2 条 STALE（scalar-subquery-count-bug idx 7,8）；s42a: 3 条 STALE（同上 + scalar-subquery-select idx 43）；s35a/s42: 0 差异；P31-91 相关语句未见额外 FAIL/STALE（错误文本变化不改变 category/kind）
+- 下一步:等需求负责人确认差异分类并允许更新 expected；三个新 R 与未提交的 N56/N57 文件等待核对/提交指示
+- 需要决定:请确认上述 3 条 STALE 的分类与 expected 更新；N56 新增的 R 是否并入提交；P31-91 预期 "only found column statistics"→"Not support the subquery!" 是否需要在分类/期望中单列
+- 已读 notes 到:N57
+## 2026-12-21 12:42 N58 完成：方言侧撤改验证、R 刷新、回放期望更新、harness 与提交
+- 状态:完成(N58 全部步骤及 4 个提交完成；未 push)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N55/N56/N58 100%
+- 当前步骤:N58 完成并提交
+- 做了:
+  1. 读 N58：撤 P31-72（删 SparkExprBuilder#lambdaBody）、收窄 P31-8（只保留 semi/anti 右侧引用拒绝）、文档删除两条已知差异并改写集合运算/ON 子查询说明
+  2. `cycle.sh sync` → 205 文件 SYNC OK
+  3. `cycle.sh fe-ut "SparkB31Fix3Test,SparkB31Fix9Test,LambdaBodyRootAnalyzeTest,SubqueryInOuterJoinOnTest,SparkB31Fix8Test,SparkFunctionTest,<N24 类列表+相关类>" b31n58` → **全绿 BUILD SUCCESS**（SparkB31Fix3Test 12、SparkB31Fix9Test 6、LambdaBodyRootAnalyzeTest 2、SubqueryInOuterJoinOnTest 2；SubqueryTest 58、JoinTest 122/1 skip）
+  4. `cycle.sh checkstyle` → 0 violations / BUILD SUCCESS
+  5. `cycle.sh revert SparkB31Fix3Test P31-8` → `REVERT OK`（subqueryOnTheRightSideOfASemiOrAntiJoinIsRejected 红）；`cycle.sh revert "LambdaBodyRootAnalyzeTest,SparkB31Fix9Test" P31-89` → `REVERT OK`（两类各 1 条红）
+  6. `cycle.sh build b31n58` → FE `538e362f4b603ccb`、grammar `bad050d7fdf29112`、BE `c970b3e30e4726ec`；`deploy b31n58` 两集群 alive
+  7. 备份旧 R 后重录：`test_spark_b31_fix8` `1 OK`（diff 仅第 113 行 `map{k:coalesce(v)}`→`map{k:v}` 与末尾 `(k, v) -> coalesce(v)`→`(k, v) -> v`）；`test_spark_b31_fix3` `1 OK`（diff 仅第 8–10 行从拒绝报错变 5 行 `1 None / 3 3 / 5 None / 7 None / 9 9`）；无其他差异。已提交 `810401de4c6 [Spark] Refresh batch 31 fix3/fix8 expected results after the native fixes`
+  8. 四模式全量 replay（`P/b31/replay-b31n58/`，jsonl `gzip -9`）：s35 TOTAL 7504、s35a 707、s42 811、s42a 8966；`classify.py` 重生成 expected 并复制；分类变化：s35 in-joins 6 条 + count-bug 7/8 → match；s42a 外连接 ON 子查询 25 条 → match、in-subquery-in-join-condition 43/44 → known:error-class、13 条 `open:native-column-statistics` → `unsupported:docs-unsupported`、count-bug 7/8 与 scalar-subquery-select 43 → match；s35a/s42 无分类变化；P31-91 相关仅文本变（err text）无 category/kind 外差异
+  9. `expected/*.tsv` diff：s35 320/320、s35a 4/4、s42 4/4、s42a 384/384（合计 712 行增删；含 sr 摘要顺序变化）
+  10. `cycle.sh replay-check-all` → **四模式全 PASS**（s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847；failed=0 stale=0 drift=0）
+  11. harness 四组 `--tag b31n58` 全 `RESULT: PASS`（false 两组 schema 21 pass；ANSI 两组 `[SCHEMA BOTH ERROR] schema_pmod_string`）
+  12. N58 提交（显式路径，不 push）：`b20884a9273` Feature；`aac26fd8fd4` Doc；`810401de4c6` R；`cbdcbf796e8` Tool/records（expected/*.tsv、open-native、toggle-fixes-p31、audit-b31-native-up、replay-b31n58、replay-check、progress）
+- 下一步:等需求负责人下一条 N；未 push
+- 需要决定:无
+- 已读 notes 到:N58

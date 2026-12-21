@@ -356,3 +356,131 @@
 - 改动和新增的 Java 文件过了 checkstyle,无违规。
 - 本文件里 P31-90 一节的 T 路径已按协调者的改名更新为 `test_spark_b31_native_outer_join_on_subquery`。
 - USING 没有碰。
+
+## 方言侧撤改(P31-72 撤掉、P31-8 收窄、文档、分类;审计代理,2026-12-21)
+
+**前提**
+- 原生四项已在 b31n56b 上提交(07b70caae3a、9fbe73975c3、e4fc612ee0a、aa1fc5dc8cc、0e1264af656)。
+- 本节只改工作树，未编译、未提交;USING 没有碰。
+
+### 1. 撤 P31-72(lambda 体外包 coalesce)
+
+**改动**
+- `SparkExprBuilder.java`(+1/-14):删除私有方法 `lambdaBody()` 及其注释;`visitLambda` 改回 `arguments.add(expr(ctx.expression()))`。其余 import 仍有使用，不用删。
+- `toggle-fixes-p31.py`:删除 P31-72 条目及其注释行。
+- `SparkB31Fix9Test.java`:
+  - 类注释改为"lambda 体由分析器保留(P31-89,取代 P31-72)";
+  - `lambdaBodyRewriteIsKept` 用例本身不变，只加一行注释：撤掉 P31-89 时它会红。去掉包装后，这个用例只靠 P31-89 保证为绿。
+- `LambdaBodyRootAnalyzeTest.java`(原生测试,+4/-11):删除"分析前摘掉 coalesce 包装"的代码和对应的注释句子，因为包装已经不存在。断言不变;撤掉 P31-89 仍会红。
+
+**需要重录的 R**
+- `test/sql/test_spark_b31_fix8/R/test_spark_b31_fix8` 第 113 行(T 不动),预期为:
+
+  `... Cannot resolve "map_filter(map{\'a\':1,\'b\':2}, lambdafunction(map{k:v}, namedlambdavariable(), namedlambdavariable()))" due to data type mismatch: The second parameter requires the "BOOLEAN" type, however "lambdafunction(map{k:v}, namedlambdavariable(), namedlambdavariable())" has the type "INT". SQLSTATE: 42K09 in map_filter(map{\'a\':1,\'b\':2}, (k, v) -> v).`
+
+  也就是两处 `map{k:coalesce(v)}` 变成 `map{k:v}`,末尾的 `(k, v) -> coalesce(v)` 变成 `(k, v) -> v`;列位置 `column 7 to line 1, column 50` 不变。
+
+**open-native**:`open:native-lambda-body-root` 改为"已修(P31-89),P31-72 已撤"。
+
+### 2. P31-8:只撤保留侧部分，保留"semi/anti 引用右侧"的拒绝
+
+**先在集群上核对(b31n56b,FE 今天 03:30 启动，默认方言)**
+- 用 Spark golden 的 x/y/z 和 s1/s2/s3 数据建了临时库 b31tmp_p318,逐条执行 s42a 里 33 条被 P31-8 拒绝的语句，与回放里 Spark 4.2 的结果比对(脚本 `scratchpad/b31/p318_check.py`)。临时库用完已 force 删除，复查为空。
+- 保留侧(提示为 "rows the join keeps"),共 25 条:LEFT OUTER、RIGHT OUTER、FULL OUTER、LEFT ANTI,配 IN、NOT IN、EXISTS,含相关子查询。
+  - 结果全部与 Spark 一致：exists-in-join-condition 7/13/17/23/27/29/41,in-joins 21/22/24/27/28/30,in-subquery-in-join-condition 7/8/13/14/19/20/23/24/25/26/37/38。
+  - FULL OUTER 也在其中(上一轮我标为未验证的风险，现已排除)。
+- 同时引用两侧的 in-subquery-in-join-condition 43/44,原生报 `referencing columns from more than one table`;Spark 也报错。
+- 右侧(提示为 "right side"),共 8 条:LEFT SEMI / LEFT ANTI 的 ON 里 IN、NOT IN、EXISTS、NOT EXISTS 引用右侧，即 exists-in-join-condition 21/22/25/26 和 in-subquery-in-join-condition 17/18/21/22。原生仍报 `Unknown error`,P31-90 没有覆盖这一类，所以这部分拒绝保留。
+- 另外顺手测了两条:
+  - `x RIGHT ANTI JOIN y ON ... AND EXISTS (... WHERE z2 = y2)` 报 `Index 3 out of bounds for length 2`;
+  - `RIGHT SEMI JOIN ... EXISTS (... y2)` 报 `Unknown error`。
+  - Spark 没有 RIGHT SEMI/ANTI,所以与方言无关。我推断 P31-90 之前 RIGHT ANTI 也是报错(走的是和 RIGHT SEMI 相同的 semi 路径),但没有在旧构建上验证。这一点登记为原生后续项(RIGHT SEMI/ANTI 的 ON 子查询)。
+
+**改动**
+- `SparkJoinConditionSubqueries.java`(+19/-54):
+  - `check` 只保留 LEFT SEMI / LEFT ANTI 的 ON 里 IN、EXISTS、NOT EXISTS 引用右侧时的拒绝，提示文案不变("... refers to the right side (the StarRocks planner cannot plan it)");
+  - 删除保留侧的判断(leftKept/rightKept);
+  - 类注释改为说明保留侧已由 P31-90 原生修复。
+  - 类还有别的用途，所以没有删类。
+- `QueryAnalyzer.java`:调用处保留，只改注释(+1/-1)。
+- `SparkB31Fix3Test.java`:删除 `subqueryOnTheKeptSideOfAnOuterJoinIsRejected`(-25)。
+  - 选择删除而不是改断言，理由：分析期能断言的只有"不再拒绝"，这是表面测试;真正要证明的"返回保留侧全部行"已由原生的 `SubqueryInOuterJoinOnTest`(撤 P31-90 会红)、`test_spark_b31_native_outer_join_on_subquery`,以及回放里这 25 条变成 match 覆盖。
+  - `subqueryOnTheRightSideOfASemiOrAntiJoinIsRejected` 和 `subqueriesThatStarRocksPlansCorrectlyAreKept` 保留不变。
+- `toggle-fixes-p31.py`:按指示本应删除 P31-8,但右侧这部分拒绝还在，所以没删，只改了说明。
+  - off 时整个检查返回，规划器报 "Unknown error";
+  - 红：`SparkB31Fix3Test#subqueryOnTheRightSideOfASemiOrAntiJoinIsRejected`;
+  - 条目的替换串没变(条件行未改)。
+
+**需要重录的 R**
+- `test/sql/test_spark_b31_fix3/R/test_spark_b31_fix3` 第 8-10 行(T 不动):原来是 `E: ... refers to the rows the join keeps`,改为 5 行：`1 None`、`3 3`、`5 None`、`7 None`、`9 9`(也就是 Spark in-joins:22 的结果，对 s1 LEFT JOIN s2)。
+- 协调者的清单里没有这一项，请一并重录。
+
+**open-native**:Q-B 改为"已修(P31-90),P31-8 已撤保留侧部分;semi/anti 引用右侧的拒绝保留"。
+
+### 3. 文档(en/zh/ja 各一份)
+
+- 删除已知差异"外连接或反连接 `ON` 条件中的子查询"整条(默认方言也已修好)。
+- 删除已知差异"带 `count` 和 `HAVING` 的标量子查询"整条。
+  - 这一条里附带说明的"无 GROUP BY 聚合上的 EXISTS 跟随版本",描述的是与 Spark 一致的行为，不算差异，所以随条目一起删掉。
+- Unsupported 一节:
+  - 原来的"保留侧 + 右侧"一条，改成只写"`LEFT SEMI`/`LEFT ANTI JOIN` 的 `ON` 子查询引用右侧，规划器无法规划",并加一句"外连接或反连接引用保留侧的子查询，结果与 Spark 一致";
+  - P31-91 没有另起一条：现有"规划器无法执行的写法"一条里本来就有"位于集合运算之下(两个关联查询的 `UNION`)",我把它改写为"位于集合运算的分支中(`EXISTS (SELECT ... WHERE z.c = t.c UNION SELECT ...)`,`UNION`/`INTERSECT`/`EXCEPT` 均报 `Not support the subquery!`;Spark 4.2 能执行,Spark 3.5 同样报错)"。这样不会出现两条重复的说法。如果你仍然要单列一条，告诉我即可。
+- 行数:en +2/-23,ja +2/-23,zh +2/-19。
+
+### 4. 分类与回放
+
+- `classify.py` 不用改:
+  - `Not support the subquery` 本来就在 `PLANNER_DOC_PATTERNS` 里，s42a 的 "raises where Spark returns rows" 会归 `unsupported:docs-unsupported`(planner cannot run it);
+  - s35 里 Spark 也报错的情况，归 `known:error-class`;
+  - `open:native-column-statistics` 分支保留，只剩 ORDER BY all 一条，所以没有新增 `unsupported:native-correlated-set-operation`。
+- `open-native.md`:`open:native-column-statistics` 改为"P31-91 已改为明确报错;ORDER BY all 另是原因，仍开放";Q-C 后半改为"已修(P31-92)"。
+
+**预计会变化的回放条目(实施会话跑 `replay-check-all --update-expected`)**
+
+| 来源 | 模式 | 条目 | 原分类 | 新分类 |
+|---|---|---|---|---|
+| P31-8 保留侧放行 | s42a | exists-in-join-condition 7/13/17/23/27/29/41,in-joins 21/22/24/27/28/30,in-subquery-in-join-condition 7/8/13/14/19/20/23/24/25/26/37/38,共 25 条 | `unsupported:docs-unsupported` | match |
+| P31-8 保留侧放行 | s42a | in-subquery-in-join-condition 43/44 | `unsupported:docs-unsupported` | 两边都报错,`known:error-class` |
+| P31-8 保留侧放行 | s35 | in-joins 21/22/24/27/28/30 | `unsupported:docs-unsupported` | match(Spark 3.5 的行与 4.2 相同) |
+| P31-8 右侧 | s42a | exists-in-join-condition 21/22/25/26,in-subquery-in-join-condition 17/18/21/22 | 不变 | 不变 |
+| P31-91 | s42a | exists-joins-and-set-ops 17/18/20/22/24,in-set-operations 16/17/19/21/22/23/25/27,共 13 条 | `open:native-column-statistics` | `unsupported:docs-unsupported` |
+| P31-91 | s35 | 同上 13 条 | `known:error-class` | 仍是 `known:error-class`,SR 报错文本变了(STALE) |
+| P31-91 | s35、s42a | column-resolution-sort 4(ORDER BY all) | `open:native-column-statistics` | 不变 |
+| P31-92 | s35、s42a | scalar-subquery-count-bug 7/8 | rows differ | match |
+| P31-92 | s42a | scalar-subquery-select 43 | rows differ | match |
+| P31-92 | s42a | nested-scalar-subquery-count-bug 7 | 不变(派生表嵌套，另一原因) | 不变 |
+| 撤 P31-72 | s35/s35a/s42 | 各 3 行 higher-order-functions 的错误文本(`-> coalesce(v)`/`map{k:coalesce(v)}`) | 分类不变 | 文本变为 `-> v`/`map{k:v}`(STALE) |
+| 撤 P31-72 | 四种模式 | higher-order-functions 4/5/32/33 | match | 仍为 match,改由 P31-89 保证 |
+
+### 文件清单(本节，工作树未提交)
+
+- 方言:
+  - `SparkExprBuilder.java` +1/-14
+  - `SparkJoinConditionSubqueries.java` +19/-54
+  - `QueryAnalyzer.java` +1/-1(只改注释)
+- 测试:
+  - `SparkB31Fix3Test.java` -25
+  - `SparkB31Fix9Test.java` +6/-4
+  - `LambdaBodyRootAnalyzeTest.java` +4/-11
+- 文档:`docs/{en,zh,ja}/sql-reference/Spark_sql_dialect.md`
+- 记录:`toggle-fixes-p31.py` +4/-9,`b31/open-native.md` +4/-4,本文件。
+
+**自查**
+- checkstyle 无违规;SparkB31Fix9Test 的类注释有一行超过 130 字符，已经拆行修正。
+- toggle 整体 off→on、逐项 off→on(P31-8、P31-89..92)后,fe 源码的 sha 都回到 `edb657515ca21e79`;每一项 off 都确实改动了源码。
+
+**实施会话该跑的**
+1. `cycle.sh fe-ut "SparkB31Fix3Test,SparkB31Fix9Test,LambdaBodyRootAnalyzeTest,SubqueryInOuterJoinOnTest,SparkB31Fix8Test,SparkFunctionTest"`,外加 N24 全量。
+2. 撤改证明:
+   - `cycle.sh revert SparkB31Fix3Test P31-8`(用例为 subqueryOnTheRightSideOfASemiOrAntiJoinIsRejected);
+   - `cycle.sh revert "LambdaBodyRootAnalyzeTest,SparkB31Fix9Test" P31-89`;
+   - P31-90/91/92 的撤改证明之前已经做过，不用重复。
+3. 部署后:
+   - 用 sql-record 重录 `test_spark_b31_fix8`(第 113 行)和 `test_spark_b31_fix3`(第 8-10 行);
+   - `replay-check-all --update-expected`,按上表核对变化的条目。
+
+**无法验证的点**
+- 没有编译，也没有跑 UT。
+- 那 25 条保留侧语句，我是在默认方言里核对结果的;Spark 方言下的结果要等回放确认(方言对 IN 的浮点键改写只影响 FLOAT/DOUBLE,这几条都是 INT)。
+- s35 的 in-joins 6 条，我是按 Spark 3.5 的行与 4.2 相同推断会变成 match 的。
+- scalar-subquery-count-bug 7/8 在 s35 会不会变成 match,也要看回放。

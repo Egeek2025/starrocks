@@ -24,9 +24,10 @@ P31-6 (FE) spark_cte_precedence_policy / spark.sql.legacy.ctePrecedencePolicy de
     SparkB31QueryFixesTest#ctePrecedencePolicyExceptionAndCorrected.
 P31-7 (FE) spark.sql.analyzer.lowerEmptyGroupingSetToGlobalAggregate.enabled=false is refused (SparkConfMapper
     SEMANTIC_DEFAULTS). off: an unknown key, ignored. Red: SparkB31QueryFixesTest#groupingSetGrandTotalKillSwitchIsRefused.
-P31-8 (FE) an IN/NOT IN/EXISTS subquery in the ON condition of an outer or anti join that refers to the kept side
-    is rejected (SparkJoinConditionSubqueries, from QueryAnalyzer#visitJoin, Q-B). off: accepted (wrong rows). Red:
-    SparkB31Fix3Test#subqueryOnTheKeptSideOfAnOuterJoinIsRejected.
+P31-8 (FE) an IN/EXISTS/NOT EXISTS subquery in the ON condition of a LEFT SEMI or LEFT ANTI join that refers to the
+    right side is rejected (SparkJoinConditionSubqueries, from QueryAnalyzer#visitJoin); the planner fails on it.
+    The rejection of a subquery on the kept side of an outer or anti join is withdrawn (fixed natively, P31-90).
+    off: "Unknown error" from the planner. Red: SparkB31Fix3Test#subqueryOnTheRightSideOfASemiOrAntiJoinIsRejected.
 P31-9 (FE) EXISTS of an aggregate without GROUP BY/HAVING/LIMIT 0/OFFSET is TRUE after analysis
     (SparkDialectHooks#existsOfOneRow, Q-C). off: the semi join. Red: SparkB31Fix3Test#existsOfAnAggregateWithoutGroupByIsTrue.
 P31-10 (FE) commutative grouping set expressions are unified (SparkGroupingClauses#unifyCommutative). off: as written.
@@ -171,8 +172,6 @@ P31-70 (FE) map_contains_key takes the wider type without string promotion (an I
     DECIMAL. Red: SparkB31Fix9Test#mapContainsKeyOfADecimalKey.
 P31-71 (FE) get/element_at of a NULL base is UNEXPECTED_INPUT_TYPE (SparkDialectHooks#nullBaseAccess). off: the
     StarRocks error. Red: SparkB31Fix9Test#getOfANullIsATypeError.
-P31-72 (FE) a lambda body is kept under coalesce(body), so a rewrite of its root is not lost (SparkExprBuilder
-    #lambdaBody). off: the bare body. Red: SparkB31Fix9Test#lambdaBodyRewriteIsKept.
 P31-73 (FE) listagg/string_agg [WITHIN GROUP] as group_concat (SparkExprBuilder#listaggCall); the grammar of WITHIN
     GROUP stays. off: no listagg. Red: SparkB31Fix9Test#listaggIsGroupConcat.
 P31-74 (FE) map_filter of a body that is not a lambda (SparkCollectionFunctions). off: the StarRocks map_filter. Red:
@@ -584,10 +583,6 @@ EDITS = {
     "P31-71": [
         (HOOKS, "        if (!elementAt && !(element.isZeroBasedSubscript() && semantics.isV42())) {\n",
          "        if (true) { // REVERTED P31-71\n"),
-    ],
-    "P31-72": [
-        (BUILDER, "        arguments.add(lambdaBody(expr(ctx.expression())));\n",
-         "        arguments.add(expr(ctx.expression())); // REVERTED P31-72\n"),
     ],
     "P31-73": [
         (BUILDER, "        if (!ctx.withinGroup.isEmpty() || LISTAGG_NAMES.contains(name)) {\n",
