@@ -36,15 +36,13 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Batch 31 (audit-b31-fix3.md, P31-8, Q-B): a subquery in the ON condition of an outer or anti join that refers to
- * the side whose rows the join keeps. The StarRocks planner turns such an {@code x IN (subquery)},
- * {@code x NOT IN (subquery)} or {@code EXISTS (subquery)} conjunct into a semi or anti join of that input, which
- * drops rows the outer join has to keep: {@code s1 LEFT JOIN s2 ON s1.id = s2.id AND s1.id IN (SELECT id FROM s3)}
- * returned 2 rows instead of 5 in both dialects (R1 cluster B, a native defect reported separately). The Spark
- * dialect rejects these conjuncts instead of returning other rows. Measured as correct and therefore kept: a
- * subquery that refers to the other side only, {@code NOT EXISTS}, a subquery under OR, an inner join and a LEFT SEMI
- * join (subquery/exists-subquery/exists-in-join-condition, subquery/in-subquery/in-subquery-in-join-condition).
- * Called by {@code QueryAnalyzer#visitJoin} after the analysis of the ON condition.
+ * Batch 31 (audit-b31-fix3.md, P31-8): an IN, EXISTS or NOT EXISTS subquery in the ON condition of a LEFT SEMI or LEFT
+ * ANTI join that refers to the right side. The StarRocks planner fails on it with "Unknown error"
+ * (subquery/exists-subquery/exists-in-join-condition:21,22,25,26), so the Spark dialect rejects it with a clear
+ * message.
+ * A subquery that refers to the side an outer or anti join keeps was rejected here too; the native planner keeps
+ * those rows since P31-90 (RelationTransformer#parseJoinOnPredicate), so it is planned. Called by
+ * {@code QueryAnalyzer#visitJoin} after the analysis of the ON condition.
  */
 public final class SparkJoinConditionSubqueries {
     private SparkJoinConditionSubqueries() {
@@ -55,62 +53,29 @@ public final class SparkJoinConditionSubqueries {
             return;
         }
         JoinOperator op = join.getJoinOp();
-        boolean leftKept = op.isLeftOuterJoin() || op.isLeftAntiJoin() || op.isFullOuterJoin();
-        boolean rightKept = op.isRightOuterJoin() || op.isFullOuterJoin();
-        // a LEFT SEMI/ANTI join whose subquery refers to the right side fails in the planner ("Unknown error",
-        // exists-in-join-condition:21,22,25,26), NOT EXISTS included
-        boolean semiRight = op.isLeftSemiJoin() || op.isLeftAntiJoin();
-        if (!leftKept && !rightKept && !semiRight) {
+        if (!op.isLeftSemiJoin() && !op.isLeftAntiJoin()) {
             return;
         }
-        Set<String> kept = new HashSet<>();
-        if (leftKept) {
-            addAliases(left, kept);
-        }
-        if (rightKept) {
-            addAliases(right, kept);
-        }
-        Set<String> semiRightAliases = new HashSet<>();
-        if (semiRight) {
-            addAliases(right, semiRightAliases);
-        }
+        Set<String> rightAliases = new HashSet<>();
+        addAliases(right, rightAliases);
         for (Expr conjunct : AnalyzerUtils.extractConjuncts(on)) {
-            Subquery subquery = null;
-            boolean refersToKept = false;
+            Subquery subquery;
             if (conjunct instanceof InPredicate && conjunct.getChild(1) instanceof Subquery) {
                 subquery = (Subquery) conjunct.getChild(1);
-                refersToKept = refersTo(conjunct.getChild(0), kept, Set.of());
             } else if (conjunct instanceof ExistsPredicate && !((ExistsPredicate) conjunct).isNotExists()) {
                 subquery = (Subquery) conjunct.getChild(0);
-            }
-            boolean negated = false;
-            if (subquery == null && semiRight && notExists(conjunct) != null) {
-                // NOT EXISTS is planned correctly on the kept side (exists-in-join-condition:24), only the right side
-                // of a semi or anti join fails
+            } else {
                 subquery = notExists(conjunct);
-                negated = true;
             }
             if (subquery == null) {
                 continue;
             }
-            if (!refersToKept && !negated) {
-                InnerAliases inner = new InnerAliases();
-                inner.visit(subquery.getQueryStatement());
-                refersToKept = refersTo(subquery, kept, inner.aliases);
-            }
-            if (refersToKept) {
-                throw new SemanticException("Spark SQL syntax is not supported yet: a subquery in the ON condition of "
-                        + op + " that refers to the rows the join keeps (StarRocks would filter those rows before "
-                        + "the join)", conjunct.getPos());
-            }
-            if (semiRight) {
-                InnerAliases inner = new InnerAliases();
-                inner.visit(subquery.getQueryStatement());
-                if (refersTo(conjunct, semiRightAliases, inner.aliases)) {
-                    throw new SemanticException("Spark SQL syntax is not supported yet: a subquery in the ON condition "
-                            + "of " + op + " that refers to the right side (the StarRocks planner cannot plan it)",
-                            conjunct.getPos());
-                }
+            InnerAliases inner = new InnerAliases();
+            inner.visit(subquery.getQueryStatement());
+            if (refersTo(conjunct, rightAliases, inner.aliases)) {
+                throw new SemanticException("Spark SQL syntax is not supported yet: a subquery in the ON condition "
+                        + "of " + op + " that refers to the right side (the StarRocks planner cannot plan it)",
+                        conjunct.getPos());
             }
         }
     }

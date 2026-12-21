@@ -63,31 +63,6 @@ public class SparkB31Fix3Test extends SparkTestBase {
     // ------------------------------------------------ P31-8 (Q-B) ------------------------------------------------
 
     @Test
-    public void subqueryOnTheKeptSideOfAnOuterJoinIsRejected() {
-        String[] rejected = {
-            "select * from " + X + " left join " + Y + " on x1 = y1 and exists (select * from " + Z
-                    + " where z2 = x2)",
-            "select * from " + X + " left join " + Y + " on x1 = y1 and exists (select * from " + Z + " where z1 = x1)",
-            "select * from " + X + " right join " + Y + " on x1 = y1 and exists (select * from " + Z
-                    + " where z2 = y2)",
-            "select * from " + X + " left anti join " + Y + " on x1 = y1 and exists (select * from " + Z
-                    + " where z2 = x2)",
-            "select * from " + X + " full outer join " + Y + " on x1 = y1 and exists (select * from " + Z
-                    + " where z2 = y2)",
-            "select * from " + X + " full outer join " + Y + " on x1 = y1 and exists (select * from " + Z
-                    + " where z2 = x2)",
-            "select * from " + X + " left join " + Y + " on x1 = y1 and x1 in (select z1 from " + Z + ")",
-            "select * from " + X + " left join " + Y + " on x1 = y1 and x1 not in (select z1 from " + Z + ")",
-            "select * from " + X + " left join " + Y + " on x1 = y1 and x2 in (select z1 from " + Z
-                    + " where z2 = x2)",
-            "select * from " + X + " right join " + Y + " on x1 = y1 and y2 in (select z1 from " + Z
-                    + " where z2 = y2)"};
-        for (String sql : rejected) {
-            analyzeFail(sql, "a subquery in the ON condition of");
-        }
-    }
-
-    @Test
     public void subqueryOnTheRightSideOfASemiOrAntiJoinIsRejected() {
         // the planner failed with "Unknown error" (exists-in-join-condition:21,22,25,26)
         for (String type : new String[] {"left semi", "left anti"}) {

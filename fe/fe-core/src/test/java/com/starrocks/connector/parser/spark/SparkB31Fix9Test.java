@@ -29,9 +29,10 @@ import java.util.List;
 
 /**
  * Batch 31 fix9 (audit-b31-fix9.md): map_contains_key of a DECIMAL key (P31-70), get/element_at of a NULL (P31-71),
- * the lambda body kept under coalesce (P31-72), listagg/string_agg [WITHIN GROUP] (P31-73), map_filter of a body that
- * is not a lambda (P31-74) and a NULL position of an ARRAY (P31-75). Expected behaviour from local runs of Spark
- * 3.5.2 / 4.2.0; the runtime forms were run on the cluster in their StarRocks shape (audit-b31-fix9.md).
+ * a rewritten lambda body (kept by the analyzer since P31-89, which replaced P31-72), listagg/string_agg [WITHIN
+ * GROUP] (P31-73), map_filter of a body that is not a lambda (P31-74) and a NULL position of an ARRAY (P31-75).
+ * Expected behaviour from local runs of Spark 3.5.2 / 4.2.0; the runtime forms were run on the cluster in their
+ * StarRocks shape (audit-b31-fix9.md).
  */
 public class SparkB31Fix9Test extends SparkTestBase {
     private String savedVersion;
@@ -96,7 +97,8 @@ public class SparkB31Fix9Test extends SparkTestBase {
 
     @Test
     public void lambdaBodyRewriteIsKept() {
-        // the integral + of Spark is spark_add, which replaces the root of the body (cluster: ARRAY<INVALID_TYPE>)
+        // the integral + of Spark is spark_add, which replaces the root of the body (cluster: ARRAY<INVALID_TYPE>);
+        // ExpressionAnalyzer.Visitor#visitLambdaFunctionExpr keeps the replaced root (P31-89, red when it is off)
         String transform = output("select transform(array(32, 97), y -> y + 1)");
         assertContains(transform, "spark_add");
         String type = outputs("select transform(array(32, 97), y -> y + 1)").get(0).getType().toSql();

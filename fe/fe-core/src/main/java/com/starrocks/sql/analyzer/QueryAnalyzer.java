@@ -1224,7 +1224,7 @@ public class QueryAnalyzer {
                     joinEqual = analyzedJoinEqual;
                     join.setOnPredicate(joinEqual);
                 }
-                // Spark dialect (batch 31): a subquery of the ON condition that refers to the rows an outer join keeps
+                // Spark dialect (batch 31): a subquery of a semi/anti join ON condition that the planner cannot plan
                 SparkJoinConditionSubqueries.check(join, joinEqual, leftScope, rightScope);
 
                 AnalyzerUtils.verifyNoAggregateFunctions(joinEqual, "JOIN");

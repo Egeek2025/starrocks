@@ -1299,24 +1299,11 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         return call;
     }
 
-    /**
-     * fix9 P31-72 (R4 P2 higher-order-functions:4,5,32,33): the analyzer analyzes a lambda body with
-     * {@code ExpressionAnalyzer.analyzeExpression(body)} and keeps the body node it had, not the node the analysis
-     * returns (ExpressionAnalyzer.Visitor#visitLambdaFunctionExpr, open-native). A Spark rewrite that replaces the root
-     * of the body, such as the integral {@code y + 1} that becomes spark_add, was lost: the body stayed unanalyzed and
-     * array_map returned ARRAY&lt;INVALID_TYPE&gt; ("Vectorized engine does not support the operator" on the cluster,
-     * where transform(ys, y -> coalesce(y + 1)) runs). The body is kept one level down, under the identity
-     * coalesce(body), whose children the analyzer does replace.
-     */
-    private static Expr lambdaBody(Expr body) {
-        return SparkExprs.sparkSnapshot(new FunctionCallExpr(FunctionSet.COALESCE, Lists.newArrayList(body)));
-    }
-
     @Override
     public ParseNode visitLambda(SparkSqlBaseParser.LambdaContext ctx) {
         List<Expr> arguments = new ArrayList<>();
         // the body is the first child, followed by the argument declarations
-        arguments.add(lambdaBody(expr(ctx.expression())));
+        arguments.add(expr(ctx.expression()));
         for (SparkSqlBaseParser.IdentifierContext identifier : ctx.identifier()) {
             arguments.add(new LambdaArgument(SparkParserUtils.identifier(identifier)));
         }
