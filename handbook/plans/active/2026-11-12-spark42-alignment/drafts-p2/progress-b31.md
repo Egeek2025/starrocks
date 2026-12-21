@@ -2558,3 +2558,19 @@ ERROR 1064 (HY000) at line 2: Getting analyzing error. Detail message: Column 'k
 - 下一步:等需求负责人下一条 N；未 push
 - 需要决定:请确认 s42a 额外 36 条变化（尤其 known:error-class→open:P1 的 11 条与 match 的 25 条）；已在 expected 按实际更新并列入本条
 - 已读 notes 到:N61
+## 2026-12-21 15:41 N62 完成：两个 known 分类与 HAVING 文档；replay-check-all 四模式 PASS
+- 状态:完成(N62 全部步骤及两个提交完成；未 push)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N59–N62 100%
+- 当前步骤:N62 完成并提交
+- 做了:
+  1. 读 N62：11 条 error-class→open:P1 为既有差异（自连接无别名、ORDER BY over HAVING aggregate），归 `known:self-join-unaliased` / `known:order-by-over-having-aggregate`；不重建
+  2. `cycle.sh sync` → 208 文件 SYNC OK
+  3. `cd tools/spark-compat/sqltest && python3 -m unittest test_classify -v` → **Ran 29 tests in 0.019s OK**（含 `testN62AcceptedResolutions`）
+  4. 用 classify.py 重生成 expected：仅 `s42a.tsv` 变化 **27 行**（join-resolution-edge-cases 10/11/12 三条 → `known:self-join-unaliased`；order-by-and-having-on-top-of-aggregate-with-join 110–121、134–145 共 24 条 → `known:order-by-over-having-aggregate`）；s35/s35a/s42 完全一致；`git diff --numstat` s42a 27/27
+  5. `cycle.sh replay-check-all` → 四模式全 PASS（s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847；failed=0 stale=0 drift=0）
+  6. 按 N62 提交（不 push）：
+     - `[Feature] Spark dialect: document ORDER BY over HAVING under an aggregate as a known difference`（en/zh/ja 文档）
+     - `[Tool] spark-compat: known classes for self-join without alias and ORDER BY over HAVING`（classify.py、test_classify.py、s42a.tsv、open-native.md、audit-b31-native-up.md、replay-check/s35.check.log、progress）
+- 下一步:等需求负责人下一条 N；未 push
+- 需要决定:无
+- 已读 notes 到:N62

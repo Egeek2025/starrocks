@@ -255,6 +255,24 @@ class CategoryTest(unittest.TestCase):
             row = classify.classify_record(r)
             self.assertEqual(cat, row["category"], (file, idx, q))
 
+    def testN62AcceptedResolutions(self):
+        r = rec("join-resolution-edge-cases",
+                "SELECT 1 FROM t2 NATURAL JOIN t1 JOIN t2 ON t2.col1 = t1.col1 WHERE t2.col2 = 1",
+                category="mismatch", kind="runs where Spark raises", spark="ERROR AMBIGUOUS_REFERENCE", sr=[])
+        r["idx"] = 10
+        self.assertEqual("known:self-join-unaliased", classify.classify_record(r)["category"])
+        r["idx"] = 13
+        self.assertEqual("open:P1", classify.classify_record(r)["category"])
+        r = rec("order-by-and-having-on-top-of-aggregate-with-join",
+                "SELECT SUM(col2) FROM v1 NATURAL JOIN v2 GROUP BY v1.col1 HAVING MAX(v2.col1) > 5 ORDER BY MAX(v2.col1)",
+                category="mismatch", kind="runs where Spark raises", spark="ERROR UNRESOLVED_COLUMN.WITH_SUGGESTION",
+                sr=["7", "3"])
+        r["idx"] = 114
+        self.assertEqual("known:order-by-over-having-aggregate", classify.classify_record(r)["category"])
+        r = rec("order-by-and-having-on-top-of-aggregate-with-join", "SELECT 1", category="mismatch",
+                kind="raises where Spark returns rows", spark=["1"], sr="ERROR Column 'x' cannot be resolved.")
+        self.assertNotEqual("known:order-by-over-having-aggregate", classify.classify_record(r)["category"])
+
     def testFix4AcceptedRegressions(self):
         r = rec("column-resolution-aggregate", "SELECT a AS all, b FROM v1 GROUP BY all",
                 category="mismatch", kind="runs where Spark raises", spark="ERROR MISSING_AGGREGATION", sr=["1\t1"])

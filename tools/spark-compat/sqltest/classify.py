@@ -367,6 +367,17 @@ KNOWN_GROUP_BY_ALL_ALIAS_CASES = {
     ("column-resolution-aggregate", 6),
     ("column-resolution-aggregate", 8),
 }
+# Batch 31 N62 (audit-b31-native-up.md, item C addendum 3): t2 joined twice without an alias. P31-17 gives the right
+# input a generated alias, so t2.col1 reads the left input where Spark reports AMBIGUOUS_REFERENCE (docs Known
+# differences, "Rarer forms of the 4.2 extensions"); the qualified USING key t1.col1 resolves since P31-93.
+KNOWN_SELF_JOIN_UNALIASED_CASES = {
+    ("join-resolution-edge-cases", 10),
+    ("join-resolution-edge-cases", 11),
+    ("join-resolution-edge-cases", 12),
+}
+# Batch 31 N62: an ORDER BY on top of HAVING that refers to a column under an aggregate; Spark does not resolve it
+# (the comment of the Spark test file), StarRocks runs it (docs Known differences).
+KNOWN_ORDER_BY_OVER_HAVING_FILES = {"order-by-and-having-on-top-of-aggregate-with-join"}
 # Batch 31 fix4: ROWS window frames over val_long, whose values have ties; the result depends on the peer order,
 # which the engines order differently (Spark and StarRocks SQL undefined tie order).
 NONDETERMINISTIC_WINDOW_ORDER = {("window", 34), ("window", 36)}
@@ -486,6 +497,16 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
                 row["category"] = "known:group-by-all-alias"
                 row["reason"] = "GROUP BY ALL with a select alias named all or a lateral alias runs: accepted (docs Known differences)"
                 row["cluster"] = "known:group-by-all-alias"
+            elif (rec["file"], rec.get("idx")) in KNOWN_SELF_JOIN_UNALIASED_CASES:
+                row["category"] = "known:self-join-unaliased"
+                row["reason"] = ("a table joined with itself without an alias: t.c reads the left input where Spark "
+                                 "reports it as ambiguous (docs Known differences)")
+                row["cluster"] = "known:self-join-unaliased"
+            elif rec["file"] in KNOWN_ORDER_BY_OVER_HAVING_FILES:
+                row["category"] = "known:order-by-over-having-aggregate"
+                row["reason"] = ("ORDER BY on top of HAVING refers to a column under an aggregate: runs where Spark "
+                                 "does not resolve it (docs Known differences)")
+                row["cluster"] = "known:order-by-over-having-aggregate"
             else:
                 row["category"] = "open:P1"
                 row["reason"] = "P1: runs where Spark raises"

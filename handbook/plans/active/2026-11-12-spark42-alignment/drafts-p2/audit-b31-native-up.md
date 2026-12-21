@@ -704,3 +704,82 @@
 **改动文件**:只有 `test/sql/test_spark_b31_native_using_qualifier/T/test_spark_b31_native_using_qualifier`(q3 及其注释)。原生代码没有改。
 
 **重录**:在 b31n59 上运行 `cycle.sh sql-record test/sql/test_spark_b31_native_using_qualifier` 即可，不用重新构建，也不用重跑 fe-ut。
+
+### 项 C 补 3:s42a 里没有预测到的 36 条变化(只读核对,b31n59,对比 HEAD~1)
+
+核对方式：按 (file, idx, sha1, occ) 比较 category 和 kind;原始数据看 `b31/replay-b31n59/s42a.jsonl.gz`。
+
+**1. 转为 match 的 25 条：都是 USING 限定名修复带来的正确变化**
+- 共同点：每条都用到了被隐藏的那一侧键列(`cte1.col1`/`t4.col1`、`t2.c1`、`t3.c1`、`v2.col1`/`v2.col2`)。原来 SR 报 `Column ... cannot be resolved`,现在结果与 Spark 一致。
+
+| 文件 | 条目 | 写法 | 结果 |
+|---|---|---|---|
+| cte | 46、47 | `SELECT cte1.col1 FROM t4 JOIN cte1 USING (col1)` 及对称写法 | 两边都是空集(表本身无数据),与 Spark 相同 |
+| generators-resolution-edge-cases | 21 | `explode(array(t1.c1, t2.c1))` over FULL OUTER JOIN USING | SR 6 行 {NULL,3,1,NULL,2,2},与 Spark {1,2,2,3,NULL,NULL} 多重集相同(无 ORDER BY) |
+| in-subquery/in-count-bug | 10、11、18、19 | 子查询 `t1 join t3 using (c1) where t3.c1 = t1.c2` | `0 1`,与 Spark 一致 |
+| order-by-and-having-on-top-of-aggregate-with-join | 18 19 24 25 42 43 48 49 | `v1 NATURAL JOIN v2 ... ORDER BY MAX(v2.col1)` 等 | 行与顺序都与 Spark 相同 |
+| 同上 | 66 67 72 73 90 91 96 97 | `... HAVING MAX(v2.col1) > 5` 等，没有 ORDER BY | 行集合与 Spark 相同 |
+
+没有误判。
+
+**2. known:error-class 变为 open:P1 的 11 条：不是 P31-93 新引入的宽松，而是它把两个原有的差异暴露了出来**
+
+(a) join-resolution-edge-cases 10、11、12
+- SQL 分别是:
+  - `SELECT 1 FROM t2 NATURAL JOIN t1 JOIN t2 ON t2.col1 = t1.col1 WHERE t2.col2 = 1`
+  - 同一语句改成 `GROUP BY t2.col2 HAVING t2.col2 = 1`
+  - 同一语句改成 `ORDER BY t2.col2`
+- Spark 报 `AMBIGUOUS_REFERENCE`(t2 出现了两次);SR 现在返回空集(表无数据)。
+- 原来 SR 报的是 ``Column '`t1`.`col1`' cannot be resolved``(t1.col1 是被 NATURAL 合并掉的键列),碰巧和 Spark 一样是报错，归为 error-class。
+- 真正的原因是 P31-17:同一个表不加别名自连接时，方言给右侧的表生成一个别名(`SparkRelationBuilder#visitJoinRelation`,注释里写明了 "a qualified reference t.c reads the left input (Spark reports it as ambiguous)")。这一点文档里已经作为已知差异登记了(en 第 554 行 "Rarer forms of the 4.2 extensions":"after a join of a table with itself without aliases (`t JOIN t`), `t.c` reads the left side where Spark reports it as ambiguous")。
+- 集群实测(Spark 方言，临时库 b31tmp_jr,已 force 删除):不用 USING 的 `SELECT 1 FROM t2 JOIN t1 ON t2.col1 = t1.col1 JOIN t2 ON t2.col1 = t1.col1 WHERE t2.col2 = 1` 同样能跑，返回 2 行;`SELECT t2.col1 FROM t2 JOIN t2 ON true` 也能跑。所以这和 USING 无关。
+- 结论：不需要在 SR 侧补拒绝。建议在 classify 里按 (file, idx) 加一条 `known:self-join-unaliased`(写法仿照 `KNOWN_GROUP_BY_ALL_ALIAS_CASES`),理由指向上面那条文档。
+- 如果一定要像 Spark 一样报歧义：需要在分析期识别"生成别名的自连接 + 限定名"并抛 AMBIGUOUS_REFERENCE,估计 40-60 行(SparkRelationBuilder 给生成别名打标记，分析器的限定名解析处判断)。这会改变 P31-17 已经认可的行为，并影响 join-empty-relation 17/18 一类用例。不建议。
+
+(b) order-by-and-having-on-top-of-aggregate-with-join 114 115 120 121 138 139 144 145
+- 例:`SELECT SUM(col2) FROM v1 NATURAL JOIN v2 GROUP BY v1.col1 HAVING MAX(v2.col1) > 5 ORDER BY MAX(v2.col1)`
+- Spark 4.2 报 ``UNRESOLVED_COLUMN.WITH_SUGGESTION (objectName `v2`.`col1`)``;SR 返回 `7, 3`(行集合与对应的无 ORDER BY 版本 66 一致，按 MAX 排序)。
+- 这是 Spark 自身的限制。Spark 测试文件第 191、226 行的注释写着 "These mostly fail because Spark does not support referencing any attributes under aggregate expressions in ORDER BY on top of HAVING"。限制与是否为 USING 隐藏列无关。
+- 同一文件里，引用可见列(`col1`、`v1.col1`、`v1.col2`)的同类语句 110-113、116-119、134-137、140-143,在这次修改之前就已经是 open:P1(SR 能跑,Spark 报错)。这 8 条只是因为 `v2.col*` 现在能解析，加入了同一组。全组 24 条的 Spark 报错是 20 条 UNRESOLVED_COLUMN、4 条 UNSUPPORTED_EXPR_FOR_OPERATOR。
+- 结论：不收窄。要模拟 Spark 的这个限制，就得让 SR 拒绝合法的 SQL,改动大(ORDER BY 作用域按 HAVING 分层，估计远超 100 行),收益是负的。
+- 建议：全组 24 条归为 known(新增 `known:order-by-over-having-aggregate`,规则是 file 等于该文件且 kind 为 "runs where Spark raises"),并补一条文档。不影响已转 match 的条目(那些是 ORDER BY 或 HAVING 单独出现的写法,kind 不同)。
+- 文档措辞建议(en,放在 Known differences 里):
+  "- **`ORDER BY` on top of `HAVING` that refers to a column under an aggregate.** *Symptom*: `SELECT SUM(col2) FROM v1 JOIN v2 USING (col1) GROUP BY v1.col1 HAVING MAX(v2.col1) > 5 ORDER BY MAX(v2.col1)` runs and orders by the aggregate; Spark 4.2.0 raises `UNRESOLVED_COLUMN.WITH_SUGGESTION` (or `UNSUPPORTED_EXPR_FOR_OPERATOR`), because its analyzer does not resolve a column under an aggregate in an `ORDER BY` above a `HAVING`. *Applies to*: the Spark dialect. *Cause*: StarRocks resolves the `ORDER BY` against the `FROM` clause whether or not there is a `HAVING`. *Workaround*: none needed."
+- zh 措辞建议:"- **`HAVING` 之上的 `ORDER BY` 引用聚合内的列。** *现象*:... 在方言中按聚合排序返回结果,Spark 4.2.0 报 `UNRESOLVED_COLUMN.WITH_SUGGESTION`(或 `UNSUPPORTED_EXPR_FOR_OPERATOR`),因为其分析器不解析 `HAVING` 之上 `ORDER BY` 中聚合内的列。*适用范围*:Spark 方言。*原因*:StarRocks 不论有无 `HAVING`,都按 `FROM` 子句解析 `ORDER BY`。*规避办法*:无需规避。"
+- ja 版按同样的结构翻译。
+
+**3. in-limit 3、15 的 kind 文本变化(rows differ → 空)**
+- 这两条都是 `... LIMIT 2` / `LIMIT 2 OFFSET 2`,不带 ORDER BY,结果本身不确定;分类由规则固定为 `tool:nondeterministic-limit`,没有变。
+- 这次 SR 碰巧选中了和 Spark 相同的两行(只是顺序不同),逐行比较的 kind 文本于是从 "rows differ" 变成空。上一轮选中的是别的行。
+- 与 P31-93 无关，属于正常的不确定性，可以接受;expected 里这类 kind 文本会随运行抖动，建议 replay-check 对 `tool:nondeterministic-limit` 不比较 kind。
+
+### 项 C 补 4(N62):两个 known 分类与 HAVING 文档(已按协调者批准实施)
+
+**classify 规则**:`tools/spark-compat/sqltest/classify.py`
+- 新增两个常量，放在 `KNOWN_GROUP_BY_ALL_ALIAS_CASES` 之后:
+  - `KNOWN_SELF_JOIN_UNALIASED_CASES`:按 (file, idx) 列出 join-resolution-edge-cases 10、11、12;
+  - `KNOWN_ORDER_BY_OVER_HAVING_FILES`:只含 order-by-and-having-on-top-of-aggregate-with-join。
+- 在 `kind == "runs where Spark raises"` 的分支里，紧接 `known:group-by-all-alias` 之后加两个分支，分别归为 `known:self-join-unaliased`、`known:order-by-over-having-aggregate`。
+- 其他 kind 不受影响。
+
+**测试**:`test_classify.py` 新增 `testN62AcceptedResolutions`。
+- 正例：两个新分类各一条。
+- 反例:join-resolution-edge-cases 13 仍是 open:P1;同一文件里 kind 为 "raises where Spark returns rows" 的条目不会归入新分类。
+- 本机 `python3 -m unittest test_classify`:29 个用例全部通过。
+- 红证明：换成 HEAD 版的 classify.py 后，只有这个新用例失败。
+
+**本地核对**:用 b31n59 的 s42a.jsonl 跑新的 classify,order-by-and-having 有 24 条归入 `known:order-by-over-having-aggregate`,join-resolution 有 3 条归入 `known:self-join-unaliased`,其余条目的分类不变。
+
+**文档**:en/zh/ja 三份各新增一条已知差异 "`ORDER BY` on top of `HAVING` that refers to a column under an aggregate",放在 "Window functions over aggregates ..." 之前;其余已知差异没有改动。
+
+**open-native.md**:末尾加了一行注记，说明 `tool:nondeterministic-limit` 的 kind 文本会在多轮之间变化，但 category 不受影响。
+
+**预计变化的 expected 条目(只在 s42a)**:
+
+| 条目 | 原分类 | 新分类 |
+|---|---|---|
+| join-resolution-edge-cases 10、11、12 | open:P1 | known:self-join-unaliased |
+| order-by-and-having 110-121、134-145(24 条) | open:P1 | known:order-by-over-having-aggregate |
+
+- 这 24 条里，有 8 条(114 115 120 121 138 139 144 145)是 N59 时才从 known:error-class 变成 open:P1 的，另外 16 条在 N59 之前就是 open:P1。所以与协调者说的"11 条"相比，实际是 27 条。
+- s35、s35a、s42 的 expected 里没有这两个文件的条目，不会变化。
