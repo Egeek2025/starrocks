@@ -1,0 +1,76 @@
+-- name: test_spark_b31_native_using_qualifier
+CREATE TABLE uq1 (k varchar(8), v1 int) DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+CREATE TABLE uq2 (v2 int, k varchar(8)) DUPLICATE KEY(v2) DISTRIBUTED BY HASH(v2) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+CREATE TABLE uq3 (k varchar(8), v3 int) DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+INSERT INTO uq1 VALUES ('one', 1), ('two', 2), ('three', 3);
+-- result:
+-- !result
+INSERT INTO uq2 VALUES (1, 'one'), (22, 'two'), (5, 'one'), (4, 'four');
+-- result:
+-- !result
+INSERT INTO uq3 VALUES ('one', 100), ('four', 400);
+-- result:
+-- !result
+SELECT uq1.k, uq2.k, k FROM uq1 LEFT JOIN uq2 USING (k) ORDER BY uq1.k, uq2.v2;
+-- result:
+one	one	one
+one	one	one
+three	None	three
+two	two	two
+-- !result
+SELECT uq1.k, uq2.k, k FROM uq1 RIGHT JOIN uq2 USING (k) ORDER BY uq2.v2;
+-- result:
+one	one	one
+None	four	four
+one	one	one
+two	two	two
+-- !result
+SELECT uq1.k AS a, uq2.k AS b, k AS m FROM uq1 FULL OUTER JOIN uq2 USING (k) ORDER BY m, uq2.v2;
+-- result:
+None	four	four
+one	one	one
+one	one	one
+three	None	three
+two	two	two
+-- !result
+SELECT uq1.*, uq2.* FROM uq1 JOIN uq2 USING (k) ORDER BY uq2.v2;
+-- result:
+one	1	one	1
+one	1	one	5
+two	2	two	22
+-- !result
+SELECT uq2.* FROM uq1 LEFT JOIN uq2 USING (k) ORDER BY uq1.v1, uq2.v2;
+-- result:
+one	1
+one	5
+two	22
+None	None
+-- !result
+SELECT * FROM uq1 FULL OUTER JOIN uq2 USING (k) ORDER BY k, v2;
+-- result:
+four	None	4
+one	1	1
+one	1	5
+three	3	None
+two	2	22
+-- !result
+SELECT uq1.k, uq2.k, uq3.k, k FROM uq1 JOIN uq2 USING (k) LEFT JOIN uq3 USING (k) ORDER BY uq2.v2;
+-- result:
+one	one	one	one
+one	one	one	one
+two	two	None	two
+-- !result
+SELECT k FROM (SELECT uq2.k FROM uq1 FULL OUTER JOIN uq2 USING (k)) t ORDER BY k;
+-- result:
+None
+four
+one
+one
+two
+-- !result

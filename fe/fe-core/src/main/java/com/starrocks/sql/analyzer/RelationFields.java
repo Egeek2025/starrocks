@@ -91,7 +91,12 @@ public class RelationFields {
      */
     public List<Field> resolveFields(SlotRef name) {
         if (resolveStruct) {
-            return allFields.stream().filter(x -> x.canResolve(name)).collect(Collectors.toList());
+            // a column replaced by the merged column of a JOIN ... USING resolves by a qualified name only
+            TableName table = name.getTblNameWithoutAnalyzed();
+            return allFields.stream()
+                    .filter(x -> !x.isUsingHidden() || (table != null && x.matchesPrefix(table)))
+                    .filter(x -> x.canResolve(name))
+                    .collect(Collectors.toList());
         }
         // Resolve the slot based on column name first, then table name
         // For the case a table with thousands of columns, resolve by table name could not reduce the cardinality,
@@ -100,6 +105,10 @@ public class RelationFields {
                 names.get(name.getColumnName().toLowerCase()).stream().collect(ImmutableList.toImmutableList());
         
         if (name.getTblNameWithoutAnalyzed() == null) {
+            // a column replaced by the merged column of a JOIN ... USING resolves by a qualified name only
+            if (resolved.stream().anyMatch(Field::isUsingHidden)) {
+                resolved = resolved.stream().filter(field -> !field.isUsingHidden()).collect(toImmutableList());
+            }
             // For unqualified column references in FULL OUTER JOIN USING scope,
             // only return unqualified fields to avoid ambiguity
             if (fromFullOuterJoinUsing && resolved.size() > 1) {

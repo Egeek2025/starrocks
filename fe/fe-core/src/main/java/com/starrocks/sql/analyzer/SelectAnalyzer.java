@@ -239,7 +239,10 @@ public class SelectAnalyzer {
                             : scope.getRelationFields().resolveFieldsWithPrefix(item.getTblName()));
                 }
 
-                fields = fields.stream().filter(Field::isVisible)
+                // a qualified star (t2.*) includes the key columns a JOIN ... USING merged (Field#usingHidden), which
+                // come first in the scope of the join, as the USING columns come first in t2.* of Spark
+                boolean qualifiedStar = item.getTblName() != null;
+                fields = fields.stream().filter(field -> field.isVisible() || (qualifiedStar && field.isUsingHidden()))
                         .filter(field -> !field.getName().startsWith(FeConstants.GENERATED_PARTITION_COLUMN_PREFIX))
                         .collect(Collectors.toList());
                 List<String> unknownTypeFields = fields.stream()
@@ -301,7 +304,10 @@ public class SelectAnalyzer {
                     analyzeExpression(fieldReference, analyzeState, scope);
                     outputExpressionBuilder.add(fieldReference);
                 }
-                outputFields.addAll(fields);
+                // the output column of a star is an ordinary column, also where it was a hidden USING column
+                outputFields.addAll(fields.stream().map(field -> field.isUsingHidden() ? new Field(field.getName(),
+                        field.getType(), field.getRelationAlias(), field.getOriginExpression(), true,
+                        field.isNullable()) : field).collect(Collectors.toList()));
 
             } else {
                 String name;

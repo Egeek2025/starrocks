@@ -1405,11 +1405,14 @@ public class QueryAnalyzer {
             
             for (String colName : join.getUsingColNames()) {
                 String lowerColName = colName.toLowerCase();
+                // the columns a USING of a nested join replaced are not candidates (see Field#usingHidden)
                 List<Field> leftFields = leftAllFields.stream()
                         .filter(f -> f.getName() != null && f.getName().toLowerCase().equals(lowerColName))
+                        .filter(f -> !f.isUsingHidden())
                         .collect(Collectors.toList());
                 List<Field> rightFields = rightAllFields.stream()
                         .filter(f -> f.getName() != null && f.getName().toLowerCase().equals(lowerColName))
+                        .filter(f -> !f.isUsingHidden())
                         .collect(Collectors.toList());
                 
                 if (leftFields.isEmpty() || rightFields.isEmpty()) {
@@ -1447,9 +1450,40 @@ public class QueryAnalyzer {
                 outputFields.add(usingField);
             }
             
-            for (Field field : joinedFields.getAllFields()) {
-                if (field.getName() == null || !usingColSet.contains(field.getName().toLowerCase())) {
+            // The key columns the merged ones replace stay reachable by a qualified name (t2.k, t2.*), as hidden
+            // fields (Field#usingHidden) right after the merged columns, in USING order: the other side's key of an
+            // inner, left or right join, the keys of both sides of a FULL OUTER JOIN. A qualified star then lists the
+            // keys first, as Spark does. The merged columns keep the first indexes (buildFullOuterJoinUsingPlan
+            // rewrites them by index); RelationTransformer#deduplicateUsingColumns builds the same order.
+            List<Field> joined = joinedFields.getAllFields();
+            int leftSize = leftAllFields.size();
+            List<Integer> keyIndexes = new ArrayList<>();
+            for (String colName : join.getUsingColNames()) {
+                keyIndexes.add(firstUsingField(leftAllFields, colName));
+            }
+            for (String colName : join.getUsingColNames()) {
+                keyIndexes.add(leftSize + firstUsingField(rightAllFields, colName));
+            }
+            int usingCount = join.getUsingColNames().size();
+            List<Integer> hiddenKeys = joinOp.isFullOuterJoin() ? keyIndexes
+                    : joinOp.isRightOuterJoin() ? keyIndexes.subList(0, usingCount)
+                    : keyIndexes.subList(usingCount, 2 * usingCount);
+            for (int index : hiddenKeys) {
+                outputFields.add(Field.usingHidden(joined.get(index)));
+            }
+            // the other fields, with the keys a nested USING replaced in their place (they are no keys here)
+            for (Field field : joined) {
+                if (field.getName() == null || !usingColSet.contains(field.getName().toLowerCase())
+                        || field.isUsingHidden()) {
                     outputFields.add(field);
+                }
+            }
+            // another visible field of a USING name that is no key, such as a second k of one side
+            for (int i = 0; i < joined.size(); i++) {
+                Field field = joined.get(i);
+                if (field.getName() != null && usingColSet.contains(field.getName().toLowerCase())
+                        && !field.isUsingHidden() && !keyIndexes.contains(i)) {
+                    outputFields.add(Field.usingHidden(field));
                 }
             }
             
@@ -1457,6 +1491,16 @@ public class QueryAnalyzer {
             boolean markFromFullOuterJoinUsing = joinOp.isFullOuterJoin()
                     || leftScope.getRelationFields().isFromFullOuterJoinUsing();
             return new RelationFields(outputFields, markFromFullOuterJoinUsing);
+        }
+
+        // the index of the key field of a USING column: the first field of the name, not one a nested USING replaced
+        private int firstUsingField(List<Field> fields, String colName) {
+            for (int i = 0; i < fields.size(); i++) {
+                if (colName.equalsIgnoreCase(fields.get(i).getName()) && !fields.get(i).isUsingHidden()) {
+                    return i;
+                }
+            }
+            throw new SemanticException("USING column '%s' not found in both tables", colName);
         }
 
         private Type computeCompatibleType(List<Field> fields) {

@@ -1,0 +1,26 @@
+-- name: test_spark_b31_native_using_qualifier
+CREATE TABLE uq1 (k varchar(8), v1 int) DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE uq2 (v2 int, k varchar(8)) DUPLICATE KEY(v2) DISTRIBUTED BY HASH(v2) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE uq3 (k varchar(8), v3 int) DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+INSERT INTO uq1 VALUES ('one', 1), ('two', 2), ('three', 3);
+INSERT INTO uq2 VALUES (1, 'one'), (22, 'two'), (5, 'one'), (4, 'four');
+INSERT INTO uq3 VALUES ('one', 100), ('four', 400);
+-- expected rows from Spark 4.2.0 (the same in PostgreSQL)
+-- LEFT JOIN, uq2.k NULL without a match: (one,one,one) (one,one,one) (three,NULL,three) (two,two,two)
+SELECT uq1.k, uq2.k, k FROM uq1 LEFT JOIN uq2 USING (k) ORDER BY uq1.k, uq2.v2;
+-- RIGHT JOIN, uq1.k NULL without a match: (one,one,one) (NULL,four,four) (one,one,one) (two,two,two)
+SELECT uq1.k, uq2.k, k FROM uq1 RIGHT JOIN uq2 USING (k) ORDER BY uq2.v2;
+-- FULL OUTER JOIN: (NULL,four,four) (one,one,one) (one,one,one) (three,NULL,three) (two,two,two)
+-- (aliases: with three output columns named k, any ORDER BY fails with "Column 'k' is ambiguous" in StarRocks,
+-- a separate open item, see audit-b31-native-up.md)
+SELECT uq1.k AS a, uq2.k AS b, k AS m FROM uq1 FULL OUTER JOIN uq2 USING (k) ORDER BY m, uq2.v2;
+-- qualified stars, the key first: (one,1,one,1) (one,1,one,5) (two,2,two,22)
+SELECT uq1.*, uq2.* FROM uq1 JOIN uq2 USING (k) ORDER BY uq2.v2;
+-- uq2.* of a LEFT JOIN: (one,1) (one,5) (two,22) (NULL,NULL)
+SELECT uq2.* FROM uq1 LEFT JOIN uq2 USING (k) ORDER BY uq1.v1, uq2.v2;
+-- the unqualified star keeps one merged k: (four,NULL,4) (one,1,1) (one,1,5) (three,3,NULL) (two,2,22)
+SELECT * FROM uq1 FULL OUTER JOIN uq2 USING (k) ORDER BY k, v2;
+-- nested USING joins: (one,one,one,one) (one,one,one,one) (two,two,NULL,two)
+SELECT uq1.k, uq2.k, uq3.k, k FROM uq1 JOIN uq2 USING (k) LEFT JOIN uq3 USING (k) ORDER BY uq2.v2;
+-- a derived table of a qualified name: (NULL) (four) (one) (one) (two)
+SELECT k FROM (SELECT uq2.k FROM uq1 FULL OUTER JOIN uq2 USING (k)) t ORDER BY k;

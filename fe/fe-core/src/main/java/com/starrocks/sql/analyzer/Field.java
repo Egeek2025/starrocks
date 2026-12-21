@@ -43,6 +43,9 @@ public class Field {
     private final TableName relationAlias;
     private final Expr originExpression;
     private boolean isNullable;
+    // A column of a JOIN ... USING that the merged column replaces (the other side's k of a USING (k), both sides' of a
+    // FULL OUTER JOIN): only a qualified name (t2.k) and a qualified star (t2.*) see it, see usingHidden(Field)
+    private final boolean usingHidden;
 
     // Record tmp match record.
     private final List<Integer> tmpUsedStructFieldPos = new LinkedList<>();
@@ -58,15 +61,32 @@ public class Field {
         this.originExpression = originExpression;
         this.visible = visible;
         this.isNullable = true;
+        this.usingHidden = false;
     }
 
     public Field(String name, Type type, TableName relationAlias, Expr originExpression, boolean visible, boolean isNullable) {
+        this(name, type, relationAlias, originExpression, visible, isNullable, false);
+    }
+
+    private Field(String name, Type type, TableName relationAlias, Expr originExpression, boolean visible,
+                  boolean isNullable, boolean usingHidden) {
         this.name = name;
         this.type = type;
         this.relationAlias = relationAlias;
         this.originExpression = originExpression;
         this.visible = visible;
         this.isNullable = isNullable;
+        this.usingHidden = usingHidden;
+    }
+
+    /**
+     * The field of a JOIN ... USING column that the merged column of the join replaces. It is not visible (an
+     * unqualified name and an unqualified star skip it) and resolves only by a qualified name, as in Spark, PostgreSQL
+     * and MySQL: after t1 JOIN t2 USING (k), t2.k is the column of t2 (NULL where an outer join has no t2 row).
+     */
+    public static Field usingHidden(Field other) {
+        return new Field(other.name, other.type, other.relationAlias, other.originExpression, false, other.isNullable,
+                true);
     }
 
     public Field(Field other) {
@@ -76,6 +96,7 @@ public class Field {
         this.originExpression = other.originExpression;
         this.visible = other.visible;
         this.isNullable = other.isNullable;
+        this.usingHidden = other.usingHidden;
     }
 
     public String getName() {
@@ -100,6 +121,10 @@ public class Field {
 
     public boolean isVisible() {
         return visible;
+    }
+
+    public boolean isUsingHidden() {
+        return usingHidden;
     }
 
     public boolean isNullable() {

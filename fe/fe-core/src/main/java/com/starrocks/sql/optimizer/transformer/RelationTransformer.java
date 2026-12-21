@@ -1322,12 +1322,18 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
     }
 
     private ColumnRefOperator findColumnByName(List<Field> fields, List<ColumnRefOperator> columns, String name) {
+        int index = findUsingColumn(fields, columns, name);
+        return index < 0 ? null : columns.get(index);
+    }
+
+    // the first field of the name, not one a USING of a nested join replaced (QueryAnalyzer#createJoinRelationFields)
+    private static int findUsingColumn(List<Field> fields, List<ColumnRefOperator> columns, String name) {
         for (int i = 0; i < fields.size() && i < columns.size(); i++) {
-            if (name.equalsIgnoreCase(fields.get(i).getName())) {
-                return columns.get(i);
+            if (name.equalsIgnoreCase(fields.get(i).getName()) && !fields.get(i).isUsingHidden()) {
+                return i;
             }
         }
-        return null;
+        return -1;
     }
 
     /**
@@ -1442,6 +1448,7 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
      *
      * The USING columns come first, in usingColNames order.
      * {@link #buildFullOuterJoinUsingPlan} relies on that to rewrite them by index.
+     * The key columns they replace follow, for a qualified name (Field#usingHidden).
      */
     private List<ColumnRefOperator> deduplicateUsingColumns(JoinRelation node,
                                                             List<ColumnRefOperator> leftColumns,
@@ -1453,34 +1460,57 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
 
         List<Field> leftFields = node.getLeft().getRelationFields().getAllFields();
         List<Field> rightFields = node.getRight().getRelationFields().getAllFields();
+        List<ColumnRefOperator> joinedColumns = new ArrayList<>(leftColumns.subList(0, leftFields.size()));
+        joinedColumns.addAll(rightColumns.subList(0, rightFields.size()));
+        List<Field> joinedFields = new ArrayList<>(leftFields);
+        joinedFields.addAll(rightFields);
 
-        boolean preferRight = node.getJoinOp().isRightOuterJoin();
-
-        // Add USING columns (one from preferred side based on join type)
-        List<Field> preferredFields = preferRight ? rightFields : leftFields;
-        List<ColumnRefOperator> preferredColumns = preferRight ? rightColumns : leftColumns;
-
+        // the key column of each USING column on the left, then on the right
+        List<Integer> keyIndexes = new ArrayList<>();
         for (String usingCol : node.getUsingColNames()) {
-            ColumnRefOperator col = findColumnByName(preferredFields, preferredColumns, usingCol);
-            if (col != null) {
-                result.add(col);
+            keyIndexes.add(findUsingColumn(leftFields, leftColumns, usingCol));
+        }
+        for (String usingCol : node.getUsingColNames()) {
+            int index = findUsingColumn(rightFields, rightColumns, usingCol);
+            keyIndexes.add(index < 0 ? -1 : leftFields.size() + index);
+        }
+        int usingCount = node.getUsingColNames().size();
+        boolean preferRight = node.getJoinOp().isRightOuterJoin();
+        List<Integer> leftKeys = keyIndexes.subList(0, usingCount);
+        List<Integer> rightKeys = keyIndexes.subList(usingCount, 2 * usingCount);
+
+        // The merged USING columns (one from preferred side based on join type), then the keys they replace (the
+        // other side's, both sides' for FULL OUTER JOIN), then the non-USING columns from both sides (left first),
+        // then the other columns of a USING name: the order of QueryAnalyzer#createJoinRelationFields
+        for (int index : preferRight ? rightKeys : leftKeys) {
+            if (index >= 0) {
+                result.add(joinedColumns.get(index));
             }
         }
-
-        // Add non-USING columns from both sides (left first, then right)
-        for (int i = 0; i < leftFields.size(); i++) {
-            if (leftFields.get(i).getName() == null || !usingColSet.contains(leftFields.get(i).getName().toLowerCase())) {
-                result.add(leftColumns.get(i));
+        List<Integer> hiddenKeys = node.getJoinOp().isFullOuterJoin() ? keyIndexes
+                : preferRight ? leftKeys : rightKeys;
+        for (int index : hiddenKeys) {
+            if (index >= 0) {
+                result.add(joinedColumns.get(index));
             }
         }
-
-        for (int i = 0; i < rightFields.size(); i++) {
-            if (rightFields.get(i).getName() == null || !usingColSet.contains(rightFields.get(i).getName().toLowerCase())) {
-                result.add(rightColumns.get(i));
+        for (int i = 0; i < joinedFields.size(); i++) {
+            if (!isUsingColumn(joinedFields.get(i), usingColSet) || joinedFields.get(i).isUsingHidden()) {
+                result.add(joinedColumns.get(i));
+            }
+        }
+        for (int i = 0; i < joinedFields.size(); i++) {
+            if (isUsingColumn(joinedFields.get(i), usingColSet) && !joinedFields.get(i).isUsingHidden()
+                    && !keyIndexes.contains(i)) {
+                result.add(joinedColumns.get(i));
             }
         }
 
         return result;
+    }
+
+    private static boolean isUsingColumn(Field field, Set<String> usingColSet) {
+        return field.getName() != null && usingColSet.contains(field.getName().toLowerCase());
     }
 
     /**
