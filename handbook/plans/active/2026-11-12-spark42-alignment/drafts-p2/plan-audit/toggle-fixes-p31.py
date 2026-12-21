@@ -205,6 +205,18 @@ P31-86 (FE) WITH ... INSERT INTO t SELECT is INSERT INTO t WITH ... SELECT (Spar
     off: the CTE is lost. Red: SparkB31Fix11Test#withInFrontOfAnInsert.
 P31-87 (FE) trim/ltrim/rtrim/btrim with a literal empty set of characters is the value (SparkStringFunctions
     #isEmptyLiteral). off: the StarRocks error. Red: SparkB31Fix11Test#emptyTrimCharacters.
+P31-89 (FE, native) ExpressionAnalyzer.Visitor#visitLambdaFunctionExpr keeps the analyzed lambda body (a rewrite can
+    replace its root). off: the returned expression is dropped. Red: LambdaBodyRootAnalyzeTest
+    #replacedRootOfALambdaBodyIsKept.
+P31-90 (FE, native) an IN/EXISTS subquery of the ON clause on the side an outer or anti join keeps is evaluated to a
+    boolean, not a semi/anti join that filters that side (RelationTransformer#parseJoinOnPredicate). off: the filter.
+    Red: SubqueryInOuterJoinOnTest#subqueryOfTheKeptSideIsNotAFilter.
+P31-91 (FE, native) a set operation passes on the correlation of its children (RelationTransformer
+    #processSetOperation), so a correlated branch is reported as not supported. off: the correlation is dropped and the
+    statistics fail. Red: SubqueryInSetOperationTest#correlatedSetOperationIsNotSupported.
+P31-92 (FE, native) the HAVING of a correlated scalar count subquery is evaluated after the join on ifnull(count, 0)
+    (ScalarApplyNormalizeCountRule). off: the HAVING stays in the join condition. Red: ScalarSubqueryCountHavingTest
+    #havingIsEvaluatedOnTheCountAfterTheJoin.
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
 """
@@ -232,6 +244,10 @@ COLLECTIONS = os.path.join(WT, SPARK + "function/SparkCollectionFunctions.java")
 COERCION = os.path.join(WT, SPARK + "SparkTypeCoercion.java")
 DATETIMES = os.path.join(WT, SPARK + "function/SparkDateTimeFunctions.java")
 MATHAGG = os.path.join(WT, SPARK + "function/SparkMathAggFunctions.java")
+EXPRANALYZER = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/analyzer/ExpressionAnalyzer.java")
+RELTRANSFORMER = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/RelationTransformer.java")
+NORMALIZECOUNT = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/rule/transformation/"
+                              "ScalarApplyNormalizeCountRule.java")
 
 EDITS = {
     "P31-1": [
@@ -636,6 +652,24 @@ EDITS = {
          "            register(name, c -> c.size() == 2 ? (false ? c.arg(1) : fn(c.name(), c.arg(1), c.arg(0))) // REVERTED P31-87\n"),
         (STRINGS, "        register(\"btrim\", c -> c.size() == 2 && isEmptyLiteral(c.arg(1)) ? c.arg(0)\n",
          "        register(\"btrim\", c -> false ? c.arg(0) // REVERTED P31-87\n"),
+    ],
+    "P31-89": [
+        (EXPRANALYZER, "            node.setChild(0, ExpressionAnalyzer.analyzeExpression(node.getChild(0), this.analyzeState, lambdaScope,\n",
+         "            node.getChild(0).equals(ExpressionAnalyzer.analyzeExpression(node.getChild(0), this.analyzeState, lambdaScope, // REVERTED P31-89\n"),
+    ],
+    "P31-90": [
+        (RELTRANSFORMER, "                        session, cteContext, leftOpt, subqueryPlaceholders, !keepsLeftRows);\n",
+         "                        session, cteContext, leftOpt, subqueryPlaceholders, true); // REVERTED P31-90\n"),
+        (RELTRANSFORMER, "                        session, cteContext, rightOpt, subqueryPlaceholders, !keepsRightRows);\n",
+         "                        session, cteContext, rightOpt, subqueryPlaceholders, true); // REVERTED P31-90 right\n"),
+    ],
+    "P31-91": [
+        (RELTRANSFORMER, "        return new LogicalPlan(root, outputColumns, setCorrelation);\n",
+         "        return new LogicalPlan(root, outputColumns, List.of()); // REVERTED P31-91\n"),
+    ],
+    "P31-92": [
+        (NORMALIZECOUNT, "        if (having != null && new ColumnRefSet(agg.getAggregations().keySet()).containsAll(having.getUsedColumns())) {\n",
+         "        if (false && new ColumnRefSet(agg.getAggregations().keySet()).containsAll(having.getUsedColumns())) { // REVERTED P31-92\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

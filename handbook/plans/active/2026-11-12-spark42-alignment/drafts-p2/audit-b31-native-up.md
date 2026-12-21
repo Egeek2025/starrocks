@@ -1,0 +1,358 @@
+# 第 31 批后续：方言绕开的原生缺陷，改在 port41 修(审计代理,2026-12-21)
+
+**工作方式**
+- 按人定的方案，改动直接放在 port41(分支 `feature/spark-sql-dialect-4.1`)的工作树里，不在 origin/main 上验证。
+- 每个缺陷的原生改动是一组可以单独摘取的文件，只动原生代码和原生测试，不混方言代码;测试类都是新名字。
+- 未编译、未提交、未 push。
+- 撤改项接在 `P/plan-audit/toggle-fixes-p31.py` 里，编号从 P31-89 起。本机核对过：整体和逐项 off→on 后 fe 的 sha 不变(`8733e83efa97c433`)。
+- checkstyle 预检无违规。
+- 之前从 origin/main 开过 5 个 `up-*` worktree:`up-lambda-body-root`、`up-using-qualified-names`、`up-subquery-in-outer-join-on`、`up-scalar-count-having`、`up-exists-union-column-stats`,对应分支 `native/<短名>`。只有 `up-subquery-in-outer-join-on` 里有改动，已原样搬进 port41;其余四个没有改动。这些 worktree 请统一删除。
+
+| 缺陷 | 结论 | 撤改项 |
+|---|---|---|
+| 1. lambda-body-root | 已修 | P31-89 |
+| 2. using-qualified-names | 只交设计(改动面大) | — |
+| 3. subquery-in-outer-join-on(Q-B) | 已修 | P31-90 |
+| 4. scalar-count-having(Q-C 后半) | 只交根因与方案 | — |
+| 5. exists-union-column-stats(native-column-statistics) | 只交根因与方案(已在集群上用默认方言复现) | — |
+
+## 1. lambda-body-root(P31-89)
+
+**根因**
+- 这个缺陷只存在于我们的 4.1 fork,上游 origin/main 没有。
+- 上游的 `ExpressionAnalyzer.analyze/analyzeExpression/bottomUpAnalyze` 返回 void,节点永远就地分析，不存在根节点被替换的情况，所以不能、也不需要向上游提 PR。
+- fork 为了 Spark 方言改成了返回 `Expr`:`bottomUpAnalyze` 在 `SparkDialectHooks.beforeVisit/afterVisit` 返回替换节点时，会把替换后的节点交回给调用者。
+- `Visitor#visitLambdaFunctionExpr` 没有用这个返回值，导致 lambda 体的根节点被方言改写(例如整数 `y + 1` 换成 spark_add)后，替换结果丢失，`transform` 的类型变成 `ARRAY<INVALID_TYPE>`。
+
+**改法**(`fe/fe-core/src/main/java/com/starrocks/sql/analyzer/ExpressionAnalyzer.java`,共 3 行)
+- 把 `node.setChild(0, ExpressionAnalyzer.analyzeExpression(node.getChild(0), ...))` 的结果写回去。
+
+**对 analyzeExpression 各返回路径的核对**
+- 有 lambda 的表达式:`bottomUpAnalyze` 原样返回 `expression`。嵌套 lambda 的情况下，写回的就是原节点，没有变化。
+- 不是 Spark 表达式:原样返回，写回的还是原节点。
+- 是 Spark 表达式:返回 `beforeVisit` 的替换结果，或 `afterVisit` 的结果(没有替换时就是原节点)。这正是需要写回的情况。
+- 写回发生在设置 `node.setType(FUNCTION)` 和 `clearLambdaInputs` 之前，对 lambda 参数和作用域没有影响;原生默认方言的行为完全不变。
+
+**同类隐患(没有改，记在这里)**
+- `analyzeHighOrderFunction` 里对数组/map 输入做 `bottomUpAnalyze(visitor, arrayExpr|expr, scope)` 时，同样没有写回返回值。
+- 目前方言改写不替换这些输入的根节点(现有用例都正常),因此没有能让它变红的测试，暂不改动。
+
+**测试**:`fe/fe-core/src/test/java/com/starrocks/sql/analyzer/LambdaBodyRootAnalyzeTest.java`(新)
+- 原生默认方言里没有会替换根节点的路径，所以用 Spark 方言解析;分析前把解析器加的恒等 `coalesce` 包装(P31-72)摘掉，这样测试不依赖 P31-72 是否存在。
+- `replacedRootOfALambdaBodyIsKept`:`transform(array(32, 97), y -> y + 1)` 的类型里没有 INVALID,输出里有 spark_add。
+  - 绿：修复后;红:P31-89 off,类型是 `ARRAY<INVALID_TYPE>`。
+- `bodyThatIsNotReplacedIsUnchanged`:`filter(..., y -> y > 1)` 的类型是 ARRAY。修复前后都绿，是回归保护。
+
+**撤改**:P31-89 off 后，调用还在，但返回值被丢掉。off 状态可以编译(只是一个表达式语句)。
+
+**风险**:低，只影响替换根节点的路径。
+
+**需要实施会话做的验证**
+1. `cycle.sh sync`;
+2. `cycle.sh fe-ut "LambdaBodyRootAnalyzeTest,SparkB31Fix9Test,SparkB31Fix8Test,SparkFunctionTest"`,全绿;
+3. `cycle.sh revert "LambdaBodyRootAnalyzeTest" "P31-89"` → `REVERT OK`。
+
+**验证通过后撤掉方言规避 P31-72(先别动，等放行)**
+- 方言代码:`fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkExprBuilder.java`
+  - `visitLambda` 里的 `arguments.add(lambdaBody(expr(ctx.expression())));` 改回 `arguments.add(expr(ctx.expression()));`;
+  - 删掉私有方法 `lambdaBody(Expr)`(第 1311 行附近)。
+- 撤改脚本:`toggle-fixes-p31.py` 删掉 P31-72 条目和它的文档行。删除后，P31-72 本身就不存在了，`SparkB31Fix9Test#lambdaBodyRewriteIsKept` 改由 P31-89 保证。
+- UT:
+  - `SparkB31Fix9Test#lambdaBodyRewriteIsKept` 断言的是 spark_add 和没有 INVALID,撤掉规避后仍然成立，不用改，只把类注释里 "the lambda body kept under coalesce (P31-72)" 这句改掉;
+  - 它在 N38 里的撤改归属改为 P31-89。
+- test/sql:`test/sql/test_spark_b31_fix8/R/test_spark_b31_fix8` 第 113 行，错误原文里的 `map{k:coalesce(v)}` 改回 `map{k:v}`,`(k, v) -> coalesce(v)` 改回 `(k, v) -> v`。要用 sql-record 重录，不要手改。
+- 回放期望:`tools/spark-compat/sqltest/expected/s35.tsv`、`s35a.tsv`、`s42.tsv` 里各有 3 行，错误原文含 `-> coalesce`/`coalesce(v)`(higher-order-functions 等)。撤掉规避后，由 replay-check-all `--update-expected` 重写。
+- 记录:`P/b31/open-native.md` 的 `open:native-lambda-body-root` 改为"已修(P31-89),P31-72 已撤"。
+
+## 2. using-qualified-names(只交设计)
+
+**语义**
+- Spark、PostgreSQL、MySQL 一致:`a JOIN b USING (k)` 之后，`a.k`、`b.k` 都能解析;`SELECT *` 中合并列 k 只出现一次;`SELECT a.*` 含 a.k,`SELECT b.*` 含 b.k。
+- 外连接时:`a.k`/`b.k` 是各自那一侧的值，可能为 NULL;不加限定的 `k` 是合并列(FULL 时为 coalesce)。
+- NATURAL JOIN 相当于 USING 所有同名列(原生 SR 不支持 NATURAL,方言把它改写为 USING)。
+
+**现状(原生，与 origin/main 相同)**
+- `QueryAnalyzer#createJoinRelationFields` 的处理:
+  - 每个 USING 列只保留一个字段:INNER/LEFT 用左侧字段(带左别名),RIGHT 用右侧字段,FULL 用一个不带别名的 coalesce 字段;
+  - 其余同名字段全部删掉。
+- 结果:INNER/LEFT 时 `b.k` 解析不到，`b.*` 不含 k;FULL 时 `a.k` 和 `b.k` 都解析不到。
+- `RelationTransformer#deduplicateUsingColumns` 按同样的规则去掉输出列。`buildFullOuterJoinUsingPlan` 依赖"USING 列排在最前面，按 usingColNames 的顺序"来按下标改写。
+
+**设计(改 Field 的可见性，不改作用域结构)**
+1. `Field` 加一个标志 `usingHidden`:被 USING 合并掉的那一侧字段，按原别名保留。
+   - 不加限定的解析看不到它:`RelationFields#resolveFields` 在 `tblName == null` 时过滤掉，避免 `k` 有歧义;
+   - 不加限定的 `*` 也看不到它:星号展开过滤掉;
+   - 带限定名的解析(`b.k`)和带限定的 `b.*`(`resolveFieldsWithPrefix`)能看到它。
+2. `createJoinRelationFields`:在现有输出字段后面追加两侧被合并掉的 USING 字段(带 usingHidden)。
+   - 追加在末尾，前面字段的顺序和下标不变,`buildFullOuterJoinUsingPlan` 的按下标改写不受影响;
+   - FULL 时，两侧的字段都追加，并取 nullable 版本。
+3. `deduplicateUsingColumns`:按同样的顺序，在末尾追加被合并掉的那一侧 ColumnRefOperator,保证字段和列一一对应。
+   - LogicalProject 会多投影几列，后面的列裁剪会去掉没用到的。
+4. 星号展开:
+   - `SelectAnalyzer` 在 `*` 时跳过 usingHidden;
+   - 在 `b.*` 时,b 的字段按 b 原来的列顺序排列，包括 usingHidden 的 k。为了和 Spark 的 `b.*` 列顺序一致，需要按字段原来的序号排序。
+5. 嵌套 USING(`(a JOIN b USING (k)) JOIN c USING (k)`):
+   - 内层的 usingHidden 字段同名，会被外层 `createJoinRelationFields` 的 `leftAllFields` 过滤找到;
+   - 必须让外层取可见的那个(`leftFields.get(0)` 现在恰好是可见字段，但要显式过滤 usingHidden)。
+6. 外连接 nullable:追加的字段沿用 `getFieldsWithNullable` 处理后的 scope,LEFT 时右侧字段可为 NULL,和现在 joinedFields 的规则一致。
+
+**影响面**
+- `Field`、`RelationFields`、`QueryAnalyzer`(createJoinRelationFields)、`SelectAnalyzer`(星号展开)、`RelationTransformer`(deduplicateUsingColumns)五个文件，估计 120 到 180 行，另加测试。
+- 风险点:
+  - 依赖 scope 字段个数或下标的地方:CTAS/INSERT 的列数用的是 select 输出，不受影响;但 view 的 schema 推导、`getAllFields` 的直接使用者(物化视图改写、Generated column collector)需要逐个核对;
+  - `fromFullOuterJoinUsing` 的歧义规则要同步调整。
+- 超过 100 行，又牵涉星号展开和计划下标，按指示不硬改，只交设计。
+
+**测试设计(实现时用)**
+- `UsingJoinQualifiedNameTest`(新):对 INNER/LEFT/RIGHT/FULL 分别验证 `a.k`、`b.k` 可解析，`SELECT *` 中 k 只出现一次，`a.*`、`b.*` 的列，嵌套 USING,以及 LEFT 时 `b.k` 可为 NULL。
+- test/sql:新建 `test_using_join_qualified_names`。
+
+**修好后方言要改的清单(只列，不动)**
+- 文档已知差异(en/zh/ja):"USING / NATURAL JOIN 后的限定名"一条(en 第 530 行附近，以 "after `nt1 JOIN nt2 USING (k)`" 开头)要删掉。
+- `open-native.md` 的 Q-D 行改为已修。
+- 方言里 `SparkNaturalJoin`(NATURAL 改写为 USING)本身不用改;用 ON 的规避只写在文档里，没有对应代码。
+- 回放(natural-join、using-join)里归为 `known:` 的条目，由 replay-check-all 重分类。
+
+## 3. subquery-in-outer-join-on(Q-B,P31-90)
+
+**根因**
+- `RelationTransformer#parseJoinOnPredicate` 在翻译 ON 里的 IN/EXISTS 子查询时，一律传 `useSemiAnti = true`。
+- Step3 用 `SubqueryUtils.rewriteScalarOperator` 把子查询挂到它引用的那一侧(leftOpt 或 rightOpt),于是变成该侧的 LEFT SEMI / ANTI JOIN,即一个过滤。
+- 对 INNER/SEMI 连接，这样做是等价的。但对 LEFT OUTER(或 LEFT ANTI、FULL)的左侧来说，这些行必须全部保留:ON 不成立只意味着右侧为 NULL,而不是删掉左侧行。
+- 现象:`x LEFT JOIN y ON x1 = y1 AND x1 IN (SELECT z1 FROM z)` 只返回 2 行(应为 5 行)。
+
+**改法**(`fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/RelationTransformer.java`,+8 行 -2 行)
+- 当子查询引用的是连接要保留全部行的一侧时，传 `useSemiAnti = false`:
+  - 左侧：任意 LEFT OUTER(含 ASOF LEFT)、LEFT ANTI(含 NULL AWARE)、FULL;
+  - 右侧:RIGHT OUTER、RIGHT ANTI、FULL。
+- 这时子查询按 select 列表里的方式求成布尔值(outer apply),再放进 ON 里与其他条件一起判断，不再过滤这一侧。
+- 另一侧和 INNER/SEMI 连接的路径不变。
+
+**测试**
+- `fe/fe-core/src/test/java/com/starrocks/sql/plan/SubqueryInOuterJoinOnTest.java`(新):
+  - `subqueryOfTheKeptSideIsNotAFilter`:LEFT JOIN 配 IN、NOT IN、相关 EXISTS,RIGHT JOIN 配右侧 IN;计划里不应出现 SEMI/ANTI JOIN。修复后绿;P31-90 off 时红，会出现 LEFT SEMI JOIN 或 NULL AWARE LEFT ANTI JOIN。
+  - `subqueryOfTheOtherSideStillFilters`:LEFT JOIN 里引用右侧的 IN,以及 INNER JOIN,仍然是 LEFT SEMI JOIN。修复前后都绿，是回归保护。
+- `test/sql/test_spark_b31_native_outer_join_on_subquery/T/test_spark_b31_native_outer_join_on_subquery`(新，默认方言):5 条语句，注释里是 PostgreSQL/Spark 语义下的期望行。R 由实施会话用 sql-record 录制，按注释逐条核对。
+  - 修复前，第 1、2、3 条会少行。
+
+**撤改**:P31-90 off 时，两处都改回 `true`。
+
+**风险**
+- FULL OUTER JOIN 的 ON 子查询，原来走的是什么路径、改后能不能跑通，没有在本机验证，所以测试里没放 FULL;请实施会话在集群上跑一条 FULL JOIN 的语句，看结果。
+- 布尔化的 apply 会多一个 LEFT OUTER JOIN 加聚合，计划成本略高，但语义正确。
+- 已有计划测试里，ON 子查询带 OR 的用例本来就是非 semi 路径(会报 "referencing columns from more than one table"),不受影响。我 grep 过，没有现有用例覆盖到 ON 里引用被保留侧的 AND 子查询。
+
+**需要实施会话做的验证**
+1. `cycle.sh fe-ut "SubqueryInOuterJoinOnTest,SubqueryTest,JoinTest"`,外加 N24 全量。SubqueryTest 的计划文本如果变了，请贴原文，由我判断。
+2. `cycle.sh revert "SubqueryInOuterJoinOnTest" "P31-90"` → `REVERT OK`。
+3. 构建部署后，`cycle.sh sql-record test/sql/test_spark_b31_native_outer_join_on_subquery`,逐条对照 T 的注释。
+
+**修好后方言要改的清单(只列，不动)**
+- P31-8 的拒绝(`SparkJoinConditionSubqueries.check`,由 `QueryAnalyzer.java:1228` 调用)可以撤：删掉这个调用和 `SparkJoinConditionSubqueries` 里对应的拒绝逻辑，以及 toggle 里的 P31-8 条目。
+- 文档 Unsupported 一节的对应条目要删掉:en 第 210 行 "A subquery in the `ON` condition of a `LEFT`, `RIGHT`, or `FULL OUTER JOIN` or a `LEFT ANTI JOIN` that refers to the side whose rows the join keeps",zh/ja 对应的行同样删掉。
+- `open-native.md` 的 Q-B 行改为已修。
+- 回放里 P31-8 归为 unsupported 的条目，由 replay-check-all 重分类。
+
+## 4. scalar-count-having(Q-C 后半，只交根因与方案)
+
+**现象**:`SELECT *, (SELECT count(*) FROM r WHERE l.a = r.c HAVING count(*) >= 2) FROM l`。分组被 HAVING 过滤掉时,Spark 得 NULL,SR 得 0。
+
+**根因**
+- 相关标量子查询解相关后，变成 `l LEFT JOIN (r 按 c 分组，HAVING 过滤) ON a = c`。
+- `ScalarApplyNormalizeCountRule`(模式 `Apply(Leaf, Aggregate)`)把子查询结果里的 count 改写成 `ifnull(count, 0)`,用来处理"左侧行没有任何匹配行时 count 应为 0"这个 count bug。
+- 带 HAVING 时，内层是 `Filter(count >= 2)` 在 `Aggregate` 之上;解相关以后，过滤仍留在内侧。于是"被 HAVING 过滤掉的分组"和"根本没有行的分组"在 LEFT JOIN 之后都表现为缺失，都被 `ifnull` 填成 0。
+- 正确的语义是：没有行时 count = 0,再对 0 求 HAVING,结果为真得 0,为假得 NULL;被 HAVING 过滤掉的分组得 NULL。
+- 只看连接结果，这两种情况分不开。
+
+**方案**
+- 把 HAVING 移到连接之上:内层只做聚合，不做 HAVING 过滤;子查询的值写成 `CASE WHEN having_pred(ifnull(count, 0)) THEN ifnull(count, 0) END`。
+- 前提:HAVING 只引用聚合结果和相关列。新增一条规则，模式为 `Apply(Leaf, Filter(Aggregate))`,只在 apply 是标量、HAVING 只引用聚合输出、并且聚合里有 count 时触发。
+  - 去掉 Filter;
+  - 把 Filter 的谓词里聚合列替换为 `ifnull(col, 0)`(只对 count 做替换);
+  - 以 CASE 的形式并入 apply 的 subqueryOperator。
+- 必须在 `PushDownApplyFilterRule`(它会把相关谓词拆出来)之后、`ScalarApplyNormalizeCountRule` 之前运行，规则顺序要放进 `SubqueryRewriteRules`。
+- 规模估计 80 到 120 行，加计划测试。
+- 风险：规则顺序与已有的 Apply 改写之间的相互作用，以及 HAVING 里有非聚合表达式的情况，需要在实现时逐个排除。按"100 行内且安全"的标准，这次不实现。
+
+**测试设计**
+- 计划测试 `ScalarSubqueryCountHavingTest`(新):断言输出表达式里有 CASE 和 `ifnull(count)`,子查询侧没有对 count 的过滤。
+- test/sql:新建 `test_scalar_subquery_count_having`,覆盖 HAVING 为真/假、分组为空的组合。
+
+**修好后方言要改的清单**
+- 文档已知差异"A scalar subquery with `count` and `HAVING`"(en 第 519 行起)删掉，并删掉 zh/ja 的对应条目。
+- `open-native.md` 的 Q-C 后半改为已修。
+
+## 5. exists-union-column-stats(只交根因与方案)
+
+**复现**
+- 已在集群上用默认方言复现。复现时在临时库 `b31tmp_nat` 里建了表，复现后已用 force 删掉，复查为空。
+- 语句:`SELECT * FROM emp WHERE EXISTS (SELECT * FROM dept WHERE dept_id = emp.dept_id AND state = 'CA' UNION SELECT * FROM dept WHERE dept_id = emp.dept_id AND state = 'TX')`
+- 报错:`only found column statistics: {6: dept_id, 7: dept_name, 8: state}, but missing statistic of col: 5: dept_id.`
+- 回放里同类的语句有 14 条(s35 和 s42a 各 14 条):exists-joins-and-set-ops 17/18/20/22/24,in-set-operations 16/17/19/21/22/23/25/27,column-resolution-sort 4。
+
+**共同点与根因**
+- 共同点：相关谓词出现在子查询里一个集合运算(UNION/INTERSECT/EXCEPT)的分支内部，或者出现在带 LIMIT 的子查询的 ORDER BY 里。
+- 现有的 Apply 下推规则(`PushDownApplyFilterRule` 等)只处理 Filter/Project/Aggregate,不会把 Apply 下推进 Set 操作，也不会把相关谓词从集合运算的分支里提出来。
+- 结果是外层列(上例中的 `5: dept_id`)残留在内侧分支的 Filter 里，这个计划在语义上不完整;第一个碰到它的环节是统计估算(`Statistics.java:144`),于是报出这条内部错误。
+- 我 grep 过，没有任何地方对这种情况给出明确的"不支持"报错。
+
+**方案**
+- 短期(约 30 行):分析期或 `SubqueryUtils` 构建 apply 时，检查相关列是否出现在集合运算的分支里或子查询的 ORDER BY 里，出现时报明确的 `Not support correlated subquery in set operation`。这样只是把内部错误换成明确的报错，行为由"内部错误"变为"明确拒绝"，需要人定是否接受。
+- 长期：实现 Apply 穿过 Set 的下推。
+  - EXISTS/IN 对 UNION ALL:`Apply(R, Union(A, B))` ≡ `Apply(R, A) OR Apply(R, B)`,或者改成在 Union 的各个分支上各带一份相关谓词，再按相关列 group by;
+  - INTERSECT/EXCEPT 要把相关列作为额外输出列，参与集合运算的键，然后在连接里使用。
+- 长期方案涉及 Set 的输出列改写，属于优化器的大改动(远超 100 行),这次不实现。
+
+**修好后方言要改的清单**
+- 方言侧没有规避代码。
+- `classify.py` 的 `open:native-column-statistics` 分类，以及 `open-native.md` 的对应行，要改为已修或"明确拒绝"。
+
+## 6. 文件清单汇总(port41 工作树，未提交)
+
+| 缺陷 | 原生代码 | 测试 | 撤改项 |
+|---|---|---|---|
+| lambda-body-root | `fe/fe-core/src/main/java/com/starrocks/sql/analyzer/ExpressionAnalyzer.java` | `fe/fe-core/src/test/java/com/starrocks/sql/analyzer/LambdaBodyRootAnalyzeTest.java`(新) | P31-89 |
+| subquery-in-outer-join-on | `fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/RelationTransformer.java` | `fe/fe-core/src/test/java/com/starrocks/sql/plan/SubqueryInOuterJoinOnTest.java`(新)、`test/sql/test_spark_b31_native_outer_join_on_subquery/T/test_spark_b31_native_outer_join_on_subquery`(新，R 待录) | P31-90 |
+
+共享的记录文件:`P/plan-audit/toggle-fixes-p31.py`(新增 P31-89、P31-90 和路径常量 `EXPRANALYZER`、`RELTRANSFORMER`)、本文件。
+
+## 项 A:EXISTS/IN/标量子查询里集合运算丢关联列(P31-91)
+
+**根因(复核过协调者的结论，属实)**
+- `RelationTransformer#processSetOperation` 末尾 `return new LogicalPlan(root, outputColumns, List.of())` 丢掉了各分支 `visit(relation)` 返回的 correlation。
+- 分支是 SelectRelation,由 `QueryTransformer.plan(node, outer)` 产生关联列，带外层映射时能取到外层列。
+- 外层 Apply 的 `correlationColumnRefs` 因此为空,`SubqueryUtils.containsCorrelationSubquery` 返回 false。于是 `ExistentialApply2JoinRule` / `QuantifiedApply2JoinRule` / `ScalarApply2JoinRule` 都把它当作不相关子查询转成连接，分支 Filter 里的外层列悬空，直到统计估算(`Statistics.java:144`)才报 `only found column statistics`。
+
+**改法**(`fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/RelationTransformer.java`,+4/-1)
+- 循环里把各分支的 `getCorrelation()` 去重并按出现顺序并入局部变量 `setCorrelation`,返回时传出。
+- 用新名字是为了不遮蔽字段 `correlation`。
+- UNION/INTERSECT/EXCEPT 都走这个方法;嵌在 CTE、派生表里的集合运算原本就沿用 `getCorrelation()` 往上传(`transform`、`visitCTE`、`visitSubqueryRelation`),自动生效。
+
+**规则走向(按 QueryOptimizer 第 545-561 行的顺序逐条核对，没有规则抢先产生别的结果)**
+- 前段 `MergeTwoProjectRule`/`MergeProjectWithChildRule` 可能把 Project 并进 Union,随后 `SeparateProjectRule` 再拆开。两者都不涉及 Apply。
+- `PUSH_DOWN_SUBQUERY_RULES`:
+  - `MergeApplyWithTableFunction` 的模式要求右边是 TableFunction,不匹配;
+  - `PushDownApplyLeftProjectRule`/`PushDownApplyLeftRule` 只处理不相关的标量子查询(`isUnCorrelationScalarSubquery` 要求关联列为空),不动。
+- `SUBQUERY_EXTRACT_CORRELATION_PREDICATE_RULES`:
+  - `PushDownApplyProjectRule` 只把 Union 上方的 Project 提到 Apply 之上;
+  - `PushDownApplyFilterRule`、`PushDownApplyAggFilterRule`、`PushDownApplyAggProjectFilterRule` 要求右边是 Filter、Agg(Filter)、Agg(Project(Filter))。Apply 右边是 Union/Except/Intersect,UNION DISTINCT 时是 Agg(Union),都不匹配。
+- `ScalarApply2AnalyticRule`、`ExtractRangePredicateFromScalarApplyRule`,以及 `SUBQUERY_REWRITE_TO_JOIN_RULES` 的五条规则，都要求 `!containsCorrelationSubquery`。现在分支 Filter 含关联列，返回 true,所以都不触发。
+- 最后由兜底的 `ApplyExceptionRule` 报 `Not support the subquery!`。EXISTS、NOT EXISTS、IN、NOT IN、标量子查询，以及 UNION/UNION ALL/INTERSECT/EXCEPT,报错一致。
+- 不相关的集合运算关联列为空，行为不变。
+- 剩下一个旧行为没有改变：外层列只出现在分支的 select 列表里、不在谓词里时，`containsCorrelationSubquery` 只扫谓词，仍按不相关处理。这和 SelectRelation 的现状一致。
+
+**测试**:`fe/fe-core/src/test/java/com/starrocks/sql/plan/SubqueryInSetOperationTest.java`(新,52 行)
+- `correlatedSetOperationIsNotSupported`:6 条 SQL,覆盖 EXISTS+UNION、NOT EXISTS+UNION ALL、EXISTS+INTERSECT、EXISTS+EXCEPT、IN+UNION ALL、select 列表里的标量子查询+UNION。断言报错信息含 `Not support the subquery`。
+  - 绿：修复后。
+  - 红：撤掉修复(P31-91 off)后，报错变回 `only found column statistics`,或者生成了计划不报错，断言都会失败。
+- `uncorrelatedSetOperationIsPlanned`:不相关的 EXISTS(UNION) 能出计划;IN(EXCEPT) 仍是 LEFT SEMI JOIN。修复前后都应绿，是回归保护。
+- test/sql:`test/sql/test_spark_b31_native_exists_union/T/test_spark_b31_native_exists_union`(新，默认方言，三条):
+  - 相关 UNION 报错;
+  - 相关 INTERSECT 配 NOT EXISTS 报错;
+  - 不相关 UNION 返回 eue 的全部 4 行。
+  - R 由实施会话录制，前两条应为 `E: ... Not support the subquery!`。
+
+**撤改项**:P31-91 off 时，返回值改回 `List.of()`;off 状态能编译。
+
+**风险**
+- 原来"碰巧能跑"的相关集合运算现在会报错。我 grep 过现有的 FE 计划测试和 sql/subquery 资源，没有相关集合运算的用例;原来这类语句都在统计阶段报内部错误，所以实际上没有能跑的用例会被打掉。
+- 物化视图的规则式改写在 545 行之前，只在有物化视图时触发，不会碰 Apply。
+
+**方言侧(这批不动，放行时改)**
+- 回放基线里这个错误不是每种模式 6 条，而是 s35 和 s42a 各 14 条;s35a、s42 是 0 条。
+- `column-resolution-sort` 4:ORDER BY all 被当成列名，是另一个原因，修复后仍报 `only found column statistics`。按指示没有处理，`open:native-column-statistics` 分类留给它一条。
+- exists-joins-and-set-ops 17/18/20/22/24 和 in-set-operations 16/17/19/21/22/23/25/27(共 13 条)修复后都报 `Not support the subquery!`:
+  - s35:Spark 3.5 本身就报 `UNSUPPORTED_SUBQUERY_EXPRESSION_CATEGORY.ACCESSING_OUTER_QUERY_COLUMN_IS_NOT_ALLOWED`,所以是两边都报错、错误类不同，应归 `known:error-class`(或现有的错误类差异分类)。
+  - s42a:Spark 4.2 返回行，仍是 "raises where Spark returns rows",建议新开分类 `unsupported:native-correlated-set-operation`,并在文档 Unsupported 一节补一条"集合运算分支里引用外层列的子查询"。
+- `classify.py` 第 495-498 行，`only found column statistics` 的分支要么保留(只剩 ORDER BY all 一条),要么加上按 `Not support the subquery` 的判断和新分类。
+- `b31/open-native.md` 的 `open:native-column-statistics` 行，改为"关联集合运算：明确拒绝(P31-91);ORDER BY all 那条另行跟踪"。
+- 文档里需要新增 Unsupported 条目(en/zh/ja)。
+
+**需要实施会话做的验证**
+1. `cycle.sh fe-ut "SubqueryInSetOperationTest,SubqueryTest,SetTest"`(SetTest 指 sql/plan 下现有的集合运算计划测试)。
+2. `cycle.sh revert SubqueryInSetOperationTest P31-91` → `REVERT OK`。
+3. 部署后用 `cycle.sh sql-record` 录 `test_spark_b31_native_exists_union`。
+
+**没法验证的点**
+- 没有编译，也没有跑 UT。
+- "ApplyExceptionRule 兜底"是读代码得到的;如果实际报出别的信息，请贴原文给我改断言。
+
+## 项 B:标量子查询 count + HAVING(P31-92)
+
+**机理(复核过协调者的结论，属实)**
+- 子查询计划是 `Project ← Filter(HAVING) ← Agg ← Filter(关联)`。各规则依次处理:
+  1. `PushDownApplyProjectRule` 把 Project 提到 Apply 之上;
+  2. `PushDownApplyFilterRule`:check 看的是整个右子树是否含关联列，所以 HAVING 这个不相关的 Filter 进了 `apply.predicate`;
+  3. `PushDownApplyAggFilterRule` 把聚合改成按关联列分组，并设 `needCheckMaxRows=false`;
+  4. 关联 Filter 再由 `PushDownApplyFilterRule` 收进 `correlationConjuncts`;
+  5. `ScalarApply2JoinRule` 的前置规则 `ScalarApplyNormalizeCountRule` 把值改成 `ifnull(count,0)`;
+  6. `transformCorrelateWithoutCheckOneRows` 把 HAVING 拼进 LEFT JOIN 的 ON。
+- 结果：被 HAVING 过滤掉的组成了未匹配行，被填成 0。
+- 不相关的 count+HAVING 不走这条路:`PushDownApplyFilterRule` 不触发，assert-one-row 会补 NULL,结果本来就对。
+
+**改法**(`fe/fe-core/src/main/java/com/starrocks/sql/optimizer/rule/transformation/ScalarApplyNormalizeCountRule.java`,+16/-1,没有新增规则)
+- 在原有的 ifnull 替换之后，如果 `apply.getPredicate()` 非空，并且它用到的列全部是本规则匹配到的聚合输出(`new ColumnRefSet(agg.getAggregations().keySet()).containsAll(having.getUsedColumns())`,不含分组键、关联列和左侧列):
+  - 值改成 `CASE WHEN having' THEN value' ELSE NULL END`,其中 having' 和 value' 里的 count 都换成 `ifnull(count,0)`,其他聚合保持原样;
+  - predicate 置空;
+  - `apply.getOutput().setNullable(true)`:原来 count 的输出列标为不可空，现在值可能为 NULL,标为可空是保守做法。物理 Project 的槽位可空性取自表达式本身，不受这一步影响。
+- 原有的提前返回(值里没用到 count)不变，所以 (1) 值是 max 等聚合时，计划不变;(2) 没有 HAVING 时 predicate 为空，计划不变;(5) predicate 引用了非聚合输出列时跳过，保持原行为。
+- 语义依据：标量聚合对空输入 count=0,其他聚合为 NULL,这样在连接之后对补空行求 HAVING,与 Spark 一致。HAVING 结果为 NULL 时走 ELSE,即 NULL,和过滤掉的语义相同。
+- 优化器可能把单分支 CASE 简化成 `if(x, y, NULL)`(SimplifiedPredicateRule),语义相同;测试不依赖具体写法。
+
+**本地 Spark 3.5 实测**(`scratchpad/b31/nat_sch.sql`,run.sh 35 false),l=(1,2,3),r=(1,10),(1,20),(2,5):
+
+| 子查询 | Spark 结果 | 说明 |
+|---|---|---|
+| `count(*) ... HAVING count(*) >= 2` | (1,2) (2,NULL) (3,NULL) | 组被过滤、空组 HAVING 为假，都是 NULL |
+| `count(*) ... HAVING count(*) < 2` | (1,NULL) (2,1) (3,0) | 空组 HAVING 为真，得 0 |
+| `count(d) ... HAVING sum(d) > 25` | (1,2) (2,NULL) (3,NULL) | HAVING 用非 count 聚合 |
+
+修复后按 CASE 逐行推算，三条都与 Spark 一致;修复前，第 1、3 条的 (2,·)、(3,·) 和第 2 条的 (1,·) 是 0。
+
+**测试**:`fe/fe-core/src/test/java/com/starrocks/sql/plan/ScalarSubqueryCountHavingTest.java`(新,65 行)
+- `havingIsEvaluatedOnTheCountAfterTheJoin`:分别是 `HAVING count(*) >= 7`,以及 count(v5) 配 `HAVING sum(v6) > 9`。断言计划里含该阈值的行都带 ifnull,即 HAVING 是在连接之后对 ifnull(count) 求值，不再是 Agg 的 having 或连接条件里的 `count >= 7`。
+  - 绿：修复后。
+  - 红:P31-92 off 后，阈值所在的行是 `having: N: count >= 7`,不带 ifnull。
+- `otherSubqueriesAreUnchanged`:修复前后都应绿，是回归保护。
+  - (1) 值是 max、HAVING 是 count 时，阈值所在的行不带 ifnull;
+  - (2) 没有 HAVING 时，计划里有 ifnull,没有 CASE WHEN,也没有 `if(`。
+- (5) 用 SQL 构造不出来：引用外层列的 HAVING 会被 PushDownApplyFilterRule 归进关联谓词，非等值时直接报错。这一条靠代码里的 containsAll 兜底，没有写测试。
+- test/sql:`test/sql/test_spark_b31_native_scalar_count_having/T/test_spark_b31_native_scalar_count_having`(新，默认方言，三条，就是上表的三条;注释写了 Spark/PostgreSQL 的期望行)。R 由实施会话录制，并逐行对照注释。
+
+**撤改项**:P31-92 off 时，条件改成 `if (false && ...)`,也就是回到原来"HAVING 在 ON 里 + ifnull"的行为;off 状态能编译。
+
+**风险**
+- 只有 `FunctionSet.COUNT` 被视为"空输入得 0"的聚合，这和原规则的范围一致。count_if、ndv 等在空输入上也可能非 NULL,但原规则本来也没覆盖，我没有扩大。
+- 另外看到但没有验证:`ScalarApply2AnalyticRule`(改写成窗口函数)没有检查 `apply.getPredicate()`。外层 WHERE 与子查询行集相同、子查询带 HAVING 时，可能丢掉 HAVING。这是另一个潜在缺陷，只登记，不处理。
+- 改动修改了输入算子 apply 的输出列的 nullable(设为 true)。这是保守改动，但属于在规则里改输入对象，请评审关注。
+
+**方言侧(这批不动，放行时改)**
+- 回放受影响的条目:
+  - scalar-subquery-count-bug 7、8(s35 和 s42a,rows differ):修复后应为 match;
+  - scalar-subquery-select 43(s42a,`HAVING cnt = 0`,rows differ):修复后应为 match;
+  - nested-scalar-subquery-count-bug 7(s42a,raises):原因是派生表嵌套，不在这次范围内，仍报错;
+  - join-lateral 60/63:LATERAL 本身不支持，不受影响。
+- 文档"已知差异"里 "A scalar subquery with `count` and `HAVING`"(en 第 519 行起，以及 zh/ja 的对应条目)要删掉。
+- `b31/open-native.md` 第 8 行 Q-C(后半)改为已修(P31-92)。classify 里这几条是 rows differ,不在 open:native 分类，重跑回放即可。
+
+**需要实施会话做的验证**
+1. `cycle.sh fe-ut "ScalarSubqueryCountHavingTest,SubqueryTest,SparkB31Fix3Test"`,外加 sql/subquery 的计划文件用例(scalar-subquery.sql 所在的测试类)。现有用例里没有带 HAVING 的相关 count 标量子查询，预期不变。
+2. `cycle.sh revert ScalarSubqueryCountHavingTest P31-92` → `REVERT OK`。
+3. 部署后用 `cycle.sh sql-record` 录 `test_spark_b31_native_scalar_count_having`,逐行对照注释。
+
+**没法验证的点**
+- 没有编译，也没有跑 UT。
+- 计划文本里阈值所在的行，是我按 CSE 命名规则(公共子表达式列名取函数名 ifnull)推出来的;如果断言因为文本形态失败，请贴计划原文。
+
+## 项 A/B 文件清单与撤改自查
+
+| 项 | 原生代码 | 测试 | 撤改项 |
+|---|---|---|---|
+| A | `RelationTransformer.java`(+4/-1;该文件累计 +12/-3,含 P31-90) | `SubqueryInSetOperationTest.java`(新)、`test/sql/test_spark_b31_native_exists_union/T/test_spark_b31_native_exists_union`(新) | P31-91 |
+| B | `ScalarApplyNormalizeCountRule.java`(+16/-1) | `ScalarSubqueryCountHavingTest.java`(新)、`test/sql/test_spark_b31_native_scalar_count_having/T/test_spark_b31_native_scalar_count_having`(新) | P31-92 |
+
+- `toggle-fixes-p31.py` 新增 P31-91、P31-92 和路径常量 `NORMALIZECOUNT`。
+- 整体 off→on、逐项 off→on 后，fe 源码的 sha 回到 `26f3690625f5ae55`。
+- 改动和新增的 Java 文件过了 checkstyle,无违规。
+- 本文件里 P31-90 一节的 T 路径已按协调者的改名更新为 `test_spark_b31_native_outer_join_on_subquery`。
+- USING 没有碰。
