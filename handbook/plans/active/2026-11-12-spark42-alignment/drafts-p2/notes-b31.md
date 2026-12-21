@@ -1012,3 +1012,18 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   1. 本机 `git grep -n SparkJoinConditionSubqueries -- fe test docs tools` 应无任何引用(笔记/记录文件不算),把输出贴进进度。
   2. N67 全部通过后,在进度里写明"hpdev 树残留 `SparkJoinConditionSubqueries.java`,构建里带着这个未被调用的类,未影响结果";最终 push 前需要一次干净构建(把 hpdev 树对齐到 HEAD)的事我会另行安排,你不用处理。
 - 其余步骤、预期与提交拆分同 N67(提交②用 `git rm` 提交该文件删除)。
+
+## N69 需求负责人:Spark 方言 ORDER BY 输出歧义回落到 FROM 层(B,P31-97)验证与提交(2026-12-21)
+- 前提:HEAD `ad9541cbe0a`(D 已提交,构建 b31n67;hpdev 树里残留的 `SparkJoinConditionSubqueries.java` 我已手工删除,`sync --check` 一致)。审计代理已改好工作树(未编译、未跑测试,修后行为**全部未在 SR 验证**),详见 `P/audit-b31-native-up.md` "项 H(B 修复)"。**不要 push。**
+- 内容:`Scope` 新增标志 `ambiguityFallsBackToParent`,输出层同名多个匹配时,若 FROM 层恰有一个同名列且通过 `resolvesAgainOnParent` 安全检查则回落;`SelectAnalyzer` 仅在"非 DISTINCT 且 `SparkClauseNames.orderByReadsFromOnAmbiguity(sortClause)`"时设标志(方言钩子沿用已有的 `SparkSemantics.of`,与同方法里 `SparkGroupByAll.expand`、`SparkClauseNames.resolve` 写法一致);`QueryTransformer` 两处小改(带标志时不登记同名别名键;聚合分组键在输出层按名字歧义时只写 `expressionToColumns`)。新测试 `SparkB31OrderByFallbackTest`,新 T 目录 `test_spark_b31_native_order_by_fallback_spark`,撤改项 P31-97,classify 去掉 order-by 13、having-recursive 26/28 的 known:duplicate-column-name,文档三语去掉 ORDER BY 的重名列例子。
+- **风险说明(请知悉)**:审计代理发现另一个既有原生缺陷 E2(与本次无关,默认方言也有,**静默错结果**):`select t.a as k from t order by t.k` 现在按 a 排,Spark 按 t.k 排。B 的安全检查是为了不让回落踩到 E2;因此 `a AS k, a + 1 AS k ORDER BY k` 与 `t.a AS k, u.c AS k ... USING (k) ORDER BY k` 仍报 ambiguous,T 和单测里列为"未覆盖形态"。E2 我另行登记,不在本轮处理。
+- 请按顺序做(固定脚本,贴输出):
+  1. `cycle.sh sync`;先单跑 `cycle.sh fe-ut "SparkB31OrderByFallbackTest" b31n69`:**红就贴完整输出(含 Java 栈)后停下**(计划里的列号与 B3 合并列 `1: v1` 是按 PlanTestBase 的 t0 列号推演写的,可能不准;若只是列号写法不对,贴计划原文,不要改代码)。通过后跑 `SparkB31Fix3Test,SparkB31Fix9Test,OrderByDuplicateOutputNamesTest,SparkSetOperationOrderByTest,SparkB18SemanticsTest,SubqueryTest,JoinTest,OrderByTest,SelectStmtTest,AnalyzeSingleTest,AnalyzeJoinTest,SubqueryInSemiAntiJoinOnTest,<N24 类列表>`,全绿后 tag b31n69。
+  2. `cycle.sh checkstyle` → 0。
+  3. `cycle.sh revert SparkB31OrderByFallbackTest P31-97` → 须 `REVERT OK`(新类前三个用例须红)。
+  4. `cycle.sh build b31n69` → `deploy`;核对制品与 FE 启动时间。
+  5. 手工(临时库,用完 `drop database ... force` 并复查):T 目录 13 条逐条对照注释;另加 E2 现状的一条对照(`select t.a as k from t order by t.k` 在 Spark 方言下的结果,如实贴,预期仍是按 a 排,属既有缺陷)。
+  6. `cycle.sh sql-record sql/test_spark_b31_native_order_by_fallback_spark` → R 逐条核对 T 注释(本地 Spark 4.2 结果),不一致的贴给我。
+  7. harness 四组 `--tag b31n69`;`cd tools/spark-compat/sqltest && python3 -m unittest test_classify`(贴输出)。
+  8. `cycle.sh replay-check-all --update-expected`,核对 s42a 预期 **9 条转 match**:name-precedence 8、11、12、14、15,order-by 13,having-recursive 26、28,group-by-alias 28。**name-precedence 9 应仍报错(两边都错,不产生新 P1)**;不应变:name-precedence 20、21、41、42、38、39、40、19,group-by-alias 27、29,cte 50,union-resolution 2,select_implicit 21、34。多出的变化单列,尤其任何"known/error-class → open:P1"的新回归;再复跑 `replay-check-all` 应 PASS。
+  9. 提交拆三个(署名同前,不 push):① `[Feature] Spark dialect: let ORDER BY read the FROM clause when a select-list name is ambiguous`:Scope、SelectAnalyzer、QueryTransformer、SparkClauseNames、SparkB31OrderByFallbackTest、T 目录含 R、toggle-fixes-p31.py、open-native.md;② `[Doc] ...`:三语文档、classify.py、test_classify.py;③ `[Tool] ...`:audit-b31-native-up.md、expected/*.tsv、replay 记录、progress。
