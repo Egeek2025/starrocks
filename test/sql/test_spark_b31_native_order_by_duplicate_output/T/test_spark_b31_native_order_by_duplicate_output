@@ -1,0 +1,24 @@
+-- name: test_spark_b31_native_order_by_duplicate_output
+CREATE TABLE obd_t (k int, a int, b int) DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE obd_u (k int, c int) DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+INSERT INTO obd_t VALUES (1, 30, 200), (2, 20, 100), (3, 10, 300);
+INSERT INTO obd_u VALUES (1, 9), (2, 8), (3, 7);
+-- An unqualified column next to an output of the same name from elsewhere: every ORDER BY failed with
+-- "Column 'k' is ambiguous". Expected rows from Spark 4.2.0 (the same in MySQL).
+-- A1: (30,1) (20,2) (10,3)
+SELECT a AS k, k FROM obd_t ORDER BY 2;
+-- A2: (10,3) (20,2) (30,1)
+SELECT a AS k, k FROM obd_t ORDER BY a;
+-- A3, a USING join with three outputs k: (30,9,1) (20,8,2) (10,7,3)
+SELECT obd_t.a AS k, obd_u.c AS k, k FROM obd_t JOIN obd_u USING (k) ORDER BY 3;
+-- A4: (3,10) (2,20) (1,30)
+SELECT k, a AS k FROM obd_t ORDER BY 1 DESC;
+-- A5: (20,2) (30,1) (10,3)
+SELECT a AS k, k FROM obd_t ORDER BY b;
+-- A6: (10,3) (20,2) (30,1)
+SELECT a AS k, k FROM obd_t ORDER BY 1;
+-- the same with enable_strict_order_by off, which ran before: A1 (30,1) (20,2) (10,3), A2 (10,3) (20,2) (30,1)
+SET enable_strict_order_by = false;
+SELECT a AS k, k FROM obd_t ORDER BY 2;
+SELECT a AS k, k FROM obd_t ORDER BY a;
+SET enable_strict_order_by = true;

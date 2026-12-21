@@ -148,6 +148,17 @@ public class ExpressionMapping {
         expressionToColumns.put(expression, columnRefOperator);
     }
 
+    /**
+     * Maps an expression to the field at fieldIndex of the scope, without resolving it by name (an output column whose
+     * name is ambiguous among the outputs). A negative index (a field the scope does not have) maps the expression only.
+     */
+    public void put(Expr expression, int fieldIndex, ColumnRefOperator columnRefOperator) {
+        if (fieldIndex >= 0) {
+            fieldMappings[fieldIndex] = columnRefOperator;
+        }
+        expressionToColumns.put(expression, columnRefOperator);
+    }
+
     public void putConstOperator(ColumnRefOperator columnRefOperator, ScalarOperator constOperator) {
         columnRefToConstOperators.put(columnRefOperator, constOperator);
     }

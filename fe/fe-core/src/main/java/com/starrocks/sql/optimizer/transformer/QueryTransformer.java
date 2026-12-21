@@ -23,6 +23,7 @@ import com.starrocks.catalog.TableName;
 import com.starrocks.common.Pair;
 import com.starrocks.connector.parser.spark.plan.SparkFloatingKeys;
 import com.starrocks.qe.ConnectContext;
+import com.starrocks.sql.analyzer.Field;
 import com.starrocks.sql.analyzer.RelationFields;
 import com.starrocks.sql.analyzer.RelationId;
 import com.starrocks.sql.analyzer.Scope;
@@ -195,6 +196,7 @@ public class QueryTransformer {
         List<Expr> outputExprList = Lists.newArrayList(outputExpression);
 
         int outputExprIdx = 0;
+        Map<Expr, ColumnRefOperator> mappedByField = new HashMap<>();
         for (Expr expression : outputExprList) {
             Map<ScalarOperator, SubqueryOperator> subqueryPlaceholders = Maps.newHashMap();
             ScalarOperator scalarOperator = SqlToScalarOperatorTranslator.translate(expression,
@@ -208,7 +210,15 @@ public class QueryTransformer {
             projections.put(columnRefOperator, scalarOperator);
 
             if (outputExprInOrderByScope.contains(outputExprIdx)) {
-                outputTranslations.put(expression, columnRefOperator);
+                if (isAmbiguousOutputColumn(scope, expression)) {
+                    // map the column to its own output field instead; every statement that put accepts keeps its
+                    // mapping
+                    Field field = queryBlock.getRelationFields().getFieldByIndex(outputExprIdx);
+                    outputTranslations.put(expression, scope.getRelationFields().indexOf(field), columnRefOperator);
+                    mappedByField.put(expression, columnRefOperator);
+                } else {
+                    outputTranslations.put(expression, columnRefOperator);
+                }
                 TableName resolveTableName = queryBlock.getResolveTableName();
                 if (expression instanceof SlotRef) {
                     resolveTableName = queryBlock.getRelation().getResolveTableName();
@@ -236,6 +246,8 @@ public class QueryTransformer {
             }
             outputExprIdx++;
         }
+        // the name of a later alias (k in "k, a AS k") maps to the alias; the column itself (ORDER BY 1) keeps its own
+        mappedByField.forEach(outputTranslations.getExpressionToColumns()::put);
 
         //1. If there is no aggregation, there are two namespaces in orderByScope.
         //   The first layer is outputScope and the second layer is sourceScope.
@@ -266,6 +278,15 @@ public class QueryTransformer {
         return new OptExprBuilder(projectOperator, Lists.newArrayList(subOpt), outputTranslations);
     }
 
+    /**
+     * An unqualified column next to an output of the same name from elsewhere (v2 AS v1, v1), in the ORDER BY scope:
+     * ExpressionMapping#put resolves it by name among the outputs and fails as ambiguous, exactly under this condition.
+     */
+    private static boolean isAmbiguousOutputColumn(Scope scope, Expr expression) {
+        return expression instanceof SlotRef slot && !slot.getTrueOriginType().isStructType()
+                && scope.getRelationFields().resolveFields(slot).size() > 1;
+    }
+
     OptExprBuilder project(OptExprBuilder subOpt, Iterable<Expr> expressions) {
         return project(subOpt, expressions, -1);
     }
@@ -286,7 +307,12 @@ public class QueryTransformer {
             subOpt = pair.second;
             ColumnRefOperator columnRefOperator = getOrCreateColumnRefOperator(expression, scalarOperator, projections);
             projections.put(columnRefOperator, scalarOperator);
-            outputTranslations.put(expression, columnRefOperator);
+            if (isAmbiguousOutputColumn(outputTranslations.getScope(), expression)) {
+                // the column keeps the field projectForOrder mapped it to (the projection passes it through)
+                outputTranslations.getExpressionToColumns().put(expression, columnRefOperator);
+            } else {
+                outputTranslations.put(expression, columnRefOperator);
+            }
             if (scalarOperator.isConstant()) {
                 outputTranslations.putConstOperator(columnRefOperator, scalarOperator);
             }
