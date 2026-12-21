@@ -206,8 +206,8 @@ The following Spark features are rejected with an explicit error. They are not e
 - `INTERVAL` values outside date and timestamp arithmetic: `date ± INTERVAL ...` and `timestamp ± INTERVAL ...` are supported, while a query whose value or column is an interval, such as `SELECT INTERVAL 10 YEAR 20 MONTH`, `extract(YEAR FROM INTERVAL ...)`, or an interval column of a `VALUES` table, is rejected because StarRocks has no interval type.
 - A `DISTINCT` aggregate with a `FILTER` clause, such as `count(DISTINCT x) FILTER (WHERE c)`: rejected instead of being planned without the filter. A `FILTER` clause of a non-`DISTINCT` aggregate is supported.
 - `spark.sql.legacy.ctePrecedencePolicy = LEGACY` (an outer CTE definition takes precedence over an inner one of the same name): `CORRECTED` and `EXCEPTION` are supported, see [Session variables and configuration](#session-variables-and-configuration).
-- Query forms that the StarRocks planner cannot run, rejected with its own message: `EXCEPT ALL` and `INTERSECT ALL`; a correlated subquery whose correlation is not an equality (`Not support Non-EQ correlated predicate`), is outside its `WHERE` clause, is under a set operation (`UNION` of two correlated queries), compares a constant with a quantifier (`1 = ANY (SELECT ... WHERE t.c = ...)`), or is an `IN` subquery with an aggregate (`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`); an `EXISTS` subquery with `ORDER BY ... LIMIT` or a window function; a subquery in `ORDER BY`; a `RANGE` window frame with two bounded offsets; `max`/`min` of a `STRUCT`; a `MAP` with `ARRAY` or `STRUCT` keys as a `GROUP BY` key; and Spark 4.2's `JOIN ... APPROX NEAREST n BY SIMILARITY`.
-- A subquery in the `ON` condition of a `LEFT`, `RIGHT`, or `FULL OUTER JOIN` or a `LEFT ANTI JOIN` that refers to the side whose rows the join keeps (`x LEFT JOIN y ON x1 = y1 AND x2 IN (SELECT ...)`, `... AND EXISTS (SELECT ... WHERE z2 = x2)`), and a subquery in the `ON` condition of a `LEFT SEMI` or `LEFT ANTI JOIN` that refers to the right side. See [Known differences](#known-differences).
+- Query forms that the StarRocks planner cannot run, rejected with its own message: `EXCEPT ALL` and `INTERSECT ALL`; a correlated subquery whose correlation is not an equality (`Not support Non-EQ correlated predicate`), is outside its `WHERE` clause, is in a branch of a set operation (`EXISTS (SELECT ... WHERE z.c = t.c UNION SELECT ...)`, with `UNION`, `INTERSECT`, or `EXCEPT`: `Not support the subquery!`; Spark 4.2 runs it, Spark 3.5 rejects it too), compares a constant with a quantifier (`1 = ANY (SELECT ... WHERE t.c = ...)`), or is an `IN` subquery with an aggregate (`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`); an `EXISTS` subquery with `ORDER BY ... LIMIT` or a window function; a subquery in `ORDER BY`; a `RANGE` window frame with two bounded offsets; `max`/`min` of a `STRUCT`; a `MAP` with `ARRAY` or `STRUCT` keys as a `GROUP BY` key; and Spark 4.2's `JOIN ... APPROX NEAREST n BY SIMILARITY`.
+- A subquery in the `ON` condition of a `LEFT SEMI` or `LEFT ANTI JOIN` that refers to the right side (`x LEFT SEMI JOIN y ON x1 = y1 AND EXISTS (SELECT ... WHERE z2 = y2)`): the StarRocks planner cannot plan it. A subquery in the `ON` condition of an outer or anti join that refers to the side whose rows the join keeps runs as in Spark.
 - `TRANSFORM ... USING`.
 - `INSERT OVERWRITE [LOCAL] DIRECTORY`: StarRocks `INSERT INTO FILES(...)` is an unload and has no overwrite (directory cleanup) semantics, and it does not support the TEXTFILE/JSON formats.
 - `TABLESAMPLE` by percentage, `BUCKET`, or bytes. Only `TABLESAMPLE (n ROWS)` is supported.
@@ -505,27 +505,6 @@ mode, are not repeated here.
   can be a sort key, which a floating-point type cannot.
   *Workaround*: create the table with an explicit column list (`CREATE TABLE c (id INT, c1 DOUBLE)`, with a first
   column that can be a key) and fill it with `INSERT INTO c SELECT ...`.
-- **A subquery in the `ON` condition of an outer or anti join.**
-  *Symptom*: `x LEFT JOIN y ON x1 = y1 AND x1 IN (SELECT z1 FROM z)`, and the same with `NOT IN` or `EXISTS` on the
-  side whose rows the join keeps (the left side of `LEFT` and `LEFT ANTI`, the right side of `RIGHT`, both sides of
-  `FULL OUTER`), is rejected in the Spark dialect with `a subquery in the ON condition of ... that refers to the rows
-  the join keeps`. A subquery that refers only to the other side, `NOT EXISTS`, a subquery under `OR`, and a subquery
-  in the `ON` condition of an inner join or a `LEFT SEMI JOIN` on its left side run as in Spark.
-  *Applies to*: the Spark dialect rejects the query; the default dialect returns too few rows (for example 2 rows
-  instead of 5), because the planner filters the kept side with a semi join before the outer join.
-  *Cause*: a defect of the StarRocks planner.
-  *Workaround*: compute the condition in a derived table first, for example
-  `SELECT ... FROM (SELECT x.*, x1 IN (SELECT z1 FROM z) AS f FROM x) x LEFT JOIN y ON x1 = y1 AND f`.
-- **A scalar subquery with `count` and `HAVING`.**
-  *Symptom*: `SELECT *, (SELECT count(*) FROM r WHERE l.a = r.c HAVING count(*) >= 2) FROM l` returns `0` where the
-  `HAVING` condition removes the group; Spark returns `NULL`. `EXISTS` of an aggregate without `GROUP BY`
-  (`EXISTS (SELECT count(*) FROM t2 WHERE t2.c1 = t1.c1)`) follows the version: true for every row with
-  `spark_version = 4.2`, as in Spark 4.2.0, and false for a row without a match in the 3.5 mode, as in Spark 3.5.2.
-  *Applies to*: the Spark dialect and the default dialect.
-  *Cause*: the decorrelation of a correlated aggregate subquery in the StarRocks planner fills a missing group with the
-  value of `count` on no rows, before the `HAVING` condition.
-  *Workaround*: move the condition out of the subquery:
-  `CASE WHEN c >= 2 THEN c END` over `(SELECT count(*) ...) AS c`.
 - **Qualified references to the columns of a `USING` or `NATURAL` join.**
   *Symptom*: after `nt1 JOIN nt2 USING (k)`, `nt1.k` and `nt2.k` cannot be resolved, and `nt1.*` / `nt2.*` do not
   include `k`; Spark resolves them and includes `k` in both. The unqualified `k` and `*` work as in Spark.

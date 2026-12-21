@@ -166,8 +166,8 @@ Databricks との既知の違い:
 - 日付とタイムスタンプの加減算以外の `INTERVAL` 値: `date ± INTERVAL ...` と `timestamp ± INTERVAL ...` はサポートされますが、`SELECT INTERVAL 10 YEAR 20 MONTH`、`extract(YEAR FROM INTERVAL ...)`、`VALUES` テーブルのインターバル列のように、値や列がインターバルになるクエリは、StarRocks にインターバル型がないため拒否されます。
 - `FILTER` 句を持つ `DISTINCT` 集約（`count(DISTINCT x) FILTER (WHERE c)` など）: フィルターを無視して実行せず、拒否します。`DISTINCT` でない集約の `FILTER` 句はサポートされます。
 - `spark.sql.legacy.ctePrecedencePolicy = LEGACY`（外側の CTE 定義が内側の同名の定義より優先される）: `CORRECTED` と `EXCEPTION` はサポートされます。[セッション変数と設定](#session-variables-and-configuration)を参照してください。
-- StarRocks のプランナーが実行できないクエリの形は、プランナー自身のメッセージで拒否されます: `EXCEPT ALL` と `INTERSECT ALL`、相関条件が等値でない（`Not support Non-EQ correlated predicate`）、相関列が `WHERE` 句の外にある、集合演算の下にある（2 つの相関クエリの `UNION`）、定数を量化比較する（`1 = ANY (SELECT ... WHERE t.c = ...)`）、または集約を含む `IN` サブクエリ（`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`）である相関サブクエリ、`ORDER BY ... LIMIT` やウィンドウ関数を含む `EXISTS` サブクエリ、`ORDER BY` 内のサブクエリ、両端が有界オフセットの `RANGE` ウィンドウフレーム、`STRUCT` の `max`/`min`、`ARRAY` または `STRUCT` をキーとする `MAP` の `GROUP BY` キー、そして Spark 4.2 の `JOIN ... APPROX NEAREST n BY SIMILARITY`。
-- `LEFT`、`RIGHT`、`FULL OUTER JOIN` または `LEFT ANTI JOIN` の `ON` 条件で、結合が行を保持する側を参照するサブクエリ（`x LEFT JOIN y ON x1 = y1 AND x2 IN (SELECT ...)`、`... AND EXISTS (SELECT ... WHERE z2 = x2)`）、および `LEFT SEMI` または `LEFT ANTI JOIN` の `ON` 条件で右側を参照するサブクエリ。[既知の違い](#known-differences)を参照してください。
+- StarRocks のプランナーが実行できないクエリの形は、プランナー自身のメッセージで拒否されます: `EXCEPT ALL` と `INTERSECT ALL`、相関条件が等値でない（`Not support Non-EQ correlated predicate`）、相関列が `WHERE` 句の外にある、集合演算の分岐の中にある（`EXISTS (SELECT ... WHERE z.c = t.c UNION SELECT ...)`。`UNION`、`INTERSECT`、`EXCEPT` のいずれも `Not support the subquery!`。Spark 4.2 は実行でき、Spark 3.5 も拒否します）、定数を量化比較する（`1 = ANY (SELECT ... WHERE t.c = ...)`）、または集約を含む `IN` サブクエリ（`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`）である相関サブクエリ、`ORDER BY ... LIMIT` やウィンドウ関数を含む `EXISTS` サブクエリ、`ORDER BY` 内のサブクエリ、両端が有界オフセットの `RANGE` ウィンドウフレーム、`STRUCT` の `max`/`min`、`ARRAY` または `STRUCT` をキーとする `MAP` の `GROUP BY` キー、そして Spark 4.2 の `JOIN ... APPROX NEAREST n BY SIMILARITY`。
+- `LEFT SEMI` または `LEFT ANTI JOIN` の `ON` 条件で右側を参照するサブクエリ（`x LEFT SEMI JOIN y ON x1 = y1 AND EXISTS (SELECT ... WHERE z2 = y2)`）: StarRocks のプランナーが計画できません。外部結合またはアンチ結合の `ON` 条件で、結合が行を保持する側を参照するサブクエリは Spark と同じ結果になります。
 - `TRANSFORM ... USING`。
 - `INSERT OVERWRITE [LOCAL] DIRECTORY`: StarRocks の `INSERT INTO FILES(...)` はアンロードであり、上書き（ディレクトリのクリーンアップ）のセマンティクスがなく、TEXTFILE/JSON 形式にも対応していません。
 - パーセンテージ、`BUCKET`、バイト数による `TABLESAMPLE`。サポートされるのは `TABLESAMPLE (n ROWS)` のみです。
@@ -393,27 +393,6 @@ StarRocks に同等機能があるものの動作が同一でない場合、こ�
   浮動小数点型はキーにできません。
   *回避策*: 列リストを明示してテーブルを作成し（`CREATE TABLE c (id INT, c1 DOUBLE)`、最初の列はキーにできる型）、
   `INSERT INTO c SELECT ...` で書き込んでください。
-- **外部結合またはアンチ結合の `ON` 条件内のサブクエリ。**
-  *症状*: `x LEFT JOIN y ON x1 = y1 AND x1 IN (SELECT z1 FROM z)`、および結合が行を保持する側（`LEFT` と
-  `LEFT ANTI` の左側、`RIGHT` の右側、`FULL OUTER` の両側）で `NOT IN` や `EXISTS` を使う同様の形は、Spark 方言では
-  `a subquery in the ON condition of ... that refers to the rows the join keeps` で拒否されます。もう一方の側だけを
-  参照するサブクエリ、`NOT EXISTS`、`OR` の下のサブクエリ、内部結合や `LEFT SEMI JOIN` で左側を参照するサブクエリは
-  Spark と同じ結果になります。
-  *適用範囲*: Spark 方言はクエリを拒否します。デフォルト方言は、プランナーが外部結合の前に保持側をセミ結合で
-  絞り込むため、返す行が少なくなります（たとえば 5 行ではなく 2 行）。
-  *原因*: StarRocks プランナーの不具合です。
-  *回避策*: 先に派生テーブルで条件を計算してください。たとえば
-  `SELECT ... FROM (SELECT x.*, x1 IN (SELECT z1 FROM z) AS f FROM x) x LEFT JOIN y ON x1 = y1 AND f`。
-- **`count` と `HAVING` を含むスカラーサブクエリ。**
-  *症状*: `SELECT *, (SELECT count(*) FROM r WHERE l.a = r.c HAVING count(*) >= 2) FROM l` は、`HAVING` 条件が
-  グループを取り除く場合に `0` を返します。Spark は `NULL` を返します。`GROUP BY` のない集約に対する `EXISTS`
-  （`EXISTS (SELECT count(*) FROM t2 WHERE t2.c1 = t1.c1)`）はバージョンに従います。`spark_version = 4.2` では
-  Spark 4.2.0 と同じくすべての行で真、3.5 モードでは Spark 3.5.2 と同じく一致する行のない行で偽です。
-  *適用範囲*: Spark 方言とデフォルト方言。
-  *原因*: StarRocks プランナーは相関集約サブクエリの非相関化で、欠けたグループを `HAVING` 条件より前に、行のない
-  `count` の値で埋めます。
-  *回避策*: 条件をサブクエリの外に出してください。`(SELECT count(*) ...) AS c` に対して
-  `CASE WHEN c >= 2 THEN c END` と書きます。
 - **`USING` または `NATURAL` 結合の列への修飾付き参照。**
   *症状*: `nt1 JOIN nt2 USING (k)` の後、`nt1.k` と `nt2.k` は解決できず、`nt1.*` / `nt2.*` に `k` は含まれません。
   Spark では解決でき、どちらにも `k` が含まれます。修飾なしの `k` と `*` は Spark と同じです。

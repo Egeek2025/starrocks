@@ -164,8 +164,8 @@ SET sql_dialect = 'spark';
 - 日期与时间戳加减以外的 `INTERVAL` 值：支持 `date ± INTERVAL ...` 和 `timestamp ± INTERVAL ...`；值或列为区间的查询，例如 `SELECT INTERVAL 10 YEAR 20 MONTH`、`extract(YEAR FROM INTERVAL ...)` 或 `VALUES` 表中的区间列，会被拒绝，因为 StarRocks 没有区间类型。
 - 带 `FILTER` 子句的 `DISTINCT` 聚合，例如 `count(DISTINCT x) FILTER (WHERE c)`：直接拒绝，不会忽略过滤条件执行。非 `DISTINCT` 聚合的 `FILTER` 子句受支持。
 - `spark.sql.legacy.ctePrecedencePolicy = LEGACY`（外层 CTE 定义优先于内层同名定义）：支持 `CORRECTED` 和 `EXCEPTION`，见[会话变量与配置](#会话变量与配置)。
-- StarRocks 规划器无法执行的查询写法，按其自身的报错拒绝：`EXCEPT ALL` 和 `INTERSECT ALL`；关联条件不是等值（`Not support Non-EQ correlated predicate`）、关联列不在 `WHERE` 子句中、位于集合运算之下（两个关联查询的 `UNION`）、以常量做量化比较（`1 = ANY (SELECT ... WHERE t.c = ...)`）或带聚合的 `IN` 子查询（`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`）这类关联子查询；带 `ORDER BY ... LIMIT` 或窗口函数的 `EXISTS` 子查询；`ORDER BY` 中的子查询；两端都是有界偏移的 `RANGE` 窗口框架；`STRUCT` 的 `max`/`min`；以 `ARRAY` 或 `STRUCT` 为键的 `MAP` 作 `GROUP BY` 键；以及 Spark 4.2 的 `JOIN ... APPROX NEAREST n BY SIMILARITY`。
-- `LEFT`、`RIGHT`、`FULL OUTER JOIN` 或 `LEFT ANTI JOIN` 的 `ON` 条件中，引用连接保留行一侧的子查询（`x LEFT JOIN y ON x1 = y1 AND x2 IN (SELECT ...)`、`... AND EXISTS (SELECT ... WHERE z2 = x2)`），以及 `LEFT SEMI` 或 `LEFT ANTI JOIN` 的 `ON` 条件中引用右侧的子查询。见[已知差异](#已知差异)。
+- StarRocks 规划器无法执行的查询写法，按其自身的报错拒绝：`EXCEPT ALL` 和 `INTERSECT ALL`；关联条件不是等值（`Not support Non-EQ correlated predicate`）、关联列不在 `WHERE` 子句中、位于集合运算的分支中（`EXISTS (SELECT ... WHERE z.c = t.c UNION SELECT ...)`，`UNION`、`INTERSECT` 或 `EXCEPT` 均报 `Not support the subquery!`；Spark 4.2 能执行，Spark 3.5 同样报错）、以常量做量化比较（`1 = ANY (SELECT ... WHERE t.c = ...)`）或带聚合的 `IN` 子查询（`c IN (SELECT count(*) + 1 ... WHERE t2.c = t1.c)`）这类关联子查询；带 `ORDER BY ... LIMIT` 或窗口函数的 `EXISTS` 子查询；`ORDER BY` 中的子查询；两端都是有界偏移的 `RANGE` 窗口框架；`STRUCT` 的 `max`/`min`；以 `ARRAY` 或 `STRUCT` 为键的 `MAP` 作 `GROUP BY` 键；以及 Spark 4.2 的 `JOIN ... APPROX NEAREST n BY SIMILARITY`。
+- `LEFT SEMI` 或 `LEFT ANTI JOIN` 的 `ON` 条件中引用右侧的子查询（`x LEFT SEMI JOIN y ON x1 = y1 AND EXISTS (SELECT ... WHERE z2 = y2)`）：StarRocks 规划器无法规划。外连接或反连接 `ON` 条件中引用连接保留行一侧的子查询，结果与 Spark 一致。
 - `TRANSFORM ... USING`。
 - `INSERT OVERWRITE [LOCAL] DIRECTORY`：StarRocks 的 `INSERT INTO FILES(...)` 是导出（unload），没有覆盖（清理目录）语义，也不支持 TEXTFILE/JSON 格式。
 - 按百分比、`BUCKET` 或字节数进行的 `TABLESAMPLE`。仅支持 `TABLESAMPLE (n ROWS)`。
@@ -388,23 +388,6 @@ SET sql_dialect = 'spark';
   *原因*：`CREATE TABLE ... AS SELECT` 推导原生表的列类型时，要让任何一列都能作排序键，而浮点类型不能作键。
   *规避办法*：先用显式列清单建表（`CREATE TABLE c (id INT, c1 DOUBLE)`，第一列用能作键的类型），再用
   `INSERT INTO c SELECT ...` 写入。
-- **外连接或反连接 `ON` 条件中的子查询。**
-  *现象*：`x LEFT JOIN y ON x1 = y1 AND x1 IN (SELECT z1 FROM z)`，以及在连接保留行一侧（`LEFT` 和 `LEFT ANTI` 的
-  左侧、`RIGHT` 的右侧、`FULL OUTER` 的两侧）使用 `NOT IN` 或 `EXISTS` 的同类写法，在 Spark 方言中报
-  `a subquery in the ON condition of ... that refers to the rows the join keeps`。只引用另一侧的子查询、`NOT EXISTS`、
-  `OR` 之下的子查询，以及内连接或 `LEFT SEMI JOIN` 引用左侧的子查询，结果与 Spark 一致。
-  *适用范围*：Spark 方言拒绝该查询；默认方言返回的行偏少（例如 5 行只返回 2 行），因为规划器在外连接之前先用半连接
-  过滤了保留侧。
-  *原因*：StarRocks 规划器的缺陷。
-  *规避办法*：先在派生表中算出条件，例如
-  `SELECT ... FROM (SELECT x.*, x1 IN (SELECT z1 FROM z) AS f FROM x) x LEFT JOIN y ON x1 = y1 AND f`。
-- **带 `count` 和 `HAVING` 的标量子查询。**
-  *现象*：`SELECT *, (SELECT count(*) FROM r WHERE l.a = r.c HAVING count(*) >= 2) FROM l` 在 `HAVING` 条件去掉分组
-  时返回 `0`，Spark 返回 `NULL`。无 `GROUP BY` 的聚合上的 `EXISTS`（`EXISTS (SELECT count(*) FROM t2 WHERE t2.c1 = t1.c1)`）
-  跟随版本：`spark_version = 4.2` 时对每一行为真，与 Spark 4.2.0 相同；3.5 模式下没有匹配的行为假，与 Spark 3.5.2 相同。
-  *适用范围*：Spark 方言和默认方言。
-  *原因*：StarRocks 规划器对关联聚合子查询解相关时，在 `HAVING` 条件之前就用空集上的 `count` 值填补了缺失的分组。
-  *规避办法*：把条件移出子查询：对 `(SELECT count(*) ...) AS c` 写 `CASE WHEN c >= 2 THEN c END`。
 - **对 `USING` 或 `NATURAL` 连接列的限定引用。**
   *现象*：`nt1 JOIN nt2 USING (k)` 之后，`nt1.k` 和 `nt2.k` 无法解析，`nt1.*` / `nt2.*` 不包含 `k`；Spark 能解析，
   两者都包含 `k`。不限定的 `k` 和 `*` 与 Spark 一致。
