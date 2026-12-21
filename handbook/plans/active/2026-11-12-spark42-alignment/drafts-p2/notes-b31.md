@@ -1052,3 +1052,16 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 - `ProcProfileCollectorTest.runAfterCatalogReady:61 prev: 4, after: 2`:这是进程 profile 文件按时间/个数清理的测试,断言文件数的增减,与分析器、优化器、方言代码无关,时间与磁盘状态相关,**暂定"既有/偶发",不阻塞**。
 - 做法:继续 test/sql 与后续步骤。全部结束、hpdev 空闲后,与 Iceberg 那条一起**各单独重跑一次**:`cycle.sh fe-ut "ProcProfileCollectorTest" b31reg-profile-rerun`、`cycle.sh fe-ut "IcebergPartitionUtilsTest" b31reg-iceberg-rerun`,贴结果。
 - rest 段 12722 个用例仅此 1 个失败的结果我已读到。
+
+## N72 需求负责人:全量回归 test/sql 失败的归因(基线对照)与后续(2026-12-22)
+- 背景:N71 报告第 3 节 8 个失败用例。审计代理(`P/audit-b31-native-up.md` "项 I")判断:`test_join_using_comprehensive`(Test 73)与 `test_subquery/test_not_in`(T 第 24、25 行)都是上游 R 记录了旧行为/错误期望,现在的结果与 Spark 4.2 一致;`test_spark_b31_native_order_by_duplicate_output_spark` 的 R 因 B(P31-97)过期,T 已改;另 5 个是 `replication_num=3` 建表失败(共享集群 1 个 BE,FE `default_replication_num=3`)。**这些结论里 `test_not_in` 没有基线证明**(这个目录以前没在本项目集群上跑过),所以先做基线对照再重录 R。**不要 push。**
+- **部署授权:同意部署 `b31fix11b`(基线,批 31 原生修复之前的最后一个构建)与之后同意部署回 `b31reg`。**
+- 请按顺序做(固定脚本,贴输出):
+  1. `cycle.sh deploy b31fix11b`,核对制品与 FE 启动时间。
+  2. 基线跑 `cycle.sh sql sql/test_subquery`、`cycle.sh sql sql/test_join`(整目录),把每个目录的结果与失败用例逐条贴出,特别是 `test_not_in` 与 `test_join_using_comprehensive` 是否通过(通过 = R 在基线上成立)。
+  3. `cycle.sh deploy b31reg`(回到当前构建),核对 FE 启动时间。
+  4. **判定**:① `test_not_in` 在基线通过(与 R 一致)而在 b31reg 失败 → 是回归,**STOP 贴结果给我**,不重录;② 基线也返回 2 行(与 b31reg 一致)→ R 是错的,按下一步重录。③ `test_join_using_comprehensive` 基线通过、b31reg 失败属预期(P31-93 修了限定名,变化方向与 Spark 一致),可重录。
+  5. 仅当判定允许时:`cycle.sh sync`(T 已改、`JoinUsingQualifiedNameTest` 新增了回归用例);`cycle.sh fe-ut "JoinUsingQualifiedNameTest,SubqueryInOuterJoinOnTest,SubqueryTest,JoinTest,<N24 类列表>" b31n72`(新用例列号是推演,红了贴计划原文);`cycle.sh checkstyle`;`cycle.sh revert JoinUsingQualifiedNameTest P31-93` 须 `REVERT OK`。
+  6. 重录三份 R(源码没改,沿用 b31reg,不必重建):`test_spark_b31_native_order_by_duplicate_output_spark` 先 `git rm` 旧 R 再 `sql-record`;上游 `test_join_using_comprehensive` 与 `test_not_in` 的 R 只接受上面说的两处变化(Test 73 变 5 行 `(1,1,t1_1,t2_1,1,t5_1,NULL,MEDIUM)` 为首;test_not_in 第 24、25 行变 2 行),其它差异原样贴回,不要接受。上游 R 的重录方式:用该目录的 `cycle.sh sql-record` 不适用(R 已存在)时 STOP 问我,不要自己拼命令。
+  7. 再跑 `sql/test_join`、`sql/test_subquery` 全目录;harness 与 `replay-check-all`(预期无变化);提交拆两份(不 push):上游 R 重录(说明依据:P31-93 + 基线对照 + Spark 4.2 对照);Spark 方言 T/R、`JoinUsingQualifiedNameTest` 与记录。
+- 另有 5 个 `replication_num=3` 的用例(test_recursive_cte、test_lazy_materialize、test_union_all_with_topn、test_window_function 两个)**暂不处理**:验证它们需要把共享 FE 的 `default_replication_num` 临时改成 1(FE 配置,重启即失效),这属于改配置,我已向人请示,有结论后另发 N73。
