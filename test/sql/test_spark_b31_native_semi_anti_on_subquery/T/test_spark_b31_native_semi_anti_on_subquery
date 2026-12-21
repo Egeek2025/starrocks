@@ -1,0 +1,37 @@
+-- name: test_spark_b31_native_semi_anti_on_subquery
+-- A correlated subquery in the ON condition of a semi or anti join that refers to the right side failed with
+-- "Index 3 out of bounds for length 2" (shown as "Unknown error" once repeated), and one that refers to a join nested
+-- on the left with "Cannot find field ... in outer scope" (P31-96). Expected rows from Spark 4.2.0; Spark has no
+-- RIGHT SEMI/ANTI JOIN, so those are compared with the same LEFT join of the sides swapped (y LEFT SEMI/ANTI JOIN x).
+CREATE TABLE x (x1 int, x2 int) DUPLICATE KEY(x1) DISTRIBUTED BY HASH(x1) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE y (y1 int, y2 int) DUPLICATE KEY(y1) DISTRIBUTED BY HASH(y1) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE z (z1 int, z2 int) DUPLICATE KEY(z1) DISTRIBUTED BY HASH(z1) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE w (w1 int, w2 int) DUPLICATE KEY(w1) DISTRIBUTED BY HASH(w1) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+INSERT INTO x VALUES (2, 1), (1, 1), (3, 4);
+INSERT INTO y VALUES (0, 2), (1, 4), (4, 11);
+INSERT INTO z VALUES (4, 2), (3, 3), (8, 1);
+INSERT INTO w VALUES (1, 1), (2, 2), (3, 3);
+-- D1 (y LEFT ANTI JOIN x in Spark): (0,2) (1,4) (4,11)
+select * from x right anti join y on x1 = y1 and exists (select * from z where z2 = y2) order by y1, y2;
+-- D2: (0,2) (1,4) (4,11)
+select * from x right anti join y on x1 = y1 and y2 in (select z1 from z where z2 = y2) order by y1, y2;
+-- D3 (y LEFT SEMI JOIN x in Spark): no rows
+select * from x right semi join y on x1 = y1 and exists (select * from z where z2 = y2) order by y1, y2;
+-- D3b: (1,4)
+select * from x right semi join y on x1 = y1 and not exists (select * from z where z2 = y2) order by y1, y2;
+-- D7: no rows
+select * from x left semi join y on x1 = y1 and exists (select * from z where z2 = y2) order by x1, x2;
+-- D7b: (1,1)
+select * from x left semi join y on x1 = y1 and not exists (select * from z where z2 = y2) order by x1, x2;
+-- D8: (1,1) (2,1) (3,4)
+select * from x left anti join y on x1 = y1 and y2 in (select z1 from z where z2 = y2) order by x1, x2;
+-- D8b: (2,1) (3,4)
+select * from x left anti join y on x1 = y1 and y2 not in (select z1 from z where z2 = y2) order by x1, x2;
+-- a join nested on the left, the subquery refers to it. N1: (1,1,1,1,1,4)
+select * from x join w on x1 = w1 join y on x1 = y1 and exists (select * from z where z2 = x2) order by x1;
+-- N2: (1,1,1,1)
+select * from x join w on x1 = w1 left semi join y on x1 = y1 and exists (select * from z where z2 = x2) order by x1;
+-- N3: (1,1,1,1,1,4) (2,1,2,2,NULL,NULL) (3,4,3,3,NULL,NULL)
+select * from x join w on x1 = w1 left join y on x1 = y1 and exists (select * from z where z2 = w2) order by x1;
+-- N4, the subquery refers to the right side: (1,1,1,1)
+select * from x join w on x1 = w1 left semi join y on x1 = y1 and not exists (select * from z where z2 = y2) order by x1;

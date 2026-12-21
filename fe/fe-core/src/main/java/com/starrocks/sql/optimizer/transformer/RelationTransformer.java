@@ -1660,7 +1660,19 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
 
         boolean correlatedLeftNode = false;
         boolean correlatedRightNode = false;
+        // A column of the ON scope is numbered over the fields of both sides, left first; the fields of the join itself
+        // are those of the left side only for a semi or anti join, and a nested join on the left has no alias.
+        RelationId onScopeId = RelationId.of(node);
+        int leftFieldCount = leftRelationFields.getAllFields().size();
         for (FieldId correlatedFieldId : correlatedFieldIds) {
+            if (onScopeId.equals(correlatedFieldId.getRelationId())) {
+                if (correlatedFieldId.getFieldIndex() < leftFieldCount) {
+                    correlatedLeftNode = true;
+                } else {
+                    correlatedRightNode = true;
+                }
+                continue;
+            }
             Field field = node.getRelationFields().getAllFields().get(correlatedFieldId.getFieldIndex());
             if (Objects.equals(node.getLeft().getResolveTableName(), field.getRelationAlias())) {
                 correlatedLeftNode = true;
