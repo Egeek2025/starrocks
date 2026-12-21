@@ -950,3 +950,16 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   3. `cycle.sh replay-check-all --update-expected`,贴各模式 expected 变化条数。预期只有 s42a 变 **27 条**(open:P1 → known):join-resolution-edge-cases 10/11/12 → `known:self-join-unaliased`;order-by-and-having-on-top-of-aggregate-with-join 110-121、134-145 共 24 条 → `known:order-by-over-having-aggregate`。s35/s35a/s42 应为 0。多出的单列。
   4. 再跑一次 `replay-check-all` → 四模式 PASS。
   5. 提交(不 push):`[Feature] Spark dialect: document ORDER BY over HAVING under an aggregate as a known difference`(三份文档);`[Tool] spark-compat: known classes for self-join without alias and ORDER BY over HAVING`(classify.py、test_classify.py、s42a.tsv、open-native.md、audit-b31-native-up.md、progress)。
+
+## N63 需求负责人:原生缺陷 C(ScalarApply2AnalyticRule 丢 HAVING)验证与提交(2026-12-21)
+- 前提:N62 已提交(HEAD `5f8d9d11d46` 起)。审计代理已改好工作树(未编译、未跑测试),详见 `P/audit-b31-native-up.md` "项 D(C 修复)"。**不要 push。** 这是默认方言的原生缺陷(origin/main 也有),代码与测试不引用 Spark 方言。
+- 内容:`ScalarApply2AnalyticRule#check` 加 `applyOp.getPredicate() == null`(apply 谓词即子查询的 HAVING),带 HAVING 的相关标量子查询不再改写成窗口函数,走普通解相关;不带 HAVING 的计划不变。新测试 `ScalarApply2AnalyticHavingTest`、新 test/sql 目录 `test_spark_b31_native_scalar_having_analytic`(只有 T)、撤改项 P31-94。
+- 请按顺序做(固定脚本,贴输出):
+  1. `cycle.sh sync`;`cycle.sh fe-ut "ScalarApply2AnalyticHavingTest,SubqueryTest,ScalarSubqueryCountHavingTest,SubqueryInSetOperationTest,WindowTest,<N24 类列表>" b31n63`。**先红后绿的补证**:新测试的"红"由第 3 步 revert 提供。有红贴用例名与计划原文;`subqueryWithHavingKeepsTheHaving` 断言 `: count > 1`/`: min > 6`,审计代理没在单测环境核对 HAVING 在计划里的显示形态,失败就贴计划原文,**不改代码**。
+  2. `cycle.sh checkstyle` → 0。
+  3. `cycle.sh revert ScalarApply2AnalyticHavingTest P31-94` → 须 `REVERT OK`。
+  4. `cycle.sh build b31n63` → `deploy`;核对制品与 FE 启动时间。
+  5. 手工(临时库,用完 `drop database ... force`):T 的 C1、C2 不应再有 (2,5),应为 (1,20)(1,20)(3,7)×4;C4 不带 HAVING 仍含 (2,5)、EXPLAIN 仍有 ANALYTIC。另外附一条:C1 的 EXPLAIN,确认出现 having 过滤、没有 ANALYTIC,贴计划相关几行。
+  6. `cycle.sh sql-record sql/test_spark_b31_native_scalar_having_analytic` → R 逐条核对 T 注释后并入提交。
+  7. harness 四组 `--tag b31n63`;`replay-check-all`(不加 `--update-expected`)预期无变化,有差异原样贴给我。
+  8. 提交拆两个(署名同前,不 push):① `[BugFix] Keep the HAVING of a correlated scalar subquery out of the window rewrite`:`ScalarApply2AnalyticRule.java`、`ScalarApply2AnalyticHavingTest.java`、test/sql 新目录含 R;② `[Tool] ...`:`toggle-fixes-p31.py`、`b31/open-native.md`、`audit-b31-native-up.md`、progress。
