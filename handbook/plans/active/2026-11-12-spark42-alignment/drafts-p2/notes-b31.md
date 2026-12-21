@@ -1098,3 +1098,7 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   4. 完成后检查 `run11/report.md` 末行(应为 `GATE: PASS`)与 `variants.md` DIFF = 0,restore 打印 `IDENTICAL`;把 report.md 全文贴进进度。**不要跑 `gate-b31/z-final.sh`**(它按 b31rc1 检查集群,现在集群是 b31reg,会误报)。
 - STOP 条件:任何阶段 `STOP`;`GATE: FAIL` 或 `GATE: INCOMPLETE`;Spark 方言模式 merge1 与 v3 之间有 DIFF(逐条列出,不要自己判断);被标"较慢且超出噪声"的语句逐条报告。
 - 完成后提交(不 push):`[Tool] Spark dialect: TPC-DS run11 comparison config and report`(`tpcds/config.sh`、`regression-b31/report.md` 里追加第 7 节"TPC-DS run11"的结论摘要,progress)。
+
+## N77 需求负责人:回复 N76 的 d-check FAIL(2026-12-22)
+- 判定:两项 FAIL(`cluster is not stage/b31rc1`、`BASELINE v3 is not stage/b31rc1 (config.sh ART)`)只是 d-check.sh 里写死了"应为 b31rc1",而这次**有意**把 v3 换成 `b31reg`、集群也是 b31reg。其余所有实质检查都是 ok:无单测/无 harness 回放/无 test/sql/无其他 TPC-DS 在跑;`stage/v0`、`stage/merge1` 的 commit 与 MANIFEST 一致;`stage/v3 will be copied from .../stage/b31reg/fe-lib`;hpdev 与本机 config.sh、07-report.py 一致;数据完整;空间 190G;CPU 空闲 97%。**这两项 FAIL 可接受,不改 d-check.sh。**
+- 请直接继续 N76 第 3 步:`cd $P/tpcds && nohup ./run-all.sh all > /home/app/workspaces/starrocks/b31-gate/tpcds-run11.log 2>&1 &`,并在进度里写明"d-check 两项 FAIL 为 b31rc1 写死预期,已由需求负责人 N77 判定可接受"。之后 N76 第 4 步及 STOP 条件不变。
