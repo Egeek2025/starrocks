@@ -223,6 +223,9 @@ P31-93 (FE, native) after JOIN ... USING (k) the qualified names a.k and b.k res
 P31-94 (FE, native) ScalarApply2AnalyticRule does not rewrite a correlated scalar subquery with a HAVING (the
     predicate of the apply) into a window, which dropped the HAVING. off: the window without the HAVING. Red:
     ScalarApply2AnalyticHavingTest#subqueryWithHavingKeepsTheHaving.
+P31-95 (FE, native) QueryTransformer#projectForOrder maps an unqualified output column whose name is ambiguous among
+    the outputs (v2 AS v1, v1) to its own output field instead of resolving it by name, which failed every ORDER BY.
+    off: "Column 'v1' is ambiguous". Red: OrderByDuplicateOutputNamesTest#duplicateOutputNamesAreSorted.
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
 """
@@ -258,6 +261,7 @@ SELECTANALYZER = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/an
 RELATIONFIELDS = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/analyzer/RelationFields.java")
 SCALARAPPLYANALYTIC = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/rule/transformation/"
                                    "ScalarApply2AnalyticRule.java")
+QUERYTRANSFORMER = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/QueryTransformer.java")
 
 EDITS = {
     "P31-1": [
@@ -689,6 +693,11 @@ EDITS = {
     "P31-94": [
         (SCALARAPPLYANALYTIC, "        return applyOp.isScalar() && applyOp.getPredicate() == null\n",
          "        return applyOp.isScalar() // REVERTED P31-94\n"),
+    ],
+    "P31-95": [
+        (QUERYTRANSFORMER,
+         "                && scope.getRelationFields().resolveFields(slot).size() > 1;\n",
+         "                && scope.getRelationFields().resolveFields(slot).size() > 1 && false; // REVERTED P31-95\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

@@ -2594,3 +2594,64 @@ ERROR 1064 (HY000) at line 2: Getting analyzing error. Detail message: Column 'k
 - 下一步:等需求负责人下一条 N；未 push
 - 需要决定:无
 - 已读 notes 到:N63
+## 2026-12-21 18:52 STOP(N64 step1):fe-ut OrderByDuplicateOutputNamesTest 2 Errors
+- 状态:暂停(STOP,等需求负责人/审计修 P31-95 实现或用例)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N64 约 15%
+- 当前步骤:N64 步骤 1 `sync` 完成、`fe-ut` 红（2 Errors）；停在该步
+- 做了:
+  1. 读 N64：P31-95 `QueryTransformer#projectForOrder` 对无限定输出项按字段下标登记（ExpressionMapping）；新增 OrderByDuplicateOutputNamesTest 与两个 T 目录
+  2. 检查类名：`WithTest` 不存在（按 N64 跳过），其余类均存在
+  3. `cycle.sh sync` → 212 文件 SYNC OK
+  4. `cycle.sh fe-ut "OrderByDuplicateOutputNamesTest,OrderByTest,SelectStmtTest,SubqueryTest,WindowTest,AggregateTest,DistinctAggTest,SetTest,CTEPlanTest,ViewPlanTest,ExpressionTest,JoinTest,AnalyzeSingleTest,AnalyzeJoinTest,JoinUsingQualifiedNameTest,ScalarApply2AnalyticHavingTest,<N24类列表+相关类>" b31n64` → **BUILD FAILURE**（Tests run: 1542, Failures: 0, Errors: 2, Skipped: 3）
+- 下一步:等需求负责人/审计处理 `OrderByDuplicateOutputNamesTest` 两个 Error；未继续 checkstyle/revert/build
+- 需要决定:OrderByDuplicateOutputNamesTest 中 `getFragmentPlan` 报 `Column 'v1' is ambiguous`（见下）
+- 已读 notes 到:N64
+
+失败原文:
+```
+Errors: 
+  OrderByDuplicateOutputNamesTest.duplicateOutputNamesAreSorted:42->PlanTestNoneDBBase.getFragmentPlan:282 » Semantic Getting analyzing error. Detail message: Column 'v1' is ambiguous.
+  OrderByDuplicateOutputNamesTest.planIsTheSameWithoutStrictOrderBy:53->PlanTestNoneDBBase.getFragmentPlan:282 » Semantic Getting analyzing error. Detail message: Column 'v1' is ambiguous.
+Tests run: 1542, Failures: 0, Errors: 2, Skipped: 3
+BUILD FAILURE
+```
+## 2026-12-21 19:30 STOP(N65 step6):Spark T 目录 sql-record 失败（方言未切回，t_r_table 创建失败）
+- 状态:暂停(STOP,等需求负责人/审计修 T 或指示)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N64/N65 约 70%
+- 当前步骤:N65 步骤 1–5 完成；步骤 6 中默认方言目录录 R OK，Spark 目录 `sql-record` 连续两次失败（框架 `t_r_table` 创建失败，停止）
+- 做了:
+  1. N65 步骤 1–4：`sync` 212 文件一致；`OrderByDuplicateOutputNamesTest` 单跑 3/3 OK；N64 完整类列表全绿（WithTest 不存在跳过）；`checkstyle` 0；`revert OrderByDuplicateOutputNamesTest P31-95` → `REVERT OK`（2 Errors 红）
+  2. `build b31n64` → FE `42d33a0fead5369b`、grammar `baba0458d945c2e8`、BE `c970b3e30e4726ec`；`deploy b31n64` 两集群 alive
+  3. 手工（临时库 `b31n64_manual`，已 drop）：
+     - 默认 T A1–A6 与 strict=false 两条均与 T 注释一致
+     - Spark T A1/A2/A3 与注释一致；B1/B2 均报 `ERROR 1064 Column 'k' is ambiguous`（与注释一致）
+     - 补充：聚合 `select k,sum(a) as k ... order by 1` strict on/off 一致；DISTINCT `select distinct a as k,k ... order by 2` 一致；大小写 `select a as K,k order by 2` 一致；UNION ALL 分支同名 + ORDER BY 2 一致；CTE 同名输出 strict on/off 一致；视图外查询同名输出一致；直接 `CREATE VIEW ord_v AS SELECT a AS k,k FROM ord_t` 报 `Duplicate column name 'k'`（无法创建同名输出视图）；Spark 方言 DISTINCT FLOAT/DOUBLE 同名输出查询返回 `(30,1)(20,2)(10,3)`
+  4. `sql-record sql/test_spark_b31_native_order_by_duplicate_output` → `1 OK`（R 已生成，未提交）
+  5. `sql-record sql/test_spark_b31_native_order_by_duplicate_output_spark` → 连续 2 次 `1 FAILED (errors=1)`、`STOP: 没有生成 R`；日志显示 tearDown `save_r_into_db` 建 `t_r_db.t_r_table` 失败：`Failed to create DB/Table to save the results, please check the env!` / 最终 `Unknown table 't_r_db.t_r_table'`
+- 下一步:等需求负责人确认 Spark T 末尾缺少 `set sql_dialect='starrocks';`（测试连接残留 spark 方言导致 tearDown 建表失败）或给其它录 R 方式；之后继续 N64 步骤 7–8
+- 需要决定:请修 `test_spark_b31_native_order_by_duplicate_output_spark/T` 末尾切回默认方言（或指示如何处理录 R）
+- 已读 notes 到:N65
+
+sql-record 失败尾部原文:
+```
+[SQL]: select a as k, k from values ... order by k;
+Failed to create DB/Table to save the results, please check the env!
+...
+AssertionError: False is not true : select from table: [t_r_table] error: {'status': False, 'msg': (5502, "Getting analyzing error. Detail message: Unknown table 't_r_db.t_r_table'.")}
+```
+## 2026-12-21 19:51 N64/N65/N66 完成：原生缺陷 A(同名输出 + ORDER BY)验证与提交
+- 状态:完成(N64/N65/N66 全部步骤及三个提交完成；未 push)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N64–N66 100%
+- 当前步骤:N64/N65/N66 完成并提交
+- 做了:
+  1. N64 步骤 1–4：`sync` 212 文件一致；`WithTest` 不存在（跳过）；N65 修订后单跑 `OrderByDuplicateOutputNamesTest` 3/3 通过，N64 完整类列表（新类 + 受影响类 + N24 类列表，相关类含 OrderByTest 88、ViewPlanTest 249、DistinctAggTest 30、SubqueryTest 58、JoinTest 122/1 skip、WindowTest 53、AggregateTest 113、CTEPlanTest 95、ExpressionTest 107、SetTest 25 等）**全绿 BUILD SUCCESS**；`checkstyle` 0 violations；`revert OrderByDuplicateOutputNamesTest P31-95` → `REVERT OK`（撤改后 2 Errors `Column 'v1' is ambiguous`）；`build b31n64` → FE `42d33a0fead5369b`、grammar `baba0458d945c2e8`、BE `c970b3e30e4726ec`；`deploy b31n64` 两集群 alive
+  2. N64 步骤 5 手工（临时库 `b31n64_manual`，已 drop）：默认 T A1–A6 及 strict=false 两条与注释一致；Spark T A1/A2/A3 与注释一致、B1/B2 仍报 `ERROR 1064 Column 'k' is ambiguous`；补充：聚合 `select k,sum(a) as k ... order by 1`、DISTINCT `select distinct a as k,k ... order by 2`、大小写 `select a as K,k order by 2`、UNION ALL 分支同名 + ORDER BY 2、CTE 同名输出、视图外查询同名输出在 strict on/off 下结果一致；直接 `CREATE VIEW ord_v AS SELECT a AS k,k FROM ord_t` 报 `Duplicate column name 'k'`（无法创建同名输出视图）；Spark 方言 DISTINCT FLOAT/DOUBLE 同名输出返回 `(30,1)(20,2)(10,3)`
+  3. N66 步骤 1：`sync` 212 文件一致；`sql-record sql/test_spark_b31_native_order_by_duplicate_output_spark` → `1 OK`，R A1/A2/A3 结果与注释一致，B1/B2 报错文本 `Column 'k' is ambiguous`；默认目录 R 已录 `1 OK`
+  4. N66 步骤 2：harness 四组 `--tag b31n64` 全 `RESULT: PASS`；`replay-check-all`（不加 `--update-expected`）四模式全 PASS、无变化（failed=0 stale=0 drift=0）
+  5. 按 N66 三个提交（不 push）：
+     - `[BugFix] Map an unqualified output column by its field when the output names clash under ORDER BY`（QueryTransformer.java、ExpressionMapping.java、OrderByDuplicateOutputNamesTest.java、test/sql/test_spark_b31_native_order_by_duplicate_output 含 R）
+     - `[Spark] Spark dialect: test ORDER BY with duplicate output names`（test/sql/test_spark_b31_native_order_by_duplicate_output_spark 含 R）
+     - `[Tool] Spark dialect: batch 31 ORDER BY duplicate output names records`（toggle-fixes-p31.py、open-native.md、audit-b31-native-up.md、replay-check/s35.check.log、progress）
+- 下一步:等需求负责人下一条 N；未 push
+- 需要决定:无
+- 已读 notes 到:N66

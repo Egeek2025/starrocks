@@ -1022,3 +1022,99 @@
 10. 提交(不 push),拆成两个:
     - `[BugFix] Keep the HAVING of a correlated scalar subquery out of the window rewrite`:ScalarApply2AnalyticRule.java、ScalarApply2AnalyticHavingTest.java、test/sql 新目录(含 R);
     - `[Tool] ...`:toggle-fixes-p31.py、open-native.md、本报告。
+
+## 项 E(A 修复,P31-95,2026-12-21,基于 d83fd0444df,未编译未提交)
+
+### 改动
+
+| 文件 | 行数 | 内容 |
+|---|---|---|
+| `fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/QueryTransformer.java` | +15 -1 | `projectForOrder`:输出项是不带 struct 的 `SlotRef`,且在 ORDER BY 作用域第一层(输出)按名字匹配到多个字段时(原先 `put` 在这里必抛 `is ambiguous`),改为按该项自己的输出字段下标登记;找不到下标(被 `removeDuplicateField` 去重掉)只写 `expressionToColumns`。循环结束后把这些项重新写回 `expressionToColumns`,防止后面同名别名的 `new SlotRef(null, k)` 键把它覆盖(`SELECT k, a AS k ... ORDER BY 1` 会被错排成按 a) |
+| `fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/ExpressionMapping.java` | +11 | 新增 `put(Expr, int fieldIndex, ColumnRefOperator)`:按下标登记,负下标只写 `expressionToColumns` |
+| `fe/fe-core/src/test/java/com/starrocks/sql/plan/OrderByDuplicateOutputNamesTest.java` | 新增 | A1 `select v2 as v1, v1 from t0 order by 2`、A2 `order by v3`(源列)、A4 `select v1, v2 as v1 ... order by 1 desc`、A3 USING 三个同名输出 `order by 3`:断言 OUTPUT EXPRS 与 SORT 的 order by 列;strict=false 计划与 strict=true 相同;回归:`select v2 as v1, v3 ... order by v1`、`select v1, v2 as v3 ... order by v3` 排序键为别名源列 v2 |
+| `test/sql/test_spark_b31_native_order_by_duplicate_output/T/...` | 新增 | 默认方言 A1–A6 + strict=false 下 A1/A2,建表数据 t(k,a,b)、u(k,c) |
+| `test/sql/test_spark_b31_native_order_by_duplicate_output_spark/T/...` | 新增 | Spark 方言 A1/A2/A3(`values` 写法)+ B 对照两条(修后仍报 ambiguous,R 录错误) |
+| `P/plan-audit/toggle-fixes-p31.py` | P31-95 | 撤改:条件末尾加 `&& false`;off→on 后 fe diff sha 与原值一致(自检两次 SAME) |
+| `P/b31/open-native.md` | 1 行 | Q-F(A,已修,P31-95) |
+
+文档:`Spark_sql_dialect.md` 的"Duplicate column names that Spark 4.2 still resolves"条目举例都是 `ORDER BY col1` 按名字歧义(B),A 修复后仍成立,不动。
+
+checkstyle 三个 Java 文件通过。新测试未运行(不编译);撤改 P31-95 后修复路径整段不走,A1/A2/A3/A4 回到原来的 `is ambiguous`,预期 `duplicateOutputNamesAreSorted` 与 `planIsTheSameWithoutStrictOrderBy` 红(推断,待 N64 实跑 REVERT OK 确认)。
+
+### 实测
+
+- SR 当前集群(未修,临时库 `b31tmp_obd`、`b31tmp_ob`、`b31tmp_ob4` 已 drop,`show databases like 'b31tmp%'` 为空):两个 T 目录里 A1–A6、Spark 方言 A1–A3 与 B 两条全部 `Column 'k' is ambiguous`;strict=false 下 A1 (30,1)(20,2)(10,3)、A2 (10,3)(20,2)(30,1);strict=false 下 `select k, a as k ... order by 1 desc` (3,10)(2,20)(1,30)、`order by b` (2,20)(1,30)(3,10)、`order by 2 desc` (1,30)(2,20)(3,10),均正确。`select t.a as k from t order by t.k` 默认与 Spark 方言都按 t.k 排(10,20,30)。
+- Spark 4.2.0(本地今天重跑):A1 (30,1)(20,2)(10,3);A2 (10,3)(20,2)(30,1);A3 (30,9,1)(20,8,2)(10,7,3);A4 (3,10)(2,20)(1,30);A5 (20,2)(30,1)(10,3);A6 (10,3)(20,2)(30,1);B `select a as k, b as k ... order by k` (30,200)(20,100)(10,300),`select a as k, k ... order by k` (30,1)(20,2)(10,3)。已写进 T 注释。
+- 修复后的行为未在 SR 验证(不编译不部署),待 N64。
+
+### 风险
+
+1. 修复分支只在原先必抛错的条件下进入(同一个 `resolveFields(slot).size() > 1` 判断,`tryResolveField` 正是在这个条件下抛错),所以原先能跑的语句(strict 与非 strict)走的仍是原来的 `put`,映射不变;唯一的全局变化是循环后的重新写回,它只写本次走了修复分支的项,对原先能跑的语句是空操作。
+2. 按下标登记依赖"输出作用域字段下标 = 输出表达式下标"(`SelectAnalyzer` 里 `outputExprInOrderByScope` 存的是 `outputFields.size()-1`,`SelectRelation` 的 relation fields 即 output scope),在 ORDER BY 作用域里用 `indexOf(field)` 找位置;被去重掉时 `indexOf` 为 -1,只写 `expressionToColumns`。聚合路径(`withAggregation`)同一套逻辑,有 GROUP BY 的同名输出(`select v2 as v1, v1 from t0 group by v1, v2 order by 2`)未写单测,未在 SR 验证。
+3. `expressionToColumns` 以 `SlotRef` 的 equals(表名 + 列名,忽略大小写)为键:A4 型(列在前、同名别名在后)若不重新写回,`ORDER BY 1` 会被错排为按别名源列,这是本次加重新写回的原因,单测 A4 覆盖;大小写不同的同名(`select K, a as k`)同一路径,未在 SR 验证。
+4. DISTINCT + ORDER BY(`select distinct a as k, k from t order by 2`)、窗口函数输出同名、UNION 分支内、CTE/视图内的同名输出 + ORDER BY:同一代码路径,未写单测,未在 SR 验证;N64 手工补跑这几条(见步骤 5)。
+5. `ORDER BY k` 按名字在输出里本身有歧义(B)仍报错,不在本次范围。
+
+可能受影响、N64 要跑的 fe-ut 类:`OrderByTest`、`SelectStmtTest`、`SubqueryTest`、`WindowTest`、`AggregateTest`、`DistinctAggTest`、`SetTest`(UNION + ORDER BY)、`WithTest`/`CTEPlanTest`、`ViewPlanTest`、`ExpressionTest`、`JoinTest`、`AnalyzeSingleTest`、`AnalyzeJoinTest`、`AnalyzeOrderByTest`(若存在)、`JoinUsingQualifiedNameTest`、`ScalarApply2AnalyticHavingTest`,外加 N24 类列表全量。
+
+### 回放预期
+
+b31n63 无回放目录,用最近的 `b31/replay-b31n59` 检索(四组里只有 s42a 有命中):SR 报 `is ambiguous`、Spark 返回行、带 ORDER BY 的 11 条:
+
+| 条目 | 语句要点 | A 单独能否转 match |
+|---|---|---|
+| group-by-alias 28 | `SELECT 1 AS a, 2 AS a ... ORDER BY a` | 否,ORDER BY 名字歧义(B,分析阶段) |
+| having-and-order-by-recursive-type-name-resolution 26、28 | `SELECT array(..) AS col1, col1 ... ORDER BY col1[0]` | 否,`col1` 在 ORDER BY 作用域分析时即歧义(B) |
+| name-precedence-in-order-by-and-having-with-conflicting-attributes 8、11、12、14、15 | 输出两个 col1,`ORDER BY col1` | 否(B) |
+| 同上 38、39 | 子查询输出两个 col1,外层 `ORDER BY col1` | 否,来源作用域歧义 |
+| order-by 13 | `SELECT 1 AS col1, col1 ... ORDER BY col1` | 否(B) |
+
+结论:A 单独修复预计回放无条目变化;s35/s35a/s42 不受影响。若 N64 回放出现任何变化都属预期外,需逐条报回。
+
+### N64 步骤草稿
+
+1. sync 到 port41 当前改动(基于 d83fd0444df)。
+2. fe-ut:`OrderByDuplicateOutputNamesTest` + 上面"可能受影响"的类 + N24 类列表全量;全绿后 tag b31n64。
+3. checkstyle(三个 Java 文件)。
+4. `toggle-fixes-p31.py off P31-95` → 跑 `OrderByDuplicateOutputNamesTest` 须红 → `on P31-95`,fe sha 回到原值,记 REVERT OK。
+5. build b31n64 → deploy → 核对 FE 启动时间晚于制品更新。手工跑两个 T 目录(临时库用完 drop 并复查 `show databases like 'b31tmp%'`),逐条对照 T 注释里的 Spark 期望;Spark 方言目录的 B 两条应仍报 ambiguous。另手工跑风险 2–4 的补充语句(`group by` 同名、`select distinct a as k, k ... order by 2`、`select K, a as k ... order by 1`、UNION 分支内、CTE 内各一条),结果与 Spark 对照后写进报告,不入 T。
+6. sql-record 两个目录录 R。
+7. harness 四组 → `replay-check-all --update-expected`:按"回放预期"核对,预期无条目变化。
+8. 提交拆分:①原生修复(`QueryTransformer.java`、`ExpressionMapping.java`、`OrderByDuplicateOutputNamesTest.java`、`test/sql/test_spark_b31_native_order_by_duplicate_output` 含 R);②Spark 方言 test/sql(`..._spark` 含 R)与 `open-native.md`、toggle;③记录与回放 expected。
+
+### 项 E 修订(N64 fe-ut 失败后,2026-12-21,只读推演 + 改工作树,未编译)
+
+N64 fe-ut:1542 个用例中只有 `OrderByDuplicateOutputNamesTest` 两个用例报 `Column 'v1' is ambiguous`,其余 1540 全绿。
+
+**报错语句**:两个用例都在循环里第一条 A1 `select v2 as v1, v1 from t0 order by 2` 处中断(line 42 是 `duplicateOutputNamesAreSorted` 的 `getFragmentPlan`;line 53 是 `planIsTheSameWithoutStrictOrderBy` 里 strict=true 的那次调用,strict=false 那次根本没走到)。A2、A4、A3 没执行到，按下面推演会在同一处抛错。
+
+**v1 按名字解析的全部位置**(调用顺序,`QueryTransformer#plan`):
+1. 分析阶段 `SelectAnalyzer#analyzeOrderBy`:`ORDER BY 2` 直接取 `outputExpressions.get(1)`(同一个 SlotRef 实例),注释写明不再分析;`ORDER BY v3` 在 ORDER BY 作用域里解析 v3,不碰 v1。分析阶段不抛错(印证：去掉 ORDER BY 的 A4 能跑,`ORDER BY b` 也报错)。
+2. `projectForOrder` 里 `ExpressionMapping#put(SlotRef v1)` → `Scope#tryResolveField` → 第一层两个 v1 → 抛错。上一版已修。
+3. **`projectForOrder` 之后的 `project(builder, orderByExpressions + outputExpression)`**(`QueryTransformer` 约 152 行):新建以 ORDER BY 作用域为 scope 的 `ExpressionMapping`,对每个表达式 `outputTranslations.put(expression, col)` → 同样按名字解析 v1 → 抛错。**这是 N64 失败的位置**(推演，没有完整栈;上一版漏看了它)。
+4. `sort` 后剪裁用的 `project(builder, outputExpression, limit)`(A2 `ORDER BY v3` 会走):同一方法，同 3。
+5. `sort`、`computeOutputs` 用 `SqlToScalarOperatorTranslator.translate`:入口先查 `expressionMapping.get(expression)`(`expressionToColumns`),命中即返回，不进 `visitSlot`,不按名字解析。`ORDER BY 2` 的排序表达式就是输出里的那个 SlotRef 实例，键能命中。
+6. DISTINCT 路径 `distinct()` 调同一个 `project()`(已覆盖);其中 Spark 方言 FLOAT/DOUBLE 规范化 `normalized.forEach(...::put)` 仍按名字解析，同名的浮点列 + DISTINCT + ORDER BY 仍会报 ambiguous(未修，未在 SR 验证)。
+7. strict=false:第一层按名字去重,`resolveFields(slot)` 只有 1 个，两处都走原来的 `put`,行为不变(SR 上 strict=false 各变体结果正确，见上)。
+
+**修订**(`QueryTransformer.java` 现为 +28 -2,`ExpressionMapping.java` +11 不变):
+- 抽出 `isAmbiguousOutputColumn(Scope, Expr)`:不带 struct 的 SlotRef 且在 scope 第一层按名字匹配到多个字段。这正是 `put` → `tryResolveField` 抛错的条件。
+- `projectForOrder` 改用这个判断(逻辑同上一版)。
+- `project()` 里满足这个判断时只写 `expressionToColumns`,不动 `fieldMappings`。原因:`fieldMappings` 是从 subOpt 复制来的，该字段已由 `projectForOrder` 按下标登记为同一个列;`project` 对 ColumnRef 原样透传(`getOrCreateColumnRefOperator` 返回同一个列),所以登记仍然有效。
+- 撤改 P31-95 改为让 `isAmbiguousOutputColumn` 恒 false(`&& false`),两处修复一起撤掉;off→on 后 fe sha 回到原值(SAME),checkstyle 通过。
+
+**改动量与风险**:仍是"只在原先必抛错的条件下改走另一条分支"。`project()` 被大量路径调用，但这个条件在其它作用域里成立时原先同样必抛错，所以对原先能跑的语句没有影响。N64 的 1540 个现有用例全绿，支持"projectForOrder 部分不影响现有路径"。修复不需要让 ORDER BY 项的翻译改走字段下标(第 5 点已靠 `expressionToColumns` 命中);改动量小，值得继续。
+
+**仍是推演、未在 SR 验证的**:
+- 第 3 点即 N64 的抛错位置(没有完整 Java 栈);
+- 修订后 A1–A6、A3 USING、Spark 方言 A1–A3 能出计划且结果正确;
+- 没有第 3/4 点之外的按名字解析点(若 N65 仍报 ambiguous,请贴完整栈);
+- 第 6 点 DISTINCT + Spark 浮点规范化的剩余缺口;
+- 聚合路径、大小写不同的同名、UNION/CTE/视图内的同名输出。
+
+### N65 续做步骤
+
+1. sync 工作树(含本修订)。
+2. 先单跑 `OrderByDuplicateOutputNamesTest`;若仍红，贴完整 Java 栈后停下回报。
+3. fe-ut:同 N64 的类列表(新类 + 受影响类 + N24 全量)。全绿后 tag b31n64。
+4. 之后沿用 N64 第 3–8 步:checkstyle → revert P31-95 新测试须红(REVERT OK)→ build b31n64 → deploy 并核对 FE 启动时间 → 手工跑两个 T 目录与补充语句(临时库 drop)→ sql-record → harness 四组 + `replay-check-all --update-expected`(预期无变化)→ 三份提交。
