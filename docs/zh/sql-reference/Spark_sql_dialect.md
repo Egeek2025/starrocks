@@ -426,8 +426,7 @@ SET sql_dialect = 'spark';
   *原因*：StarRocks 分析器只在选择列表中接受分组函数。
   *规避办法*：在派生表中选出分组函数，在外层过滤或排序。
 - **Spark 4.2 仍能解析的重复列名。**
-  *现象*：`SELECT 1 AS col1, col1 FROM VALUES (10) ORDER BY col1`、`SELECT col1 AS a, col2 AS a ... GROUP BY col2, a`，
-  以及把同一列以仅大小写不同的名字选两次、再按名字读取的 CTE，报 `Column '...' is ambiguous`；Spark 4.2.0 能解析。
+  *现象*：`SELECT col1 AS a, col2 AS a ... GROUP BY col2, a`，以及把同一列以仅大小写不同的名字选两次、再按名字读取的 CTE，报 `Column '...' is ambiguous`；Spark 4.2.0 能解析。
   *适用范围*：Spark 方言。
   *原因*：StarRocks 把每个输出列当作独立的列；Spark 知道两个名字指同一列。
   *规避办法*：给这些列起不同的别名。

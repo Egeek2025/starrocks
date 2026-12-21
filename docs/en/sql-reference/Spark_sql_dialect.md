@@ -546,9 +546,9 @@ mode, are not repeated here.
   *Cause*: the StarRocks analyzer accepts grouping functions in the select list only.
   *Workaround*: select the grouping function in a derived table and filter or order outside it.
 - **Duplicate column names that Spark 4.2 still resolves.**
-  *Symptom*: `SELECT 1 AS col1, col1 FROM VALUES (10) ORDER BY col1`, `SELECT col1 AS a, col2 AS a ... GROUP BY col2, a`,
-  and a CTE that selects the same column twice under names that differ only in case, and is read again by name, raise
-  `Column '...' is ambiguous`; Spark 4.2.0 resolves them.
+  *Symptom*: `SELECT col1 AS a, col2 AS a ... GROUP BY col2, a` and a CTE that selects the same column twice under
+  names that differ only in case, and is read again by name, raise `Column '...' is ambiguous`; Spark 4.2.0 resolves
+  them.
   *Applies to*: the Spark dialect.
   *Cause*: StarRocks treats every output column as a separate column; Spark knows that both names stand for the same
   column.

@@ -391,9 +391,7 @@ KNOWN_AFTER_CONF_CASES = {("literals", 59), ("literals", 60)}
 
 
 KNOWN_AMBIGUOUS_DUPLICATES = {
-    ("order-by", 13),
-    ("having-and-order-by-recursive-type-name-resolution", 26),
-    ("having-and-order-by-recursive-type-name-resolution", 28),
+    # ORDER BY over such names reads the FROM clause since P31-97 (order-by 13, having-and-order-by-recursive 26, 28)
     ("group-by-alias", 27),
     ("cte", 50),
     ("union-resolution-edge-cases", 2),

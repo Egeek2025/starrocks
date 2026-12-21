@@ -96,15 +96,16 @@ class CategoryTest(unittest.TestCase):
                 category="mismatch", kind="raises where Spark returns rows", spark=["1"],
                 sr="ERROR Getting analyzing error. Detail message: '`t`.`a`' must be an aggregate expression or appear in GROUP BY clause.")
         self.assertEqual("open:P2", classify.classify_record(r)["category"])
-        dup = rec("order-by", "SELECT 1 AS col1, col1 FROM VALUES (10) ORDER BY col1",
-                  category="mismatch", kind="raises where Spark returns rows", spark=["1\t10"],
-                  sr="ERROR Getting analyzing error. Detail message: Column 'col1' is ambiguous.")
-        dup["idx"] = 13
+        dup = rec("group-by-alias", "SELECT col1 as a, col2 AS a FROM values('a','b') GROUP BY col2, a",
+                  category="mismatch", kind="raises where Spark returns rows", spark=["a\tb"],
+                  sr="ERROR Getting analyzing error. Detail message: Column 'a' is ambiguous.")
+        dup["idx"] = 27
         self.assertEqual("known:duplicate-column-name", classify.classify_record(dup)["category"])
+        # ORDER BY reads the FROM clause since P31-97: an ambiguous error there is open again
         other = rec("order-by", "SELECT 1 AS col1, col1 FROM VALUES (10) ORDER BY col1",
                     category="mismatch", kind="raises where Spark returns rows", spark=["1\t10"],
                     sr="ERROR Getting analyzing error. Detail message: Column 'col1' is ambiguous.")
-        other["idx"] = 99
+        other["idx"] = 13
         self.assertEqual("open:P2", classify.classify_record(other)["category"])
 
     def testFix6ResidualKnownAndUnsupported(self):

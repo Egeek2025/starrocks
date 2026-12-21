@@ -435,8 +435,7 @@ StarRocks に同等機能があるものの動作が同一でない場合、こ�
   *原因*: StarRocks のアナライザーはグループ化関数を選択リストでのみ受け付けます。
   *回避策*: 派生テーブルでグループ化関数を選択し、その外側で絞り込みや並べ替えを行います。
 - **Spark 4.2 が解決できる重複した列名。**
-  *症状*: `SELECT 1 AS col1, col1 FROM VALUES (10) ORDER BY col1`、`SELECT col1 AS a, col2 AS a ... GROUP BY col2, a`、
-  および同じ列を大文字小文字だけが異なる名前で 2 回選択し、名前で再び読む CTE は `Column '...' is ambiguous` を報告
+  *症状*: `SELECT col1 AS a, col2 AS a ... GROUP BY col2, a`、および同じ列を大文字小文字だけが異なる名前で 2 回選択し、名前で再び読む CTE は `Column '...' is ambiguous` を報告
   します。Spark 4.2.0 はこれらを解決します。
   *適用範囲*: Spark 方言。
   *原因*: StarRocks は出力列をそれぞれ別の列として扱います。Spark は 2 つの名前が同じ列を指すことを知っています。
