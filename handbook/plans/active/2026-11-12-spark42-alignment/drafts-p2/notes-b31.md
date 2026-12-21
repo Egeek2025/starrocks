@@ -991,3 +991,17 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   1. `cycle.sh sync`(T 已改);`cycle.sh sql-record sql/test_spark_b31_native_order_by_duplicate_output_spark` → 应 `1 OK`;R 逐条核对 T 注释(A1/A2/A3 三条结果行,B1/B2 两条的报错文本为 `Column 'k' is ambiguous`)并贴给我 R 的这几段。
   2. harness 四组 `--tag b31n64`;`replay-check-all`(不加 `--update-expected`)预期无变化,有差异原样贴给我。
   3. 提交拆三个(署名同前,不 push):① `[BugFix] Map an unqualified output column by its field when the output names clash under ORDER BY`(QueryTransformer、ExpressionMapping、OrderByDuplicateOutputNamesTest、`test_spark_b31_native_order_by_duplicate_output` 含 R);② `[Spark] ...`(`..._spark` 目录含 R);③ `[Tool] ...`(toggle-fixes-p31.py、open-native.md、audit-b31-native-up.md、progress)。
+
+## N67 需求负责人:原生缺陷 D(semi/anti 连接 ON 里相关子查询引用右侧)验证与提交(2026-12-21)
+- 前提:HEAD `dda2d602360`,构建 b31n64 已部署。审计代理已改好工作树(未编译、未跑测试,修后行为全部未在 SR 验证),详见 `P/audit-b31-native-up.md` "项 G(D 修复)"。**不要 push。**
+- 内容:`RelationTransformer#isJoinLeftRelatedSubquery`:关联字段属于 ON 作用域(`RelationId.of(node)`)时按下标判断左右侧(小于左侧字段数为左),不再从连接自身字段按下标取、不再比别名;其它来源仍走原逻辑。新测试 `SubqueryInSemiAntiJoinOnTest`(右侧 D1/D2/D3/D7/D7b/D8、嵌套左侧三条、引用左侧回归)。**方言侧撤改**:工作树里已删 `SparkJoinConditionSubqueries.java`(-140,`git status` 显示 ` D`,未暂存)、`QueryAnalyzer` 去掉 import 与调用、`SparkB31Fix3Test` 拒绝用例改为"能出计划"、三语文档删 Unsupported 一条、`toggle-fixes-p31.py` 新增 P31-96 并删 P31-8。两个 test/sql 目录:`test_spark_b31_native_semi_anti_on_subquery`(默认方言 12 条)、`..._spark`(回放 8 条原句,末尾已切回 starrocks 方言)。
+- 请按顺序做(固定脚本,贴输出):
+  1. `cycle.sh sync`;确认 hpdev 端 `SparkJoinConditionSubqueries.java` 也被删除(同步脚本是否处理删除请核对,没删就如实报告,不要手工删远端以外的东西)。
+  2. 先单跑 `cycle.sh fe-ut "SubqueryInSemiAntiJoinOnTest" b31n67`:**红就贴完整栈或 `getLogicalFragmentPlan` 输出后停下**(计划断言是按 `LogicalPlanPrinter` 格式推演写的,RIGHT ANTI 布尔路径下 v8/v5 是否同在一个 JOIN 行也是推演;NOT EXISTS 与 EXISTS 同一路径也是推演)。通过后再跑 `SubqueryInOuterJoinOnTest,SubqueryTest,JoinTest,SparkB31Fix3Test,SparkB31Fix9Test,<N24 类列表>`,全绿后 tag b31n67。
+  3. `cycle.sh checkstyle` → 0(`SparkJoinConditionSubqueries` 已删,若 QueryAnalyzer 报未用 import 贴原文)。
+  4. `cycle.sh revert SubqueryInSemiAntiJoinOnTest P31-96` → 须 `REVERT OK`(新类前两个用例须红)。**不要 revert P31-8**(条目已删)。
+  5. `cycle.sh build b31n67` → `deploy`;核对制品与 FE 启动时间。
+  6. 手工(临时库,用完 `drop database ... force` 并复查):两个 T 目录逐条对照注释;NOT EXISTS 类(D7b、D3b、N4)与嵌套左侧 N1–N3 重点看。
+  7. `cycle.sh sql-record sql/test_spark_b31_native_semi_anti_on_subquery` 与 `sql/test_spark_b31_native_semi_anti_on_subquery_spark`;R 逐条核对,Spark 目录 R 与 T 注释(本地 Spark 4.2 结果)比对,不一致的贴给我。
+  8. harness 四组 `--tag b31n67`;`cycle.sh replay-check-all --update-expected` 后核对:s42a 8 条 unsupported:docs-unsupported → match(exists-in-join-condition 21/22/25/26、in-subquery-in-join-condition 17/18/21/22);其余应无变化,多出的单列(尤其 P31-8 撤掉后有无意外变化、scalar-subquery-predicate 53–55 与 set-op 57/58 预期不变);再复跑 `replay-check-all` 应 PASS。
+  9. 提交拆三个(署名同前,不 push):① `[BugFix] Locate the correlated column of a semi or anti join ON subquery by its index`:RelationTransformer、SubqueryInSemiAntiJoinOnTest、原生 test/sql 目录含 R;② `[Feature] Spark dialect: drop the ON subquery rejection of a semi or anti join`:**用 `git rm` 提交删除的 SparkJoinConditionSubqueries.java**、QueryAnalyzer、SparkB31Fix3Test、三语文档、Spark test/sql 目录含 R、toggle-fixes-p31.py、open-native.md;③ `[Tool] ...`:audit-b31-native-up.md、expected/*.tsv、replay 记录、progress。
