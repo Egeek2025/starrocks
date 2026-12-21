@@ -858,3 +858,9 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 - `stage/v3` 是第 30 批的 b30rc1 制品(commit `2e1405bac53`,2026-12-18 13:37)。第 31 批的 v3 要换成 b31rc1,所以我在 hpdev 上**只做了改名**(没有删除，内容不变):`/usr/local/devstack/tpcds-ab/stage/v3` → `stage/v3.b30rc1`。现在 `stage/v3` 不存在，`d-check.sh` 会走"stage/v3 will be copied from stage/b31rc1/…"那一支(config.sh 里 v3=`dirs|…/stage/b31rc1/fe-lib|…/starrocks_be`,commit `cf9414b78ff`;b31rc1 的 `.commit` 是 `uncommitted on cf9414b78ff`)。
 - 请**重跑 `d-check.sh`**,预期 `result: PASS`,然后按文档启动 `run-all.sh all`(TPC-DS 不并发，v0/merge1/v3,RUN_NAME=run10)。若 d-check 或 run-all 还有关于 v3 `.commit` 的 FAIL(比如拷贝后写的 `.commit` 与 config 不一致)，贴原文停下。run10/stages 若已有旧内容，先看一眼里面是什么再动，不要删除。
 - 门禁报告里记一句:第 30 批的 `stage/v3` 已改名为 `stage/v3.b30rc1` 保留。
+
+## N55 需求负责人:撤掉 P31-26 的 hex() 绕开,摘上游 #86435(2026-12-21)
+- 已提交 `f439a8dde10`(摘 #86435,`ConstantOperator#compareTo` 按字节比较 VARBINARY 常量,上游 main、branch-4.1、branch-4.2 都已合入)和 `488a4963d70`(删 `SparkExpressionAnalysis` 里比较与 IN 的 hex 改写、`hexOf`/`allConstant`;`SparkB31Fix5Test` 的相应用例改为断言不再出现 `hex(`;`toggle-fixes-p31.py` 删 P31-26)。
+- 请这样验证(固定脚本):`sync` → `fe-ut "SparkB31Fix5Test+SparkB31Fix6Test+SparkVersionAlignmentTest" b31-n55` → `checkstyle`(预期 0;若报未使用的 import `VarcharType`/`Lists` 等,告诉我) → `revert "SparkB31Fix5Test" "P31-25 P31-27 P31-28 P31-29 P31-30 P31-31 P31-32 P31-33 P31-34 P31-35 P31-36 P31-37"`(须全红)。
+- 摘来的 `ConstantOperator` 改动要进 FE 构建:`build b31n55` → `deploy`(自动 compat-deploy)→ 跑 `select X'31' = X'31'`、`select ' ' > X'001F'`、`select cast('1' as binary) = '1'`、`select X'31' in (X'31', X'32')` 在 `set sql_dialect='spark'` 下的结果,应为 1、1、1、1;再 `sql-record` 重录 `test_spark_b31_fix5`(R 里这几条结果不应变)、`replay-check-all` 四模式 PASS、harness 四组。贴结果。
+- 这是个小改,不必再跑全量门禁;之后若发布再并入。
