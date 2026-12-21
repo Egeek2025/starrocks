@@ -940,3 +940,13 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 - 结论:上一轮"改 ORDER BY 3"在 SR 上没验证,是错的。真正原因是 SR 既有缺陷:带 ORDER BY 且输出里有不带限定的 SlotRef 与同名异源的其他输出项时(`QueryTransformer#projectForOrder` 登记 ORDER BY 作用域时再解析),不论 ORDER BY 写什么都报 `Column 'k' is ambiguous`;不用 USING 也复现(`select t1.a as k, t2.b as k, k from ... order by 3`)。与 P31-93 无关,代码不修,另登记 `open:native-order-by-duplicate-output-names`。
 - T 的 q3 已改成别名写法:`SELECT uq1.k AS a, uq2.k AS b, k AS m FROM uq1 FULL OUTER JOIN uq2 USING (k) ORDER BY m, uq2.v2;`。审计代理已在 b31n59 的 SR 上把整份 T 的 8 条逐条跑过,与 T 注释一致(记录在 `P/audit-b31-native-up.md` "项 C 补 2")。
 - 你的做法:`cycle.sh sync`(T 已改)→ 在 b31n59 上手工重跑 q3 新写法,应得 (NULL,four,four)(one,one,one)(one,one,one)(three,NULL,three)(two,two,two),与你上次其余 7 条结果一并确认 → 然后按 N60 的 2–5 步继续:`cycle.sh sql-record sql/test_spark_b31_native_using_qualifier`、harness、`replay-check-all --update-expected` 加复跑 PASS、拆三个提交。不重新构建,不重跑 fe-ut 与 revert。
+
+## N62 需求负责人:两个 known 分类与 HAVING 文档(2026-12-21)
+- 前提:N59/N61 已提交(`0fe3b66a45c`、`892d4f51db4`、`b6c2bda65a1`)。回放里 s42a 有 11 条从 error-class 变成 open:P1,审计代理核对:不是 P31-93 新带来的宽松,而是去掉了前面的报错后露出的两个既有差异(自连接无别名 P31-17;Spark 不解析 HAVING 之上 ORDER BY 里聚合内的列),已决定不在 SR 侧补拒绝,归为 `known:self-join-unaliased` 与 `known:order-by-over-having-aggregate`。详见 `P/audit-b31-native-up.md` "项 C 补 3/补 4"。**不要 push,不重新构建。**
+- 工作树已改(未提交):`tools/spark-compat/sqltest/classify.py`、`test_classify.py`、en/zh/ja 文档(各加一条已知差异)、`b31/open-native.md`、`audit-b31-native-up.md`。
+- 步骤:
+  1. `cycle.sh sync`。
+  2. 在 `tools/spark-compat/sqltest` 下 `python3 -m unittest test_classify` → 29 个全过(贴输出);若 cycle.sh 有对应固定入口则用它。
+  3. `cycle.sh replay-check-all --update-expected`,贴各模式 expected 变化条数。预期只有 s42a 变 **27 条**(open:P1 → known):join-resolution-edge-cases 10/11/12 → `known:self-join-unaliased`;order-by-and-having-on-top-of-aggregate-with-join 110-121、134-145 共 24 条 → `known:order-by-over-having-aggregate`。s35/s35a/s42 应为 0。多出的单列。
+  4. 再跑一次 `replay-check-all` → 四模式 PASS。
+  5. 提交(不 push):`[Feature] Spark dialect: document ORDER BY over HAVING under an aggregate as a known difference`(三份文档);`[Tool] spark-compat: known classes for self-join without alias and ORDER BY over HAVING`(classify.py、test_classify.py、s42a.tsv、open-native.md、audit-b31-native-up.md、progress)。
