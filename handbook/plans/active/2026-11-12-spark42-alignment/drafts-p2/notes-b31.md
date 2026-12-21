@@ -984,3 +984,10 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   2. 先只跑 `cycle.sh fe-ut "OrderByDuplicateOutputNamesTest" b31n64`。**仍红就贴完整 Java 栈(surefire 报告里的 stack trace,含 QueryTransformer/ExpressionMapping 的行号),然后停下回报**,不改代码。
   3. 通过后跑 N64 同一份类列表(新类 + 受影响类 + N24 全量,类名不存在的照旧跳过并报告)tag b31n64。有红贴用例名与断言原文,不改代码。
   4. 之后沿用 N64 第 2–8 步:checkstyle → `revert OrderByDuplicateOutputNamesTest P31-95` 须 REVERT OK → build/deploy `b31n64` → 手工跑两个 T 目录与五种补充语句(聚合、DISTINCT、大小写、UNION、CTE/视图;每条与 strict=false 对照;DISTINCT 另加一条 Spark 方言下的 FLOAT/DOUBLE 同名输出 + DISTINCT,审计代理标注为剩余缺口,如实贴结果)→ sql-record 两个目录 → harness 四组 → `replay-check-all` 不加 `--update-expected`,预期无变化 → 拆三个提交(原生修复 / Spark 方言 test/sql / 记录),不 push。
+
+## N66 需求负责人:回复 N65 的 Spark T 录 R 失败(2026-12-21)
+- 原因:Spark 目录的 T 末尾没切回默认方言(同类目录如 `test_spark_b31_fix8` 末尾有 `set sql_dialect = 'starrocks';`),连接残留 spark 方言导致框架 tearDown 建 `t_r_db.t_r_table` 失败。**我已在工作树的该 T 末尾补了 `set sql_dialect = 'starrocks';`**(未提交,你一并提交)。其余 N65 的结果(类列表全绿、REVERT OK、b31n64 部署、两个 T 手工与五种补充语句、默认方言目录 R 已录)我已读,没有问题;视图内同名输出不能创建(Duplicate column name)属既有行为,不用处理。
+- 请继续:
+  1. `cycle.sh sync`(T 已改);`cycle.sh sql-record sql/test_spark_b31_native_order_by_duplicate_output_spark` → 应 `1 OK`;R 逐条核对 T 注释(A1/A2/A3 三条结果行,B1/B2 两条的报错文本为 `Column 'k' is ambiguous`)并贴给我 R 的这几段。
+  2. harness 四组 `--tag b31n64`;`replay-check-all`(不加 `--update-expected`)预期无变化,有差异原样贴给我。
+  3. 提交拆三个(署名同前,不 push):① `[BugFix] Map an unqualified output column by its field when the output names clash under ORDER BY`(QueryTransformer、ExpressionMapping、OrderByDuplicateOutputNamesTest、`test_spark_b31_native_order_by_duplicate_output` 含 R);② `[Spark] ...`(`..._spark` 目录含 R);③ `[Tool] ...`(toggle-fixes-p31.py、open-native.md、audit-b31-native-up.md、progress)。
