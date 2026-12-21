@@ -753,7 +753,9 @@ public class ExpressionAnalyzer {
 
             // construct a new scope to analyze the lambda function
             Scope lambdaScope = new Scope(args, scope);
-            ExpressionAnalyzer.analyzeExpression(node.getChild(0), this.analyzeState, lambdaScope, this.session);
+            // the analysis can replace the root of the body (a Spark rewrite), so keep the analyzed expression
+            node.setChild(0, ExpressionAnalyzer.analyzeExpression(node.getChild(0), this.analyzeState, lambdaScope,
+                    this.session));
             node.setType(FunctionType.FUNCTION);
             scope.clearLambdaInputs();
             return null;
