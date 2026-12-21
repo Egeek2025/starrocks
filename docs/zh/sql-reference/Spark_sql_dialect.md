@@ -323,11 +323,6 @@ SET sql_dialect = 'spark';
   *适用范围*：Spark 方言。
   *原因*：方言只从字面量、类型转换、算术、字符串、`pi()` 和 `e()` 折叠百分比；其他函数不在分析时求值，而把它交给原生聚合并不安全（见上一条）。
   *规避办法*：百分比只写字面量。
-- **`USING` 连接的 `t.*`。**
-  *现象*：`SELECT t1.*, t2.* FROM t1 JOIN t2 USING (k)` 只返回一份 `k` 列，因此两表各两列时得 3 列，而 Spark 返回 4 列（两张表的 `k` 都在）；`t2.k` 报列不存在，而 Spark 能解析。
-  *适用范围*：Spark 方言（默认方言规则相同）。
-  *原因*：StarRocks 分析器在连接的作用域里只保留一份 `USING` 列，没有另一侧的隐藏列。
-  *规避办法*：写出列名，或改用 `ON t1.k = t2.k` 连接。
 - **Spark 4.2 ANSI 模式下集合运算的隐式转换。**
   *现象*：`UNION` 或 `UNION ALL` 的一个分支在某个位置是字符串列、另一个分支在同一位置是数值列时，例如 `SELECT map(1, 2), 'str' UNION ALL SELECT map(3, 4), 1`，开启 ANSI 模式的 Spark 4.2 把字符串转为 `BIGINT`，对 `'str'` 报 `[CAST_INVALID_INPUT]`；方言按 StarRocks 求出的分支公共类型执行查询。
   *适用范围*：`spark_version` 为 4.2 且开启 ANSI 模式的 Spark 方言。
@@ -388,12 +383,13 @@ SET sql_dialect = 'spark';
   *原因*：`CREATE TABLE ... AS SELECT` 推导原生表的列类型时，要让任何一列都能作排序键，而浮点类型不能作键。
   *规避办法*：先用显式列清单建表（`CREATE TABLE c (id INT, c1 DOUBLE)`，第一列用能作键的类型），再用
   `INSERT INTO c SELECT ...` 写入。
-- **对 `USING` 或 `NATURAL` 连接列的限定引用。**
-  *现象*：`nt1 JOIN nt2 USING (k)` 之后，`nt1.k` 和 `nt2.k` 无法解析，`nt1.*` / `nt2.*` 不包含 `k`；Spark 能解析，
-  两者都包含 `k`。不限定的 `k` 和 `*` 与 Spark 一致。
+- **连接一侧的第二个 `USING` 同名列。**
+  *现象*：`JOIN ... USING (a)` 的一侧已经有两个 `a` 列时，例如 `m1 JOIN m2 ON m1.b = m2.b JOIN m3 USING (a)`，连接以第一个
+  （`m1.a`）作键，另一个（`m2.a`）不出现在 `SELECT *` 中；Spark 会列出它。`m2.a` 和 `m2.*` 仍能取到它。两侧的键列（包括
+  嵌套的 `USING` 和 `NATURAL` 连接）可以用限定名（`m3.a`）引用，并出现在限定的星号中，与 Spark 一致。
   *适用范围*：Spark 方言和默认方言。
-  *原因*：StarRocks 分析器只把 `USING` 列保留为连接合并后的列。
-  *规避办法*：需要两侧的列时，用 `ON nt1.k = nt2.k` 写连接。
+  *原因*：不限定的 `a` 必须解析为合并后的键列，所以分析器只为限定名保留同名的另一列。
+  *规避办法*：用限定名选取该列。
 - **Spark 4.2 下按聚合排序的、聚合上的窗口函数。**
   *现象*：含聚合上的窗口函数（`SUM(SUM(col1)) OVER (...)`）或与分组列并列的窗口函数、并按聚合或分组表达式排序的查询，
   例如 `SELECT col1 % 2, SUM(col1), SUM(SUM(col1)) OVER (PARTITION BY col1 % 2) FROM t GROUP BY col1, col1 % 2 ORDER BY SUM(col1)`，

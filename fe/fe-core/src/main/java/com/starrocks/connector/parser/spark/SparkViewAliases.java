@@ -146,7 +146,8 @@ public final class SparkViewAliases {
             }
             List<Field> fields = item.getTblName() == null ? from.getScope().getRelationFields().getAllFields()
                     : from.getScope().getRelationFields().resolveFieldsWithPrefix(item.getTblName());
-            counts[i] = (int) fields.stream().filter(Field::isVisible).count();
+            boolean qualified = item.getTblName() != null;   // t2.* includes a USING column (Field#usingHidden)
+            counts[i] = (int) fields.stream().filter(f -> f.isVisible() || (qualified && f.isUsingHidden())).count();
             counted += counts[i];
         }
         if (stars == 0) {

@@ -397,14 +397,6 @@ mode, are not repeated here.
   function is not evaluated at analysis time, and passing it to the native aggregate is not safe (see the previous
   entry).
   *Workaround*: write the percentage as a literal.
-- **`t.*` of a join `USING`.**
-  *Symptom*: `SELECT t1.*, t2.* FROM t1 JOIN t2 USING (k)` returns the column `k` once, so with two columns per table
-  it has 3 columns where Spark returns 4 (`k` of both tables); `t2.k` is reported as an unknown column, while Spark
-  resolves it.
-  *Applies to*: the Spark dialect (the default dialect has the same rule).
-  *Cause*: the StarRocks analyzer keeps one copy of a `USING` column in the scope of the join and has no hidden column
-  for the other side.
-  *Workaround*: name the columns, or write the join with `ON t1.k = t2.k`.
 - **Implicit casts of a set operation with ANSI mode on in Spark 4.2.**
   *Symptom*: when one branch of `UNION` or `UNION ALL` has a string column and another branch a numeric column at the
   same position, such as `SELECT map(1, 2), 'str' UNION ALL SELECT map(3, 4), 1`, Spark 4.2 with ANSI mode on casts the
@@ -505,12 +497,16 @@ mode, are not repeated here.
   can be a sort key, which a floating-point type cannot.
   *Workaround*: create the table with an explicit column list (`CREATE TABLE c (id INT, c1 DOUBLE)`, with a first
   column that can be a key) and fill it with `INSERT INTO c SELECT ...`.
-- **Qualified references to the columns of a `USING` or `NATURAL` join.**
-  *Symptom*: after `nt1 JOIN nt2 USING (k)`, `nt1.k` and `nt2.k` cannot be resolved, and `nt1.*` / `nt2.*` do not
-  include `k`; Spark resolves them and includes `k` in both. The unqualified `k` and `*` work as in Spark.
+- **A second column of a `USING` name on one side of a join.**
+  *Symptom*: when one side of `JOIN ... USING (a)` already has two columns `a`, for example
+  `m1 JOIN m2 ON m1.b = m2.b JOIN m3 USING (a)`, the join uses the first one (`m1.a`) as the key and the other one
+  (`m2.a`) does not appear in `SELECT *`; Spark lists it. `m2.a` and `m2.*` still return it. The key columns of both
+  sides, also of nested `USING` and `NATURAL` joins, resolve by their qualified names (`m3.a`) and appear in a
+  qualified star, as in Spark.
   *Applies to*: the Spark dialect and the default dialect.
-  *Cause*: the StarRocks analyzer keeps a `USING` column only as the merged column of the join.
-  *Workaround*: write the join with `ON nt1.k = nt2.k` when the columns of both sides are needed.
+  *Cause*: an unqualified `a` must resolve to the merged key column, so the analyzer keeps the other column of that
+  name only for a qualified name.
+  *Workaround*: select the column with its qualified name.
 - **Window functions over aggregates with an `ORDER BY` of aggregates in Spark 4.2.**
   *Symptom*: a query that has a window function over an aggregate (`SUM(SUM(col1)) OVER (...)`) or next to grouped
   columns and orders by an aggregate or a grouped expression, such as
