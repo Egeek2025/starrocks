@@ -1555,7 +1555,11 @@ WHERE agg.id IS NOT NULL
 ORDER BY agg.l1_count DESC, agg.id
 LIMIT 50;
 -- result:
-E: (1064, "Getting analyzing error. Detail message: Column '`agg`.`id`' cannot be resolved.")
+1	1	t1_1	t2_1	1	t5_1	None	MEDIUM
+2	1	t1_2	t2_2	0	None	t6_2	LOW
+3	1	None	None	1	t5_3	None	MEDIUM
+5	1	None	None	1	None	t6_5	MEDIUM
+30	1	None	None	1	None	None	MEDIUM
 -- !result
 WITH branch1 AS (
     SELECT id, v1 AS value, 'BRANCH1' AS source
