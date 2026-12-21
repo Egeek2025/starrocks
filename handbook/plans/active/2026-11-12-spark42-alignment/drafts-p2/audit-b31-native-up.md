@@ -484,3 +484,223 @@
 - 那 25 条保留侧语句，我是在默认方言里核对结果的;Spark 方言下的结果要等回放确认(方言对 IN 的浮点键改写只影响 FLOAT/DOUBLE,这几条都是 INT)。
 - s35 的 in-joins 6 条，我是按 Spark 3.5 的行与 4.2 相同推断会变成 match 的。
 - scalar-subquery-count-bug 7/8 在 s35 会不会变成 match,也要看回放。
+
+## 项 C:USING/NATURAL 连接后的限定名与限定星号(P31-93;审计代理,2026-12-21,基于 fb301b5ba7b)
+
+**现象**:`nt1 JOIN nt2 USING (k)` 之后:
+- `nt2.k` 解析不到(RIGHT JOIN 时是 `nt1.k`,FULL 时两者都解析不到);
+- `nt2.*` 不含 `k`;
+- 原因:`QueryAnalyzer#createJoinRelationFields` 只保留合并列，两侧被合并掉的键列从作用域里删掉了。
+
+### 设计(以审计报告第 2 节为基础，按 Spark 实测调整了顺序)
+
+**Field 新增 `usingHidden`**
+- 新增静态方法 `Field.usingHidden(other)`,返回 `visible=false, usingHidden=true` 的副本。
+- 原有三个公开构造函数都把它设为 false,拷贝构造函数照抄;69 处 `new Field(` 的行为不变。
+- 6 参构造函数改为委托给新增的 7 参私有构造函数，字段赋值不变。
+
+**RelationFields#resolveFields**
+- 名字不带限定时跳过隐藏字段，所以不加限定的 `k` 仍只解析到合并列，不会多出歧义。
+- 带限定时可以命中隐藏字段(`canResolve` 按别名匹配)。
+- struct 路径下，隐藏字段只在限定名的表名与它的别名匹配时才参与。
+
+**QueryAnalyzer#createJoinRelationFields 的作用域布局**
+- 顺序为：合并列 → 被合并的键列(隐藏) → 其余列 → 一侧多出的同名非键列(隐藏)。
+  - 被合并的键列：INNER/LEFT 取右侧键,RIGHT 取左侧键,FULL 取两侧键(先左后右),各自按 USING 顺序;
+  - 其余列：左侧在前、右侧在后，嵌套 USING 已隐藏的键留在原位;
+  - 同名非键列：例如先用 ON 连接后一侧有两个 `a`,第二个放到最后。
+- 键 = 每侧按名字找到的第一个非隐藏字段(新增 `firstUsingField`),原来选合并列的逻辑不变，只是候选里排除了隐藏字段。
+- 外连接时，隐藏键取 joinedFields 里的可空副本，所以 LEFT JOIN 的 `b.k` 可为 NULL。
+- 合并列仍占前 N 个下标,`buildFullOuterJoinUsingPlan` 按下标改写成 coalesce 的做法不用改。
+- 这样排是为了让 `t2.*` 直接按作用域顺序输出就与 Spark 一致(下面有本地实测)。
+
+**RelationTransformer#deduplicateUsingColumns**
+- 按同样的布局、同样的键下标规则拼出列(+51/-21)。
+- `findColumnByName` 改为跳过隐藏字段(新增 `findUsingColumn`);没有隐藏字段时，行为与原来完全相同。
+- FULL 时，合并槽位里的左侧列在隐藏块里再出现一次(同一个 ColumnRef),`buildFullOuterJoinUsingPlan` 只替换合并槽位，隐藏块里的仍是原列。
+
+**SelectAnalyzer 的星号**
+- 限定星号 `b.*` 会包含隐藏字段，顺序就是作用域顺序(键列在前);不加限定的 `*` 仍只按 `isVisible` 过滤。
+- 星号输出的字段改为普通可见字段，所以派生表外层能用不加限定的名字引用。
+
+**SparkViewAliases(方言文件，只改 2 行)**:统计视图星号列数时，限定星号也计入隐藏键，与 SelectAnalyzer 一致。
+
+**USING 顺序与嵌套的依据：本地 Spark 4.2.0 实测**(`scratchpad/b31/uq_spark*.sql`)
+
+| 查询 | Spark 结果 | 说明 |
+|---|---|---|
+| `t2.*`,t2 列序为 (v2, k) | (k, v2) | 键列在前 |
+| `m2.*` of `USING (a, b)`,m2 列序为 (d, b, a) | (a, b, d) | 按 USING 顺序 |
+| `m2.*` of `m1 JOIN m2 USING (b) JOIN m3 USING (a)` | (b, d, a) | m2.a 不是外层的键，所以留在后面 |
+| `m2.*` of `m3 JOIN (m2 JOIN m1 USING (b)) USING (a)` | (a, b, d) | m2.a 是外层的键，排到前面 |
+
+- 我按上面的布局逐条推演，这几条都与 Spark 一致。
+- `SELECT *` 里一侧多出的同名非键列(r9/r10:`m1 JOIN m2 ON m1.b = m2.b JOIN m3 USING (a)` 里的 `m2.a`):Spark 会列出,SR 不列出。原来 SR 是直接删掉这一列，现在可以用 `m2.a`、`m2.*` 取到。为了不让不加限定的 `a` 出现歧义，这一点不改，作为已知差异写进文档。
+
+**嵌套 USING 的结论**
+- 协调者原来预期"嵌套同名时外层会丢内层的隐藏字段，记为已知限制"。按现在的布局，内层隐藏的键会留在外层作用域里，所以嵌套 USING/NATURAL 也能解析(FE 用例、T 第 7 条、回放 natural-join 26/30 都覆盖到)。
+- 真正剩下的限制只有上面一条"一侧第二个同名非键列不在 `SELECT *` 里"，已写进三语文档。
+
+### 文件与行数(port41 工作树，未提交)
+
+| 类别 | 文件 | 行数 |
+|---|---|---|
+| 原生 | `fe/fe-core/src/main/java/com/starrocks/sql/analyzer/Field.java` | +25 |
+| 原生 | `fe/fe-core/src/main/java/com/starrocks/sql/analyzer/RelationFields.java` | +10/-1 |
+| 原生 | `fe/fe-core/src/main/java/com/starrocks/sql/analyzer/QueryAnalyzer.java` | +46/-2 |
+| 原生 | `fe/fe-core/src/main/java/com/starrocks/sql/analyzer/SelectAnalyzer.java` | +8/-2 |
+| 原生 | `fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/RelationTransformer.java` | +51/-21 |
+| 原生测试 | `fe/fe-core/src/test/java/com/starrocks/sql/plan/JoinUsingQualifiedNameTest.java` | 新 |
+| 原生 test/sql | `test/sql/test_spark_b31_native_using_qualifier/T/test_spark_b31_native_using_qualifier` | 新，默认方言;8 条查询的期望行写在注释里，取自本地 Spark 4.2.0 |
+| 方言 | `fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkViewAliases.java` | +2/-1 |
+| 文档 | `docs/{en,zh,ja}/sql-reference/Spark_sql_dialect.md` | 见下 |
+| 记录 | `toggle-fixes-p31.py` | 新增 P31-93,路径常量 `SELECTANALYZER`、`RELATIONFIELDS` |
+| 记录 | `b31/open-native.md` | Q-D 改为已修 |
+
+- 文档：删除两条已知差异，即 "`t.*` of a join `USING`" 和 "Qualified references to the columns of a `USING` or `NATURAL` join";新增一条 "A second column of a `USING` name on one side of a join"。三语各一份。
+- 拆分提交时：原生(Field、RelationFields、QueryAnalyzer、SelectAnalyzer、RelationTransformer、JoinUsingQualifiedNameTest、test/sql 新目录)为一组;方言(SparkViewAliases、文档)为一组。
+
+### 测试与红绿
+
+**`JoinUsingQualifiedNameTest`**(PlanTestBase;t0 的列 a=1..3、b=4..6、c=7..9)
+- `qualifiedNamesAreTheColumnsOfEachSide`:
+  - INNER、LEFT、RIGHT、FULL 四种连接下，`select a.v1, b.v1` 都输出 `OUTPUT EXPRS:1: v1 | 4: v1`;
+  - FULL 时合并列是 `coalesce(1: v1, 4: v1)`,`a.v1`、`b.v1` 仍是各自的列;
+  - 嵌套 `a join b using (v1) left join c using (v1)` 输出 `1: v1 | 4: v1 | 7: v1`。
+- `qualifiedStarIncludesTheKeyFirst`:
+  - `b.*` 为 `4|5|6`;
+  - 子查询 b 的列序是 (v3, v2, v1) 时,`b.*` 为 `4: v1 | 6: v3 | 5: v2`;
+  - FULL 的 `a.*, b.*` 为 `1|2|3|4|5|6`;
+  - 不加限定的 `*` 仍是 `1|2|3|5|6`(回归保护);
+  - 派生表外层不加限定引用 `v1` 得到 `4: v1`。
+- 红绿预期：修复后两个方法都绿。修复前，或者撤掉 P31-93 后，限定名报 cannot be resolved,`b.*` 缺 v1,两个方法都红。
+
+**test/sql**:8 条查询，覆盖：
+- LEFT JOIN 无匹配时 `uq2.k` 为 NULL;
+- RIGHT JOIN 无匹配时 `uq1.k` 为 NULL;
+- FULL OUTER JOIN;
+- `uq1.*, uq2.*`(uq2 的列序是 (v2, k),检验键列在前);
+- LEFT JOIN 的 `uq2.*` 含 NULL 行;
+- 不加限定的 `*` 只含一个 k;
+- 嵌套 USING;
+- 派生表引用限定名。
+
+撤掉 P31-93 时，第 1、2、3、4、5、7、8 条会红(报错或少列)。
+
+**撤改项 P31-93**:改两处，都改回原来的可见性。
+- `RelationFields` 带限定解析时排除隐藏字段;
+- `SelectAnalyzer` 星号只保留可见字段。
+- 作用域布局保持新的，所以 off 状态能编译，行为等同原来(`b.k` 解析不到,`b.*` 缺 k)。
+
+**自查**
+- checkstyle 无违规。
+- toggle 整体 off→on、P31-93 单项 off→on 后,fe 源码 sha 回到 `626022ea5657c912`;off 时源码确实有变化。
+
+### 预计会变化的回放条目(实施会话跑 `--update-expected` 时核对)
+
+| 文件 | 模式 | 条目 | 原分类 | 新分类 |
+|---|---|---|---|---|
+| using-join | s35、s42a | 4、18、26、34 | `open:P0`(nt1.*, nt2.* 少列) | match |
+| using-join | s35、s42a | 5 6 7 8 10 19 20 21 22 27 28 29 30 31 35 36 37 39 40(19 条) | `open:P2`(限定名报错) | match |
+| using-join | 仅 s42a | 41(`... b USING(col1) WHERE b.col1`,Spark 返回 0 行) | `open:P2` | match |
+| natural-join | s35、s42a | 12、15、22、26、30 | `open:P0` | match |
+| natural-join | s35、s42a | 16 17 18 19 20 23 27 29 | `open:P2` | match |
+| natural-join | 仅 s42a | 32、33(一侧两个 c1,报 "Column 'c1' is ambiguous") | `open:P2` | 不变，另一个原因 |
+| natural-join | s35、s42a | 24(派生表外层的 nt2.k,Spark 也报错) | `known:error-class` | 不变 |
+
+- 合计：s35 using-join 23 条、natural-join 13 条;s42a using-join 24 条、natural-join 13 条，预计都转为 match。
+- natural-join 22 和 26/30 的行与列序是按 Spark 的结果推断的，请以回放为准。
+
+### 风险
+- 所有 USING 连接的作用域都多出了隐藏字段，物理计划多投影几列，但会被列裁剪去掉。现有 JoinTest 里 FULL USING 的槽位编号(`coalesce(8: v1, ...)`、`<slot 10>`)不受影响，因为没有新建 ColumnRef。
+- 依赖作用域字段个数的地方(ExpressionMapping、FieldReference、关联字段下标)两端是一致的;我核对过 `getAllFields()` 的 49 处调用，涉及连接作用域的只有星号展开、SparkViewAliases、SparkNaturalJoin(按 isVisible 过滤，隐藏字段自动排除)。
+- Trino 解析器同样走原生 USING 逻辑，所以 Trino 下 `b.k` 也会变成可以解析(更宽松，不会把原来能跑的查询打掉)。
+- struct 类型的 USING 列配合限定名访问子字段的写法没有测试。
+
+### 无法验证的点
+- 没有编译，也没有跑 UT。
+- `OUTPUT EXPRS` 里的列编号是按 PlanTestBase 的扫描顺序推的;如果断言失败，请贴计划原文。
+
+### 给实施会话的 N59 步骤草稿
+1. `cycle.sh sync`,然后 `cycle.sh fe-ut "JoinUsingQualifiedNameTest,JoinTest,AnalyzeJoinTest,AnalyzeAsofJoinTest,AnalyzeStmtTest,TableFunctionTest,TrinoQueryTest,SparkParserBasicTest,SparkB31Fix3Test"`,外加 N24 全量(USING 是公共路径，建议全量)。
+2. `cycle.sh revert JoinUsingQualifiedNameTest P31-93` → `REVERT OK`。
+3. 构建 b31n59,部署并核对制品和 FE 启动时间。
+4. `cycle.sh sql-record test/sql/test_spark_b31_native_using_qualifier`,逐条对照 T 的注释;再跑 harness 全量 test_spark_b31_*。
+5. `replay-check-all --update-expected`,按上表核对 using-join 和 natural-join 的变化，其余条目应无变化。
+6. 提交拆成三个:
+   - `[BugFix] Resolve the qualified names of the columns of a USING join`(原生 5 个文件 + JoinUsingQualifiedNameTest + test/sql 新目录 + R);
+   - `[Doc] Spark dialect: ...`(SparkViewAliases + 三语文档 + open-native);
+   - `[Tool] ...`(toggle P31-93 + 本报告 + 回放 expected)。
+
+### 项 C 补:N59 的 T q3 报 `Column 'k' is ambiguous`(只读定位后选 A)
+
+**1. 在哪一步报歧义**
+- `SelectAnalyzer#analyzeOrderBy` 在 `computeAndAssignOrderScope` 构造的 ORDER BY 作用域里解析 `k`。
+- 这个作用域的第一层是输出作用域，收录 SlotRef 或带别名的输出项。q3 的三个输出项 `uq1.k`、`uq2.k`、`k` 都是 SlotRef,输出名都是 `k`。
+- 不带限定的 `k` 在这一层命中三个字段,`Scope#resolveField` 直接抛 `Column 'k' is ambiguous`,不会退到第二层的 FROM 作用域(连接作用域里不带限定的 `k` 只剩合并列，本来是唯一的)。
+
+**2. 这是 SR 原有的行为，与 P31-93 无关**(在集群上验证，两种方言结果一样)
+- `SELECT x1 AS k, x2 AS k FROM (select 1 k, 2 x1, 3 x2) t ORDER BY k`:默认方言和 Spark 方言都报 `Column 'k' is ambiguous`,本地 Spark 4.2 返回 `2 3`。
+- `select t1.k, t2.k from (select 1 k) t1 join (select 1 k) t2 on t1.k = t2.k order by k`:SR 同样报歧义。
+- P31-93 之前 `uq2.k` 本身就解析不到，这条语句在更早一步就失败了，所以这个问题以前没暴露。
+
+**3. Spark 的解析方式(本地 4.2 实测)**
+- ORDER BY 先按 select 列表解析;列表里同名项有歧义时，回落到 FROM 子句的输出去解析。
+- USING 连接里，不带限定的 `k` 在 FROM 那一层只匹配合并列(隐藏键是元数据列，不参与不带限定的匹配),所以能解析:`ORDER BY k` 按合并列排序。
+- ON 连接时 FROM 那一层也有两个 `k`,Spark 报 `UNRESOLVED_COLUMN.WITH_SUGGESTION`。
+
+**选 A**:q3 改成 `ORDER BY 3, uq2.v2`(第 3 列就是合并列 k),在 T 注释里说明原因;期望行不变。
+- 本地 Spark 4.2 实测新写法返回 (NULL,four,four)(one,one,one)(one,one,one)(three,NULL,three)(two,two,two),与原注释一致。
+- 不在 P31-93 里修，因为这是 ORDER BY 的通用解析规则(输出层有歧义时 SR 报错，而 Spark 回落到 FROM 层),与 USING 限定名无关。要改得动 `SelectAnalyzer` 的 ORDER BY 作用域规则，影响所有方言的 ORDER BY,应另立一项评估。
+- 回放里没有命中这条规则的 using-join/natural-join 条目:7、37、19 等用的是别名 `key` 或限定名 `nt2.k`。所以第 8 条里预计转 match 的清单不变。
+- FE 用例 `JoinUsingQualifiedNameTest` 不涉及 ORDER BY,不用改。
+
+**建议登记为待评估项**:`open:order-by-ambiguous-output-fallback`。即 ORDER BY 的名字在输出层有歧义时,Spark 回落到 FROM 层,SR 报 ambiguous。默认方言和 Spark 方言都是这样。
+
+**改动文件**:只有 `test/sql/test_spark_b31_native_using_qualifier/T/test_spark_b31_native_using_qualifier` 的 q3(多一行注释,ORDER BY 改写)。
+
+**重录步骤**:
+1. 用 `cycle.sh sql-record test/sql/test_spark_b31_native_using_qualifier` 重录 R(只有 q3 变化，期望 5 行同上);
+2. 不需要重新构建,b31n59 上直接录即可;
+3. 不需要重跑 fe-ut,也不需要再做 revert 证明;但如果要证明这份 T 撤掉 P31-93 会变红，第 3 条现在也会报 `uq1.k`/`uq2.k` cannot be resolved。
+
+### 项 C 补 2:更正上一节，并在 SR 上实测 T 全部 8 条
+
+**更正**:上一节说"改成 `ORDER BY 3` 即可",这个判断没有在集群上验证，是错的。上一节对第 1、2 点的定位也不准确：实际报歧义的不是 ORDER BY 项本身。
+
+**真正的路径**
+- 查询带 ORDER BY 时,`QueryTransformer#projectForOrder` 会把每个 SlotRef/带别名的输出项登记到 ORDER BY 作用域，调用的是 `ExpressionMapping#put(expression, ...)`。
+- 对 SlotRef,它要先在 ORDER BY 作用域里解析一次(`scope.tryResolveField`)。
+- 这个作用域的第一层是 `SelectAnalyzer#computeAndAssignOrderScope` 里的输出字段。`enable_strict_order_by=true`(集群默认值)时,`removeDuplicateField` 按"名字 + 原始表达式"去重。
+- q3 的三个输出 `uq1.k`、`uq2.k`、`k` 名字相同、原始表达式不同，三个都保留下来。
+- 于是登记不带限定的输出项 `k` 时，在第一层命中三个 `k`,`Scope#resolveField` 抛 `Column 'k' is ambiguous`。
+- 这一步与 ORDER BY 写的是什么无关(序号、限定名都一样),这就是实施会话看到 `ORDER BY 3`、`ORDER BY uq1.k` 也失败的原因;不带 ORDER BY 时不走 `projectForOrder`,所以能跑。
+
+**是原有行为(集群实测，不用 USING,与 P31-93 无关)**
+- `select t1.a as k, t2.b as k, k from (select 1 k, 5 a) t1 join (select 2 b) t2 on true order by 3` → `Column 'k' is ambiguous`;
+- 去掉 `order by 3` → `5 2 1`;
+- 本地 Spark 4.2 带 `ORDER BY 3` → `5 2 1`。
+- 这是原生的 ORDER BY 缺陷：输出里有不带限定的 SlotRef,又有其他同名、来源不同的输出项时，任何 ORDER BY 都会报歧义。建议登记为 `open:native-order-by-duplicate-output-names`,另起一项，不在 P31-93 里处理。
+
+**T 的改动**
+- q3 改为 `SELECT uq1.k AS a, uq2.k AS b, k AS m FROM uq1 FULL OUTER JOIN uq2 USING (k) ORDER BY m, uq2.v2;`,用别名区分三列，三种 k 都还覆盖到;注释里说明了原因。
+- 本地 Spark 4.2 结果:(NULL,four,four)(one,one,one)(one,one,one)(three,NULL,three)(two,two,two),与注释一致。
+
+**SR 实测**:在 b31n59 上(FE StartTime 2026-12-21 06:18:43),用临时库 b31tmp_uq 执行整份 T。8 条全部通过，行与顺序都与 T 注释一致:
+
+| 条目 | 内容 | 结果 |
+|---|---|---|
+| q1 | LEFT JOIN | (one,one,one)×2、(three,NULL,three)、(two,two,two) |
+| q2 | RIGHT JOIN | (one,one,one)、(NULL,four,four)、(one,one,one)、(two,two,two) |
+| q3 | FULL OUTER JOIN | (NULL,four,four)、(one,one,one)×2、(three,NULL,three)、(two,two,two) |
+| q4 | `uq1.*, uq2.*` | (one,1,one,1)、(one,1,one,5)、(two,2,two,22) |
+| q5 | LEFT JOIN 的 `uq2.*` | (one,1)、(one,5)、(two,22)、(NULL,NULL) |
+| q6 | 不带限定的 `*` | (four,NULL,4)、(one,1,1)、(one,1,5)、(three,3,NULL)、(two,2,22) |
+| q7 | 嵌套 USING | (one,one,one,one)×2、(two,two,NULL,two) |
+| q8 | 派生表引用限定名 | NULL、four、one、one、two |
+
+临时库用完已 force 删除，复查为空。
+
+**改动文件**:只有 `test/sql/test_spark_b31_native_using_qualifier/T/test_spark_b31_native_using_qualifier`(q3 及其注释)。原生代码没有改。
+
+**重录**:在 b31n59 上运行 `cycle.sh sql-record test/sql/test_spark_b31_native_using_qualifier` 即可，不用重新构建，也不用重跑 fe-ut。

@@ -216,6 +216,10 @@ P31-91 (FE, native) a set operation passes on the correlation of its children (R
 P31-92 (FE, native) the HAVING of a correlated scalar count subquery is evaluated after the join on ifnull(count, 0)
     (ScalarApplyNormalizeCountRule). off: the HAVING stays in the join condition. Red: ScalarSubqueryCountHavingTest
     #havingIsEvaluatedOnTheCountAfterTheJoin.
+P31-93 (FE, native) after JOIN ... USING (k) the qualified names a.k and b.k resolve to the key column of each side
+    and a qualified star b.* includes b.k (Field#usingHidden, QueryAnalyzer#createJoinRelationFields,
+    RelationTransformer#deduplicateUsingColumns). off: a hidden key resolves by no name and no star, so b.k cannot be
+    resolved and b.* lacks k, as before. Red: JoinUsingQualifiedNameTest (both methods).
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
 """
@@ -247,6 +251,8 @@ EXPRANALYZER = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/anal
 RELTRANSFORMER = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/RelationTransformer.java")
 NORMALIZECOUNT = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/rule/transformation/"
                               "ScalarApplyNormalizeCountRule.java")
+SELECTANALYZER = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/analyzer/SelectAnalyzer.java")
+RELATIONFIELDS = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/analyzer/RelationFields.java")
 
 EDITS = {
     "P31-1": [
@@ -665,6 +671,15 @@ EDITS = {
     "P31-92": [
         (NORMALIZECOUNT, "        if (having != null && new ColumnRefSet(agg.getAggregations().keySet()).containsAll(having.getUsedColumns())) {\n",
          "        if (false && new ColumnRefSet(agg.getAggregations().keySet()).containsAll(having.getUsedColumns())) { // REVERTED P31-92\n"),
+    ],
+    "P31-93": [
+        (RELATIONFIELDS,
+         "            return resolved.stream().filter(input -> input.canResolve(name)).collect(toImmutableList());\n",
+         "            return resolved.stream().filter(input -> !input.isUsingHidden() && input.canResolve(name)) // REVERTED P31-93\n"
+         "                    .collect(toImmutableList());\n"),
+        (SELECTANALYZER,
+         "                fields = fields.stream().filter(field -> field.isVisible() || (qualifiedStar && field.isUsingHidden()))\n",
+         "                fields = fields.stream().filter(field -> field.isVisible()) // REVERTED P31-93\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

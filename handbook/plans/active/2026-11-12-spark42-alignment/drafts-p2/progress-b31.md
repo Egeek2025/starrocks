@@ -2498,3 +2498,63 @@ STALE subquery/scalar-subquery/scalar-subquery-select idx=43 sha1=96d6dbebf020 o
 - 下一步:等需求负责人下一条 N；未 push
 - 需要决定:无
 - 已读 notes 到:N58
+## 2026-12-21 14:20 STOP(N59 step5):手工 SQL q3 FULL OUTER JOIN USING ORDER BY k 报 Column 'k' is ambiguous
+- 状态:暂停(STOP,等需求负责人处理 N59 手工核对差异)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N59 约 50%
+- 当前步骤:N59 步骤 1–4 完成；步骤 5 手工 8 条：q1/q2/q4/q5/q6/q7/q8 与 T 注释一致，**q3 报歧义错误**
+- 做了:
+  1. `cycle.sh sync` → 208 文件 SYNC OK
+  2. `cycle.sh fe-ut "JoinUsingQualifiedNameTest,JoinTest,AnalyzeJoinTest,AnalyzeAsofJoinTest,AnalyzeStmtTest,TableFunctionTest,TrinoQueryTest,SparkParserBasicTest,SparkB31Fix3Test,<N24类列表+相关类>" b31n59` → **全绿 BUILD SUCCESS**（JoinUsingQualifiedNameTest 2、JoinTest 122/1 skip、AnalyzeJoinTest 10、AnalyzeStmtTest 36、TableFunctionTest 13、TrinoQueryTest 55）
+  3. `cycle.sh checkstyle` → 0 violations / BUILD SUCCESS
+  4. `cycle.sh revert JoinUsingQualifiedNameTest P31-93` → `REVERT OK`（2 用例 1F+1E 红）
+  5. `cycle.sh build b31n59` → FE `387bbcefc708a5ac`、grammar `f5d25941941958be`、BE `c970b3e30e4726ec`；`deploy b31n59` 两集群 alive
+  6. 手工（临时库 `b31n59_manual`，用完已 drop）逐条跑 T：q1/q2/q4/q5/q6/q7/q8 与 T 注释完全一致；附加对照默认方言 `t1 JOIN t2 USING(k)` 的 `SELECT *`→`k a b`（1,10,100）、`t1.*`→`k a`（1,10）、`select k`→`k`（1）正常
+  7. **q3 失败**：`SELECT uq1.k, uq2.k, k FROM uq1 FULL OUTER JOIN uq2 USING (k) ORDER BY k, uq2.v2;` → `ERROR 1064 (HY000): Getting analyzing error. Detail message: Column 'k' is ambiguous.`（T 注释期望 5 行：(NULL,four,four) (one,one,one) (one,one,one) (three,NULL,three) (two,two,two)）
+- 下一步:等需求负责人/审计修复 q3 的 ORDER BY k 歧义（或指示），暂不录 R、不继续 N59 步骤 6–8
+- 需要决定:q3 在 `ORDER BY k` 时 `k` 与三个输出列同名导致 ambiguous；请定位修复或另行指导
+- 已读 notes 到:N59
+
+q3 错误原文:
+```
+ERROR 1064 (HY000) at line 2: Getting analyzing error. Detail message: Column 'k' is ambiguous.
+```
+## 2026-12-21 14:44 STOP(N60 step1):q3 改成 ORDER BY 3 后仍报 Column 'k' is ambiguous
+- 状态:暂停(STOP,等需求负责人/审计处理 q3 仍歧义)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N59/N60 约 55%
+- 当前步骤:N60 步骤 1：sync 后手工重跑 q3（`ORDER BY 3, uq2.v2`）仍失败
+- 做了:
+  1. 读 N60（q3 为 SR 既有 ORDER BY 规则、不改代码，T 改 `ORDER BY 3, uq2.v2`；b31n59 不重建）
+  2. `cycle.sh sync` → 208 文件 SYNC OK
+  3. 手工（临时库 `b31n59_manual`，已 drop）重跑 T 新 q3：
+     `SELECT uq1.k, uq2.k, k FROM uq1 FULL OUTER JOIN uq2 USING (k) ORDER BY 3, uq2.v2;` → `ERROR 1064 (HY000): Getting analyzing error. Detail message: Column 'k' is ambiguous.`
+  4. 对照排查（同一 b31n59 部署）：
+     - 去掉 ORDER BY：`SELECT uq1.k, uq2.k, k FROM uq1 FULL OUTER JOIN uq2 USING (k);` → 返回 5 行 `(NULL,four,four) (three,NULL,three) (two,two,two) (one,one,one) (one,one,one)`（顺序未排）
+     - 仍带 ORDER BY 但不选未限定 k：`SELECT uq1.k, uq2.k FROM uq1 FULL OUTER JOIN uq2 USING (k) ORDER BY 1, uq2.v2;` → 5 行正常
+     - 带未限定 k 且有 ORDER BY：`ORDER BY 3`、`ORDER BY 3, uq2.v2`、`ORDER BY uq1.k, uq2.v2` 均报 `Column 'k' is ambiguous`
+- 下一步:等需求负责人定位修复（P31-93 的 ORDER BY/输出列解析仍把隐藏 k 当歧义，或改期望/T）；暂不录 R、不做 harness/replay/提交
+- 需要决定:请确认 N60 判断；q3 仍需代码修复或调整 T（当前 T 新写法在 b31n59 上不通过）
+- 已读 notes 到:N60
+
+q3 原文错误:
+```
+ERROR 1064 (HY000) at line 2: Getting analyzing error. Detail message: Column 'k' is ambiguous.
+```
+## 2026-12-21 15:16 N59/N61 完成：USING 连接限定名验证、R、harness、回放期望与三个提交
+- 状态:完成(N59/N61 全部步骤完成并提交；未 push)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N59/N61 100%
+- 当前步骤:N59 步骤 1–8 与 N61 续做全部完成
+- 做了:
+  1. N59 步骤 1–4：`sync` 208 文件一致；fe-ut 指定类 + N24 类列表全绿（JoinUsingQualifiedNameTest 2、JoinTest 122/1 skip、AnalyzeJoinTest 10、AnalyzeAsofJoinTest 29、AnalyzeStmtTest 36、TableFunctionTest 13、TrinoQueryTest 55）；checkstyle 0；`revert JoinUsingQualifiedNameTest P31-93` → `REVERT OK`（1F+1E）；`build b31n59` → FE `387bbcefc708a5ac`、grammar `f5d25941941958be`、BE `c970b3e30e4726ec`；deploy 两集群 alive
+  2. N61 q3 别名写法手工核对：`SELECT uq1.k AS a, uq2.k AS b, k AS m FROM uq1 FULL OUTER JOIN uq2 USING (k) ORDER BY m, uq2.v2` → 5 行 `(NULL,four,four)(one,one,one)(one,one,one)(three,NULL,three)(two,two,two)`；其余 7 条与默认方言对照（`SELECT *`→k,a,b；`t1.*`→k,a；`select k`→k）已核对
+  3. `cycle.sh sql-record sql/test_spark_b31_native_using_qualifier` → `1 OK`；R 8 条逐条符合 T 注释（q3 为 5 行预期）
+  4. 15 个 `test_spark_b31_*` 目录 `cycle.sh sql` 全 `1 OK`；harness 四组 `--tag b31n59` 全 `RESULT: PASS`（false 两组 schema 21 pass；ANSI 两组 `[SCHEMA BOTH ERROR] schema_pmod_string`）
+  5. 四模式全量 replay（`P/b31/replay-b31n59/`，jsonl gzip -9）：s35 TOTAL 7540、s35a 707、s42 811、s42a 9028；`classify.py` 重生成 expected 并复制：diff 行数 s35 331/331、s35a 1/1、s42 1/1、s42a 450/450
+  6. 分类变化：s35 36 条（using-join 23 + natural-join 13 → match）；s42a 预期 37 条（using-join 24 + natural-join 13 → match），natural-join 32/33/24 不变；另有 **36 条额外变化**（单列）：cte 46/47、generators-resolution-edge-cases 21、in-count-bug 10/11/18/19、order-by-and-having 18/19/24/25/42/43/48/49/66/67/72/73/90/91/96/97 → match；join-resolution-edge-cases 10/11/12、order-by-and-having 114/115/120/121/138/139/144/145 从 known:error-class → open:P1（runs where Spark raises）；in-limit 3/15 tool kind 文本变。s35a/s42 无分类变化。
+  7. `cycle.sh replay-check-all`（期望更新后）→ 四模式全 PASS（s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847；failed=0 stale=0 drift=0）
+  8. 按 N59 第 8 步拆三个提交（不 push）：
+     - `[BugFix] Resolve the qualified names of the columns of a USING join`（Field、RelationFields、QueryAnalyzer、SelectAnalyzer、RelationTransformer、JoinUsingQualifiedNameTest、test/sql/test_spark_b31_native_using_qualifier 含 R）
+     - `[Feature] Spark dialect: resolve qualified USING join columns via hidden fields`（SparkViewAliases、en/zh/ja 文档）
+     - `[Tool] Spark dialect: batch 31 USING join replay expected and records`（toggle-fixes-p31.py、open-native.md、audit-b31-native-up.md、expected/*.tsv、replay-b31n59、replay-check、progress）
+- 下一步:等需求负责人下一条 N；未 push
+- 需要决定:请确认 s42a 额外 36 条变化（尤其 known:error-class→open:P1 的 11 条与 match 的 25 条）；已在 expected 按实际更新并列入本条
+- 已读 notes 到:N61
