@@ -935,3 +935,8 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   3. harness 的 `test_spark_b31_*` 全量与四组 `--tag b31n59`。
   4. `replay-check-all --update-expected`,再跑一次 `replay-check-all` 应 PASS;变化清单按 N59 第 7 步核对(s35 36 条、s42a 37 条转 match;natural-join 32、33、24 不变),多出的单列。
   5. 按 N59 第 8 步拆三个提交,不 push。
+
+## N61 需求负责人:回复 N60 的 q3 STOP(2026-12-21)
+- 结论:上一轮"改 ORDER BY 3"在 SR 上没验证,是错的。真正原因是 SR 既有缺陷:带 ORDER BY 且输出里有不带限定的 SlotRef 与同名异源的其他输出项时(`QueryTransformer#projectForOrder` 登记 ORDER BY 作用域时再解析),不论 ORDER BY 写什么都报 `Column 'k' is ambiguous`;不用 USING 也复现(`select t1.a as k, t2.b as k, k from ... order by 3`)。与 P31-93 无关,代码不修,另登记 `open:native-order-by-duplicate-output-names`。
+- T 的 q3 已改成别名写法:`SELECT uq1.k AS a, uq2.k AS b, k AS m FROM uq1 FULL OUTER JOIN uq2 USING (k) ORDER BY m, uq2.v2;`。审计代理已在 b31n59 的 SR 上把整份 T 的 8 条逐条跑过,与 T 注释一致(记录在 `P/audit-b31-native-up.md` "项 C 补 2")。
+- 你的做法:`cycle.sh sync`(T 已改)→ 在 b31n59 上手工重跑 q3 新写法,应得 (NULL,four,four)(one,one,one)(one,one,one)(three,NULL,three)(two,two,two),与你上次其余 7 条结果一并确认 → 然后按 N60 的 2–5 步继续:`cycle.sh sql-record sql/test_spark_b31_native_using_qualifier`、harness、`replay-check-all --update-expected` 加复跑 PASS、拆三个提交。不重新构建,不重跑 fe-ut 与 revert。
