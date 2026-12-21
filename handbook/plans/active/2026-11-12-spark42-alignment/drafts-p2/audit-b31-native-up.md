@@ -783,3 +783,242 @@
 
 - 这 24 条里，有 8 条(114 115 120 121 138 139 144 145)是 N59 时才从 known:error-class 变成 open:P1 的，另外 16 条在 N59 之前就是 open:P1。所以与协调者说的"11 条"相比，实际是 27 条。
 - s35、s35a、s42 的 expected 里没有这两个文件的条目，不会变化。
+
+## 原生缺陷成本收益(审计代理,2026-12-21;只读，集群 b31n59 + 本地 Spark 4.2.0 实测)
+
+**实测环境**
+- 集群：临时库 b31tmp_cb,用完已 force 删除，复查为空。
+- 本地 Spark 4.2:脚本在 `scratchpad/b31/cb_*.sql`。
+- 默认方言和 Spark 方言的结果相同;下面的 SR 结果，没有特别说明的都是默认方言。
+- 数据:
+  - t(k,a,b) = (1,30,200)、(2,20,100)、(3,10,300);u(k,c) = (1,9)、(2,8)、(3,7);
+  - x/y/z 与 exists-in-join-condition 相同;
+  - w(c1,c2) = (1,10)、(1,20)、(2,5)、(3,7)、(3,7);
+  - w2(y,name,z) = (1,ming,10)、(1,ming,20)、(2,ming,5)、(3,ming,7)×2、(2,x,100)。
+
+### A. native-order-by-duplicate-output-names
+
+**① 问题**:输出里有一个不带限定的 SlotRef(如 `k`),同时还有来源不同的同名输出项(别名 `k`,或另一张表的 `k`)。这时只要带 ORDER BY,不管按什么排序都会报 `Column 'k' is ambiguous`。
+
+**② 实测**
+
+| 例 | 语句 | SR | Spark 4.2 |
+|---|---|---|---|
+| A1 | `select a as k, k from t order by 2` | ambiguous | (30,1)(20,2)(10,3) |
+| A2 | `select a as k, k from t order by a` | ambiguous(Spark 方言同样) | (10,3)(20,2)(30,1) |
+| A3 | `select t.a as k, u.c as k, k from t join u using (k) order by t.k` | ambiguous | (30,9,1)(20,8,2)(10,7,3) |
+| 对照 | A1 去掉 ORDER BY | 3 行，正常 | — |
+| 对照 | `select t.k, u.k from t join u on t.k=u.k order by 1` | 正常(两项都带限定，不触发) | — |
+
+**与 enable_strict_order_by 的关系**
+- 集群默认值为 true。这时 `SelectAnalyzer#removeDuplicateField` 按"名字 + 原始表达式"去重，同名但来源不同的字段都留在 ORDER BY 作用域的第一层，于是报错。
+- 设为 false 时按名字去重，只保留第一个，所以不报错。实测 `order by 2`、`order by a`、`order by 1`、`order by 1 desc` 的结果都正确(例如 `order by 1` 得到 (10,3)(20,2)(30,1))。
+- 所以 false 是一个可用的绕开办法，但它会改变 strict 模式下其他场景的歧义检查，不能当作修复。
+
+**③ 根因**
+- `QueryTransformer#projectForOrder` 为每个 SlotRef 输出项调用 `ExpressionMapping#put(expression, col)`,这个方法内部会按名字在 ORDER BY 作用域里重新解析一次(`scope.tryResolveField`)。
+- 不带限定的 `k` 在第一层命中多个同名字段，于是 `Scope#resolveField` 抛出歧义。
+- 问题出在"用名字重新解析一个已经知道是第几个输出项的表达式"。
+
+**④ 修复方案**
+- 在 projectForOrder 里，对 SlotRef 输出项不再按名字解析，改为按下标登记：输出字段是同一个对象，可以用 `orderScope.getRelationFields().indexOf(selectRelation 输出字段[i])` 直接找到对应位置;被去重掉的(找不到的)不写 fieldMappings,只写 expressionToColumns。
+- 需要在 ExpressionMapping 加一个按下标登记的方法。
+- 改动量:2 个文件(QueryTransformer、ExpressionMapping),约 20-30 行，外加计划测试。
+- 影响面：所有方言都受影响，只把"原来报错"变成"正常运行"，不改变原来能跑的查询的映射。
+- 风险：低到中。需要用现有 ORDER BY 计划测试(OrderByTest、SelectStmtTest 等)回归，重点是别名与源列同名的场景。
+
+**⑤ 收益**
+- 真实场景：自连接或 USING 连接后同时输出合并列和各侧列再排序;`select expr as c, c` 这类别名与列同名再排序。BI 生成的 SQL 别名一般唯一，少见;TPC-DS 99 条里没有这种写法(输出列都不重名)。
+- 回放:s42a 里单独属于 A 的条目很少，A 往往与 B 同时出现(见 B)。
+- 但它是默认方言下的纯缺陷:MySQL 能跑 `select a as k, k from t order by a`。
+
+**⑥ 建议**:做。改动小，原生和 Spark 方言都受益;建议和 B 一起排期，但作为独立的提交和 PR。
+
+### B. order-by-ambiguous-output-fallback
+
+**① 问题**:ORDER BY 的名字在输出层(select 列表)有歧义时,Spark 回落到 FROM 层去解析,SR 直接报 ambiguous。
+
+**② 实测**
+
+| 例 | 语句 | SR | Spark 4.2 |
+|---|---|---|---|
+| B1 | `select a as k, b as k from t order by k` | ambiguous(Spark 方言同样) | (30,200)(20,100)(10,300),按 t.k 排序 |
+| B3 | `select t.k, u.k from t join u using (k) order by k` | ambiguous | (1,1)(2,2)(3,3),按合并列 k |
+| B4 | `select a as k, k from t order by k` | ambiguous | (30,1)(20,2)(10,3),按 t.k |
+| 反例 | `select t.k, u.k from t join u on t.k=u.k order by k` | ambiguous | `UNRESOLVED_COLUMN.WITH_SUGGESTION`,FROM 层也有歧义 |
+
+**③ 根因**
+- `SelectAnalyzer#analyzeOrderBy` → `Scope#resolveField`:第一层(输出层)命中多个字段就直接抛错，不会去父层(FROM 层)找。
+- SR 的这种行为和 MySQL 一致:MySQL 也报 "Column 'k' in order clause is ambiguous"。
+
+**与 A 的关系**:触发点不同(B 在分析期解析 ORDER BY 表达式,A 在转换期登记输出项)。B4 这一类(既有别名 k 又有列 k)两个点都会碰到，要两处都改才能跑通;B1、B3 只需要改 B。可以合在一个需求里做，但分成两个提交:A 是原生缺陷，所有方言都修;B 是 Spark 语义，必须按方言开关。
+
+**④ 修复方案**
+- 给 Scope 加一个"第一层有歧义时退到父层"的选项，只在 `computeAndAssignOrderScope` 构造 ORDER BY 作用域时，并且语句是 Spark 方言(SparkSemantics)时打开;父层同样有歧义时，照常报错。
+- HAVING 是否也要同样回落，需要对照 Spark 的 name-precedence 测试逐条确认，第一版只做 ORDER BY。
+- 改动量:2-3 个文件(Scope、SelectAnalyzer,可能加方言钩子),约 30-50 行，外加测试。
+- 影响面：只影响 Spark 方言，默认方言保持报错(与 MySQL 一致)。
+- 风险：中。Spark 的名字优先级规则很细，回放文件 name-precedence-in-order-by-and-having-with-conflicting-attributes 有 40 多条，其中一部分 Spark 自己也报 AMBIGUOUS。改完要用这个文件逐条回归，防止有的条目从"两边都报错"变成"SR 能跑而 Spark 报错"。
+
+**⑤ 收益**
+- 回放:s42a 里 SR 报 ambiguous 而 Spark 返回行的条目，与 A/B 相关的有：
+  - name-precedence 8、11、12、14、15(open:P2 3 条，unsupported 2 条);
+  - order-by 13、having-and-order-by-recursive-type-name-resolution 26、28(known:duplicate-column-name);
+  - group-by-alias 28(open:P2,还涉及 GROUP BY/HAVING,不一定能修好)。
+  - 预计 7-9 条转为 match。
+- name-precedence 38/39 是另一个原因：输出名来自字面量 `'col1'` 而不是别名，这次不处理。
+- 真实场景：少见，主要是迁移过来的 Spark SQL 里"别名与源列同名 + 按该名排序"的写法。
+
+**⑥ 建议**:推迟。放到 A 之后，作为 Spark 名字优先级的专项来做;如果暂时不做，在文档已知差异里补一条。
+
+### C. ScalarApply2AnalyticRule 丢掉相关标量子查询的 HAVING(已确认，会返回错误结果)
+
+**① 问题**:规则把相关标量子查询改写成窗口函数时没有检查 `apply.getPredicate()`(即子查询的 HAVING),HAVING 被丢掉，结果多出行。
+
+**② 实测**
+
+| 例 | 语句 | SR | Spark 4.2 |
+|---|---|---|---|
+| C-R2 | `SELECT w.c1, w2.z FROM w, w2 WHERE w.c1 = w2.y AND w2.name = 'ming' AND w2.z >= (SELECT avg(w2.z) FROM w2 WHERE w2.y = w.c1 AND w2.name = 'ming' HAVING count(*) > 1) ORDER BY 1, 2` | (1,20)(1,20)**(2,5)**(3,7)×4 | (1,20)(1,20)(3,7)×4 |
+| C-R3 | 同上，子查询改为 `max(w2.z) ... HAVING min(w2.z) > 6` | 同样多出 (2,5) | 没有 (2,5) |
+| 对照 | 单表形式 `w2.z >= (SELECT avg(x.z) FROM w2 x WHERE x.y = w2.y HAVING count(*) > 1)` | 结果正确 | — |
+
+- C-R2 的 EXPLAIN 里可以看到 `ANALYTIC avg(5: z) partition by 1: c1`,没有 having。
+- 对照的单表形式走 INNER JOIN 加 `having: count > 1`,规则没有触发，所以结果正确。
+
+**③ 根因**
+- `ScalarApply2AnalyticRule`:check 和 `Transformer#checkPredicate` 只比较了外层 Filter 与子查询的关联/非关联谓词，没有看 apply 上的 HAVING 谓词。HAVING 是在 `PushDownApplyFilterRule` 里从聚合之上搬到 apply.predicate 的。
+- origin/main 上同样有这个问题，是上游缺陷。
+
+**④ 修复方案**
+- 在 check(或 Transformer#transform 的开头)加 `if (applyOp.getPredicate() != null) return false;`。带 HAVING 的子查询不再改写成窗口函数，走常规的解相关路径(结果正确，P31-92 已经处理了 count 的情形)。
+- 改动量:1 个文件，约 3 行，外加 1 个计划测试(断言带 HAVING 时计划里没有 ANALYTIC)和一个 test/sql 用例(C-R2)。
+- 影响面：只影响带 HAVING 的子查询，这种情况下少了一个优化。不带 HAVING 的(包括 TPC-DS q1、q30、q81 那种 `> (select avg(...)*1.2 ...)`)计划不变。
+- 风险：很低。
+
+**⑤ 收益**:这是一个返回错误结果的缺陷(不报错，静默多出行)。触发条件比较苛刻(外层是同表连接，子查询谓词与外层一致，并且带 HAVING),回放里没有命中的条目;但一旦命中，就是静默的错误结果。
+
+**⑥ 建议**:做。改动最小，修的是错误结果，可以和 P31-89..93 一样单独提上游 PR。
+
+### D. 原生 RIGHT SEMI/ANTI 与 LEFT SEMI/ANTI 的 ON 子查询(根因已定位，范围比原来登记的大)
+
+**① 问题**:semi/anti 连接的 ON 里有相关子查询，并且它引用的是右侧的列时，规划报错。LEFT SEMI/ANTI 引用右侧、RIGHT SEMI/ANTI 引用右侧都会出错;不相关的子查询没问题。
+
+**② 实测**
+
+| 例 | 语句 | SR | Spark 4.2 |
+|---|---|---|---|
+| D1 | `x RIGHT ANTI JOIN y ON x1=y1 AND EXISTS (... z2 = y2)` | `Index 3 out of bounds for length 2` | 无此连接;等价写法 `y LEFT ANTI JOIN x ...`,SR 与 Spark 都是 (0,2)(1,4)(4,11) |
+| D2 | `x RIGHT ANTI JOIN y ON ... AND y2 IN (SELECT z1 ... z2 = y2)` | 同上 Index 错误 | — |
+| D3 | `x RIGHT SEMI JOIN y ON ... AND EXISTS (... z2 = y2)` | 同上 Index 错误 | — |
+| D4 | RIGHT SEMI,不相关的 `y2 IN (SELECT z1 FROM z)` | 正常，结果 (1,4) | — |
+| D7 | `x LEFT SEMI JOIN y ON x1=y1 AND EXISTS (... z2 = y2)` | Index 错误 | 空集 |
+| D8 | `x LEFT ANTI JOIN y ON ... AND y2 IN (SELECT z1 ... z2 = y2)` | Index 错误 | (1,1)(2,1)(3,4) |
+| D7b | D7 改为 NOT EXISTS | `Unknown error` | (1,1) |
+| D5/D6 | RIGHT SEMI/ANTI 的子查询引用左侧 x2 | 分析期报 `x.x2 cannot be resolved` | — |
+
+- D5/D6 是另一个问题。
+
+**能否从 Spark 方言触达**
+- RIGHT SEMI/ANTI 不能:Spark 语法里没有这两种连接，`SparkRelationBuilder` 只会产生 LEFT SEMI/ANTI,方言改写也不会生成它们(只有 joinAllowsHint 里比较了这两个枚举值)。
+- LEFT SEMI/ANTI 引用右侧(D7、D8、D7b)可以触达，正是 P31-8 现在保留拒绝的那 8 条回放:exists-in-join-condition 21、22、25、26,in-subquery-in-join-condition 17、18、21、22。
+
+**③ 根因**
+- `RelationTransformer#isJoinLeftRelatedSubquery`:`node.getRelationFields().getAllFields().get(correlatedFieldId.getFieldIndex())`。
+- 关联字段的下标是按 ON 作用域(左右两侧拼接)算的，而 semi/anti 连接的 `node.getRelationFields()` 只有一侧(长度 2),右侧字段的下标是 2、3,于是越界。
+- 引用左侧时下标落在前面，碰巧不出错。
+- 判断属于哪一侧用的是 `getResolveTableName()` 的别名相等，左侧是嵌套连接时也会命中那个 Preconditions。
+- NOT EXISTS 报的是 "Unknown error",应该是同一路径的另一种表现，需要看 FE 栈才能确认，我这里拿不到 FE 日志。
+
+**④ 修复方案**
+- 改用 `node.getLeft().getRelationFields().joinWith(node.getRight().getRelationFields())` 取字段，并用"下标是否小于左侧长度"判断属于哪一侧，替换掉按别名的比较。
+- 改动量:1 个文件，约 10-15 行。另外:
+  - NOT EXISTS 那条要再排查(预计 +10-30 行);
+  - D5/D6 是分析期的作用域问题，另算。
+- 测试：计划测试覆盖 D1/D2/D3/D7/D8(加 D7b 如果能修好),test/sql 对照 Spark 的结果。
+- 语义核对:
+  - LEFT SEMI/ANTI 引用右侧时，先用子查询过滤右侧再做 semi/anti,结果等价;
+  - RIGHT SEMI 引用右侧同理;
+  - RIGHT ANTI 引用右侧(右侧是保留侧)走 P31-90 的布尔路径。
+- 影响面：所有方言;原来报错的查询变成可以运行，原来能跑的引用左侧的情形，下标不变。
+- 风险：低到中。修好之后，可以撤掉 P31-8 剩下的拒绝(方言侧)。
+
+**⑤ 收益**
+- Spark 方言里有 8 条回放(s42a)从 unsupported 变为 match(预计;D7 的空集已与 Spark 对上，D7b 取决于 NOT EXISTS 那条能否修好)。
+- 默认方言里 RIGHT SEMI/ANTI 带相关子查询的写法也能运行。
+- 真实场景：semi/anti 连接的 ON 里放相关子查询，很少见;TPC-DS 里没有。
+
+**⑥ 建议**:推迟到下一轮原生修复，排在 C、A 之后。下标修复小而安全，可以先做;NOT EXISTS 那条需要先拿到 FE 栈再定。
+
+## 项 D(C 修复):ScalarApply2AnalyticRule 丢失相关标量子查询的 HAVING(P31-94;审计代理,2026-12-21,基于 5f8d9d11d46)
+
+### 修复
+
+**位置**:`fe/fe-core/src/main/java/com/starrocks/sql/optimizer/rule/transformation/ScalarApply2AnalyticRule.java` 的 `check`(+4/-1)。
+- 原条件 `applyOp.isScalar() && !containsCorrelationSubquery(apply)` 加上 `applyOp.getPredicate() == null`。
+- 依据：`apply.getPredicate()` 只会来自 `PushDownApplyFilterRule` 搬上来的、聚合之上的非关联过滤，也就是 HAVING(以及派生表里的等价写法)。子查询 WHERE 里的非关联谓词在聚合之下，由 `PushDownApplyAggFilterRule` 处理，不会进入 apply.predicate。所以这个条件只会关掉带 HAVING 的子查询的窗口改写;不带 HAVING 的子查询(包括 TPC-DS q1/q30/q81 的 `> (select avg(...)*1.2 ...)`)条件不变，计划不变。
+- 关掉改写后，子查询走正常的解相关路径(ScalarApply2JoinRule):HAVING 作为连接条件或聚合的 having 保留下来;值为 count 的情形由 P31-92 处理。
+- 代码和测试都不引用 Spark 方言;origin/main 有同样的缺陷，可以单独摘取为上游 PR。
+
+### 测试
+
+**计划测试** `fe/fe-core/src/test/java/com/starrocks/sql/plan/ScalarApply2AnalyticHavingTest.java`(新,48 行，写法参照 SubqueryTest#testSubqueryElimination 的形状)
+- `subqueryWithHavingKeepsTheHaving`:两条带 HAVING 的子查询(`having count(*) > 1`、`having min(v6) > 6`),断言计划里没有 ANALYTIC,并且出现 HAVING 条件(`: count > 1` / `: min > 6`)。
+  - 绿：修复后。
+  - 红:P31-94 撤掉后改写为 ANALYTIC,`assertNotContains` 失败。
+- `subqueryWithoutHavingIsStillAWindow`:同一形状但不带 HAVING,断言仍然是 ANALYTIC 加 `max(6: v6)` 加 `partition by: 1: v1`(槽位编号取自 SubqueryTest 现有断言)。修复前后都应绿，防止误伤这个优化。
+- 未在 SR 验证：带 HAVING 时，条件在计划里显示为聚合的 `having:` 还是 `other join predicates:`,我没有在 FE 单测环境里核对;断言只要求出现 `: count > 1` / `: min > 6`,两种形态都能匹配。请实施会话核对，失败时贴计划原文。
+
+**test/sql** `test/sql/test_spark_b31_native_scalar_having_analytic/T/test_spark_b31_native_scalar_having_analytic`(新，默认方言;表为 sha_w、sha_w2,在 harness 的临时库里;R 留给实施会话录制)
+- C1:`avg ... HAVING count(*) > 1`;C2:`max ... HAVING min(z) > 6`;C4:不带 HAVING 的对照，仍走窗口改写。
+- 期望行(本地 Spark 4.2.0 今天重跑确认):
+
+| 条目 | Spark 4.2.0 |
+|---|---|
+| C1 | (1,20)(1,20)(3,7)(3,7)(3,7)(3,7) |
+| C2 | (1,20)(1,20)(3,7)(3,7)(3,7)(3,7) |
+| C4 | (1,20)(1,20)(2,5)(3,7)(3,7)(3,7)(3,7) |
+
+- 修复前在集群 b31n59 上的实测(临时库 b31tmp_sha,已 force 删除，复查为空):
+  - C1、C2 都多出 (2,5)(缺陷);
+  - C4 与 Spark 一致,EXPLAIN 里有 `7:ANALYTIC`。
+- 修复后 C1、C2 预期少掉 (2,5)。没有在修复后的 SR 上跑过，请实施会话部署 b31n63 后手工跑 T 核对。
+
+### 撤改项
+- P31-94(`toggle-fixes-p31.py`,新增路径常量 `SCALARAPPLYANALYTIC`):off 时条件回到 `applyOp.isScalar()`,只去掉 HAVING 判断;off 状态能编译。
+- 自查：整体 off→on、P31-94 单项 off→on 之后,fe 源码 sha 都回到 `f6a2c1895b9c5139`。
+- checkstyle 无违规。
+
+### 记录
+- `b31/open-native.md` 新增 Q-E 行(已修,P31-94)。
+- `Spark_sql_dialect.md` 不改(这是默认方言的缺陷)。
+
+### 回放:预计没有变化
+- 我在 b31n59 回放的四种模式里检索了"WHERE 比较的右边是带 HAVING 的标量子查询"的语句，只有 scalar-subquery-predicate 18、19(s35 和 s42a 各 2 条)。
+- 这两条子查询带 `GROUP BY t2c`,外层只有 t1,还在 OR 之下，所以窗口改写的前提(外层表集合与子查询表集合相同、没有分组键)不成立，改写本来就不会发生。它们现在报 `Not support the subquery!`(unsupported:docs-unsupported),原因与本次修复无关。
+- 因此 replay-check-all 预期没有变化。
+
+### 改动文件与行数(port41 工作树，未提交)
+
+| 类别 | 文件 | 行数 |
+|---|---|---|
+| 原生修复 | `fe/fe-core/src/main/java/com/starrocks/sql/optimizer/rule/transformation/ScalarApply2AnalyticRule.java` | +4/-1 |
+| 原生测试 | `fe/fe-core/src/test/java/com/starrocks/sql/plan/ScalarApply2AnalyticHavingTest.java` | 新,48 行 |
+| 原生测试 | `test/sql/test_spark_b31_native_scalar_having_analytic/T/test_spark_b31_native_scalar_having_analytic` | 新 |
+| 记录 | `handbook/plans/active/2026-11-12-spark42-alignment/drafts-p2/plan-audit/toggle-fixes-p31.py` | +9 |
+| 记录 | `handbook/plans/active/2026-11-12-spark42-alignment/drafts-p2/b31/open-native.md` | +1 |
+| 记录 | 本文件 | 本节 |
+
+### N63 步骤草稿
+1. `cycle.sh sync`。
+2. `cycle.sh fe-ut "ScalarApply2AnalyticHavingTest,SubqueryTest,ScalarSubqueryCountHavingTest,SubqueryInSetOperationTest,WindowTest"`,外加 N24 的类列表;tag 为 b31n63。
+3. checkstyle(改动和新增的两个 Java 文件)。
+4. `cycle.sh revert ScalarApply2AnalyticHavingTest P31-94` → 应为 REVERT OK。
+5. build b31n63 → deploy → 核对制品和 FE 启动时间。
+6. 手工在临时库跑 T 目录里的三条，核对 C1、C2 不再有 (2,5),C4 仍有 (2,5) 且 EXPLAIN 仍有 ANALYTIC;临时库用完 drop database ... force。
+7. `cycle.sh sql-record sql/test_spark_b31_native_scalar_having_analytic`。
+8. harness 跑四组。
+9. replay-check-all,预期没有变化。
+10. 提交(不 push),拆成两个:
+    - `[BugFix] Keep the HAVING of a correlated scalar subquery out of the window rewrite`:ScalarApply2AnalyticRule.java、ScalarApply2AnalyticHavingTest.java、test/sql 新目录(含 R);
+    - `[Tool] ...`:toggle-fixes-p31.py、open-native.md、本报告。

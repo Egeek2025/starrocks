@@ -220,6 +220,9 @@ P31-93 (FE, native) after JOIN ... USING (k) the qualified names a.k and b.k res
     and a qualified star b.* includes b.k (Field#usingHidden, QueryAnalyzer#createJoinRelationFields,
     RelationTransformer#deduplicateUsingColumns). off: a hidden key resolves by no name and no star, so b.k cannot be
     resolved and b.* lacks k, as before. Red: JoinUsingQualifiedNameTest (both methods).
+P31-94 (FE, native) ScalarApply2AnalyticRule does not rewrite a correlated scalar subquery with a HAVING (the
+    predicate of the apply) into a window, which dropped the HAVING. off: the window without the HAVING. Red:
+    ScalarApply2AnalyticHavingTest#subqueryWithHavingKeepsTheHaving.
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
 """
@@ -253,6 +256,8 @@ NORMALIZECOUNT = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/op
                               "ScalarApplyNormalizeCountRule.java")
 SELECTANALYZER = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/analyzer/SelectAnalyzer.java")
 RELATIONFIELDS = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/analyzer/RelationFields.java")
+SCALARAPPLYANALYTIC = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/rule/transformation/"
+                                   "ScalarApply2AnalyticRule.java")
 
 EDITS = {
     "P31-1": [
@@ -680,6 +685,10 @@ EDITS = {
         (SELECTANALYZER,
          "                fields = fields.stream().filter(field -> field.isVisible() || (qualifiedStar && field.isUsingHidden()))\n",
          "                fields = fields.stream().filter(field -> field.isVisible()) // REVERTED P31-93\n"),
+    ],
+    "P31-94": [
+        (SCALARAPPLYANALYTIC, "        return applyOp.isScalar() && applyOp.getPredicate() == null\n",
+         "        return applyOp.isScalar() // REVERTED P31-94\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

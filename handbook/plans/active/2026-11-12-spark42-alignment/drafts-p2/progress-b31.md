@@ -2574,3 +2574,23 @@ ERROR 1064 (HY000) at line 2: Getting analyzing error. Detail message: Column 'k
 - 下一步:等需求负责人下一条 N；未 push
 - 需要决定:无
 - 已读 notes 到:N62
+## 2026-12-21 18:22 N63 完成：原生缺陷 C(ScalarApply2AnalyticRule 丢 HAVING)验证与提交
+- 状态:完成(N63 全部步骤及两个提交完成；未 push)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N63 100%
+- 当前步骤:N63 完成并提交
+- 做了:
+  1. 读 N63：`ScalarApply2AnalyticRule#check` 加 `applyOp.getPredicate() == null`，带 HAVING 的相关标量子查询不走窗口改写（P31-94）；不重建既有构建，新建 b31n63
+  2. `cycle.sh sync` → 210 文件 SYNC OK
+  3. `cycle.sh fe-ut "ScalarApply2AnalyticHavingTest,SubqueryTest,ScalarSubqueryCountHavingTest,SubqueryInSetOperationTest,WindowTest,<N24类列表+相关类>" b31n63` → **全绿 BUILD SUCCESS**（ScalarApply2AnalyticHavingTest 2、WindowTest 53、SubqueryTest 58、SubqueryInSetOperationTest 2、ScalarSubqueryCountHavingTest 2）
+  4. `cycle.sh checkstyle` → 0 violations / BUILD SUCCESS
+  5. `cycle.sh revert ScalarApply2AnalyticHavingTest P31-94` → `REVERT OK`（撤改后 `subqueryWithHavingKeepsTheHaving` 红）
+  6. `cycle.sh build b31n63` → FE `8247bbbe40b00633`、grammar `ac6370570eeb2983`、BE `c970b3e30e4726ec`；`deploy b31n63` 两集群 alive
+  7. 手工（临时库 `b31n63_manual`，已 drop）：C1/C2 均为 `(1,20)×2 + (3,7)×4`（无 `(2,5)`）；C4 仍为 `(1,20)×2 + (2,5) + (3,7)×4`；C1 的 EXPLAIN 含 `having: 10: count > 1` 且无 `ANALYTIC`
+  8. `cycle.sh sql-record sql/test_spark_b31_native_scalar_having_analytic` → `1 OK`；R 与 T 注释逐条一致
+  9. harness 四组 `--tag b31n63` 全 `RESULT: PASS`；`cycle.sh replay-check-all` 四模式全 PASS（s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847；failed=0 stale=0 drift=0，无变化）
+  10. 按 N63 提交（不 push）：
+     - `[BugFix] Keep the HAVING of a correlated scalar subquery out of the window rewrite`（ScalarApply2AnalyticRule.java、ScalarApply2AnalyticHavingTest.java、test/sql/test_spark_b31_native_scalar_having_analytic 含 R）
+     - `[Tool] Spark dialect: batch 31 native scalar HAVING analytic records`（toggle-fixes-p31.py、b31/open-native.md、audit-b31-native-up.md、progress）
+- 下一步:等需求负责人下一条 N；未 push
+- 需要决定:无
+- 已读 notes 到:N63
