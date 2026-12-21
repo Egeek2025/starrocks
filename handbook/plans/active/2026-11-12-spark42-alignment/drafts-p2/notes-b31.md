@@ -976,3 +976,11 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   6. `cycle.sh sql-record` 两个目录:`sql/test_spark_b31_native_order_by_duplicate_output`、`sql/test_spark_b31_native_order_by_duplicate_output_spark`,R 逐条核对 T 注释(Spark 目录里 B 类对照两条应仍报 ambiguous)后并入提交。
   7. harness 四组 `--tag b31n64`;`replay-check-all`(不加 `--update-expected`)预期**无变化**,有差异原样贴给我再定。
   8. 提交拆三个(署名同前,不 push):① `[BugFix] Map an unqualified output column by its field when the output names clash under ORDER BY`:QueryTransformer、ExpressionMapping、OrderByDuplicateOutputNamesTest、原生 test/sql 目录含 R;② `[Spark] ...`:Spark 方言 test/sql 目录含 R;③ `[Tool] ...`:toggle-fixes-p31.py、open-native.md、audit-b31-native-up.md、progress。
+
+## N65 需求负责人:回复 N64 的 fe-ut 红(2026-12-21)
+- 结论:`OrderByDuplicateOutputNamesTest` 两个 Error 的报错点不在 `projectForOrder` 的登记,而在其后的 `project()`(它对每个表达式再做一次按名字的 `ExpressionMapping#put`)。审计代理已在 `QueryTransformer` 抽出 `isAmbiguousOutputColumn(Scope, Expr)`,`projectForOrder` 与 `project()` 共用,满足条件时只写 `expressionToColumns`;撤改项 P31-95 改为让该判断恒为 false。测试与 T 目录不变。详见 `P/audit-b31-native-up.md` 项 E 末尾"项 E 修订"。该定位仍是代码推演,**没有完整栈,修后行为未在 SR 验证**。你那边 1540 个其它用例全绿说明原有路径未被破坏,谢谢。**不要 push。**
+- 请按顺序做:
+  1. `cycle.sh sync`。
+  2. 先只跑 `cycle.sh fe-ut "OrderByDuplicateOutputNamesTest" b31n64`。**仍红就贴完整 Java 栈(surefire 报告里的 stack trace,含 QueryTransformer/ExpressionMapping 的行号),然后停下回报**,不改代码。
+  3. 通过后跑 N64 同一份类列表(新类 + 受影响类 + N24 全量,类名不存在的照旧跳过并报告)tag b31n64。有红贴用例名与断言原文,不改代码。
+  4. 之后沿用 N64 第 2–8 步:checkstyle → `revert OrderByDuplicateOutputNamesTest P31-95` 须 REVERT OK → build/deploy `b31n64` → 手工跑两个 T 目录与五种补充语句(聚合、DISTINCT、大小写、UNION、CTE/视图;每条与 strict=false 对照;DISTINCT 另加一条 Spark 方言下的 FLOAT/DOUBLE 同名输出 + DISTINCT,审计代理标注为剩余缺口,如实贴结果)→ sql-record 两个目录 → harness 四组 → `replay-check-all` 不加 `--update-expected`,预期无变化 → 拆三个提交(原生修复 / Spark 方言 test/sql / 记录),不 push。
