@@ -397,6 +397,14 @@ StarRocks に同等機能があるものの動作が同一でない場合、こ�
   *原因*: 修飾なしの `a` はマージされたキー列に解決される必要があるため、アナライザーは同名のもう一方の列を修飾名用に
   だけ保持します。
   *回避策*: 修飾名で列を選択してください。
+- **`HAVING` の上の `ORDER BY` が集約内の列を参照する場合。**
+  *症状*: `SELECT SUM(col2) FROM v1 JOIN v2 USING (col1) GROUP BY v1.col1 HAVING MAX(v2.col1) > 5 ORDER BY MAX(v2.col1)`
+  は方言では集約で並べ替えて結果を返しますが、Spark 4.2.0 は `UNRESOLVED_COLUMN.WITH_SUGGESTION`（または
+  `UNSUPPORTED_EXPR_FOR_OPERATOR`）を報告します。Spark のアナライザーは `HAVING` の上の `ORDER BY` で集約内の列を
+  解決しないためです。
+  *適用範囲*: Spark 方言。
+  *原因*: StarRocks は `HAVING` の有無にかかわらず `ORDER BY` を `FROM` 句に対して解決します。
+  *回避策*: 不要です。
 - **Spark 4.2 で集約によって並べ替える、集約上のウィンドウ関数。**
   *症状*: 集約上のウィンドウ関数（`SUM(SUM(col1)) OVER (...)`）やグループ化した列と並ぶウィンドウ関数を含み、集約や
   グループ化式で並べ替えるクエリ（たとえば

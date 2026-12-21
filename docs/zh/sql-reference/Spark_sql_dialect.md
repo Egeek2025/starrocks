@@ -390,6 +390,13 @@ SET sql_dialect = 'spark';
   *适用范围*：Spark 方言和默认方言。
   *原因*：不限定的 `a` 必须解析为合并后的键列，所以分析器只为限定名保留同名的另一列。
   *规避办法*：用限定名选取该列。
+- **`HAVING` 之上的 `ORDER BY` 引用聚合内的列。**
+  *现象*：`SELECT SUM(col2) FROM v1 JOIN v2 USING (col1) GROUP BY v1.col1 HAVING MAX(v2.col1) > 5 ORDER BY MAX(v2.col1)`
+  在方言中按聚合排序返回结果，而 Spark 4.2.0 报 `UNRESOLVED_COLUMN.WITH_SUGGESTION`（或 `UNSUPPORTED_EXPR_FOR_OPERATOR`），
+  因为其分析器不解析 `HAVING` 之上 `ORDER BY` 中聚合内的列。
+  *适用范围*：Spark 方言。
+  *原因*：StarRocks 不论有无 `HAVING`，都按 `FROM` 子句解析 `ORDER BY`。
+  *规避办法*：无需规避。
 - **Spark 4.2 下按聚合排序的、聚合上的窗口函数。**
   *现象*：含聚合上的窗口函数（`SUM(SUM(col1)) OVER (...)`）或与分组列并列的窗口函数、并按聚合或分组表达式排序的查询，
   例如 `SELECT col1 % 2, SUM(col1), SUM(SUM(col1)) OVER (PARTITION BY col1 % 2) FROM t GROUP BY col1, col1 % 2 ORDER BY SUM(col1)`，

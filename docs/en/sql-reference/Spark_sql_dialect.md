@@ -507,6 +507,14 @@ mode, are not repeated here.
   *Cause*: an unqualified `a` must resolve to the merged key column, so the analyzer keeps the other column of that
   name only for a qualified name.
   *Workaround*: select the column with its qualified name.
+- **`ORDER BY` on top of `HAVING` that refers to a column under an aggregate.**
+  *Symptom*: `SELECT SUM(col2) FROM v1 JOIN v2 USING (col1) GROUP BY v1.col1 HAVING MAX(v2.col1) > 5 ORDER BY MAX(v2.col1)`
+  runs and orders by the aggregate; Spark 4.2.0 raises `UNRESOLVED_COLUMN.WITH_SUGGESTION` (or
+  `UNSUPPORTED_EXPR_FOR_OPERATOR`), because its analyzer does not resolve a column under an aggregate in an `ORDER BY`
+  above a `HAVING`.
+  *Applies to*: the Spark dialect.
+  *Cause*: StarRocks resolves the `ORDER BY` against the `FROM` clause whether or not there is a `HAVING`.
+  *Workaround*: none needed.
 - **Window functions over aggregates with an `ORDER BY` of aggregates in Spark 4.2.**
   *Symptom*: a query that has a window function over an aggregate (`SUM(SUM(col1)) OVER (...)`) or next to grouped
   columns and orders by an aggregate or a grouped expression, such as
