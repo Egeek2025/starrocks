@@ -2956,3 +2956,230 @@ PLAN FRAGMENT 1
 - 下一步:等需求负责人下一条 N；未 push
 - 需要决定:无
 - 已读 notes 到:N70
+## 2026-12-22 00:28 进行中(N71 step1):全量回归第一段开工，sync --check 一致，开始 build b31reg
+- 状态:进行中
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 约 5%
+- 当前步骤:N71 第 1 步：干净构建 `b31reg` → 部署（已授权部署 b31reg）
+- 做了:
+  1. 读 N71：全量回归第一段（干净构建 + FE 全量单测三段 + 45 个 test_spark_* 与 12 个上游 test/sql + replay-check-all + harness 四组 + report.md）
+  2. `cycle.sh sync --check` → `files 214, total 6MB`、`SYNC OK: 214 个文件两边 sha256 一致`
+  3. `cycle.sh status` 确认 stage 中无 `b31reg`（已有 b31fix9/b31n56/b31n56b/b31n58/b31n59/b31n63/b31n64/b31n67/b31n69/b31rc1/merge1/v0/v3/v3.b30rc1）
+- 下一步:`cycle.sh build b31reg` → `deploy b31reg` → 核对制品 sha 与 FE 启动时间
+- 需要决定:无
+- 已读 notes 到:N71
+## 2026-12-22 00:31 进行中(N71 step1):build b31reg 完成，开始 deploy b31reg
+- 状态:进行中
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 约 10%
+- 当前步骤:N71 第 1 步：`build b31reg` 完成，按授权执行 `deploy b31reg`
+- 做了:
+  1. `cycle.sh build b31reg` → `rc=0`，制品：`cffc5cf65de4217e fe-lib/fe-core-4.1.jar`、`a925dad45348f2d9 fe-lib/fe-grammar-spark-4.1.jar`、`c970b3e30e4726ec starrocks_be`
+- 下一步:核对部署后集群 alive、FE 启动时间；开始 FE 全量单测三段
+- 需要决定:无
+- 已读 notes 到:N71
+## 2026-12-22 00:34 已部署(N71 step1 完成):deploy b31reg 完成，开始 FE 全量单测第 1 段
+- 状态:已部署
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 约 15%
+- 当前步骤:N71 第 2 步 FE 全量单测三段：第 1 段 `fe-ut "com/starrocks/sql/**/*Test" b31reg-sql`
+- 做了:
+  1. `cycle.sh deploy b31reg` → `rc=0`：共享集群 `FE_CORE cffc5cf65de4217e BE c970b3e30e4726ec BE_ALIVE true`；共享 FE 进程启动 `Tue Dec 22 00:32:14 2026`、BE `00:32:03`；`sr-sparkcompat-35/42` 均 `fe-core cffc5cf65de4217e be c970b3e30e4726ec alive true`
+- 下一步:跑 3 段 FE 全量单测（sql / connector / rest），逐段记录 `Tests run/Failures/Errors/Skipped` 与失败清单
+- 需要决定:无
+- 已读 notes 到:N71
+## 2026-12-22 00:53 绿(N71 step2 第 1 段):FE 全量单测 sql 段 7441 tests 全通过
+- 状态:绿
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 约 30%
+- 当前步骤:N71 第 2 步 FE 全量单测第 1 段完成；开始第 2 段 `com/starrocks/connector/**/*Test`（tag b31reg-connector）
+- 做了:
+  1. `cycle.sh fe-ut "com/starrocks/sql/**/*Test" b31reg-sql` → `rc=0`、`BUILD SUCCESS`；hpdev 日志 `fe-ut-b31reg-sql.log` 汇总：`Tests run: 7441, Failures: 0, Errors: 0, Skipped: 4`（耗时 fe-core 18:51，总 19:00）
+- 下一步:第 2 段 `b31reg-connector`，再第 3 段 `b31reg-rest`
+- 需要决定:无
+- 已读 notes 到:N71
+## 2026-12-22 01:04 失败(N71 step2 第 2 段):connector 段 1 Error（IcebergPartitionUtilsTest 建目录失败），继续第 3 段
+- 状态:失败(不自行归因)
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 约 40%
+- 当前步骤:N71 第 2 步第 2 段完成（有 1 Error）；开始第 3 段 `com/starrocks/**/*Test,!com/starrocks/sql/**/*Test,!com/starrocks/connector/**/*Test`（tag b31reg-rest）
+- 做了:
+  1. `cycle.sh fe-ut "com/starrocks/connector/**/*Test" b31reg-connector` → `BUILD FAILURE`；hpdev 日志 `fe-ut-b31reg-connector.log` 汇总：`Tests run: 2929, Failures: 0, Errors: 1, Skipped: 3`
+  2. 失败条目（原样）：`IcebergPartitionUtilsTest.testNormalizeTimePartitionName`（`Tests run: 1, Failures: 0, Errors: 1`）：`java.io.IOException: Couldn't create folders null`，栈顶 `com.starrocks.connector.iceberg.TableTestBase.newFolder(TableTestBase.java:343)` ← `TableTestBase.setupTable(TableTestBase.java:288)` ← `java.lang.reflect.Method.invoke`；未判断是否既有，等需求负责人归因
+- 下一步:跑第 3 段 `b31reg-rest`，继续收集失败；之后 test/sql、replay、harness、report.md
+- 需要决定:是否继续后续回归步骤（按 N71“全部结束后我归因”继续执行中）；请归因 `IcebergPartitionUtilsTest` 1 Error
+- 已读 notes 到:N71
+## 2026-12-22 01:30 进行中(N71 补):收到 connector 1 Error 归因（暂定环境/偶发，不阻塞）
+- 状态:进行中
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 约 45%
+- 当前步骤:N71 第 2 步第 3 段 `b31reg-rest` 后台运行中
+- 做了:
+  1. 读 N71 补：`IcebergPartitionUtilsTest` 暂定环境/偶发，不阻塞；按 N71 继续后续步骤、不改代码；全部做完且 hpdev 空闲后单独重跑 `cycle.sh fe-ut "IcebergPartitionUtilsTest" b31reg-iceberg-rerun` 并贴结果
+- 下一步:等 `b31reg-rest` 完成并记录汇总；之后 test/sql 45+12 目录、replay-check-all、harness 四组、Iceberg 重跑、report.md、提交
+- 需要决定:无
+- 已读 notes 到:N71 补
+## 2026-12-22 01:40 失败(N71 step2 第 3 段):rest 段 1 Failure（ProcProfileCollectorTest），开始 test/sql 57 目录
+- 状态:失败(不自行归因)
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 约 50%
+- 当前步骤:N71 第 2 步三段完成；开始第 3 步 test/sql（45 个 test_spark_* + 12 个上游目录逐一跑）
+- 做了:
+  1. `cycle.sh fe-ut "com/starrocks/**/*Test,!com/starrocks/sql/**/*Test,!com/starrocks/connector/**/*Test" b31reg-rest` → `BUILD FAILURE`；hpdev 日志 `fe-ut-b31reg-rest.log` 汇总：`Tests run: 12722, Failures: 1, Errors: 0, Skipped: 71`
+  2. 失败条目（原样）：`ProcProfileCollectorTest.runAfterCatalogReady:61 prev: 4, after: 2 ==> expected: <true> but was: <false>`（`Tests run: 1, Failures: 1`）；未判断是否既有，等需求负责人归因
+- 下一步:逐个跑 45+12 个 test/sql 目录并记录结果；之后 replay-check-all、harness 四组、Iceberg 重跑、report.md、提交
+- 需要决定:请归因 `ProcProfileCollectorTest` 1 Failure；按 N71“全部结束后我归因”继续执行 test/sql
+- 已读 notes 到:N71 补
+## 2026-12-22 02:28 进行中(N71 补 2):收到 rest 1 Failure 归因（暂定既有/偶发，不阻塞）
+- 状态:进行中
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 约 55%
+- 当前步骤:N71 第 3 步 test/sql 57 个目录顺序运行中
+- 做了:
+  1. 读 N71 补 2：`ProcProfileCollectorTest` 暂定既有/偶发，不阻塞；继续 test/sql 与后续；全部结束且 hpdev 空闲后分别单独重跑 `cycle.sh fe-ut "ProcProfileCollectorTest" b31reg-profile-rerun` 与 `cycle.sh fe-ut "IcebergPartitionUtilsTest" b31reg-iceberg-rerun` 并贴结果
+- 下一步:等 test/sql 57 目录完成并记录结果；之后 replay-check-all、harness 四组、两条重跑、report.md、提交
+- 需要决定:无
+- 已读 notes 到:N71 补 2
+## 2026-12-22 02:34 失败(N71 step3):test/sql 57 目录跑完，6 目录 FAILED；开始 replay-check-all
+- 状态:失败(不自行归因)
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 约 70%
+- 当前步骤:N71 第 3 步 test/sql 57 个目录完成；进入第 4 步 `replay-check-all`
+- 做了:
+  1. 逐个运行 45 个 `test_spark_*` + 12 个上游目录（`cycle.sh sql`），逐目录结果在 `/home/app/.claude/jobs/07b0d41c/tmp/n71-sql/`；**51 个 OK，6 个 FAILED**：
+     - `sql/test_cte`：2 FAILED (failures=1) `test_recursive_cte`
+     - `sql/test_join`：30 FAILED (failures=2) `test_join_using_comprehensive`、`test_lazy_materialize`
+     - `sql/test_spark_b31_native_order_by_duplicate_output_spark`：1 FAILED (failures=1)
+     - `sql/test_subquery`：3 FAILED (failures=1) `test_not_in`
+     - `sql/test_union`：3 FAILED (failures=1) `test_union_all_with_topn`
+     - `sql/test_window_function`：25 FAILED (failures=2) `test_window_function_with_join`、`test_window_functions_with_hll_bitmap`
+  2. 首个差异片段（原文）：
+     - `test_cte/test_recursive_cte`：`E(E: (1064, 'Getting analyzing error. Detail message: Table replication num should be less than of equal to the number of available BE nodes. You can change this default by setting the replication_num table properties. Current alive backend is [11001]..'))`
+     - `test_join/test_join_using_comprehensive`：`Element counts were not equal: First has 1, Second has 0:  'E: (1064, "Getting analyzing error. Detail message: Column \'`agg`.`id`\' cannot be resolved.")' / First has 0, Second has 1:  '1\t1\tt1_1\tt2_1\t1\tt5_1\tNone\tMEDIUM'`
+     - `test_join/test_lazy_materialize`：`E(E: (1064, 'Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [11001], table=t1, replication_num=3, default_replication_num=3'))`
+     - `test_spark_b31_native_order_by_duplicate_output_spark`：`Element counts were not equal: First has 1, Second has 0:  'E: (1064, "Getting analyzing error. Detail message: Column \'k\' is ambiguous.")' / First has 0, Second has 1:  '30\t200' / '20\t100' / '10\t300'`（SQL `select a as k, b as k from values (1, 30, 200), (2, 20, 100), (3, 10, 300) t(k, a, b) order by k;`）
+     - `test_subquery/test_not_in`：`AssertionError: '' != '2\t2\tNone\tNone\tNone\n1\t1\tNone\tNone\tNone'`（expected empty but got 2 rows）
+     - `test_union/test_union_all_with_topn`：`E(E: (1064, 'Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [11001], table=duplicate_table_with_null, replication_num=3, default_replication_num=3'))`
+     - `test_window_function/test_window_function_with_join`：`E(E: (1064, 'Getting analyzing error. Detail message: Table replication num should be less than of equal to the number of available BE nodes. You can change this default by setting the replication_num table properties. Current alive backend is [11001]..'))`
+     - `test_window_function/test_window_functions_with_hll_bitmap`：`E(E: (1064, 'Table replication num should be less than or equal to the number of available backends. You can change this default by setting the replication_num table properties. Current available backends: [11001], table=test_ignore_nulls_page_uv, replication_num=3, default_replication_num=3'))`
+  3. 未判断既有/归属，等需求负责人归因；继续第 4 步
+- 下一步:跑 `replay-check-all`（不加 --update-expected）→ harness 四组 `--tag b31reg` → 全部结束后单独重跑 IcebergPartitionUtilsTest、ProcProfileCollectorTest → 写 `P/regression-b31/report.md` 并提交
+- 需要决定:请归因上述 6 个目录的 8 个失败用例（其中 5 个见 `replication_num=3 / default_replication_num=3` 报错，另 3 个为结果差异：test_join_using_comprehensive、test_spark_b31_native_order_by_duplicate_output_spark、test_not_in）
+- 已读 notes 到:N71 补 2
+## 2026-12-22 02:41 绿(N71 step4a):replay-check-all 四模式 PASS，开始 harness 四组
+- 状态:绿
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 约 75%
+- 当前步骤:N71 第 4 步：replay-check-all PASS；harness 四组 `--tag b31reg`
+- 做了:
+  1. `cycle.sh replay-check-all`（不加 --update-expected）→ 四模式全 PASS：s35 passed=10343/oos=837、s35a 1280/0、s42 1523/0、s42a 13914/3847；`failed=0 stale=0 drift=0`，`REPLAY-CHECK ALL: PASS`
+- 下一步:harness 3.5/4.2 × ansi=false/true `--tag b31reg`；之后 hpdev 空闲时重跑 `IcebergPartitionUtilsTest`（b31reg-iceberg-rerun）与 `ProcProfileCollectorTest`（b31reg-profile-rerun）；写 `P/regression-b31/report.md` 并提交（不 push）
+- 需要决定:无
+- 已读 notes 到:N71 补 2
+## 2026-12-22 02:47 绿(N71 step4b):harness 四组 PASS；开始两条失败单测单独重跑
+- 状态:绿
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 约 85%
+- 当前步骤:N71 第 4 步 harness 完成；按 N71 补/补 2 单独重跑 IcebergPartitionUtilsTest 与 ProcProfileCollectorTest
+- 做了:
+  1. harness 四组 `--tag b31reg`（3.5/4.2 × false/true）→ 四组均 `rc=0`、`RESULT: PASS`；false 组 `schema checks: 21 pass, 0 allowlisted, 0 fail`；hpdev 现空闲
+- 下一步:依次跑 `cycle.sh fe-ut "IcebergPartitionUtilsTest" b31reg-iceberg-rerun`、`cycle.sh fe-ut "ProcProfileCollectorTest" b31reg-profile-rerun`；之后写 `P/regression-b31/report.md`、追加完成进度并提交（不 push）
+- 需要决定:无
+- 已读 notes 到:N71 补 2
+## 2026-12-22 02:56 完成(N71):全量回归第一段完成，写 report.md 并提交（含待归因失败）
+
+- 状态:完成
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 100%
+- 当前步骤:N71 全部步骤完成：构建/部署、FE 全量单测三段、test/sql 57 目录、replay-check-all、harness 四组、两条单测重跑、report.md 与提交
+- 做了:
+  1. 第 1 步： 214 一致；（FE `cffc5cf65de4217e`、grammar `a925dad45348f2d9`、BE `c970b3e30e4726ec`）； 共享集群与 sr-sparkcompat-35/42 均 alive，共享 FE 启动 `Tue Dec 22 00:32:14 2026`
+  2. 第 2 步 FE 全量单测三段： 7441/0/0/4 BUILD SUCCESS； 2929/0/1/3 BUILD FAILURE（）； 12722/1/0/71 BUILD FAILURE（），均已按 N71 补/补 2 记录，未自行归因
+  3. 第 3 步 test/sql：45 个 `test_spark_*` + 12 个上游目录全部跑完；**51 OK、6 FAILED**（8 用例：test_cte/test_recursive_cte、test_join/test_join_using_comprehensive、test_join/test_lazy_materialize、test_spark_b31_native_order_by_duplicate_output_spark、test_subquery/test_not_in、test_union/test_union_all_with_topn、test_window_function/test_window_function_with_join、test_window_function/test_window_functions_with_hll_bitmap），逐目录与首个差异片段见 `P/regression-b31/report.md`
+  4. 第 4 步：`replay-check-all` 四模式全 PASS（s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847；failed=0 stale=0 drift=0）；harness 四组 `--tag b31reg` 全 `RESULT: PASS`，false 组 schema checks 21 pass
+  5. 单测重跑（hpdev 空闲后）：`fe-ut "IcebergPartitionUtilsTest" b31reg-iceberg-rerun` **仍红**（rc=1、Tests run 1、Errors 1、同一 `IOException: Couldn't create folders null`，完整栈见下）；`fe-ut "ProcProfileCollectorTest" b31reg-profile-rerun` **绿**（Tests run 1，0/0/0，偶发）
+  6. 写 `P/regression-b31/report.md`；按 N71 第 5 步提交 `[spark-dialect] 第 31 批:全量回归第一段报告`（不 push）
+- 下一步:等需求负责人归因 test/sql 6 目录 8 例与 Iceberg 重跑红，及 N72 全量回归第二段
+- 需要决定:请归因 test/sql 8 个失败用例与 `IcebergPartitionUtilsTest` 重跑仍红（完整栈见下）
+- 已读 notes 到:N71 补 2
+
+IcebergPartitionUtilsTest 重跑完整栈（hpdev fe-ut-b31reg-iceberg-rerun.log 第 1585 行起）:
+```
+java.io.IOException: Couldn't create folders null
+	at com.starrocks.connector.iceberg.TableTestBase.newFolder(TableTestBase.java:343)
+	at com.starrocks.connector.iceberg.TableTestBase.setupTable(TableTestBase.java:288)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:725)
+	at org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131)
+	at org.junit.jupiter.engine.extension.TimeoutInvocation.proceed(TimeoutInvocation.java:46)
+	at org.junit.jupiter.engine.extension.TimeoutExtension.intercept(TimeoutExtension.java:149)
+	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptLifecycleMethod(TimeoutExtension.java:126)
+	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptBeforeEachMethod(TimeoutExtension.java:76)
+	at org.junit.jupiter.engine.execution.ExecutableInvoker$ReflectiveInterceptorCall.lambda$ofVoidMethod$0(ExecutableInvoker.java:115)
+	at org.junit.jupiter.engine.execution.ExecutableInvoker.lambda$invoke$0(ExecutableInvoker.java:105)
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$InterceptedInvocation.proceed(InvocationInterceptorChain.java:106)
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.proceed(InvocationInterceptorChain.java:64)
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.chainAndInvoke(InvocationInterceptorChain.java:45)
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.invoke(InvocationInterceptorChain.java:37)
+	at org.junit.jupiter.engine.execution.ExecutableInvoker.invoke(ExecutableInvoker.java:104)
+	at org.junit.jupiter.engine.execution.ExecutableInvoker.invoke(ExecutableInvoker.java:98)
+	at org.junit.jupiter.engine.descriptor.ClassBasedTestDescriptor.invokeMethodInExtensionContext(ClassBasedTestDescriptor.java:506)
+	at org.junit.jupiter.engine.descriptor.ClassBasedTestDescriptor.lambda$synthesizeBeforeEachMethodAdapter$21(ClassBasedTestDescriptor.java:491)
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.lambda$invokeBeforeEachMethods$3(TestMethodTestDescriptor.java:171)
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.lambda$invokeBeforeMethodsOrCallbacksUntilExceptionOccurs$6(TestMethodTestDescriptor.java:199)
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.invokeBeforeMethodsOrCallbacksUntilExceptionOccurs(TestMethodTestDescriptor.java:199)
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.invokeBeforeEachMethods(TestMethodTestDescriptor.java:168)
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:131)
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:66)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:151)
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:141)
+	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:139)
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:138)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:95)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1511)
+	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:155)
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:141)
+	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:139)
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:138)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:95)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1511)
+	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:155)
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:141)
+	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:139)
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:138)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:95)
+	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.submit(SameThreadHierarchicalTestExecutorService.java:35)
+	at org.junit.platform.engine.support.hierarchical.HierarchicalTestExecutor.execute(HierarchicalTestExecutor.java:57)
+	at org.junit.platform.engine.support.hierarchical.HierarchicalTestEngine.execute(HierarchicalTestEngine.java:54)
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:107)
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:88)
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.lambda$execute$0(EngineExecutionOrchestrator.java:54)
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.withInterceptedStreams(EngineExecutionOrchestrator.java:67)
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:52)
+	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:114)
+	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:86)
+	at org.junit.platform.launcher.core.DefaultLauncherSession$DelegatingLauncher.execute(DefaultLauncherSession.java:86)
+	at org.apache.maven.surefire.junitplatform.LazyLauncher.execute(LazyLauncher.java:56)
+	at org.apache.maven.surefire.junitplatform.JUnitPlatformProvider.execute(JUnitPlatformProvider.java:184)
+	at org.apache.maven.surefire.junitplatform.JUnitPlatformProvider.invokeAllTests(JUnitPlatformProvider.java:148)
+	at org.apache.maven.surefire.junitplatform.JUnitPlatformProvider.invoke(JUnitPlatformProvider.java:120)
+	at org.apache.maven.surefire.booter.ForkedBooter.runSuitesInProcess(ForkedBooter.java:385)
+	at org.apache.maven.surefire.booter.ForkedBooter.execute(ForkedBooter.java:162)
+	at org.apache.maven.surefire.booter.ForkedBooter.run(ForkedBooter.java:507)
+	at org.apache.maven.surefire.booter.ForkedBooter.main(ForkedBooter.java:495)
+```
+## 2026-12-22 02:57 补记(N71):更正上一条中被 shell 吞掉的命令文本
+- 状态:完成
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%；N71 100%
+- 当前步骤:N71 全量回归第一段完成（上一条 02:56 的命令文本因未转义反引号被 shell 当作命令替换，命令均未生效、无副作用；在此补正）
+- 做了:
+  1. 上一条第 1 步正确原文：`cycle.sh sync --check` → `files 214, total 6MB` / `SYNC OK: 214 个文件两边 sha256 一致`；`cycle.sh build b31reg`（FE `cffc5cf65de4217e`、grammar `a925dad45348f2d9`、BE `c970b3e30e4726ec`）；`cycle.sh deploy b31reg` 共享集群与 sr-sparkcompat-35/42 均 alive，共享 FE 启动 `Tue Dec 22 00:32:14 2026`
+  2. 上一条第 2 步正确原文：`b31reg-sql` 7441/0/0/4 BUILD SUCCESS；`b31reg-connector` 2929/0/1/3 BUILD FAILURE（`IcebergPartitionUtilsTest`）；`b31reg-rest` 12722/1/0/71 BUILD FAILURE（`ProcProfileCollectorTest`）
+  3. 其余内容（第 3–6 步、完整栈、report.md 与提交）不受影响；`P/regression-b31/report.md` 内容正确
+- 下一步:等需求负责人归因 test/sql 6 目录 8 例与 Iceberg 重跑红，及 N72 全量回归第二段
+- 需要决定:请归因 test/sql 8 个失败用例与 `IcebergPartitionUtilsTest` 重跑仍红
+- 已读 notes 到:N71 补 2
