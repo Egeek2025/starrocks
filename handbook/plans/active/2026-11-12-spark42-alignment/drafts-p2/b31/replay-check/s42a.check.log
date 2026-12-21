@@ -196,7 +196,7 @@ subquery/exists-subquery/exists-basic	10	3	0	0
 subquery/exists-subquery/exists-count-bug	13	5	0	0
 subquery/exists-subquery/exists-cte	8	0	0	0
 subquery/exists-subquery/exists-having	3	5	0	0
-subquery/exists-subquery/exists-in-join-condition	43	2	4	0
+subquery/exists-subquery/exists-in-join-condition	47	2	0	0
 subquery/exists-subquery/exists-joins-and-set-ops	17	8	0	0
 subquery/exists-subquery/exists-orderby-limit	21	9	0	0
 subquery/exists-subquery/exists-outside-filter	14	0	1	0
@@ -206,13 +206,13 @@ subquery/in-subquery/in-count-bug	9	12	0	0
 subquery/in-subquery/in-group-by	16	11	0	0
 subquery/in-subquery/in-having	9	3	0	0
 subquery/in-subquery/in-joins	33	1	0	0
-subquery/in-subquery/in-limit	19	19	0	0
+subquery/in-subquery/in-limit	18	20	0	0
 subquery/in-subquery/in-multiple-columns	3	0	5	0
 subquery/in-subquery/in-null-semantics	24	10	0	0
 subquery/in-subquery/in-nullability	5	4	0	0
 subquery/in-subquery/in-order-by	14	4	0	0
 subquery/in-subquery/in-set-operations	13	15	0	0
-subquery/in-subquery/in-subquery-in-join-condition	39	2	4	0
+subquery/in-subquery/in-subquery-in-join-condition	43	2	0	0
 subquery/in-subquery/in-with-cte	13	0	0	0
 subquery/in-subquery/nested-not-in	19	0	2	0
 subquery/in-subquery/not-in-group-by	6	2	0	0
@@ -330,6 +330,6 @@ view-with-default-collation	28	14	20	58
 window	22	19	30	0
 window-with-aggregates	9	13	0	0
 xml-functions	3	0	53	0
-TOTAL	9027	2679	4691	1364	match/sent=55.1%	match/all=50.8%
+TOTAL	9034	2680	4683	1364	match/sent=55.1%	match/all=50.9%
 CHECK passed=13914 oos=3847 failed=0 stale=0 drift=0
 RESULT: PASS

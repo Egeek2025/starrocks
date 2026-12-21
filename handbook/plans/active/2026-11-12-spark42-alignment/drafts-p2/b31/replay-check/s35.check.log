@@ -145,7 +145,7 @@ subquery/in-subquery/in-basic	3	0	4	0
 subquery/in-subquery/in-group-by	11	7	1	0
 subquery/in-subquery/in-having	9	3	0	0
 subquery/in-subquery/in-joins	33	1	0	0
-subquery/in-subquery/in-limit	15	3	0	0
+subquery/in-subquery/in-limit	17	1	0	0
 subquery/in-subquery/in-multiple-columns	3	0	5	0
 subquery/in-subquery/in-null-semantics	19	10	0	0
 subquery/in-subquery/in-nullability	5	4	0	0
@@ -240,6 +240,6 @@ unpivot	2	0	6	0
 url-functions	14	1	0	0
 using-join	41	0	0	0
 window	18	16	29	0
-TOTAL	7539	1163	1751	727	match/sent=72.1%	match/all=67.4%
+TOTAL	7541	1161	1751	727	match/sent=72.1%	match/all=67.5%
 CHECK passed=10343 oos=837 failed=0 stale=0 drift=0
 RESULT: PASS

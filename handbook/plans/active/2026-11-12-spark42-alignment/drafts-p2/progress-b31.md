@@ -2655,3 +2655,33 @@ AssertionError: False is not true : select from table: [t_r_table] error: {'stat
 - 下一步:等需求负责人下一条 N；未 push
 - 需要决定:无
 - 已读 notes 到:N66
+## 2026-12-21 21:13 STOP(N67 step1):sync 未删除 hpdev 上的 SparkJoinConditionSubqueries.java
+- 状态:暂停(STOP,等需求负责人/审计处理 hpdev 删除文件方式)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N67 约 10%
+- 当前步骤:N67 步骤 1 核对远端删除：sync 后 hpdev 仍存在被删文件
+- 做了:
+  1. 读 N67：P31-96 `RelationTransformer#isJoinLeftRelatedSubquery` 右侧判断；删除 `SparkJoinConditionSubqueries.java`、QueryAnalyzer 调用、文档与 P31-8；新增测试与两个 T 目录
+  2. `cycle.sh sync` → `files 212, total 6MB`、`SYNC OK: 212 个文件两边 sha256 一致`
+  3. 核对 hpdev `/usr/local/devstack/workspaces/starrocks/port41/fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkJoinConditionSubqueries.java` → **EXISTS**（sync 未同步删除；本地 git status 为 ` D`）
+- 下一步:按 N67 要求未手工删远端文件、也未继续 fe-ut/build；等需求负责人给出删除方式或修订 sync 后继续
+- 需要决定:hpdev 树仍有待删的 `SparkJoinConditionSubqueries.java`（sync 脚本不处理删除）；请指示如何处理
+- 已读 notes 到:N67
+## 2026-12-21 22:05 N67/N68 完成：原生缺陷 D(semi/anti ON 子查询引用右侧)验证与提交
+- 状态:完成(N67/N68 全部步骤及三个提交完成；未 push)
+- 进度百分比:fix11b 100%；R6 门禁 100%；N67/N68 100%
+- 当前步骤:N67/N68 完成并提交
+- 做了:
+  1. N67 步骤 1/N68：`cycle.sh sync` → 212 文件 SYNC OK；`SparkJoinConditionSubqueries.java` hpdev 端仍存在（sync 只传不删），按 N68 不手工删远端文件，照常验证
+  2. N68 引用检查：`git grep -n SparkJoinConditionSubqueries -- fe test docs tools` → 无输出（GREP_RC=1，无任何引用）
+  3. 步骤 2：`fe-ut "SubqueryInSemiAntiJoinOnTest" b31n67` → 3/3 通过；完整类列表（`SubqueryInOuterJoinOnTest,SubqueryTest,JoinTest,SparkB31Fix3Test,SparkB31Fix9Test` + N24 类列表 + 相关类）**全绿 BUILD SUCCESS**
+  4. 步骤 3–4：`checkstyle` → 0 violations；`revert SubqueryInSemiAntiJoinOnTest P31-96` → `REVERT OK`（撤改后 2 Errors：nested left `Cannot find field v2:BIGINT in outer scope`、right side `Index 4 out of bounds for length 3`）；未 revert P31-8
+  5. 步骤 5：`build b31n67` → FE `04432ca4eeb6627f`、grammar `c0a17eb1bd211cd9`、BE `c970b3e30e4726ec`；`deploy b31n67` 两集群 alive
+  6. 步骤 6 手工（临时库 `b31n67_manual`，已 drop）：默认 T 12 条与 Spark T 8 条逐条符合 T 注释（D1/D2/D3/D3b/D7/D7b/D8/D8b、N1–N4，Spark 8 条）
+  7. 步骤 7：`sql-record sql/test_spark_b31_native_semi_anti_on_subquery`、`..._spark` 均 `1 OK`；R 逐条符合 T 注释
+  8. 步骤 8：四模式全量 replay（`P/b31/replay-b31n67/`，jsonl gzip -9）：s35 TOTAL 7541、s35a 707、s42 811、s42a 9035；expected 更新 diff 行数 s35 329/329、s35a 1/1、s42 1/1、s42a 381/381；分类变化仅 s42a 8 条 `unsupported:docs-unsupported`→`match`（exists-in-join-condition 21/22/25/26；in-subquery-in-join-condition 17/18/21/22），s35/s42a in-limit 3/15 仅 tool kind 文本闪动，scalar-subquery-predicate 53–55 与 set-op 57/58 未变，无其它分类变化
+  9. `cycle.sh replay-check-all` → 四模式全 PASS（s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847；failed=0 stale=0 drift=0）；harness 四组 `--tag b31n67` 全 `RESULT: PASS`
+  10. 按 N67 第 9 步提交（不 push）：`[BugFix] Locate the correlated column of a semi or anti join ON subquery by its index`；`[Feature] Spark dialect: drop the ON subquery rejection of a semi or anti join`；`[Tool] Spark dialect: batch 31 semi/anti ON subquery records`
+- 备注(N68): hpdev 树残留 `SparkJoinConditionSubqueries.java`，构建里带着这个未被调用的类，未影响结果；最终 push 前需要一次干净构建（把 hpdev 树对齐到 HEAD）由需求负责人另行安排
+- 下一步:等需求负责人下一条 N；未 push
+- 需要决定:无
+- 已读 notes 到:N68

@@ -1118,3 +1118,214 @@ N64 fe-ut:1542 个用例中只有 `OrderByDuplicateOutputNamesTest` 两个用例
 2. 先单跑 `OrderByDuplicateOutputNamesTest`;若仍红，贴完整 Java 栈后停下回报。
 3. fe-ut:同 N64 的类列表(新类 + 受影响类 + N24 全量)。全绿后 tag b31n64。
 4. 之后沿用 N64 第 3–8 步:checkstyle → revert P31-95 新测试须红(REVERT OK)→ build b31n64 → deploy 并核对 FE 启动时间 → 手工跑两个 T 目录与补充语句(临时库 drop)→ sql-record → harness 四组 + `replay-check-all --update-expected`(预期无变化)→ 三份提交。
+
+## 项 F(B/D 重估,审计代理,2026-12-21;只读，基于 HEAD dda2d602360 / 构建 b31n64)
+
+数据源:`tools/spark-compat/sqltest/expected/{s35,s35a,s42,s42a}.tsv`(HEAD 版本)。查询原文取自 `b31/replay-b31n59/*.jsonl.gz`。实测环境为当前集群(临时库 `b31tmp_d` 已 drop,`show databases like 'b31tmp%'` 为空)和本地 Spark 3.5、4.2。
+
+### B:Spark 方言 ORDER BY 输出层同名歧义回落到 FROM 层
+
+**1) 当前仍受影响的条目**
+
+s35、s35a、s42 三组都没有这几个文件(0 条)。全部命中在 s42a,与 A 落地前相同,A 没有改变任何一条。
+
+s42a 里"SR 报 ambiguous、Spark 返回行"的条目共 25 条，按成因分组:
+
+| 成因 | 条目 | 当前分类 |
+|---|---|---|
+| **B:ORDER BY 名字在输出层有多个，Spark 回落 FROM** | name-precedence 8、11、14 | open:P2 |
+| 同上(GROUP BY ALL) | name-precedence 12、15 | unsupported:docs-unsupported |
+| 同上 | order-by 13;having-and-order-by-recursive 26、28 | known:duplicate-column-name |
+| 同上(GROUP BY/HAVING 在 SR 已能回落，只差 ORDER BY) | group-by-alias 28 | open:P2 |
+| B':字面量自动列名(`SELECT 'col1'`)不在 SR 的 ORDER BY/HAVING 作用域里，名字落到 FROM 层又有歧义 | name-precedence 38(open:P2)、39、40(unsupported) | 不是 B |
+| HAVING 遇到 FROM 层歧义时 Spark 取输出别名 | name-precedence 19(unsupported) | 不是 B |
+| GROUP BY 别名歧义 / CTE / UNION 同名列 | group-by-alias 27、cte 50、union-resolution 2(known:duplicate-column-name) | 不是 ORDER BY |
+| 其它(列解析、生成器、自然连接、连接解析、cte-legacy 等) | columnresolution 42、generators 50–52、join-resolution 2–5、natural-join 32/33 | 不是 ORDER BY |
+
+所以真正属于 B 的是 9 条(s42a):name-precedence 8、11、12、14、15,order-by 13,having-recursive 26、28,group-by-alias 28。之前说的 11 条里,38、39 实为 B'。
+
+**2) Spark 3.5/4.2 实测与逐条判断**
+
+两个版本结果完全一致，不需要按版本区分。数据为 `bv(col1,x)` = (3,10),(1,30),(2,20)。
+
+| 例 | 语句 | Spark 3.5 = 4.2 | 当前 SR(Spark 方言) |
+|---|---|---|---|
+| B1 | `SELECT col1 AS c, 2 AS col1, 3 AS col1 ... ORDER BY col1` | 按 FROM col1 排:(1,2,3)(2,2,3)(3,2,3) | ambiguous |
+| B2 | `SELECT x AS col1, col1 ... ORDER BY col1` | (30,1)(20,2)(10,3) | ambiguous |
+| B4 | B1 加 `GROUP BY ALL ... DESC` | (3..)(2..)(1..) | ambiguous |
+| B5 | `ORDER BY col1 + 0 DESC`(表达式里) | (10,3)(20,2)(30,1) | ambiguous |
+| B8 | `SELECT col1, x AS col1 ... ORDER BY col1 DESC` | (3,10)(2,20)(1,30) | ambiguous |
+| B11 | `SELECT x AS col1, x + 1 AS col1 ... ORDER BY col1` | 按 FROM col1 排:(30,31)(20,21)(10,11) | ambiguous |
+| B10 | `SELECT x AS k, col1 AS k ... ORDER BY k`(FROM 没有 k) | 报 `UNRESOLVED_COLUMN` | ambiguous(修后仍报错，归 error-class) |
+| B6 | group-by-alias 28 原句 | 0 行 | ambiguous(只在 ORDER BY 处报;去掉 ORDER BY 后 B6b/B6c 能跑) |
+| B12 | `SELECT x AS col1, col1 ... GROUP BY x, col1 HAVING col1 > 1` | (20,2)(10,3) | **已能跑且一致**:HAVING 在 SR 已回落 FROM,不需要改 |
+| B7 | `SELECT 'col1' FROM (SELECT 'a' AS col1, 'b' AS col1) ORDER BY col1` | 1 行 | ambiguous:SR 也把列名起成 col1,但未加别名的字面量不进 ORDER BY 作用域(`outputExprInOrderByScope` 只收 SlotRef 与带别名项)。这是 B',B 修不了 |
+
+逐条判断(SR 修后的结果是推演,**未在 SR 验证**):
+
+- 8、11、14:按 FROM col1 排序，与 Spark 一致。8 的行全相同，顺序不可观测;11、14 的顺序可观测，与 B1/B8 同型。预计转 match。
+- 12、15:GROUP BY ALL 按 col1 分组,ORDER BY col1 回落到分组键，是 SR 现有的"按不在输出里的分组键排序"路径。预计转 match。
+- order-by 13、having-recursive 26/28:各 1 行，回落后能出结果。array/map 的输出格式与同文件其它已 match 的条目同型。预计转 match。
+- group-by-alias 28:只差 ORDER BY,GROUP BY 与 HAVING 已回落。预计转 match(Spark 为 0 行)。
+- **新的 P1 风险(SR 能跑、Spark 报错)**:扫了四组里所有"两边都报错、且带 ORDER BY、SR 报 ambiguous"的条目，共 8 条，修后都仍报错:
+  - name-precedence 20/21/41/42:歧义发生在 select 列表本身(`col1 AS c` 在 FROM 层就有歧义),ORDER BY 修改碰不到;
+  - group-by-alias 29:FROM 层没有 a,回落失败，仍报错;
+  - name-precedence 9:回落到的 col1 不是分组键，按推演仍报 "must be an aggregate expression";**这条未在 SR 验证**,是唯一的风险条目;
+  - postgreSQL/select_implicit 21/34(s35、s42a):FROM 层本身有歧义，不经过 B。
+
+  修后能跑的只有"输出层多个、FROM 层唯一"这一种形态，而 Spark 在这种形态下必定回落、能跑，所以按规则不会产生 SR 能跑而 Spark 报错的情形。
+
+**3) 修订后的最小方案(只限 Spark 方言)**
+
+- `Scope` 加一个标志，例如 `fallBackToParentOnAmbiguity`:在 `resolveField` 里，第一层匹配到多个且 parent 能唯一解析时，返回 parent 的结果;parent 也解析不了，仍抛原来的 ambiguous。约 +10 行。
+- `SelectAnalyzer#computeAndAssignOrderScope`:只在 Spark 方言、非 DISTINCT 分支给 orderScope 设这个标志。约 +5 行。
+  - DISTINCT 不设：回落到 FROM 列后,DISTINCT 要求 ORDER BY 项在输出里，行为未核实，先保持报错。
+- HAVING 不改:SR 已回落(B12 实测一致)。
+- 转换期不受影响:`projectForOrder` 和 `project` 的 A 路径用的是 `RelationFields#resolveFields`,不经过 Scope 的回落;`visitSlot` 用 Scope 解析时，回落得到 FROM 层下标，`fieldMappings` 的来源部分已由 `projectForOrder` 填好(非聚合);聚合时走 `orderSourceExpressions`。
+- 不改字段布局、不动作用域内容，所以不改变任何原先能跑的语句(回落只在原先必抛错处发生)。默认方言不变。
+- 方言侧配套:
+  - `classify.py` 的 `KNOWN_AMBIGUOUS_DUPLICATES` 去掉 order-by 13、having-recursive 26/28;
+  - name-precedence 12/15 的 docs-unsupported 键随之失效;
+  - `Spark_sql_dialect.md` 的 "Duplicate column names that Spark 4.2 still resolves" 去掉 ORDER BY 那个例子(en/zh/ja),保留 GROUP BY 与 CTE 两例。
+- 测试：计划或分析测试覆盖 B1/B2/B5/B8/B11/B4,再加 B10(仍报错)与默认方言对照(仍报错);test/sql 新目录(Spark 方言)。
+- 改动量：主代码约 15–20 行(2 个文件)+ 测试 + 文档 3 语言 + classify。
+- 风险：低。主要是 `Scope` 被转换期复用(`visitSlot`),但回落只在原先抛错时触发;name-precedence 9 一条待 SR 核实。
+
+**4) 结论**:转 match 9 条(推演，未在 SR 验证),新增风险 0 条(9 号 1 条待核实),改动小，净收益为正。B'(38/39/40)与 HAVING 取别名(19)是另外的问题，不在这次范围。
+
+### D:semi/anti 连接 ON 里引用右侧的相关子查询(`RelationTransformer#isJoinLeftRelatedSubquery`)
+
+**1) 当前分类**:8 条都在 s42a,s35、s35a、s42 没有这两个文件:exists-in-join-condition 21、22、25、26,in-subquery-in-join-condition 17、18、21、22,全部是 unsupported:docs-unsupported(P31-8 的拒绝:`a subquery in the ON condition of LEFT SEMI/ANTI JOIN`)。同文件其它条目(右连接、全外连接引用右侧)已 match。
+
+**2) 集群实测(默认方言，绕开 P31-8)与 "Unknown error" 的来源**
+
+- 第一次执行 `x LEFT SEMI JOIN y ON x1 = y1 AND NOT EXISTS (... z2 = y2)`(以及 EXPLAIN、EXPLAIN VERBOSE、EXISTS、LEFT ANTI + NOT IN)都报 `Index 3 out of bounds for length 2`。
+- 同一会话里再多跑几次后，**同一条语句**(包括最开始报 Index 的 EXISTS 那条和 RIGHT SEMI 那条)变成报 `Unknown error`。
+- 这符合 HotSpot 的 OmitStackTraceInFastThrow:热路径上反复抛出的隐式数组越界异常，会换成一个预分配、没有 message 的实例，SR 把 null message 显示成 "Unknown error"。
+- 所以 D7b(NOT EXISTS)的 "Unknown error" 就是同一个下标越界，没有另一条路径。这是从"同句先后两种报错"推出的，没有 FE 栈。
+- 拿不到栈的原因:
+  - 集群我只有 MySQL 协议访问，没有读 FE 日志的途径;
+  - `trace logs optimizer` 只返回 `PLAN NOT AVAILABLE`(在转换期失败，优化器没开始);
+  - `trace logs analyze` 语法不支持;
+  - `trace times optimizer` 只显示 Transformer 阶段即结束，与转换期抛错吻合。
+- 更确定的办法是写 fe-ut 计划测试(同 `SubqueryInOuterJoinOnTest` 的风格)在本地复现。首次抛出会带 message 和栈，可以直接作为修复的红测试。
+
+**修后与 Spark 的一致性**(按修后的语义推演，未在 SR 验证)
+
+修后 LEFT SEMI/ANTI 引用右侧时，子查询走右侧的 semi/anti apply:`useSemiAnti = !keepsRightRows`,对 LEFT SEMI/ANTI 为 true。也就是先用子查询过滤 y,再做 x 与过滤后的 y 的 semi/anti。这与 ON 谓词的语义等价;NOT IN 在 ON 里取 NULL 时行被排除，与 null-aware anti 过滤一致，且数据里没有 NULL。
+
+| 条目 | 过滤后的 y | 修后 SR(推演) | Spark |
+|---|---|---|---|
+| exists 21(semi, EXISTS) | (0,2) | 空 | 空 |
+| exists 22(semi, NOT EXISTS) | (1,4)(4,11) | (1,1) | (1,1) |
+| exists 25(anti, EXISTS) | (0,2) | (1,1)(2,1)(3,4) | 同 |
+| exists 26(anti, NOT EXISTS) | (1,4)(4,11) | (2,1)(3,4) | 同 |
+| in 17(semi, IN) | 空 | 空 | 空 |
+| in 18(semi, NOT IN) | 全部 | (1,1) | (1,1) |
+| in 21(anti, IN) | 空 | 全部 3 行 | 同 |
+| in 22(anti, NOT IN) | 全部 | (2,1)(3,4) | 同 |
+
+8 条都能与 Spark 一致。
+
+**3) 方案与改动量**
+
+- `isJoinLeftRelatedSubquery`:字段改为从 `node.getLeft().getRelationFields()` 和 `node.getRight().getRelationFields()` 按下标取(关联字段下标是按 ON 作用域，即左右拼接算的)。用"下标 < 左侧字段数"判断属于哪一侧，替换按 `getResolveTableName()` 别名相等的比较和那个没有 message 的 Preconditions。
+  - 1 个文件，约 10–15 行。
+  - 对 inner/outer 连接,`node.getRelationFields()` 本来就是左右拼接，下标判定不变;只是左侧是嵌套连接时，原来的别名比较可能误判，改后更准。
+- NOT EXISTS 的不确定部分：按上面的分析与 EXISTS 是同一处越界，预计不需要额外改动(原先估的 +10–30 行可以去掉)。若 fe-ut 复现出另一个栈，再单独评估。
+- 修后可以撤掉:
+  - `fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkJoinConditionSubqueries.java`(140 行，整个文件);
+  - 它在 `QueryAnalyzer` 里的调用;
+  - `Spark_sql_dialect.md`(en/zh/ja)Unsupported 里 "A subquery in the `ON` condition of a `LEFT SEMI` or `LEFT ANTI JOIN` that refers to the right side" 一条;
+  - P31-8 相关的方言测试与 test/sql 里的拒绝用例(改为结果对照)。
+- 测试:
+  - fe-ut 计划测试覆盖 LEFT SEMI/ANTI × EXISTS/NOT EXISTS/IN/NOT IN 引用右侧，加 RIGHT SEMI/ANTI 引用右侧(默认方言)和引用左侧的回归;
+  - test/sql 默认方言与 Spark 方言各一份，期望行取 Spark。
+- 风险：低。`isJoinLeftRelatedSubquery` 被所有带子查询的 ON 调用，但对 inner/outer 连接只换了判定方式(下标与别名在单表两侧时结论相同);左右两侧都被引用的情况仍按原来报 "more than one table"。
+
+**4) 结论**:转 match 8 条(推演，未在 SR 验证),新增风险 0,改动约 15 行，另可删掉约 140 行方言拒绝代码和一条文档，净收益为正。
+
+### 对比表
+
+| 项 | 当前仍受影响条目 | 修后预计转 match | 新风险 | 改动量 | 建议 |
+|---|---|---|---|---|---|
+| B(Spark 方言 ORDER BY 输出歧义回落 FROM) | 9(s42a) | 9 | 0(name-precedence 9 待 SR 核实) | 主代码约 15–20 行(2 文件)+ 测试 + 文档 3 语言 + classify | 值得现在做 |
+| D(semi/anti ON 子查询引用右侧) | 8(s42a) | 8 | 0 | 约 15 行(1 文件);可删方言拒绝约 140 行 + 1 条文档 | 值得现在做，排在 B 之前(更小、更确定、能删代码) |
+| B'(字面量自动列名不进 ORDER BY/HAVING 作用域) | 3(name-precedence 38/39/40) | 未评估 | 未评估 | 未评估 | 值得但等需求;暂维持现有分类 |
+| HAVING 遇 FROM 歧义取输出别名 | 1(name-precedence 19) | 未评估 | 未评估 | 未评估 | 不值得，改成文档已知差异 |
+
+## 项 G(D 修复,P31-96,审计代理,2026-12-21;基于 dda2d602360 / b31n64,未编译、未提交)
+
+### 改动
+
+| 文件 | 行数 | 内容 |
+|---|---|---|
+| `fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/RelationTransformer.java` | +12 | `isJoinLeftRelatedSubquery`:关联字段属于 ON 作用域(`RelationId.of(node)`)时，按下标判断属于哪一侧(小于左侧字段数为左侧),不再从连接自身的字段(semi/anti 只有左侧)按下标取、再比别名(嵌套连接没有别名)。其它来源的关联字段(如更外层查询)仍走原逻辑，行为不变 |
+| `fe/fe-core/src/test/java/com/starrocks/sql/plan/SubqueryInSemiAntiJoinOnTest.java` | 新增 | 见下 |
+| `fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkJoinConditionSubqueries.java` | -140(删除，未 `git rm`,只是工作树删除) | P31-8 的方言拒绝 |
+| `fe/fe-core/src/main/java/com/starrocks/sql/analyzer/QueryAnalyzer.java` | -3 | 删掉 import 与 `SparkJoinConditionSubqueries.check(...)` 调用 |
+| `fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkB31Fix3Test.java` | +13 -12 | `subqueryOnTheRightSideOfASemiOrAntiJoinIsRejected` 改为 `...IsPlanned`:LEFT SEMI/ANTI × EXISTS/NOT EXISTS/相关 IN 引用右侧都能出计划;结果与 Spark 的对照交给 test/sql。原用例里"NOT EXISTS 引用左侧可以执行"那条删除(`subqueriesThatStarRocksPlansCorrectlyAreKept` 和 SubqueryInSemiAntiJoinOnTest 已覆盖引用左侧);类注释标明 P31-8 被 P31-96 取代 |
+| `docs/{en,zh,ja}/sql-reference/Spark_sql_dialect.md` | 各 -1 | 删除 Unsupported 里 "A subquery in the `ON` condition of a `LEFT SEMI` or `LEFT ANTI JOIN` that refers to the right side" 一条 |
+| `test/sql/test_spark_b31_native_semi_anti_on_subquery/T/...` | 新增 | 默认方言 12 条:D1、D2、D3、D3b、D7、D7b、D8、D8b,嵌套连接 N1–N4 |
+| `test/sql/test_spark_b31_native_semi_anti_on_subquery_spark/T/...` | 新增 | Spark 方言，回放 8 条原句;临时视图改为 `CREATE VIEW`(方言不支持临时视图);末尾 `set sql_dialect = 'starrocks';` |
+| `P/plan-audit/toggle-fixes-p31.py` | +11 -9 | 新增 P31-96(条件前加 `false &&`);删掉 P31-8 的条目和常量 `JOINSUB`,文档串里 P31-8 改为"withdrawn ... no edit"。off→on 两次自检 fe diff sha 不变(SAME) |
+| `P/b31/open-native.md` | +1 | Q-G(D,已修 P31-96) |
+
+四个改动的 Java 文件 checkstyle 通过(RelationTransformer 里已有的超长行不是本次改动带来的)。
+
+### 新测试(测试先行;撤改 P31-96 后预期红)
+
+`SubqueryInSemiAntiJoinOnTest` 用 `getLogicalFragmentPlan` 判断语义：找到谓词同时用到"子查询列 + 外层关联列"的那个 JOIN 节点，断言它的子树里**有**被引用那一侧的 SCAN、**没有**另一侧的 SCAN(按列名区分 t0 v1–v3、t1 v4–v6、t2 v7–v9、t3 v10–v12)。也就是子查询只接在它引用的那一侧上，不只是断言不报错。
+
+- `subqueryOfTheRightSideOfASemiOrAntiJoin`:D7 LEFT SEMI + EXISTS、D7b LEFT SEMI + NOT EXISTS、D8 LEFT ANTI + 相关 IN、D3 RIGHT SEMI + EXISTS、D1 RIGHT ANTI + EXISTS、D2 RIGHT ANTI + 相关 IN,子查询都引用 t1(右侧)。撤改后走旧逻辑，抛 `Index 3 out of bounds`,红。
+- `subqueryOfANestedJoinOnTheLeft`:`t0 JOIN t1 ... LEFT SEMI JOIN t2 ON ... AND EXISTS (... v11 = v2)`(引用嵌套左侧的 t0)、inner 连接引用 t1、LEFT SEMI 引用右侧 t2。撤改后前两条抛 `Cannot find field ... in outer scope`,第三条抛越界，红。
+- `subqueryOfTheLeftSideIsUnchanged`:引用左侧的原有写法(LEFT SEMI + EXISTS 引用 t0;inner + 相关 IN 引用 t0)。撤改前后都应通过。
+
+### 实测
+
+- 当前集群(b31n64,未修)默认方言跑原生 T 的 12 条，全部报错:D 类 8 条为 `Unknown error`,N1/N2/N3 为 `Cannot find field ... in outer scope`,N4 为 `Unknown error`。
+- 同一会话里，同一条语句头几次报 `Index 3 out of bounds for length 2`,之后变成 `Unknown error`(EXPLAIN 也一样);`trace logs optimizer` 只有 `PLAN NOT AVAILABLE`。
+- Spark 方言跑回放第 21 条，当前报 P31-8 的拒绝信息。`CREATE VIEW x(x1, x2) AS VALUES ...` 在 Spark 方言里可用，临时视图被拒。
+- 临时库 `b31tmp_d2`、`b31tmp_sv` 已 drop,`show databases like 'b31tmp%'` 为空。
+- Spark 4.2.0 今天重跑，期望行已写进两个 T 的注释:
+  - 回放 8 条:e21 空、e22 (1,1)、e25 (1,1)(2,1)(3,4)、e26 (2,1)(3,4)、i17 空、i18 (1,1)、i21 (1,1)(2,1)(3,4)、i22 (2,1)(3,4);
+  - RIGHT SEMI/ANTI 用 `y LEFT SEMI/ANTI JOIN x` 对照:D1/D2 (0,2)(1,4)(4,11)、D3 空、D3b (1,4);
+  - 嵌套:N1 (1,1,1,1,1,4)、N2 (1,1,1,1)、N3 三行、N4 (1,1,1,1)。
+
+### 风险
+
+1. 修复只改变 ON 作用域里的关联字段如何判断属于哪一侧。原先能跑的情形结论相同:inner/outer 连接的字段本来就是左右拼接，左右各是单表时，按别名和按下标的结论一致;semi/anti 引用左侧时下标落在左侧。原先报错的情形改为能出计划。
+2. 嵌套连接在左侧、子查询引用它时，原来所有连接类型都报 `Cannot find field`(N1 是普通 inner join),修后能出计划。这是比登记时更大的受益面，也意味着更多原先报错的语句会进入优化器的子查询改写;N3(LEFT JOIN 引用嵌套左侧、走 P31-90 的布尔路径)未在 SR 验证。
+3. Spark 方言删除 P31-8 后，这 8 种写法全部交给原生规划。回放里只有这 8 条命中过 P31-8 的拒绝信息(四组扫描，只在 s42a)。
+4. `SparkJoinConditionSubqueries` 删除后，若有按类清单统计 Spark 方言文件的测试或工具(我检索类名没有找到其它引用),会在 N67 的 fe-ut 暴露。
+5. s42a 另有 `Index 6 out of bounds`(scalar-subquery-predicate 53/54/55)与 `Unknown error`(scalar-subquery-set-op 57/58):这些是 ON 里没有子查询、外层关联在 FROM 子查询的连接上，`isJoinLeftRelatedSubquery` 在"没有子查询"时提前返回，不经过本次改动，预计不变(推演)。
+
+### 未在 SR 验证、需 fe-ut 红绿确认的推演
+
+- NOT EXISTS(D7b、D3b、N4)与 EXISTS 走同一处下标越界：依据是同一语句先报 Index、后报 Unknown error 的现象(JVM OmitStackTraceInFastThrow),没有 FE 栈。若 fe-ut 撤改后 D7b 的异常不是越界，或修后 D7b 仍报错，请贴完整栈。
+- 修后语义等价：子查询以 semi/anti(LEFT SEMI/ANTI、RIGHT SEMI)或布尔(RIGHT ANTI,保留侧)接到右侧，再做外层连接。期望行是按这个语义手算的，与 Spark 一致。
+- 计划测试的断言形式(按列名找 JOIN 节点、按缩进取子树)是按 `LogicalPlanPrinter` 的格式写的，没有运行过;RIGHT ANTI 的布尔路径里，`v8`、`v5` 是否出现在同一个 JOIN 行上(而不是被聚合改名)也是推演。若断言因计划形态找不到 JOIN 而失败(不是越界),请贴 `getLogicalFragmentPlan` 输出，我再调整断言。
+- 所有修后结果都未在 SR 验证。
+
+### 回放预期
+
+s42a 预计 8 条由 unsupported:docs-unsupported 转 match:
+- exists-in-join-condition 21、22、25、26;
+- in-subquery-in-join-condition 17、18、21、22。
+
+其余不变;s35、s35a、s42 没有这两个文件，不受影响。classify 不需要改：这 8 条原来靠"dialect not supported"通用规则归入 unsupported,没有 P31-8 专门的规则;转 match 后自然脱离。
+
+### N67 步骤草稿
+
+1. sync(含删除 `SparkJoinConditionSubqueries.java`;确认同步后目标端该文件也被删除)。
+2. fe-ut:`SubqueryInSemiAntiJoinOnTest`、`SubqueryInOuterJoinOnTest`、`SubqueryTest`、`JoinTest`、`SparkB31Fix3Test`、`SparkB31Fix9Test` + N24 类列表。先单跑新类，若红贴完整栈停下。全绿后 tag b31n67。
+3. checkstyle。
+4. `toggle-fixes-p31.py off P31-96` → `SubqueryInSemiAntiJoinOnTest` 前两个用例须红 → `on P31-96`,记 REVERT OK。P31-8 已没有条目，不要 revert;`off`/`on` 全量时脚本不再触碰已删除的文件。
+5. build b31n67 → deploy → 核对 FE 启动时间。
+6. 手工跑两个 T 目录(临时库用完 drop 并复查),逐条对照注释里的 Spark 期望。
+7. sql-record 两个目录。
+8. harness 四组 → `replay-check-all --update-expected`:核对上面 8 条转 match,并贴出方言侧撤掉 P31-8 后有无其它意外变化(预期无)。
+9. 提交拆三份:
+   - 原生修复:`RelationTransformer.java`、`SubqueryInSemiAntiJoinOnTest.java`、原生 test/sql 含 R;
+   - 方言撤改：删除 `SparkJoinConditionSubqueries.java` 与 `QueryAnalyzer` 调用、`SparkB31Fix3Test`、文档 3 语言、Spark 方言 test/sql 含 R、toggle、open-native;
+   - 记录与回放 expected。
