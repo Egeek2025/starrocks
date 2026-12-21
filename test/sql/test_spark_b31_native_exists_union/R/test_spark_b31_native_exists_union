@@ -1,0 +1,28 @@
+-- name: test_spark_b31_native_exists_union
+CREATE TABLE eue (id int, dept_id int) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+CREATE TABLE eud (dept_id int, state varchar(4)) DUPLICATE KEY(dept_id) DISTRIBUTED BY HASH(dept_id) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+INSERT INTO eue VALUES (1, 10), (2, 20), (3, 30), (4, NULL);
+-- result:
+-- !result
+INSERT INTO eud VALUES (10, 'CA'), (20, 'NY'), (30, 'TX');
+-- result:
+-- !result
+SELECT * FROM eue WHERE EXISTS (SELECT * FROM eud WHERE dept_id = eue.dept_id AND state = 'CA' UNION SELECT * FROM eud WHERE dept_id = eue.dept_id AND state = 'TX') ORDER BY id;
+-- result:
+E: (1064, 'Not support the subquery!')
+-- !result
+SELECT * FROM eue WHERE NOT EXISTS (SELECT dept_id FROM eud WHERE dept_id = eue.dept_id INTERSECT SELECT dept_id FROM eud) ORDER BY id;
+-- result:
+E: (1064, 'Not support the subquery!')
+-- !result
+SELECT * FROM eue WHERE EXISTS (SELECT dept_id FROM eud WHERE state = 'CA' UNION SELECT dept_id FROM eud WHERE state = 'TX') ORDER BY id;
+-- result:
+1	10
+2	20
+3	30
+4	None
+-- !result

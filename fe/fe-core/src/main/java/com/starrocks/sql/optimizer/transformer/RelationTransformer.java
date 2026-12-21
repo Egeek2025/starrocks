@@ -344,8 +344,11 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
          * columns used in other children to be pruned
          */
         List<List<ColumnRefOperator>> childOutputColumnList = new ArrayList<>();
+        // the outer columns that the children refer to: a set operation in a correlated subquery is correlated
+        List<ColumnRefOperator> setCorrelation = new ArrayList<>();
         for (QueryRelation relation : setOperationRelation.getRelations()) {
             LogicalPlan setPlan = visit(relation);
+            setPlan.getCorrelation().stream().filter(c -> !setCorrelation.contains(c)).forEach(setCorrelation::add);
             OptExprBuilder optExprBuilder = setPlan.getRootBuilder();
             List<ColumnRefOperator> childOutputColumn = setPlan.getOutputColumn();
 
@@ -443,7 +446,7 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
 
         root = addProject(root, outputColumns, setOperationRelation);
         root = addOrderByLimit(root, setOperationRelation);
-        return new LogicalPlan(root, outputColumns, List.of());
+        return new LogicalPlan(root, outputColumns, setCorrelation);
     }
 
     /**
