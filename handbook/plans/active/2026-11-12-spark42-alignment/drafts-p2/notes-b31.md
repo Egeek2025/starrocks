@@ -877,4 +877,14 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   5. 集群上手工(默认方言 `set sql_dialect='starrocks'`)跑 `test/sql/test_spark_b31_native_outer_join_on_subquery/T` 里的语句,与 T 文件注释里的期望行逐条核对,再**另加一条 FULL OUTER JOIN 的 ON 子查询**(两侧各引用一次)看结果是否合理(应保留两侧所有行),把语句和结果贴给我;用临时库,用完 `drop database ... force`。
   6. `cycle.sh sql-record sql/test_spark_b31_native_outer_join_on_subquery` 录 R(不并入提交,贴给我核对);N55 的各项(二进制比较、`sql-record test_spark_b31_fix5`、`replay-check-all` 四模式、harness 四组)在这个构建上一起做,不用再单独构建 b31n55。
 - 暂**不要**动方言侧:P31-72 的 coalesce 包装、P31-8 的拒绝等要等这一轮通过后我再放行(清单在 audit-b31-native-up.md 各节)。
-- 另三项(USING 限定名、标量 count+HAVING、EXISTS 里 UNION 的统计错误)审计代理只交了根因与方案,还没实现,等人定。
+- **N56 追加(2026-12-21,人定:EXISTS+UNION、count+HAVING 并入本轮;USING 限定名等本轮通过并提交后单独一轮)**,审计代理又写好两项(同样未编译未跑测试):
+  - **P31-91 集合运算丢关联列**:`RelationTransformer#processSetOperation` 原来返回 `List.of()`,丢了各分支的关联列,外层 Apply 被当成不相关 EXISTS,外层列悬空,到统计估算才报 `only found column statistics`。改为把各分支关联列去重后传出(+4/-1),预期落到已有兜底 `ApplyExceptionRule`,报 `Not support the subquery!`(报错原文是读代码推出来的,以实际为准)。新测试 `SubqueryInSetOperationTest`;新 `test/sql/test_spark_b31_native_exists_union/T`。
+  - **P31-92 标量 count+HAVING**:`ScalarApplyNormalizeCountRule`(+16/-1):HAVING 本来被拼进 LEFT JOIN 的 ON,滤掉的组未匹配后被 `ifnull(count,0)` 变成 0;改为 HAVING 只用到聚合输出且值里用到 count 时,值改成 `CASE WHEN having' THEN value' END`(count 换成 `ifnull(count,0)`),清掉 apply 的 predicate,并把 apply 输出列标为可空。新测试 `ScalarSubqueryCountHavingTest`;新 `test/sql/test_spark_b31_native_scalar_count_having/T`。
+  - 追加到上面 N56 的步骤里(不用另外构建,同一个 b31n56):
+    1. fe-ut 类列表另加 `SubqueryInSetOperationTest,ScalarSubqueryCountHavingTest,SparkB31Fix3Test`(`SubqueryTest`、`JoinTest` 已在);计划文本若变了,原文贴给我,**不改代码**。
+    2. 步骤 3 另加 `cycle.sh revert SubqueryInSetOperationTest P31-91`、`cycle.sh revert ScalarSubqueryCountHavingTest P31-92` → 都应 `REVERT OK`。
+    3. 步骤 5 另做:默认方言下手工跑两个新 T 目录里的语句,逐条对照 T 注释;额外跑一条**不相关**的 `EXISTS (select ... union select ...)`(无外层列)和一条没有 HAVING 的 `count` 标量子查询,结果应与修复前一致;用临时库,用完 `drop database ... force`。
+    4. 步骤 6 另录:`cycle.sh sql-record sql/test_spark_b31_native_exists_union`、`cycle.sh sql-record sql/test_spark_b31_native_scalar_count_having`(R 不并入提交,贴给我核对)。
+    5. `replay-check-all` **不要 `--update-expected`**:预期有变化(P31-91:s35、s42a 各约 13 条错误从 `only found column statistics` 变成 `Not support the subquery!`;P31-92:count-bug 7、8 与 scalar-subquery-select 43 预期变为 match),把四模式的差异清单原样贴给我,由我定分类后再更新期望;除这些之外出现的任何差异都要单列。
+    6. harness 四组照常;`ScalarApply2AnalyticRule` 是否丢 HAVING(审计代理旁见,未验证)不用管。
+- 审计代理报告:`P/audit-b31-native-up.md` 末尾"项 A/项 B"两节。
