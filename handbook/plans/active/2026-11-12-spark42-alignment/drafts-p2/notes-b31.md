@@ -1047,3 +1047,8 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 - `IcebergPartitionUtilsTest.testNormalizeTimePartitionName`:`IOException: Couldn't create folders null`,栈顶 `TableTestBase.newFolder`(Iceberg 测试基类建临时目录失败)。这是测试基础设施/环境问题(临时目录),不涉及分析器、优化器、方言代码,与 P31-89..97 无关的可能性很大;**暂定"环境/偶发",不阻塞**。
 - 做法:继续第 3 段及后续步骤,不动代码。N71 全部做完、hpdev 空闲后,**单独重跑一次** `cycle.sh fe-ut "IcebergPartitionUtilsTest" b31reg-iceberg-rerun` 并贴结果:过 = 偶发(记入报告),仍红 = 贴完整栈,我再归因(届时在不含本批改动的基线上对照)。
 - 第 1 段 sql 7441 个用例全绿的结果我已读到,谢谢。
+
+## N71 补 2(需求负责人,2026-12-22 02:30):rest 段 1 Failure 的归因与处理
+- `ProcProfileCollectorTest.runAfterCatalogReady:61 prev: 4, after: 2`:这是进程 profile 文件按时间/个数清理的测试,断言文件数的增减,与分析器、优化器、方言代码无关,时间与磁盘状态相关,**暂定"既有/偶发",不阻塞**。
+- 做法:继续 test/sql 与后续步骤。全部结束、hpdev 空闲后,与 Iceberg 那条一起**各单独重跑一次**:`cycle.sh fe-ut "ProcProfileCollectorTest" b31reg-profile-rerun`、`cycle.sh fe-ut "IcebergPartitionUtilsTest" b31reg-iceberg-rerun`,贴结果。
+- rest 段 12722 个用例仅此 1 个失败的结果我已读到。
