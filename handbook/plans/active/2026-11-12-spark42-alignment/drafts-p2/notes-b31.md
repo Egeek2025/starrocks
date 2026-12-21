@@ -963,3 +963,16 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   6. `cycle.sh sql-record sql/test_spark_b31_native_scalar_having_analytic` → R 逐条核对 T 注释后并入提交。
   7. harness 四组 `--tag b31n63`;`replay-check-all`(不加 `--update-expected`)预期无变化,有差异原样贴给我。
   8. 提交拆两个(署名同前,不 push):① `[BugFix] Keep the HAVING of a correlated scalar subquery out of the window rewrite`:`ScalarApply2AnalyticRule.java`、`ScalarApply2AnalyticHavingTest.java`、test/sql 新目录含 R;② `[Tool] ...`:`toggle-fixes-p31.py`、`b31/open-native.md`、`audit-b31-native-up.md`、progress。
+
+## N64 需求负责人:原生缺陷 A(同名输出 + ORDER BY 报歧义)验证与提交(2026-12-21)
+- 前提:N63 已提交(HEAD `d83fd0444df`)。审计代理已改好工作树(未编译、未跑测试,修复后行为未在 SR 验证),详见 `P/audit-b31-native-up.md` "项 E(A 修复)"。**不要 push。** 原生缺陷,默认方言也受益,原生部分不引用 Spark 方言。
+- 内容:`QueryTransformer#projectForOrder` 对"不带限定的 SlotRef 且按名字在输出层命中多个字段"的输出项,按它自己的输出字段下标登记(`ExpressionMapping#put(Expr,int,ColumnRefOperator)`),不再按名字解析;原先能跑的语句仍走原来的 `put`。新测试 `OrderByDuplicateOutputNamesTest`、两个 test/sql 目录(`test_spark_b31_native_order_by_duplicate_output` 默认方言;`..._spark` Spark 方言)、撤改项 P31-95。B 类(`ORDER BY k` 本身按名字歧义)不在本次范围,仍应报错。
+- 请按顺序做(固定脚本,贴输出):
+  1. `cycle.sh sync`;`cycle.sh fe-ut "OrderByDuplicateOutputNamesTest,OrderByTest,SelectStmtTest,SubqueryTest,WindowTest,AggregateTest,DistinctAggTest,SetTest,WithTest,CTEPlanTest,ViewPlanTest,ExpressionTest,JoinTest,AnalyzeSingleTest,AnalyzeJoinTest,JoinUsingQualifiedNameTest,ScalarApply2AnalyticHavingTest,<N24 类列表>" b31n64`(不存在的类名如实报告并跳过)。**projectForOrder 影响所有 ORDER BY**,任何红都要贴用例名与计划/断言原文,**不改代码**。
+  2. `cycle.sh checkstyle` → 0。
+  3. `cycle.sh revert OrderByDuplicateOutputNamesTest P31-95` → 须 `REVERT OK`。
+  4. `cycle.sh build b31n64` → `deploy`;核对制品与 FE 启动时间。
+  5. 手工(临时库,用完 `drop database ... force`):两个 T 目录逐条对照注释;**另跑风险补充项**(审计代理未验证):聚合路径 `select k, sum(a) as k from t group by k order by 1`、DISTINCT + ORDER BY(`select distinct a as k, k from t order by 2`)、大小写不同的同名(`select a as K, k from t order by 2`)、UNION 分支内同名输出加外层 ORDER BY、CTE/视图内同名输出;每条与 strict=false 的结果对照,与本地 Spark 或逻辑预期不一致的贴给我。
+  6. `cycle.sh sql-record` 两个目录:`sql/test_spark_b31_native_order_by_duplicate_output`、`sql/test_spark_b31_native_order_by_duplicate_output_spark`,R 逐条核对 T 注释(Spark 目录里 B 类对照两条应仍报 ambiguous)后并入提交。
+  7. harness 四组 `--tag b31n64`;`replay-check-all`(不加 `--update-expected`)预期**无变化**,有差异原样贴给我再定。
+  8. 提交拆三个(署名同前,不 push):① `[BugFix] Map an unqualified output column by its field when the output names clash under ORDER BY`:QueryTransformer、ExpressionMapping、OrderByDuplicateOutputNamesTest、原生 test/sql 目录含 R;② `[Spark] ...`:Spark 方言 test/sql 目录含 R;③ `[Tool] ...`:toggle-fixes-p31.py、open-native.md、audit-b31-native-up.md、progress。
