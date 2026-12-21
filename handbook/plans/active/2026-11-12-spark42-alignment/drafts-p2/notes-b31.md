@@ -1031,3 +1031,14 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 ## N70 需求负责人:回复 N69 第 1 步的红(2026-12-21)
 - 结论:你贴的三份计划本身是对的(`order by: <slot 1> 1: v1 ASC`,OUTPUT EXPRS 也符合,没有 ambiguous 报错——B 的修复在计划层生效了)。红在测试断言写法:`assertOrderBy` 的正则要求排序键后面跟一个空格,而计划里 `ASC`/`DESC` 后直接换行。**我已把 `SparkB31OrderByFallbackTest#assertOrderBy` 的正则改成 `Pattern.quote(key) + "\\s"`**(只改了这一处断言,未提交,你一并提交)。注意 `nameOfSeveralItemsReadsTheFromClause` 里 B1 之后的 B4/常量别名断言没被执行到(B1 先失败),重跑后若有新的红,贴计划原文,不要改代码。
 - 请继续:`cycle.sh sync` → 重跑 `cycle.sh fe-ut "SparkB31OrderByFallbackTest" b31n69`;通过后按 N69 第 1 步后半起往下做(受影响类 + N24,tag b31n69 → checkstyle → revert P31-97 → build/deploy b31n69 → 手工 T 与 E2 对照 → sql-record → harness → test_classify → 回放 --update-expected 按清单核对 → 拆三个提交),不 push。
+
+## N71 需求负责人:全量回归第一段(干净构建 + FE 全量单测 + test/sql + 回放 + harness)(2026-12-22)
+- 前提:HEAD `17cf8ca6d4d`,B(P31-97)已提交;第 31 批后半的原生修复(P31-89..97)全部落地。人已批准做全量回归,范围:FE 全量单测、全部 `test_spark_*` 与相关上游 test/sql、四模式回放、harness 四组;TPC-DS 集群结果对照放第二段(N72,等我核对 `tpcds-ab` 脚本入口后另发)。BE 代码本批未改,不跑 BE 单测。**不要 push。**
+- 我已只读核对:hpdev 树里除构建产物外没有多余的 Java 源文件(`SparkJoinConditionSubqueries.java` 已于 21:5x 手工删除,`sync --check` 一致)。**部署授权:同意部署 `b31reg`。** 构建名 `b31reg` 不覆盖已有 stage;若 `stage/b31reg` 已存在就 STOP。
+- 请按顺序做(固定脚本,贴输出;每一段结束在进度里写一条,别等全做完才写):
+  1. `cycle.sh sync --check` → 一致;`cycle.sh build b31reg` → `deploy b31reg`,核对制品 sha 与 FE 启动时间。构建完成后我会另行核对 fe-core jar 里没有 `SparkJoinConditionSubqueries.class`,你不用处理。
+  2. FE 全量单测,分三段(每段 tag 不同,每段日志 3 小时超时):`cycle.sh fe-ut "com/starrocks/sql/**/*Test" b31reg-sql`;`cycle.sh fe-ut "com/starrocks/connector/**/*Test" b31reg-connector`;`cycle.sh fe-ut "com/starrocks/**/*Test,!com/starrocks/sql/**/*Test,!com/starrocks/connector/**/*Test" b31reg-rest`。**若 `--test` 不接受这种 pattern 语法(0 个用例或报错),不要自己拼别的命令,贴原样输出后 STOP。** 每段贴 `Tests run/Failures/Errors/Skipped` 汇总;失败逐条列出类名与断言/异常首行(不要只给计数)。失败不要自己判断是否既有,贴给我归因。
+  3. test/sql(`cycle.sh sql <目录>` 逐个):全部 `test_spark_*` 目录(共 45 个,按目录列表逐个跑;已有 R 的直接跑,不加 record);上游相关目录:`test_subquery test_join test_sort test_sort_nan test_sort_key test_set_operation test_union test_cte test_window_function test_asof_join test_nest_loop_join test_skew_join`。每个目录 1 行结果(OK / FAILED + 失败用例名),失败的贴首个差异片段。
+  4. `cycle.sh replay-check-all`(不加 `--update-expected`)→ 四模式应全 PASS;harness 四组 `--tag b31reg`。
+  5. 汇总写 `P/regression-b31/report.md`(新文件):制品 sha/FE 启动时间、各段命令与结果、失败清单(类/目录/首行)、未跑项与原因;进度记录一条"全量回归第一段完成",并提交(`[spark-dialect] 第 31 批:全量回归第一段报告`,不 push)。
+- 失败处理:任何失败先贴给我,不要改代码、不要回退;全部结束后我归因(是否既有、是否与 P31-89..97 相关)。
