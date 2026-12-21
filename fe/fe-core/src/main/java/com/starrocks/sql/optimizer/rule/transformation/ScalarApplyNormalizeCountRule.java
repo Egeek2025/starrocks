@@ -22,11 +22,13 @@ import com.starrocks.sql.ast.expression.ExprUtils;
 import com.starrocks.sql.optimizer.OptExpression;
 import com.starrocks.sql.optimizer.OptimizerContext;
 import com.starrocks.sql.optimizer.SubqueryUtils;
+import com.starrocks.sql.optimizer.base.ColumnRefSet;
 import com.starrocks.sql.optimizer.operator.OperatorType;
 import com.starrocks.sql.optimizer.operator.logical.LogicalAggregationOperator;
 import com.starrocks.sql.optimizer.operator.logical.LogicalApplyOperator;
 import com.starrocks.sql.optimizer.operator.pattern.Pattern;
 import com.starrocks.sql.optimizer.operator.scalar.CallOperator;
+import com.starrocks.sql.optimizer.operator.scalar.CaseWhenOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ColumnRefOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ConstantOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ScalarOperator;
@@ -93,8 +95,21 @@ public class ScalarApplyNormalizeCountRule extends TransformationRule {
         }
 
         ReplaceColumnRefRewriter rewriter = new ReplaceColumnRefRewriter(replaceMaps);
+        ScalarOperator value = rewriter.rewrite(apply.getSubqueryOperator());
+        ScalarOperator having = apply.getPredicate();
+        if (having != null && new ColumnRefSet(agg.getAggregations().keySet()).containsAll(having.getUsedColumns())) {
+            // The predicate is the HAVING of the subquery. As the ON condition of the left join it turned the groups
+            // it filters out into unmatched rows, which the ifnull above made 0. It is evaluated after the join
+            // instead, on the values the aggregation has on no rows (count 0, the others NULL): a filtered group
+            // and an empty group whose HAVING fails give NULL, an empty group whose HAVING holds gives 0.
+            value = new CaseWhenOperator(value.getType(), null, ConstantOperator.createNull(value.getType()),
+                    Lists.newArrayList(rewriter.rewrite(having), value));
+            apply.getOutput().setNullable(true);
+            having = null;
+        }
         LogicalApplyOperator newApply = LogicalApplyOperator.builder().withOperator(apply)
-                .setSubqueryOperator(rewriter.rewrite(apply.getSubqueryOperator()))
+                .setSubqueryOperator(value)
+                .setPredicate(having)
                 .build();
         return Lists.newArrayList(OptExpression.create(newApply, input.getInputs()));
     }

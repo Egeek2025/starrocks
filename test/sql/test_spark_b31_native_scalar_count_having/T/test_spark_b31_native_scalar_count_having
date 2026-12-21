@@ -1,0 +1,12 @@
+-- name: test_spark_b31_native_scalar_count_having
+CREATE TABLE sch_l (a int) DUPLICATE KEY(a) DISTRIBUTED BY HASH(a) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE sch_r (c int, d int) DUPLICATE KEY(c) DISTRIBUTED BY HASH(c) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+INSERT INTO sch_l VALUES (1), (2), (3);
+INSERT INTO sch_r VALUES (1, 10), (1, 20), (2, 5);
+-- a=1 has 2 rows (HAVING true), a=2 has 1 row (HAVING false), a=3 has none (count 0, HAVING false)
+-- Spark and PostgreSQL: (1,2) (2,NULL) (3,NULL)
+SELECT a, (SELECT count(*) FROM sch_r WHERE a = c HAVING count(*) >= 2) AS n FROM sch_l ORDER BY a;
+-- HAVING true on no rows: (1,NULL) (2,1) (3,0)
+SELECT a, (SELECT count(*) FROM sch_r WHERE a = c HAVING count(*) < 2) AS n FROM sch_l ORDER BY a;
+-- HAVING on another aggregate (sum is NULL on no rows): (1,2) (2,NULL) (3,NULL)
+SELECT a, (SELECT count(d) FROM sch_r WHERE a = c HAVING sum(d) > 25) AS n FROM sch_l ORDER BY a;

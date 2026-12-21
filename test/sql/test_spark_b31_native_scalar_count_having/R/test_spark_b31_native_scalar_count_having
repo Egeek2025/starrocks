@@ -1,0 +1,31 @@
+-- name: test_spark_b31_native_scalar_count_having
+CREATE TABLE sch_l (a int) DUPLICATE KEY(a) DISTRIBUTED BY HASH(a) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+CREATE TABLE sch_r (c int, d int) DUPLICATE KEY(c) DISTRIBUTED BY HASH(c) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+INSERT INTO sch_l VALUES (1), (2), (3);
+-- result:
+-- !result
+INSERT INTO sch_r VALUES (1, 10), (1, 20), (2, 5);
+-- result:
+-- !result
+SELECT a, (SELECT count(*) FROM sch_r WHERE a = c HAVING count(*) >= 2) AS n FROM sch_l ORDER BY a;
+-- result:
+1	2
+2	None
+3	None
+-- !result
+SELECT a, (SELECT count(*) FROM sch_r WHERE a = c HAVING count(*) < 2) AS n FROM sch_l ORDER BY a;
+-- result:
+1	None
+2	1
+3	0
+-- !result
+SELECT a, (SELECT count(d) FROM sch_r WHERE a = c HAVING sum(d) > 25) AS n FROM sch_l ORDER BY a;
+-- result:
+1	2
+2	None
+3	None
+-- !result
