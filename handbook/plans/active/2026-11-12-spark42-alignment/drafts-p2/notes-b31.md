@@ -913,3 +913,16 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   7. harness 四组 `--tag b31n58`(3.5/4.2 × false/true)。
   8. 提交(按放行拆分,提交说明末尾带 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`):① 方言代码与测试(SparkExprBuilder、SparkJoinConditionSubqueries、QueryAnalyzer 注释、SparkB31Fix3Test、SparkB31Fix9Test、LambdaBodyRootAnalyzeTest);② 文档 en/zh/ja;③ 两份 R;④ replay expected 与 `b31/open-native.md`、`toggle-fixes-p31.py`;进度记录你自己决定。
 - 另一件事(审计代理旁见,不影响方言,不用处理):`RIGHT ANTI JOIN … ON … EXISTS(引用右侧)` 报 `Index 3 out of bounds for length 2`,`RIGHT SEMI` 同类报 `Unknown error`。原生缺陷,已记。
+
+## N59 需求负责人:USING 连接限定名(P31-93)验证与提交(2026-12-21)
+- 前提:N58 已提交(HEAD `fb301b5ba7b`)。审计代理已改好工作树(未编译、未跑测试),详见 `P/audit-b31-native-up.md` 末尾"项 C"。**不要 push。**
+- 内容:USING 连接后另一侧的键列以隐藏字段(`Field.usingHidden`)保留,`nt2.k`、`t2.*` 可解析,不带限定的名字与 `*` 不变;作用域顺序为 合并列 → 被合并掉的键列(隐藏)→ 其余列。改动:Field/RelationFields/QueryAnalyzer/SelectAnalyzer/RelationTransformer 五个原生文件、`SparkViewAliases`、en/zh/ja 文档、新测试 `JoinUsingQualifiedNameTest`、新 test/sql 目录 `test_spark_b31_native_using_qualifier`、撤改项 P31-93。
+- 请按顺序做(固定脚本,贴输出):
+  1. `cycle.sh sync`;`cycle.sh fe-ut "JoinUsingQualifiedNameTest,JoinTest,AnalyzeJoinTest,AnalyzeAsofJoinTest,AnalyzeStmtTest,TableFunctionTest,TrinoQueryTest,SparkParserBasicTest,SparkB31Fix3Test,<N24 类列表>" b31n59`。USING 是公共路径,N24 全量必跑。有红贴用例名与断言/计划原文(JoinUsingQualifiedNameTest 里 OUTPUT EXPRS 列编号是推出来的,失败贴计划原文),**不改代码**。
+  2. `cycle.sh checkstyle` → 0。
+  3. `cycle.sh revert JoinUsingQualifiedNameTest P31-93` → 须 `REVERT OK`。
+  4. `cycle.sh build b31n59` → `deploy`;核对制品与 FE 启动时间。
+  5. 手工(临时库,用完 `drop database ... force`):`test_spark_b31_native_using_qualifier` 8 条逐条对照 T 注释(期望取自本地 Spark 4.2);再附加对照:默认方言下 `t1 JOIN t2 USING (k)` 的 `SELECT *`、`t1.*`、`select k` 与修复前一致。
+  6. `cycle.sh sql-record sql/test_spark_b31_native_using_qualifier` → R 逐条核对后并入提交;harness 的 `test_spark_b31_*` 全量(四组 `--tag b31n59`)。
+  7. `cycle.sh replay-check-all --update-expected`,再跑一次 `replay-check-all` 应 PASS。预期转 match(以实际输出为准,多出的单列):s35 36 条、s42a 37 条 —— using-join(s35/s42a:4 18 26 34 原 P0;5 6 7 8 10 19 20 21 22 27 28 29 30 31 35 36 37 39 40 原 P2;41 仅 s42a),natural-join(12 15 22 26 30 原 P0;16 17 18 19 20 23 27 29 原 P2)。**不应变**:natural-join 32、33(c1 ambiguous,另因)、24(known:error-class)。s35a/s42 预期无分类变化。贴 expected 变化条数。
+  8. 提交拆三个(署名同前,**不 push**):① `[BugFix] Resolve the qualified names of the columns of a USING join`:五个原生文件、JoinUsingQualifiedNameTest、test/sql 新目录含 R;② `[Feature] Spark dialect: ...`:SparkViewAliases 与 en/zh/ja 文档;③ `[Tool] ...`:toggle-fixes-p31.py、open-native.md、audit-b31-native-up.md、replay expected 与记录。
