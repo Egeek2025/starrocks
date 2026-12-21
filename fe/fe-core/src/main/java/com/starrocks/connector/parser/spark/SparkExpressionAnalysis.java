@@ -153,15 +153,6 @@ public final class SparkExpressionAnalysis {
         if (common.isPresent()) {
             node.setChild(0, sparkCast(node.getChild(0), common.get(), semantics));
             node.setChild(1, sparkCast(node.getChild(1), common.get(), semantics));
-            if (common.get().isBinaryType() && allConstant(node)) {
-                // batch 31 P31-26 (R2 P0-01/P0-03): BINARY compares byte by byte in Spark (' ' > X'001F' is true,
-                // CAST('1' AS BINARY) = '1' is true). The StarRocks constant folding of two VARBINARY constants is
-                // wrong (ConstantOperator#compareTo answers -1 for any VARBINARY pair, so X'31' = X'31' folds to
-                // false; a column compares right), so a comparison of constants reads hex() of both sides: the order
-                // of the upper case hex text is the byte order. Native defect, reported in audit-b31-fix5.md
-                node.setChild(0, hexOf(node.getChild(0)));
-                node.setChild(1, hexOf(node.getChild(1)));
-            }
             return;
         }
         boolean leftBoolean = left.isBoolean();
@@ -218,13 +209,8 @@ public final class SparkExpressionAnalysis {
             }
             return;
         }
-        boolean hex = common.get().isBinaryType() && allConstant(node);
         for (int i = 0; i < node.getChildren().size(); i++) {
             node.setChild(i, sparkCast(node.getChild(i), common.get(), semantics));
-            if (hex) {
-                // batch 31 P31-26: as in a comparison, BINARY values are compared through their hex text
-                node.setChild(i, hexOf(node.getChild(i)));
-            }
         }
     }
 
@@ -315,17 +301,6 @@ public final class SparkExpressionAnalysis {
 
     private static boolean pair(Family a, Family b, Family x, Family y) {
         return (a == x && b == y) || (a == y && b == x);
-    }
-
-    private static boolean allConstant(Expr node) {
-        return node.getChildren().stream().allMatch(Expr::isConstant);
-    }
-
-    /** hex(value) of a VARBINARY value, resolved (P31-26). */
-    private static Expr hexOf(Expr value) {
-        FunctionCallExpr hex = new FunctionCallExpr("hex", Lists.newArrayList(value));
-        hex.setType(VarcharType.VARCHAR);
-        return resolved(hex);
     }
 
     /**

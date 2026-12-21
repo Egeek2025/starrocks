@@ -119,15 +119,12 @@ public class SparkB31Fix5Test extends SparkTestBase {
     // --------------------------------------- P31-26 BINARY constants ----------------------------------------------
 
     @Test
-    public void binaryConstantsCompareTheirBytes() {
-        Assertions.assertTrue(output("select cast('1' as binary) = '1'").contains("hex("),
-                output("select cast('1' as binary) = '1'"));
-        Assertions.assertTrue(output("select ' ' > X'001F'").contains("hex("), output("select ' ' > X'001F'"));
-        Assertions.assertTrue(output("select X'31' in (X'31', X'32')").contains("hex("),
-                output("select X'31' in (X'31', X'32')"));
-        // a column compares right natively and keeps the plain comparison (and its pruning)
-        Assertions.assertFalse(output("select tk = X'31' from tall").contains("hex("),
-                output("select tk = X'31' from tall"));
+    public void binaryConstantsCompareThroughTheNativeComparison() {
+        // upstream #86435 makes the constant fold compare VARBINARY by bytes: no hex() workaround is added any more
+        for (String sql : new String[] {"select cast('1' as binary) = '1'", "select ' ' > X'001F'",
+                "select X'31' in (X'31', X'32')", "select tk = X'31' from tall"}) {
+            Assertions.assertFalse(output(sql).contains("hex("), output(sql));
+        }
     }
 
     // --------------------------------------- P31-27 Spark string of a value ---------------------------------------

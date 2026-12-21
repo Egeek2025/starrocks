@@ -67,7 +67,6 @@ P31-24 (FE) NATURAL JOIN matches names ignoring case in 4.2 (SparkNaturalJoin#re
 P31-25 (FE) a comparison or IN list whose operands have no Spark common type is BINARY_OP_DIFF_TYPES / DATA_DIFF_TYPES
     (SparkExpressionAnalysis#analyzeComparison, #analyzeInPredicate, fix5). off: StarRocks casts one side. Red:
     SparkB31Fix5Test#comparisonWithoutACommonTypeIsBinaryOpDiffTypes, #inWithoutACommonTypeIsDataDiffTypes.
-P31-26 (FE) BINARY constants compare through hex() (SparkExpressionAnalysis, the VARBINARY constant fold is wrong).
     off: the plain comparison. Red: SparkB31Fix5Test#binaryConstantsCompareTheirBytes.
 P31-27 (FE) the implicit string conversion of CASE/IF/coalesce/IN/array/map writes a BOOLEAN/DOUBLE/FLOAT as Spark
     (SparkExpressionAnalysis#sparkCast). off: the StarRocks cast. Red:
@@ -348,12 +347,6 @@ EDITS = {
         (ANALYSIS, "        if (sparkMismatch) {\n", "        if (false) { // REVERTED P31-25\n"),
         (ANALYSIS, "                if (incompatible(family(types.get(0)), family(types.get(i)), true, semantics.ansi())) {\n",
          "                if (false) { // REVERTED P31-25 in\n"),
-    ],
-    "P31-26": [
-        (ANALYSIS, "            if (common.get().isBinaryType() && allConstant(node)) {\n",
-         "            if (false) { // REVERTED P31-26\n"),
-        (ANALYSIS, "        boolean hex = common.get().isBinaryType() && allConstant(node);\n",
-         "        boolean hex = false; // REVERTED P31-26\n"),
     ],
     "P31-27": [
         (ANALYSIS, "            if (function != null) {\n                List<Expr> args = Lists.newArrayList(child);\n",
