@@ -2685,3 +2685,274 @@ AssertionError: False is not true : select from table: [t_r_table] error: {'stat
 - 下一步:等需求负责人下一条 N；未 push
 - 需要决定:无
 - 已读 notes 到:N68
+## 2026-12-21 22:45 红(N69 step1):fe-ut SparkB31OrderByFallbackTest 3/5 失败
+- 状态:红(按 N69 第 1 步：红就贴完整输出(含 Java 栈)后停下，未改代码)
+- 进度:fix11b 100%；R6 门禁 100%；N69 约 15%
+- 当前步骤:N69 第 1 步 单跑 `cycle.sh fe-ut "SparkB31OrderByFallbackTest" b31n69`
+- 做了:
+  1. `cycle.sh sync` → `files 214, total 6MB`、`SYNC OK: 214 个文件两边 sha256 一致`
+  2. `cycle.sh fe-ut "SparkB31OrderByFallbackTest" b31n69` → `rc=1`，`Tests run: 5, Failures: 3, Errors: 0, Skipped: 0`
+  3. 失败三例：`usingJoinReadsTheMergedColumn`(line 57)、`groupingKeyOfTheFromClause`(line 64)、`nameOfSeveralItemsReadsTheFromClause`(line 46)，均失败在 `assertOrderBy` line 39（第 2 个断言 `Pattern.compile("order by: <slot \\d+> " + Pattern.quote(key) + " ")`）
+  4. 三份计划里 `order by:` 均为 `<slot 1> 1: v1 ASC`（见下）；看起来是断言的 `Pattern.quote(key) + " "` 要求 `ASC` 后还有一个空格，而计划行在 `ASC` 后直接换行；但按要求未改代码，贴原文等指示
+- 下一步:等需求负责人指示（是否仅修 `SparkB31OrderByFallbackTest#assertOrderBy` 的正则，或其它）
+- 需要决定:`assertOrderBy` 第 2 条断言对 `1: v1 ASC` 后面要求一个空格，计划输出无尾随空格，3 例红；请确认改测试断言还是其它
+- 已读 notes 到:N69
+
+fe-ut 完整失败输出（hpdev:/usr/local/devstack/tpcds-ab/cycle/fe-ut-b31n69.log 第 1304–1458 行）:
+```
+[ERROR] Tests run: 5, Failures: 3, Errors: 0, Skipped: 0, Time elapsed: 3.477 s <<< FAILURE! -- in com.starrocks.connector.parser.spark.SparkB31OrderByFallbackTest
+[ERROR] com.starrocks.connector.parser.spark.SparkB31OrderByFallbackTest.usingJoinReadsTheMergedColumn -- Time elapsed: 0.890 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: 
+select a.v2 as v1, a.v3 as v1 from t0 a join t0 b using (v1) order by v1
+PLAN FRAGMENT 0
+ OUTPUT EXPRS:2: v2 | 3: v3
+  PARTITION: UNPARTITIONED
+
+  RESULT SINK
+
+  6:Project
+  |  <slot 2> : 2: v2
+  |  <slot 3> : 3: v3
+  |  
+  5:MERGING-EXCHANGE
+
+PLAN FRAGMENT 1
+ OUTPUT EXPRS:
+  colocate exec groups: ExecGroup{groupId=2, nodeIds=[0, 1, 2, 3]}
+  PARTITION: RANDOM
+
+  STREAM DATA SINK
+    EXCHANGE ID: 05
+    UNPARTITIONED
+
+  4:SORT
+  |  order by: <slot 1> 1: v1 ASC
+  |  offset: 0
+  |  
+  3:Project
+  |  <slot 1> : 1: v1
+  |  <slot 2> : 2: v2
+  |  <slot 3> : 3: v3
+  |  
+  2:HASH JOIN
+  |  join op: INNER JOIN (COLOCATE)
+  |  colocate: true
+  |  equal join conjunct: 1: v1 = 4: v1
+  |  
+  |----1:OlapScanNode
+  |       TABLE: t0
+  |       PREAGGREGATION: ON
+  |       PREDICATES: 4: v1 IS NOT NULL
+  |       partitions=1/1
+  |       rollup: t0
+  |       tabletRatio=3/3
+  |       tabletList=10006,10008,10010
+  |       cardinality=1
+  |       avgRowSize=1.0
+  |    
+  0:OlapScanNode
+     TABLE: t0
+     PREAGGREGATION: ON
+     PREDICATES: 1: v1 IS NOT NULL
+     partitions=1/1
+     rollup: t0
+     tabletRatio=3/3
+     tabletList=10006,10008,10010
+     cardinality=1
+     avgRowSize=3.0
+ ==> expected: <true> but was: <false>
+	at com.starrocks.connector.parser.spark.SparkB31OrderByFallbackTest.assertOrderBy(SparkB31OrderByFallbackTest.java:39)
+	at com.starrocks.connector.parser.spark.SparkB31OrderByFallbackTest.usingJoinReadsTheMergedColumn(SparkB31OrderByFallbackTest.java:57)
+
+[ERROR] com.starrocks.connector.parser.spark.SparkB31OrderByFallbackTest.groupingKeyOfTheFromClause -- Time elapsed: 0.057 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: 
+select v2 as c, 2 as v1, 3 as v1 from t0 group by v1, v2 order by v1
+PLAN FRAGMENT 0
+ OUTPUT EXPRS:2: v2 | 4: expr | 5: expr
+  PARTITION: UNPARTITIONED
+
+  RESULT SINK
+
+  5:Project
+  |  <slot 2> : 2: v2
+  |  <slot 4> : 4: expr
+  |  <slot 5> : 5: expr
+  |  
+  4:MERGING-EXCHANGE
+
+PLAN FRAGMENT 1
+ OUTPUT EXPRS:
+  colocate exec groups: ExecGroup{groupId=2, nodeIds=[0, 1, 2]}
+  PARTITION: RANDOM
+
+  STREAM DATA SINK
+    EXCHANGE ID: 04
+    UNPARTITIONED
+
+  3:SORT
+  |  order by: <slot 1> 1: v1 ASC
+  |  offset: 0
+  |  
+  2:Project
+  |  <slot 1> : 1: v1
+  |  <slot 2> : 2: v2
+  |  <slot 4> : 2
+  |  <slot 5> : 3
+  |  
+  1:AGGREGATE (update finalize)
+  |  group by: 1: v1, 2: v2
+  |  
+  0:OlapScanNode
+     TABLE: t0
+     PREAGGREGATION: ON
+     partitions=1/1
+     rollup: t0
+     tabletRatio=3/3
+     tabletList=10006,10008,10010
+     cardinality=1
+     avgRowSize=2.0
+ ==> expected: <true> but was: <false>
+	at com.starrocks.connector.parser.spark.SparkB31OrderByFallbackTest.assertOrderBy(SparkB31OrderByFallbackTest.java:39)
+	at com.starrocks.connector.parser.spark.SparkB31OrderByFallbackTest.groupingKeyOfTheFromClause(SparkB31OrderByFallbackTest.java:64)
+
+[ERROR] com.starrocks.connector.parser.spark.SparkB31OrderByFallbackTest.nameOfSeveralItemsReadsTheFromClause -- Time elapsed: 0.017 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: 
+select v2 as v1, v3 as v1 from t0 order by v1
+PLAN FRAGMENT 0
+ OUTPUT EXPRS:2: v2 | 3: v3
+  PARTITION: UNPARTITIONED
+
+  RESULT SINK
+
+  3:Project
+  |  <slot 2> : 2: v2
+  |  <slot 3> : 3: v3
+  |  
+  2:MERGING-EXCHANGE
+
+PLAN FRAGMENT 1
+ OUTPUT EXPRS:
+  PARTITION: RANDOM
+
+  STREAM DATA SINK
+    EXCHANGE ID: 02
+    UNPARTITIONED
+
+  1:SORT
+  |  order by: <slot 1> 1: v1 ASC
+  |  offset: 0
+  |  
+  0:OlapScanNode
+     TABLE: t0
+     PREAGGREGATION: ON
+     partitions=1/1
+     rollup: t0
+     tabletRatio=3/3
+     tabletList=10006,10008,10010
+     cardinality=1
+     avgRowSize=3.0
+ ==> expected: <true> but was: <false>
+	at com.starrocks.connector.parser.spark.SparkB31OrderByFallbackTest.assertOrderBy(SparkB31OrderByFallbackTest.java:39)
+	at com.starrocks.connector.parser.spark.SparkB31OrderByFallbackTest.nameOfSeveralItemsReadsTheFromClause(SparkB31OrderByFallbackTest.java:46)
+```
+## 2026-12-21 22:56 绿(N70):单跑 SparkB31OrderByFallbackTest 5/5 通过
+- 状态:绿
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 约 20%
+- 当前步骤:N70 重跑 `fe-ut "SparkB31OrderByFallbackTest" b31n69` 通过；继续 N69 第 1 步后半（受影响类 + N24 类列表）
+- 做了:
+  1. 读 N70：需求负责人已把 `SparkB31OrderByFallbackTest#assertOrderBy` 正则改为 `Pattern.quote(key) + "\\s"`
+  2. `cycle.sh sync` → `files 214, total 6MB`、`SYNC OK: 214 个文件两边 sha256 一致`
+  3. `cycle.sh fe-ut "SparkB31OrderByFallbackTest" b31n69` → `rc=0`、`Tests run: 5, Failures: 0, Errors: 0, Skipped: 0`、`BUILD SUCCESS`
+- 下一步:跑 N69 第 1 步完整类列表（受影响类 + N24 类列表，tag b31n69）
+- 需要决定:无
+- 已读 notes 到:N70
+## 2026-12-21 23:03 绿(N69 step1):完整类列表 fe-ut 全绿 tag b31n69
+- 状态:绿
+- 进度:fix11b 100%；R6 门禁 100%；N69 约 30%
+- 当前步骤:N69 第 1 步完成（受影响类 + N24 类列表全绿，tag b31n69）
+- 做了:
+  1. `cycle.sh fe-ut "SparkB31OrderByFallbackTest,SparkB31Fix3Test,SparkB31Fix9Test,OrderByDuplicateOutputNamesTest,SparkSetOperationOrderByTest,SparkB18SemanticsTest,SubqueryTest,JoinTest,OrderByTest,SelectStmtTest,AnalyzeSingleTest,AnalyzeJoinTest,SubqueryInSemiAntiJoinOnTest,<N19 37 类>" b31n69` → `BUILD SUCCESS`（OrderByTest 88、SubqueryTest 58、JoinTest 122/1 skip、OrderByDuplicateOutputNamesTest 3、SubqueryInSemiAntiJoinOnTest 3、SparkB31OrderByFallbackTest 5 等）
+- 下一步:`cycle.sh checkstyle` → `revert SparkB31OrderByFallbackTest P31-97` → `build b31n69` → `deploy b31n69`
+- 需要决定:无
+- 已读 notes 到:N70
+## 2026-12-21 23:07 绿(N69 step2-3):checkstyle 0、revert P31-97 红后恢复
+- 状态:绿
+- 进度:fix11b 100%；R6 门禁 100%；N69 约 40%
+- 当前步骤:N69 第 2–3 步完成；准备 `build b31n69`
+- 做了:
+  1. `cycle.sh checkstyle` → `rc=0`、`You have 0 Checkstyle violations.`、`BUILD SUCCESS`
+  2. `cycle.sh revert SparkB31OrderByFallbackTest P31-97` → `P31 fixes off P31-97`，fe-ut revert `rc=1`：`Tests run: 5, Failures: 0, Errors: 3`（`nameOfSeveralItemsReadsTheFromClause`、`usingJoinReadsTheMergedColumn`、`groupingKeyOfTheFromClause` 均报 `Column 'v1' is ambiguous`）；`P31 fixes on P31-97` → `REVERT OK: 撤改后全部变红,恢复后与本机一致`、`SYNC OK: 214 个文件两边 sha256 一致`
+- 下一步:`cycle.sh build b31n69` → `cycle.sh deploy b31n69`
+- 需要决定:无
+- 已读 notes 到:N70
+## 2026-12-21 23:12 进行中(N69 step4):build b31n69 完成，开始 deploy b31n69
+- 状态:进行中
+- 进度:fix11b 100%；R6 门禁 100%；N69 约 50%
+- 当前步骤:N69 第 4 步 `build b31n69` 完成；按 N69 执行 `deploy b31n69`（含 compat-deploy）
+- 做了:
+  1. `cycle.sh build b31n69` → `rc=0`，制品：`781a0b740aad474b fe-lib/fe-core-4.1.jar`、`94688f6e94a0fab8 fe-lib/fe-grammar-spark-4.1.jar`、`c970b3e30e4726ec starrocks_be`
+- 下一步:核对 deploy 后两集群 alive 与 FE 启动时间
+- 需要决定:无
+- 已读 notes 到:N70
+## 2026-12-21 23:18 已部署(N69 step4-5):deploy b31n69 完成，手工 T 13 条与 E2 对照符合
+- 状态:已部署
+- 进度:fix11b 100%；R6 门禁 100%；N69 约 65%
+- 当前步骤:N69 第 4–5 步完成；准备第 6 步 sql-record
+- 做了:
+  1. `cycle.sh deploy b31n69` → `rc=0`：共享集群 `FE_CORE 781a0b740aad474b BE c970b3e30e4726ec BE_ALIVE true`，FE 进程启动 `Mon Dec 21 23:13:12 2026`；`sr-sparkcompat-35/42` 均 `fe-core 781a0b740aad474b be c970b3e30e4726ec alive true`
+  2. N69 第 5 步手工（临时库 `b31n69_manual`，已 `drop database ... force`，复查 `show databases like 'b31n69%'` 无结果）：
+     - B1 两别名 `(30,200)(20,100)(10,300)` ✓
+     - B4 别名+列 `(30,1)(20,2)(10,3)` ✓；`k, a as k ... desc` `(3,10)(2,20)(1,30)` ✓
+     - B3 USING 合并列 `(30,200)(20,100)(10,300)` ✓
+     - 两常量 `(30,2,3)(20,2,3)(10,2,3)` ✓；分组键同上 ✓；HAVING+ORDER BY `(1,2)(1,2)` ✓
+     - ON 连接两侧 `k` → `Column 'k' is ambiguous` ✓；FROM 无 `z` → `Column 'z' is ambiguous` ✓；DISTINCT → `Column 'k' is ambiguous` ✓
+     - 未覆盖形态 `a as k, a + 1 as k` 与 `obf_t.a as k, obf_u.c as k ... using (k)` → 均 `Column 'k' is ambiguous` ✓
+     - 默认方言 `select a as k, b as k ...` → `Column 'k' is ambiguous` ✓；切回 Spark → `(30,200)(20,100)(10,300)` ✓
+     - E2 现状（Spark 方言）`select t.a as k from obf_t t order by t.k` → 输出 `k=10,20,30`（按 `a` 升序排，仍是既有缺陷，如实记录）
+- 下一步:`cycle.sh sql-record sql/test_spark_b31_native_order_by_fallback_spark` → R 逐条核对 T 注释
+- 需要决定:无
+- 已读 notes 到:N70
+## 2026-12-21 23:18 绿(N69 step6):sql-record 1 OK，R 与 T 注释逐条一致
+- 状态:绿
+- 进度:fix11b 100%；R6 门禁 100%；N69 约 70%
+- 当前步骤:N69 第 6 步完成；准备第 7 步 harness 四组 + test_classify
+- 做了:
+  1. `cycle.sh sql-record sql/test_spark_b31_native_order_by_fallback_spark` → `rc=0`、`1 OK`，生成 `R/test_spark_b31_native_order_by_fallback_spark`
+  2. R 与 T 注释逐条比对：B1/B4/B4b/B3/常量/分组键/HAVING 与 Spark 4.2.0 注释全部一致；ON 连接、FROM 无 z、DISTINCT、两条未覆盖形态、默认方言均 `E: (1064, ... Column 'k'/'z' is ambiguous.)`；切回 Spark 恢复 `(30,200)(20,100)(10,300)`；全部符合
+- 下一步:harness 3.5/4.2 × ansi=false/true `--tag b31n69`；`python3 -m unittest test_classify`
+- 需要决定:无
+- 已读 notes 到:N70
+## 2026-12-21 23:24 绿(N69 step7):harness 四组 PASS、test_classify 29 OK；开始四模式全量 replay
+- 状态:绿
+- 进度:fix11b 100%；R6 门禁 100%；N69 约 75%
+- 当前步骤:N69 第 7 步完成；进入第 8 步四模式全量 replay（P/b31/replay-b31n69/）
+- 做了:
+  1. `python3 -m unittest test_classify`（tools/spark-compat/sqltest）→ `Ran 29 tests ... OK`
+  2. harness 四组 `--tag b31n69`（3.5 false、4.2 false 并行，3.5 true、4.2 true 并行）→ 四组均 `rc=0`、`RESULT: PASS`；false 组 `schema checks: 21 pass, 0 allowlisted, 0 fail`
+- 下一步:四模式全量 replay（s35/s35a/s42/s42a）→ classify.py 生成新 expected 并对 diff（重点核对 N69 预期 9 条转 match 及无新 open:P1 回归）→ 复制 expected → `replay-check-all` PASS
+- 需要决定:无
+- 已读 notes 到:N70
+## 2026-12-21 23:38 绿(N69 step8 部分):四模式全量 replay 完成，expected 仅预期 9 条转 match
+- 状态:绿
+- 进度:fix11b 100%；R6 门禁 100%；N69 约 85%
+- 当前步骤:N69 第 8 步：replay 与 expected 更新完成，`replay-check-all` 后台运行中
+- 做了:
+  1. 四模式全量 replay（`P/b31/replay-b31n69/`，jsonl 已 gzip -9）：s35 TOTAL 7541/1161/1751/727，s35a 707/58/500/15，s42 811/72/629/11，s42a 9044/2670/4683/1364（较 n67 match +9、mismatch -9）
+  2. classify.py 生成 expected 并 diff 旧 expected：仅 s42a 9 行变化，全部转 `match`：`name-precedence-in-order-by-and-having-with-conflicting-attributes` 8/11/12/14/15、`order-by` 13、`having-and-order-by-recursive-type-name-resolution` 26/28、`group-by-alias` 28；s35/s35a/s42 无变化
+  3. 逐项核对不变项：name-precedence 9 仍 `known:error-class`（不产生新 P1），19/20/21/38/39/40/41/42、group-by-alias 27/29、cte 50、union-resolution 2、select_implicit 21/34 均保持原分类；无任何 known/error-class → open:P1 回归
+  4. 已复制 `expected/{s35,s35a,s42,s42a}.tsv`；`git diff --numstat` 见下次记录
+- 下一步:等 `replay-check-all` 四模式 PASS → 按 N69 第 9 步拆三个提交（不 push）
+- 需要决定:无
+- 已读 notes 到:N70
+## 2026-12-21 23:43 完成(N69 step8-9):replay-check-all PASS，按三个提交拆分（不 push）
+- 状态:完成
+- 进度:fix11b 100%；R6 门禁 100%；N69/N70 100%
+- 当前步骤:N69 全部步骤完成并提交
+- 做了:
+  1. 四模式全量 replay 完成并更新 expected（`git diff --numstat`：s35 329/329、s35a 1/1、s42 1/1、s42a 357/357）；分类变化仅预期的 9 条 s42a → match，name-precedence 9 保持 `known:error-class`，无新 open:P1
+  2. `cycle.sh replay-check-all` → 四模式全 PASS：s35 passed=10343/oos=837、s35a 1280/0、s42 1523/0、s42a 13914/3847；`failed=0 stale=0 drift=0`，`REPLAY-CHECK ALL: PASS`
+  3. 第 5 步手工验证与第 6 步 sql-record、第 7 步 harness 四组/test_classify 29 OK 均通过（见上）
+  4. 按 N69 第 9 步拆三个提交（不 push）：① `[Feature] Spark dialect: let ORDER BY read the FROM clause when a select-list name is ambiguous`（Scope、SelectAnalyzer、QueryTransformer、SparkClauseNames、SparkB31OrderByFallbackTest、T/R 目录、toggle-fixes-p31.py、open-native.md）；② `[Doc] Spark dialect: drop the ORDER BY duplicate column name known difference`（三语文档、classify.py、test_classify.py）；③ `[Tool] Spark dialect: batch 31 ORDER BY fallback records`（audit-b31-native-up.md、expected/*.tsv、replay-b31n69、replay-check、progress）
+- 下一步:等需求负责人下一条 N；未 push
+- 需要决定:无
+- 已读 notes 到:N70

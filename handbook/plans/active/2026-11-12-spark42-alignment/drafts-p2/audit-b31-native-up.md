@@ -1329,3 +1329,130 @@ s42a 预计 8 条由 unsupported:docs-unsupported 转 match:
    - 原生修复:`RelationTransformer.java`、`SubqueryInSemiAntiJoinOnTest.java`、原生 test/sql 含 R;
    - 方言撤改：删除 `SparkJoinConditionSubqueries.java` 与 `QueryAnalyzer` 调用、`SparkB31Fix3Test`、文档 3 语言、Spark 方言 test/sql 含 R、toggle、open-native;
    - 记录与回放 expected。
+
+## 项 H(B 修复,P31-97,审计代理,2026-12-21;基于 ad9541cbe0a / b31n67,未编译、未提交)
+
+### 改动
+
+| 文件 | 行数 | 内容 |
+|---|---|---|
+| `fe/fe-core/src/main/java/com/starrocks/sql/analyzer/Scope.java`(原生) | +31 | 新增标志 `ambiguityFallsBackToParent`(setter/getter)。`resolveField` 在第一层多于一个匹配时，若设了标志、parent 恰好一个同名字段，且通过 `resolvesAgainOnParent` 检查，则返回 parent 的解析结果，否则照旧报 ambiguous。`resolvesAgainOnParent` 的含义见风险 1 |
+| `fe/fe-core/src/main/java/com/starrocks/sql/analyzer/SelectAnalyzer.java`(原生) | +7 -3 | `analyze` 里 `orderByFallsBack = !distinct && SparkClauseNames.orderByReadsFromOnAmbiguity(sortClause)`;`computeAndAssignOrderScope` 加一个参数，在非 DISTINCT 分支设置标志。两次调用(分析用、聚合时供计划用)都传这个值 |
+| `fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/SparkClauseNames.java`(方言钩子) | +11 | `orderByReadsFromOnAmbiguity(List<OrderByElement>)`:任一 ORDER BY 表达式带 Spark 方言上下文(`SparkSemantics.of(expr) != null`,沿用 `SparkClauseNames#resolve` 判断方言的写法) |
+| `fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/QueryTransformer.java`(原生) | +10 -2 | `projectForOrder`:① 作用域有标志时，同名多个的别名不再登记 `SlotRef(表, 名字)` 键(这个键与回落到的 FROM 列相等，会把排序键错指到别名项);② 非输出项(聚合时的分组键)按名字在输出层有歧义时只写 `expressionToColumns`(原先这里调用 `put` 必然抛错)。两处都只在原先必抛错或带标志时生效 |
+| `fe/fe-core/src/test/java/com/starrocks/connector/parser/spark/SparkB31OrderByFallbackTest.java` | 新增 | 见下 |
+| `test/sql/test_spark_b31_native_order_by_fallback_spark/T/...` | 新增 | Spark 方言 B1、B4、B4b、B3、两个常量、分组键、HAVING+ORDER BY;反例 4 条与未覆盖形态 2 条;默认方言对照(starrocks → spark → starrocks) |
+| `tools/spark-compat/sqltest/classify.py` | +1 -3 | `KNOWN_AMBIGUOUS_DUPLICATES` 去掉 order-by 13、having-recursive 26/28(加一行注释) |
+| `tools/spark-compat/sqltest/test_classify.py` | +6 -5 | 原来以 order-by 13 断言 known 的用例，改用 group-by-alias 27 断言 known;order-by 13 改为断言 open:P2(万一仍报 ambiguous,就重新暴露出来)。本机 `python3 -m unittest test_classify`:29 个测试通过 |
+| `docs/{en,zh,ja}/sql-reference/Spark_sql_dialect.md` | 各 1–3 行 | "重名列"已知差异条目去掉 `SELECT 1 AS col1, col1 ... ORDER BY col1` 例子，保留 GROUP BY 与 CTE 两例 |
+| `P/plan-audit/toggle-fixes-p31.py` | +9 | P31-97:撤改把 `orderByFallsBack` 置为 false;off→on 两次自检 fe sha 不变 |
+| `P/b31/open-native.md` | +1 | Q-H(B,已修 P31-97) |
+
+五个 Java 文件 checkstyle 通过，新增行都不超过 120 字符。
+
+**钩子位置**:原生文件里唯一的方言判断，是 `SelectAnalyzer#analyze` 调用 `SparkClauseNames.orderByReadsFromOnAmbiguity(sortClause)`。这与同一方法里已有的 `SparkGroupByAll.expand`、`SparkClauseNames.resolve` 调用写法相同。`Scope` 和 `QueryTransformer` 只看标志，不判断方言。
+
+### 新测试(撤改 P31-97 后预期红)
+
+断言方式是查 `getFragmentPlan` 里 `OUTPUT EXPRS` 与 SORT 节点 `order by: <slot n> n: 列` 的对应关系(t0 v1–v3 = 1–3)。
+
+- `nameOfSeveralItemsReadsTheFromClause`:
+  - B1 `select v2 as v1, v3 as v1 from t0 order by v1` → 按 1: v1;
+  - B4 `select v2 as v1, v1 ... order by v1 desc` → 1: v1 DESC;
+  - `select v1, v2 as v1 ... order by v1` → 1: v1;
+  - 两个常量别名 `v2 as c, 2 as v1, 3 as v1` → 1: v1。
+- `usingJoinReadsTheMergedColumn`:B3 `select a.v2 as v1, a.v3 as v1 from t0 a join t0 b using (v1) order by v1` → 1: v1(合并列)。
+- `groupingKeyOfTheFromClause`:`... group by v1, v2 order by v1` → 1: v1。
+- `otherNamesStayAmbiguous`(撤改前后都应通过),以下仍报 ambiguous:
+  - ON 连接两侧都有 v1;
+  - FROM 里没有 k;
+  - DISTINCT;
+  - `v2 as v1, v2 + 1 as v1`;
+  - `a.v2 as v1, b.v3 as v1 ... using (v1)`。
+- `nativeDialectStaysAmbiguous`:默认方言下 B1 仍报 ambiguous。
+
+关于"FROM 层没有该名字"这条：修后仍报 `Column 'k' is ambiguous`,与修前一样;Spark 报 UNRESOLVED_COLUMN。两边都报错，属 error-class 差异，我没有改报错文字。
+
+### 实测
+
+- 当前集群(b31n67,未修),Spark 方言跑新 T 的 13 条全部报 ambiguous(含默认方言对照)。临时库 `b31tmp_obf` 已 drop,复查 `b31tmp%` 为空。
+- Spark 4.2.0 今天重跑，期望行已写进 T 注释:
+  - B1 (30,200)(20,100)(10,300);
+  - B4 (30,1)(20,2)(10,3);
+  - B4b (3,10)(2,20)(1,30);
+  - B3(两个别名都取自左表)(30,200)(20,100)(10,300);
+  - 常量 (30,2,3)(20,2,3)(10,2,3);分组键同;
+  - HAVING+ORDER BY (1,2)(1,2);
+  - ON 连接、FROM 无 z、DISTINCT 都报 UNRESOLVED_COLUMN;
+  - 未覆盖的两种形态，Spark 能跑:(30,31)(20,21)(10,11) 和 (30,9)(20,8)(10,7)。
+- 项 F 里测过,Spark 3.5 与 4.2 在这类语句上结果一致。
+
+### 风险
+
+1. **改动范围比项 F 估计的大(主代码约 60 行，原估 15–20 行)。原因是一个原生既有缺陷(记作 E2)。**
+   - 分析后，未限定的 SlotRef 会被写入表别名(`ExpressionAnalyzer.visitSlot` 里的 `setTblName`),计划阶段再按这个限定名重新解析。
+   - 而 SlotRef 型别名项(`t.a AS k`)的输出字段也带着表别名 t。所以计划阶段的 `t.k` 会解析到别名项 `a AS k`。
+   - 集群实测(修前、默认方言与 Spark 方言都一样):`select t.a as k from t order by t.k` 按 a 排(10,20,30),Spark 按 t.k 排(30,20,10)。这是现有的错结果，与本次改动无关，应另行登记(Q 新项待编号)。
+   - 为了不让 B 在这种形态下把排序键错指到别名项，`Scope#resolvesAgainOnParent` 只在以下情况放行回落：按"FROM 列的表别名 + 名字"在输出层匹配到 0 个或至少 2 个字段;或恰好 1 个、而它就是同名列本身。否则保持报错。
+   - 因此 `a AS k, a + 1 AS k ORDER BY k`、`t.a AS k, u.c AS k ... USING (k) ORDER BY k` 仍报 ambiguous(Spark 能跑),T 和单测里都作为"未覆盖形态"保留。
+   - 指示里 B3 的原写法 `select t.a as k, u.c as k ... using (k)` 属于这一类，我改用"两个别名都取自左表"的 USING 写法验证回落，原写法列为仍报错。
+2. 原先能跑的语句不变：标志只在 Spark 方言、非 DISTINCT 时设置;回落只在第一层多于一个匹配(原先必抛错)时触发;`QueryTransformer` 的两处改动，一处只在带标志时生效，另一处的条件恰好就是原先抛错的条件。
+   - 带标志时略过的同名别名键，按代码读，只在 ORDER BY 按该名字解析时才会被读到;ORDER BY 序号用的是输出表达式本身，不读这个键。这一点是推演。
+3. 聚合查询：计划阶段的 ORDER BY 作用域第二层是匿名字段，回落不会发生;排序键靠分组键表达式在 `expressionToColumns` 里命中(分组键与回落后的 ORDER BY 列同表同名，按 equals 相等)。未在 SR 验证。
+4. 回落只看紧邻的父层(FROM),不会继续解析到外层查询，避免 ORDER BY 意外引用外层相关列。
+
+### 未在 SR 验证的推演
+
+- 修后全部行为(没有编译部署);
+- 计划里排序键列号的写法(按 PlanTestBase 的 t0 列号推的);
+- B3 合并列的列号为 1: v1:inner USING 时合并字段取左侧，见 `createJoinRelationFields`;
+- 聚合路径靠键命中;
+- having-recursive 26/28 的 VALUES 关系别名：无论是 null 还是某个名字，按推演都能回落。
+
+### 回放预期(s42a;s35、s35a、s42 没有这些文件)
+
+**转 match 的 9 条**:
+- name-precedence 8(open:P2)、11(open:P2)、12(unsupported)、14(open:P2)、15(unsupported);
+- order-by 13(known:duplicate-column-name);
+- having-recursive 26、28(known:duplicate-column-name);
+- group-by-alias 28(open:P2)。
+
+逐条过了回落条件：常量别名的字段没有表别名;`col1 AS c` 的名字是 c;同名的另一项就是 col1 本身。都放行，都不触发风险 1 的拒绝。
+
+**name-precedence 9 单列**:`SELECT 2 AS col1, 3 AS col1 FROM v1 GROUP BY ALL ORDER BY col1`。
+- Spark 4.2 报 `UNRESOLVED_COLUMN.WITH_SUGGESTION`(GROUP BY ALL 没有非常量项，col1 不在聚合里)。
+- 修后 SR 回落到 v1.col1,随后的聚合检查不认它是分组键。
+- 集群对照(把别名改成不重名，等价于回落后的状态):`SELECT 2 AS c1, 3 AS c2 FROM ... GROUP BY ALL ORDER BY col1` 报 `'bv.col1' must be an aggregate expression or appear in GROUP BY clause`。
+- 结论：仍是两边都报错，保持 known:error-class,不会产生新的 P1。
+
+**其余"两边都报错"的 7 条，修后仍报错的理由**(项 F 说的 8 条包括了上面的 9):
+- name-precedence 20、21、41、42:歧义在 select 列表本身(`col1 AS c` 在 FROM 层 `(SELECT 1 AS col1, 2 AS col1)` 里就有两个 col1),分析 select 列表时已报错，到不了 ORDER BY;
+- group-by-alias 29:FROM 层是 `t(col1)`,没有 a,回落条件不满足(parent 匹配数为 0),仍报 ambiguous;
+- postgreSQL/select_implicit 21、34(s35 与 s42a):FROM 层 x、y 都有 b,parent 匹配数为 2,不回落;而且它们的输出层没有歧义。
+
+**其它不变的条目**:
+- B' 的 name-precedence 38、39、40:字面量自动列名不在 ORDER BY 作用域第一层，不经过回落;
+- name-precedence 19(HAVING);
+- group-by-alias 27、cte 50、union-resolution 2(known:duplicate-column-name,仍在 `KNOWN_AMBIGUOUS_DUPLICATES`)。
+
+若回放出现清单外的变化，请单列。
+
+### N69 步骤草稿
+
+1. sync。
+2. fe-ut:
+   - 先单跑 `SparkB31OrderByFallbackTest`,若红贴完整输出;
+   - 再跑 `SparkB31Fix3Test`、`SparkB31Fix9Test`、`OrderByDuplicateOutputNamesTest`、`SparkSetOperationOrderByTest`、`SparkB18SemanticsTest`、`SubqueryTest`、`JoinTest` + N24 类列表(建议加 `OrderByTest`、`SelectStmtTest`、`AnalyzeSingleTest`、`AnalyzeJoinTest`);
+   - 全绿后 tag b31n69。
+3. checkstyle。
+4. `toggle-fixes-p31.py off P31-97` → 新类前三个用例须红 → `on P31-97`,记 REVERT OK。
+5. build b31n69 → deploy → 核对 FE 启动时间。
+6. 手工跑 T 目录(临时库用完 drop 并复查)。
+7. sql-record。
+8. harness 四组。
+9. `python3 -m unittest test_classify`。
+10. `replay-check-all --update-expected`:按清单核对 9 条转 match,name-precedence 9 与其余 7 条不变;多出的变化单列。
+11. 提交拆三份:
+    - 原生 + 方言钩子 + 方言测试:`Scope.java`、`SelectAnalyzer.java`、`QueryTransformer.java`、`SparkClauseNames.java`、`SparkB31OrderByFallbackTest.java`、T 含 R、toggle、open-native;
+    - 文档 3 语言 + `classify.py` + `test_classify.py`;
+    - 记录与回放 expected。

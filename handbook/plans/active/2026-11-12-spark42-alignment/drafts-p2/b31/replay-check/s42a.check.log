@@ -64,7 +64,7 @@ generators	23	35	3	0
 generators-resolution-edge-cases	10	33	11	0
 group-analytics	15	15	22	0
 group-by	60	18	25	0
-group-by-alias	21	14	1	0
+group-by-alias	22	13	1	0
 group-by-all	24	5	0	0
 group-by-all-duckdb	9	1	0	0
 group-by-all-mosha	8	3	0	0
@@ -74,7 +74,7 @@ grouping_set	36	10	0	0
 grouping_set_grand_total_disabled	setup errors: ['ERROR 1064 (HY000) at line 18: Spark SQL syntax is not supported yet: spark.sql.analyzer.lowerEmptyGroupingSetToGlobalAggregate.enabled=false, the Spark dialect always runs with the default true']
 grouping_set_grand_total_disabled	6	2	0	0
 having	39	10	1	0
-having-and-order-by-recursive-type-name-resolution	37	8	0	0
+having-and-order-by-recursive-type-name-resolution	39	6	0	0
 higher-order-functions	24	22	37	0
 hll	11	0	26	0
 identifier-clause	40	51	103	43
@@ -109,14 +109,14 @@ max-min-by-k	12	20	0	0
 metadata_column_resolution	6	49	0	3
 misc-functions	19	6	1	0
 mode	1	0	27	0
-name-precedence-in-order-by-and-having-with-conflicting-attributes	24	22	0	0
+name-precedence-in-order-by-and-having-with-conflicting-attributes	29	17	0	0
 named-function-arguments	2	1	31	0
 natural-join	31	3	0	0
 non-excludable-rule	4	1	1	0
 null-handling	31	0	0	0
 null-propagation	4	0	0	0
 operators	65	0	12	0
-order-by	22	6	9	0
+order-by	23	5	9	0
 order-by-alias	11	7	0	0
 order-by-all	3	15	0	0
 order-by-and-having-on-top-of-aggregate-with-join	64	84	0	0
@@ -206,7 +206,7 @@ subquery/in-subquery/in-count-bug	9	12	0	0
 subquery/in-subquery/in-group-by	16	11	0	0
 subquery/in-subquery/in-having	9	3	0	0
 subquery/in-subquery/in-joins	33	1	0	0
-subquery/in-subquery/in-limit	18	20	0	0
+subquery/in-subquery/in-limit	19	19	0	0
 subquery/in-subquery/in-multiple-columns	3	0	5	0
 subquery/in-subquery/in-null-semantics	24	10	0	0
 subquery/in-subquery/in-nullability	5	4	0	0
@@ -330,6 +330,6 @@ view-with-default-collation	28	14	20	58
 window	22	19	30	0
 window-with-aggregates	9	13	0	0
 xml-functions	3	0	53	0
-TOTAL	9034	2680	4683	1364	match/sent=55.1%	match/all=50.9%
+TOTAL	9044	2670	4683	1364	match/sent=55.2%	match/all=50.9%
 CHECK passed=13914 oos=3847 failed=0 stale=0 drift=0
 RESULT: PASS
