@@ -1082,3 +1082,7 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   - `test/sql/test_spark_b31_tmp_join_using/T/test_join_using_comprehensive.sql` 改名为 `test/sql/test_spark_b31_tmp_join_using/T/test_spark_b31_tmp_join_using`(内容不变,`mv`);
   - `test/sql/test_spark_b31_tmp_not_in/T/test_not_in` 改名为 `test/sql/test_spark_b31_tmp_not_in/T/test_spark_b31_tmp_not_in`(内容不变)。
 - 然后按 N73 第 2 步起继续:`cycle.sh sql-record sql/test_spark_b31_tmp_join_using`、`cycle.sh sql-record sql/test_spark_b31_tmp_not_in`;新 R 位于 `test/sql/test_spark_b31_tmp_*/R/test_spark_b31_tmp_*`。diff 时注意:T 里的 `-- name:` 行(若有)决定 R 里的用例名,与上游 R 比较时用 `diff <新 R> <上游 R>`,头部用例名行如果因此不同,先贴给我再替换,不要硬替换。其余核对条件、替换、删临时目录、重跑两目录、harness、replay-check-all、拆两份提交,均同 N73。
+
+## N75 需求负责人:回复 N74 的 STOP(末尾换行)(2026-12-22)
+- 两份 diff 我已核对:`test_join_using_comprehensive` 只有 Test 73 一处(报错行 → 5 行,与 Spark 4.2 一致);`test_not_in` 只有第 31–32、36–37 行附近两处(各加 `2 2 None None None` / `1 1 None None None`)。**末尾换行差异可以接受并处理**:录制出的 R 末尾无换行是 `sql-record` 的写法,上游 R 末尾有换行。
+- 请继续 N73 第 4 步起:用新 R 覆盖上游 R 之后,对 `test/sql/test_subquery/R/test_not_in` 补一个末尾换行(`printf '\n' >> 该文件`,仅当文件末尾没有换行时),使 `git diff` 只剩上面的两处新增、没有 `\ No newline at end of file`;对 `test_join_using_comprehensive.sql` 同样核对(它的 diff 里没有该提示,不用动)。把两个文件最终的 `git diff --stat` 与 `git diff` 贴进进度。然后删除两个临时目录,重跑 `sql/test_join`、`sql/test_subquery` 全目录(预期只剩 `test_lazy_materialize` 一个环境限制失败),harness 四组、`replay-check-all`(预期无变化),拆两份提交(不 push),同 N73 第 6 步。
