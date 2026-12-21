@@ -7,7 +7,11 @@ set spark_version = '4.2';
 -- !result
 with s1 as (select * from values (1), (3), (5), (7), (9) t(id)), s2 as (select * from values (1), (3), (4), (6), (9) t(id)), s3 as (select * from values (3), (4), (6), (9) t(id)) select s1.id, s2.id from s1 left join s2 on s1.id = s2.id and s1.id in (select id from s3) order by 1;
 -- result:
-E: (1064, 'Getting analyzing error from line 1, column 241 to line 1, column 268. Detail message: Spark SQL syntax is not supported yet: a subquery in the ON condition of LEFT OUTER JOIN that refers to the rows the join keeps (StarRocks would filter those rows before the join).')
+1	None
+3	3
+5	None
+7	None
+9	9
 -- !result
 with s1 as (select * from values (1), (3), (5), (7), (9) t(id)), s2 as (select * from values (1), (3), (4), (6), (9) t(id)), s3 as (select * from values (3), (4), (6), (9) t(id)) select a.id, s2.id from (select s1.*, s1.id in (select id from s3) as f from s1) a left join s2 on a.id = s2.id and f order by 1;
 -- result:
