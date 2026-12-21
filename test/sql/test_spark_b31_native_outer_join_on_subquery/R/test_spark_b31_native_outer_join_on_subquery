@@ -1,0 +1,56 @@
+-- name: test_spark_b31_native_outer_join_on_subquery
+CREATE TABLE ojx (x1 int, x2 int) DUPLICATE KEY(x1) DISTRIBUTED BY HASH(x1) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+CREATE TABLE ojy (y1 int, y2 int) DUPLICATE KEY(y1) DISTRIBUTED BY HASH(y1) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+CREATE TABLE ojz (z1 int) DUPLICATE KEY(z1) DISTRIBUTED BY HASH(z1) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+INSERT INTO ojx VALUES (1, 10), (2, 20), (3, 30), (4, 40), (5, 50);
+-- result:
+-- !result
+INSERT INTO ojy VALUES (1, 100), (2, 200), (3, 300);
+-- result:
+-- !result
+INSERT INTO ojz VALUES (1), (3);
+-- result:
+-- !result
+SELECT x1, y2 FROM ojx LEFT JOIN ojy ON x1 = y1 AND x1 IN (SELECT z1 FROM ojz) ORDER BY x1;
+-- result:
+1	100
+2	None
+3	300
+4	None
+5	None
+-- !result
+SELECT x1, y2 FROM ojx LEFT JOIN ojy ON x1 = y1 AND x1 NOT IN (SELECT z1 FROM ojz) ORDER BY x1;
+-- result:
+1	None
+2	200
+3	None
+4	None
+5	None
+-- !result
+SELECT x1, y2 FROM ojx LEFT JOIN ojy ON x1 = y1 AND EXISTS (SELECT 1 FROM ojz WHERE z1 = x1) ORDER BY x1;
+-- result:
+1	100
+2	None
+3	300
+4	None
+5	None
+-- !result
+SELECT x1, y2 FROM ojx LEFT JOIN ojy ON x1 = y1 AND y1 IN (SELECT z1 FROM ojz) ORDER BY x1;
+-- result:
+1	100
+2	None
+3	300
+4	None
+5	None
+-- !result
+SELECT x1, y2 FROM ojx JOIN ojy ON x1 = y1 AND x1 IN (SELECT z1 FROM ojz) ORDER BY x1;
+-- result:
+1	100
+3	300
+-- !result

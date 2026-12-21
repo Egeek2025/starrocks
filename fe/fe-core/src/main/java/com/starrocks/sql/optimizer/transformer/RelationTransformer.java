@@ -1500,19 +1500,25 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
         Map<ScalarOperator, SubqueryOperator> allSubqueryPlaceholders = Maps.newHashMap();
         // True means subquery related to join's left relation while false means right
         Map<ScalarOperator, Boolean> subqueryRelations = Maps.newHashMap();
+        // A subquery predicate of the ON clause is applied to the relation it refers to. When the join keeps every row
+        // of that relation (the left one of a LEFT OUTER or LEFT ANTI join, either one of a FULL OUTER join), the
+        // predicate must not filter it: it is evaluated to a boolean instead of a semi/anti join, as in the select list.
+        JoinOperator joinOp = node.getJoinOp();
+        boolean keepsLeftRows = joinOp.isAnyLeftOuterJoin() || joinOp.isLeftAntiJoin() || joinOp.isFullOuterJoin();
+        boolean keepsRightRows = joinOp.isRightOuterJoin() || joinOp.isRightAntiJoin() || joinOp.isFullOuterJoin();
         for (Expr exprConjunct : exprConjuncts) {
             ScalarOperator scalarConjunct;
             Map<ScalarOperator, SubqueryOperator> subqueryPlaceholders = Maps.newHashMap();
             if (isJoinLeftRelatedSubquery(node, exprConjunct)) {
                 scalarConjunct = SqlToScalarOperatorTranslator.translate(exprConjunct,
                         expressionMapping, columnRefFactory,
-                        session, cteContext, leftOpt, subqueryPlaceholders, true);
+                        session, cteContext, leftOpt, subqueryPlaceholders, !keepsLeftRows);
                 allSubqueryPlaceholders.putAll(subqueryPlaceholders);
                 subqueryPlaceholders.keySet().forEach(o -> subqueryRelations.put(o, true));
             } else {
                 scalarConjunct = SqlToScalarOperatorTranslator.translate(exprConjunct,
                         expressionMapping, columnRefFactory,
-                        session, cteContext, rightOpt, subqueryPlaceholders, true);
+                        session, cteContext, rightOpt, subqueryPlaceholders, !keepsRightRows);
                 allSubqueryPlaceholders.putAll(subqueryPlaceholders);
                 subqueryPlaceholders.keySet().forEach(o -> subqueryRelations.put(o, false));
             }
