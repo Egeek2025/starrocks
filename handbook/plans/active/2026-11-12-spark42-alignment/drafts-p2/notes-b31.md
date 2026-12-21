@@ -888,3 +888,8 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
     5. `replay-check-all` **不要 `--update-expected`**:预期有变化(P31-91:s35、s42a 各约 13 条错误从 `only found column statistics` 变成 `Not support the subquery!`;P31-92:count-bug 7、8 与 scalar-subquery-select 43 预期变为 match),把四模式的差异清单原样贴给我,由我定分类后再更新期望;除这些之外出现的任何差异都要单列。
     6. harness 四组照常;`ScalarApply2AnalyticRule` 是否丢 HAVING(审计代理旁见,未验证)不用管。
 - 审计代理报告:`P/audit-b31-native-up.md` 末尾"项 A/项 B"两节。
+
+## N57 需求负责人:回复构建名阻塞(2026-12-21)
+- 是我写错了:N56 追加说"同一个 b31n56",但你 08:53 已按 N56 原版构建部署了,里面没有 P31-91/92。**新构建名用 `b31n56b`**;旧 `stage/b31n56` 原样保留,不删不覆盖(它已部署的那一版里有 P31-89/90 和 N55 的摘取,你已验证过的项目——单测、revert、集群 T、FULL JOIN、N55 的 4 条 SQL——不用在 b31n56b 上重做,除非 b31n56b 上出现回归)。
+- 接着做:`cycle.sh sync` → `cycle.sh build b31n56b` → `deploy`(自动 compat-deploy)→ 手工跑**三个**新 T 目录(`test_spark_b31_native_outer_join_on_subquery`、`test_spark_b31_native_exists_union`、`test_spark_b31_native_scalar_count_having`)+ N56 追加里的两条对照语句 → `sql-record` 三个目录(R 不并入提交,贴给我)→ N55 的 4 条 SQL 与 `sql-record sql/test_spark_b31_fix5` 在新构建上复核 → `replay-check-all` 四模式(不加 `--update-expected`,差异清单原样贴)→ harness 四组。
+- 已验证过的部分(fe-ut 的新类、四个 revert)若与你的进度记录一致就不重跑。
