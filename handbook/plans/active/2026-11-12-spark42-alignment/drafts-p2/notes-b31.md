@@ -893,3 +893,23 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 - 是我写错了:N56 追加说"同一个 b31n56",但你 08:53 已按 N56 原版构建部署了,里面没有 P31-91/92。**新构建名用 `b31n56b`**;旧 `stage/b31n56` 原样保留,不删不覆盖(它已部署的那一版里有 P31-89/90 和 N55 的摘取,你已验证过的项目——单测、revert、集群 T、FULL JOIN、N55 的 4 条 SQL——不用在 b31n56b 上重做,除非 b31n56b 上出现回归)。
 - 接着做:`cycle.sh sync` → `cycle.sh build b31n56b` → `deploy`(自动 compat-deploy)→ 手工跑**三个**新 T 目录(`test_spark_b31_native_outer_join_on_subquery`、`test_spark_b31_native_exists_union`、`test_spark_b31_native_scalar_count_having`)+ N56 追加里的两条对照语句 → `sql-record` 三个目录(R 不并入提交,贴给我)→ N55 的 4 条 SQL 与 `sql-record sql/test_spark_b31_fix5` 在新构建上复核 → `replay-check-all` 四模式(不加 `--update-expected`,差异清单原样贴)→ harness 四组。
 - 已验证过的部分(fe-ut 的新类、四个 revert)若与你的进度记录一致就不重跑。
+
+## N58 需求负责人:方言侧撤改(P31-72、P31-8 部分)验证 + 一次性更新回放期望(2026-12-21)
+- 前提:原生四项(P31-89/90/91/92)已提交(`07b70caae3a`、`9fbe73975c3`、`e4fc612ee0a`、`aa1fc5dc8cc`、`0e1264af656`),你在 b31n56b 上已验证。本轮是方言侧撤改,审计代理已改好工作树(未编译、未跑测试),详见 `P/audit-b31-native-up.md` 末尾"方言侧撤改"。**不要 push。**
+- 内容:
+  - **撤 P31-72**:删 `SparkExprBuilder#lambdaBody`(`visitLambda` 直接用 body);`SparkB31Fix9Test#lambdaBodyRewriteIsKept` 用例不变,现在靠 P31-89 保持绿。
+  - **P31-8 只撤保留侧**:审计代理在集群上对 s42a 里被拒的 33 条逐条核对,保留侧 25 条结果与 Spark 4.2 全一致;LEFT SEMI/LEFT ANTI 的 ON 子查询引用右侧 8 条原生仍报 `Unknown error`,所以这部分拒绝保留(`SparkJoinConditionSubqueries` 收窄 +19/-54,撤改项 P31-8 保留,说明已改);删 `SparkB31Fix3Test#subqueryOnTheKeptSideOfAnOuterJoinIsRejected`。
+  - 文档 en/zh/ja:删已知差异两条(外连接 ON 子查询、count+HAVING),Unsupported 里 ON 子查询那条只留"semi/anti 引用右侧",集合运算那条改写为分支形式并写明 `Not support the subquery!`。
+- 请按顺序做(固定脚本,贴输出):
+  1. `cycle.sh sync`;`cycle.sh fe-ut "SparkB31Fix3Test,SparkB31Fix9Test,LambdaBodyRootAnalyzeTest,SubqueryInOuterJoinOnTest,SparkB31Fix8Test,SparkFunctionTest,<N24 类列表>" b31n58` → 应全绿;有红贴用例名和断言原文,**不改代码**。
+  2. `cycle.sh checkstyle` → 0(`SparkJoinConditionSubqueries` 的 import 顺序我刚改回 Expr 在 InPredicate 之前;`SparkExprBuilder` 若报未用 import 贴原文)。
+  3. `cycle.sh revert SparkB31Fix3Test P31-8` → `REVERT OK`;`cycle.sh revert "LambdaBodyRootAnalyzeTest,SparkB31Fix9Test" P31-89` → `REVERT OK`(撤掉原生修复后 lambda 两个用例必须红)。
+  4. `cycle.sh build b31n58` → `deploy`(自动 compat-deploy)。
+  5. 重录两份 R(它们是方言批次的现有用例,`sql-record` 要求 R 不存在,先 `git rm`/移走旧 R 再录,**旧 R 留在本地备份**,不要提交前丢):
+     - `test_spark_b31_fix8`:预期只有第 113 行两处 `map{k:coalesce(v)}` → `map{k:v}`、末尾 `(k, v) -> coalesce(v)` → `(k, v) -> v`;
+     - `test_spark_b31_fix3`:预期第 8–10 行从拒绝报错变成 5 行 `1 None / 3 3 / 5 None / 7 None / 9 9`。
+     新旧 R 做 `diff`,**除上述行外有任何差异都贴给我**;符合预期的 R 直接并入提交 `[Spark] Refresh batch 31 fix3/fix8 expected results after the native fixes`。
+  6. `cycle.sh replay-check-all --update-expected`(四模式),然后再跑一次 `cycle.sh replay-check-all` 应 PASS。预期变化清单(审计代理给出,**以实际输出为准,多出的单列**):s42a 25 条、s35 in-joins 6 条从 `unsupported:docs-unsupported` 变 match;s42a in-subquery-in-join-condition 43/44 变 `known:error-class`;s42a 13 条从 `open:native-column-statistics` 变 `unsupported:docs-unsupported`;count-bug 7/8 与 scalar-subquery-select 43 变 match;s35/s35a/s42 里 higher-order-functions 各 3 行报错文本去掉 coalesce,分类不变。把 `--update-expected` 前后 `expected/*.tsv` 的 `git diff --stat` 与每个文件变化的条数贴给我。
+  7. harness 四组 `--tag b31n58`(3.5/4.2 × false/true)。
+  8. 提交(按放行拆分,提交说明末尾带 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`):① 方言代码与测试(SparkExprBuilder、SparkJoinConditionSubqueries、QueryAnalyzer 注释、SparkB31Fix3Test、SparkB31Fix9Test、LambdaBodyRootAnalyzeTest);② 文档 en/zh/ja;③ 两份 R;④ replay expected 与 `b31/open-native.md`、`toggle-fixes-p31.py`;进度记录你自己决定。
+- 另一件事(审计代理旁见,不影响方言,不用处理):`RIGHT ANTI JOIN … ON … EXISTS(引用右侧)` 报 `Index 3 out of bounds for length 2`,`RIGHT SEMI` 同类报 `Unknown error`。原生缺陷,已记。
