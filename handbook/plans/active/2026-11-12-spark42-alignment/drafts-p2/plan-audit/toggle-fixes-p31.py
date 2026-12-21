@@ -229,6 +229,11 @@ P31-96 (FE, native) RelationTransformer#isJoinLeftRelatedSubquery takes the side
     semi or anti join) and the alias of the side (none for a nested join). off: "Index 3 out of bounds for length 2"
     ("Unknown error" once the JVM drops the message) and "Cannot find field ... in outer scope". Red:
     SubqueryInSemiAntiJoinOnTest#subqueryOfTheRightSideOfASemiOrAntiJoin, #subqueryOfANestedJoinOnTheLeft.
+P31-97 (FE) an ORDER BY name of several select-list items resolves on the FROM clause in the Spark dialect without
+    DISTINCT (SelectAnalyzer sets Scope#setAmbiguityFallsBackToParent from SparkClauseNames#orderByReadsFromOnAmbiguity;
+    QueryTransformer#projectForOrder maps no item by such a name). off: "Column 'v1' is ambiguous". Red:
+    SparkB31OrderByFallbackTest#nameOfSeveralItemsReadsTheFromClause, #usingJoinReadsTheMergedColumn,
+    #groupingKeyOfTheFromClause.
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
 """
@@ -700,6 +705,10 @@ EDITS = {
     "P31-96": [
         (RELTRANSFORMER, "            if (onScopeId.equals(correlatedFieldId.getRelationId())) {\n",
          "            if (false && onScopeId.equals(correlatedFieldId.getRelationId())) { // REVERTED P31-96\n"),
+    ],
+    "P31-97": [
+        (SELECTANALYZER, "        boolean orderByFallsBack = !selectList.isDistinct() && SparkClauseNames.orderByReadsFromOnAmbiguity(sortClause);\n",
+         "        boolean orderByFallsBack = false; // REVERTED P31-97\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

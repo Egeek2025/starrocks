@@ -114,9 +114,11 @@ public class SelectAnalyzer {
 
         analyzeHaving(havingClause, analyzeState, sourceScope, outputScope, outputExpressions);
 
+        // Spark dialect (batch 31, P31-97): an ORDER BY name of several select-list items reads the FROM clause
+        boolean orderByFallsBack = !selectList.isDistinct() && SparkClauseNames.orderByReadsFromOnAmbiguity(sortClause);
         // Construct sourceAndOutputScope with sourceScope and outputScope
         Scope sourceAndOutputScope = computeAndAssignOrderScope(analyzeState, sourceScope, outputScope,
-                selectList.isDistinct());
+                selectList.isDistinct(), orderByFallsBack);
 
         List<OrderByElement> orderByElements =
                 analyzeOrderBy(sortClause, analyzeState, sourceAndOutputScope, outputExpressions, selectList.isDistinct());
@@ -216,7 +218,8 @@ public class SelectAnalyzer {
                     .collect(Collectors.toList());
 
             Scope sourceScopeForOrder = new Scope(RelationId.anonymous(), new RelationFields(sourceForOrderFields));
-            computeAndAssignOrderScope(analyzeState, sourceScopeForOrder, outputScope, selectList.isDistinct());
+            computeAndAssignOrderScope(analyzeState, sourceScopeForOrder, outputScope, selectList.isDistinct(),
+                    orderByFallsBack);
             analyzeState.setOrderSourceExpressions(orderSourceExpressions);
         }
 
@@ -981,7 +984,7 @@ public class SelectAnalyzer {
     }
 
     private Scope computeAndAssignOrderScope(AnalyzeState analyzeState, Scope sourceScope, Scope outputScope,
-                                             boolean isDistinct) {
+                                             boolean isDistinct, boolean ambiguityFallsBackToParent) {
 
         List<Field> allFields = Lists.newArrayList();
         if (isDistinct) {
@@ -1007,6 +1010,7 @@ public class SelectAnalyzer {
          * so they cannot be in the same level of scope to avoid ambiguous semantics
          */
         orderScope.setParent(sourceScope);
+        orderScope.setAmbiguityFallsBackToParent(ambiguityFallsBackToParent);
         analyzeState.setOrderScope(orderScope);
         return orderScope;
     }

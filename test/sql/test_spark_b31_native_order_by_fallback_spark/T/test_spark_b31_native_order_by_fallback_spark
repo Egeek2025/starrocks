@@ -1,0 +1,39 @@
+-- name: test_spark_b31_native_order_by_fallback_spark
+-- P31-97: in the Spark dialect an ORDER BY name of several select-list items resolves on the FROM clause, as in
+-- Spark 3.5.2 and 4.2.0. It failed with "Column 'k' is ambiguous". Expected rows from Spark 4.2.0 (obf_t, obf_u as
+-- temporary views of the same rows).
+CREATE TABLE obf_t (k int, a int, b int) DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE obf_u (k int, c int) DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+INSERT INTO obf_t VALUES (1, 30, 200), (2, 20, 100), (3, 10, 300);
+INSERT INTO obf_u VALUES (1, 9), (2, 8), (3, 7);
+set sql_dialect = 'spark';
+-- B1, two aliases: (30,200) (20,100) (10,300)
+select a as k, b as k from obf_t order by k;
+-- B4, an alias and the column: (30,1) (20,2) (10,3)
+select a as k, k from obf_t order by k;
+-- (3,10) (2,20) (1,30)
+select k, a as k from obf_t order by k desc;
+-- B3, the merged column of USING: (30,200) (20,100) (10,300)
+select obf_t.a as k, obf_t.b as k from obf_t join obf_u using (k) order by k;
+-- two constants: (30,2,3) (20,2,3) (10,2,3)
+select a as c, 2 as k, 3 as k from obf_t order by k;
+-- a grouping key: (30,2,3) (20,2,3) (10,2,3)
+select a as c, 2 as k, 3 as k from obf_t group by k, a order by k;
+-- HAVING and ORDER BY (group-by-alias 28): (1,2) (1,2)
+select 1 as k, 2 as k from obf_t group by k having k > 1 order by k;
+-- still errors. The FROM clause has k twice (Spark: UNRESOLVED_COLUMN)
+select obf_t.a as k, obf_u.c as k from obf_t join obf_u on obf_t.k = obf_u.k order by k;
+-- the FROM clause has no z (Spark: UNRESOLVED_COLUMN)
+select a as z, b as z from obf_t order by z;
+-- DISTINCT (Spark: UNRESOLVED_COLUMN)
+select distinct a as k, b as k from obf_t order by k;
+-- Spark: (30,31) (20,21) (10,11) and (30,9) (20,8) (10,7). Still ambiguous here: the plan would read obf_t.k as the
+-- single item obf_t.a AS k (a known gap)
+select a as k, a + 1 as k from obf_t order by k;
+select obf_t.a as k, obf_u.c as k from obf_t join obf_u using (k) order by k;
+-- the native dialect keeps the error
+set sql_dialect = 'starrocks';
+select a as k, b as k from obf_t order by k;
+set sql_dialect = 'spark';
+select a as k, b as k from obf_t order by k;
+set sql_dialect = 'starrocks';

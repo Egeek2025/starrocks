@@ -235,12 +235,20 @@ public class QueryTransformer {
                 // order by expr t1.v3 referenced the v1 with alias v3, we need set the fieldMappings to ensure order by
                 // expr can be resolved.
                 if (scope.getRelationFields().resolveFields(alias).size() > 1) {
-                    outputTranslations.getExpressionToColumns()
-                            .put(new SlotRef(resolveTableName, outputNames.get(outputExprIdx)), columnRefOperator);
+                    // Spark dialect (P31-97): ORDER BY reads such a name from the FROM clause, and the column there
+                    // is the same key (the relation and the name), so the name is not mapped to an item
+                    if (!scope.isAmbiguityFallsBackToParent()) {
+                        outputTranslations.getExpressionToColumns()
+                                .put(new SlotRef(resolveTableName, outputNames.get(outputExprIdx)), columnRefOperator);
+                    }
                 } else {
                     outputTranslations.put(alias, columnRefOperator);
                 }
 
+            } else if (isAmbiguousOutputColumn(scope, expression)) {
+                // a grouping key of an ORDER BY that read the FROM clause (Spark dialect, P31-97): ORDER BY finds it
+                // by the expression
+                outputTranslations.getExpressionToColumns().put(expression, columnRefOperator);
             } else {
                 outputTranslations.put(expression, columnRefOperator);
             }

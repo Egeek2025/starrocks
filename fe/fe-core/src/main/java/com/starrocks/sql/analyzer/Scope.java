@@ -42,6 +42,10 @@ public class Scope {
 
     private boolean isLambdaScope = false;
 
+    // Spark dialect (batch 31, P31-97): a name of several fields resolves on the parent when the parent has exactly one
+    // field of that name (the ORDER BY scope of a Spark query: the select list, then the FROM clause)
+    private boolean ambiguityFallsBackToParent = false;
+
     public Scope(RelationId relationId, RelationFields relation) {
         this.relationId = relationId;
         this.relationFields = relation;
@@ -79,6 +83,14 @@ public class Scope {
         return isLambdaScope;
     }
 
+    public void setAmbiguityFallsBackToParent(boolean ambiguityFallsBackToParent) {
+        this.ambiguityFallsBackToParent = ambiguityFallsBackToParent;
+    }
+
+    public boolean isAmbiguityFallsBackToParent() {
+        return ambiguityFallsBackToParent;
+    }
+
     public RelationFields getRelationFields() {
         return relationFields;
     }
@@ -102,6 +114,13 @@ public class Scope {
     private Optional<ResolvedField> resolveField(SlotRef expression, int fieldIndexOffset, RelationId outerRelationId) {
         List<Field> matchFields = relationFields.resolveFields(expression);
         if (matchFields.size() > 1) {
+            if (ambiguityFallsBackToParent && parent != null) {
+                List<Field> inParent = parent.relationFields.resolveFields(expression);
+                if (inParent.size() == 1 && resolvesAgainOnParent(inParent.get(0))) {
+                    return parent.resolveField(expression, fieldIndexOffset + relationFields.getAllFields().size(),
+                            outerRelationId);
+                }
+            }
             throw new SemanticException("Column '%s' is ambiguous", expression.getColumnName());
         } else if (matchFields.size() == 1) {
             if (matchFields.get(0).getType().getPrimitiveType().equals(PrimitiveType.UNKNOWN_TYPE)) {
@@ -120,6 +139,18 @@ public class Scope {
             }
             return Optional.empty();
         }
+    }
+
+    /**
+     * The analyzed column carries the alias of the relation of the parent field, and the plan resolves it again by
+     * that qualified name: it must not then name another single field here (the item x AS c of a relation that has a
+     * column c, where c is also the name of another item). The column itself as an item is the same column.
+     */
+    private boolean resolvesAgainOnParent(Field parentField) {
+        List<Field> here = relationFields.resolveFields(new SlotRef(parentField.getRelationAlias(),
+                parentField.getName()));
+        return here.size() != 1 || here.get(0).getOriginExpression() instanceof SlotRef slot
+                && slot.getColumnName().equalsIgnoreCase(parentField.getName());
     }
 
     public ResolvedField asResolvedField(Field field, int fieldIndexOffset) {

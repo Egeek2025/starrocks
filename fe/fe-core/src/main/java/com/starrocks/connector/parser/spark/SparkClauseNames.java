@@ -56,6 +56,17 @@ public final class SparkClauseNames {
     private SparkClauseNames() {
     }
 
+    /**
+     * P31-97: whether an ORDER BY name of several select-list items resolves on the FROM clause, as in Spark
+     * (name-precedence-in-order-by-and-having-with-conflicting-attributes.sql; 3.5.2 and 4.2.0 measured the same):
+     * {@code SELECT a AS k, b AS k FROM t ORDER BY k} orders by t.k. A name that the FROM clause does not have once
+     * stays ambiguous. HAVING already reads the FROM clause first. {@code SelectAnalyzer#analyze} sets it on the ORDER
+     * BY scope of a query without DISTINCT ({@code Scope#setAmbiguityFallsBackToParent}).
+     */
+    public static boolean orderByReadsFromOnAmbiguity(List<OrderByElement> orderBy) {
+        return orderBy != null && orderBy.stream().anyMatch(e -> SparkSemantics.of(e.getExpr()) != null);
+    }
+
     /** Rewrites ORDER BY in place and returns the HAVING condition to analyze. */
     public static Expr resolve(Expr having, List<OrderByElement> orderBy, GroupByClause groupBy,
                                List<Expr> outputExpressions, Scope outputScope, Scope sourceScope) {
