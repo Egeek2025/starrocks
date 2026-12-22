@@ -35,6 +35,8 @@ for i in "${!ORDER[@]}"; do
         if [ -n "${DRY:-}" ]; then echo "DRY: swap to $v"; else
             "$B/02-swap.sh" "$v" || stop "swap to $v failed"; fi
         echo "$v" > "$OUT/.on"; cur=$v
+        # 换版本会重启集群、缓存变冷,预热必须重做:续跑时上次留下的 warm 标记不算数(run12 第 11 遍因此冷跑,89.8 s 对 72 s)
+        [ -n "${DRY:-}" ] || for m in $(want_modes $v); do rm -f "$OUT/done/$m.$v.warm$n"; done
         for m in $(want_modes $v); do run_pass $m $v warm$n; done
     fi
     for m in $(want_modes $v); do run_pass $m $v pass$n; done
