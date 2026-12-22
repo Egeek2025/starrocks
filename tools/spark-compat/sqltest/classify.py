@@ -399,11 +399,26 @@ KNOWN_AMBIGUOUS_DUPLICATES = {
 }
 
 
+# Batch 32: a constant NULL [NOT] IN an empty subquery while spark.sql.legacy.nullInEmptyListBehavior is true. Spark
+# folds it to NULL, the dialect always returns false (true for NOT IN). Only these statements, only after that SET,
+# and only with exactly these results (docs Known differences).
+NULL_IN_EMPTY_CONF = re.compile(r"^set\s+spark\.sql\.legacy\.nullinemptylistbehavior\s*=\s*(\w+)$")
+NULL_IN_EMPTY_SUBQUERY = re.compile(r"^select null (not )?in \(select e from [tv]_empty\)$")
+NULL_IN_EMPTY_FILE = "subquery/in-subquery/in-null-semantics"
+
+
+def _is_legacy_null_in_empty(rec):
+    m = NULL_IN_EMPTY_SUBQUERY.match(_one_line_query(rec))
+    if rec["file"] != NULL_IN_EMPTY_FILE or not m or rec.get("spark") != ["NULL"]:
+        return False
+    return rec.get("sr") in ((["1"], ["true"]) if m.group(1) else (["0"], ["false"]))
+
+
 def _one_line_query(rec):
     return re.sub(r"\s+", " ", rec.get("query", "").strip().lower())
 
 
-def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
+def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False, legacy_null_in_empty=False):
     if obs is None:
         obs = expected.observed_rows([rec])[0]
     row = dict(obs)
@@ -615,6 +630,11 @@ def classify_record(rec, obs=None, blocker=None, after_unsupported_conf=False):
             elif kind == "row order":
                 row["category"] = "open:P0"
                 row["reason"] = "P0: row order differs from Spark"
+            elif legacy_null_in_empty and _is_legacy_null_in_empty(rec):
+                row["category"] = "known:null-in-empty-subquery"
+                row["reason"] = ("spark.sql.legacy.nullInEmptyListBehavior=true: a constant NULL [NOT] IN an empty "
+                                 "subquery is false/true, not NULL: accepted (docs Known differences)")
+                row["cluster"] = "known:null-in-empty-subquery"
             elif (rec["file"], rec.get("idx")) in NONDETERMINISTIC_WINDOW_ORDER:
                 row["category"] = "tool:nondeterministic-window-order"
                 row["reason"] = "tool: ROWS window frame over a key with ties depends on the peer order"
@@ -689,14 +709,18 @@ def classify_records(records):
     blockers = _build_blockers(records)
     rows = [None] * len(records)
     state = {}
+    null_in_empty = {}
     order = sorted(range(len(records)), key=lambda i: (records[i]["file"], records[i].get("idx", 0)))
     for i in order:
         rec = records[i]
         file = rec["file"]
         after = state.get(file, False)
         row = classify_record(rec, obs_by_idx[(file, rec["idx"])], blockers.get((file, rec["idx"])),
-                              after_unsupported_conf=after)
+                              after_unsupported_conf=after, legacy_null_in_empty=null_in_empty.get(file, False))
         rows[i] = row
+        conf = NULL_IN_EMPTY_CONF.match(_one_line_query(rec))
+        if conf:
+            null_in_empty[file] = conf.group(1) == "true"
         if not after and _rejected_semantic_set(rec):
             state[file] = True
     return rows

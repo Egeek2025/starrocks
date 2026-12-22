@@ -670,6 +670,14 @@ mode, are not repeated here.
   *Cause*: StarRocks resolves `col.a` as the column `a` of a table `col`.
   *Workaround*: `CAST(NULL AS STRUCT<a: ...>)` gives the value a type.
 
+- **A constant `NULL` with `IN` and an empty subquery under `spark.sql.legacy.nullInEmptyListBehavior`.**
+  *Symptom*: `SELECT NULL IN (SELECT e FROM t_empty)` is `false` and `NULL NOT IN (...)` is `true`, where Spark returns
+  `NULL` when `spark.sql.legacy.nullInEmptyListBehavior` is `true`. That is the default of Spark 3.5, and of Spark 4.2
+  with ANSI mode off; Spark 4.2 with ANSI mode on returns `false` and `true` as well.
+  *Applies to*: the Spark dialect, both versions.
+  *Cause*: the dialect accepts the key and ignores it. An `IN` over no rows is `false` in SQL, whatever the operand is.
+  *Workaround*: `CASE WHEN x IS NOT NULL THEN x IN (SELECT ...) END` is `NULL` for a `NULL` operand.
+
 - **`MAP` with an `ARRAY`, `MAP`, or `STRUCT` key.**
   *Symptom*: `map(array(1), 1)` fails with `Map key doesn't support type: ARRAY<BIGINT>`, where Spark builds the map.
   *Applies to*: the Spark dialect, both versions.

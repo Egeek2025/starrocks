@@ -100,6 +100,9 @@ TEMP_VIEW_TEST_STMT = re.compile(
     r"|use\s+(?:temp_view_test|testviewschm2))\b", re.I)
 TEMP_VIEW = re.compile(r"\bcreate\s+(or\s+replace\s+)?(global\s+)?temp(orary)?\s+view\b", re.I)
 UNSUPPORTED = re.compile(r"not supported", re.I)
+# A limit of the StarRocks planner, not a rejection of the dialect: Spark 3.5 rejects the statement as well and Spark
+# 4.2 returns rows, so the record compares the two outcomes (classify.py PLANNER_DOC_PATTERNS names the 4.2 rows).
+PLANNER_LIMIT = re.compile(r"Correlated subquery with UNION, INTERSECT or EXCEPT is not supported", re.I)
 ERROR_CLASS = re.compile(r"\[([A-Z_][A-Z0-9_]*(?:\.[A-Z_][A-Z0-9_]*)*)\]")
 NOT_FOUND = re.compile(r"Unknown table|not found|cannot be found|cannot be resolved|does not exist", re.I)
 
@@ -117,6 +120,13 @@ def is_dialect_rejection(msg):
     """True for the dialect's own 'not supported in the Spark dialect' rejections."""
     low = msg.lower()
     return "spark dialect" in low or "not supported yet" in low
+
+
+def is_unsupported(msg, expected_error):
+    """True when the SR error says that a feature is missing, rather than being an error to compare with Spark's."""
+    if not UNSUPPORTED.search(msg) or PLANNER_LIMIT.search(msg):
+        return False
+    return is_dialect_rejection(msg) or not same_error_class(msg, expected_error)
 
 
 def parse_golden(path):
@@ -890,8 +900,7 @@ def run_file(args, stem, golden, inputs, mode):
             ddl = re.match(r"^\s*create\b.*?\b(view|table)\s+(if\s+not\s+exists\s+)?`?(\w+)", query, re.I | re.S)
             if ddl and not expected_error:
                 failed_setup.add(ddl.group(3).lower())
-            if UNSUPPORTED.search(msg) and not (same_error_class(msg, expected_error)
-                                                  and not is_dialect_rejection(msg)):
+            if is_unsupported(msg, expected_error):
                 rec["category"] = "unsupported"
             elif NOT_FOUND.search(msg) and any(re.search(r"\b%s\b" % re.escape(n), query, re.I)
                                                for n in failed_setup):

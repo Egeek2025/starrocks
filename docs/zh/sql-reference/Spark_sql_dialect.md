@@ -531,6 +531,14 @@ SET sql_dialect = 'spark';
   *原因*:StarRocks 把 `col.a` 解析为表 `col` 的列 `a`。
   *规避办法*:用 `CAST(NULL AS STRUCT<a: ...>)` 给值一个类型。
 
+- **`spark.sql.legacy.nullInEmptyListBehavior` 下常量 `NULL` 对空子查询的 `IN`。**
+  *现象*:`SELECT NULL IN (SELECT e FROM t_empty)` 为 `false`,`NULL NOT IN (...)` 为 `true`；而 Spark 在
+  `spark.sql.legacy.nullInEmptyListBehavior` 为 `true` 时返回 `NULL`。这是 Spark 3.5 的默认值，也是 Spark 4.2 关闭 ANSI
+  模式时的默认行为；Spark 4.2 开启 ANSI 模式时同样返回 `false` 和 `true`。
+  *适用范围*:Spark 方言，两个版本。
+  *原因*:方言接受该参数但忽略它。按 SQL 语义，无论操作数是什么，对零行的 `IN` 都是 `false`。
+  *规避办法*:`CASE WHEN x IS NOT NULL THEN x IN (SELECT ...) END` 在操作数为 `NULL` 时返回 `NULL`。
+
 - **键为 `ARRAY`、`MAP` 或 `STRUCT` 的 `MAP`。**
   *现象*：`map(array(1), 1)` 报 `Map key doesn't support type: ARRAY<BIGINT>`，而 Spark 可以构造该 map。
   *适用范围*：Spark 方言，两个版本。

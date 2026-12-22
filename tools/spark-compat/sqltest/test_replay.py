@@ -38,6 +38,20 @@ class ErrorClassTest(unittest.TestCase):
                      "Function timestampadd is not supported in the Spark dialect: no StarRocks equivalent yet (skip).")
         self.assertTrue(replay.same_error_class(rejection, ("AnalysisException", "UNRESOLVED_ROUTINE")))
         self.assertTrue(replay.is_dialect_rejection(rejection))
+        self.assertFalse(replay.is_unsupported(msg, expected))
+        self.assertTrue(replay.is_unsupported(rejection, ("AnalysisException", "UNRESOLVED_ROUTINE")))
+        self.assertTrue(replay.is_unsupported("Function f is not supported", None))
+        self.assertFalse(replay.is_unsupported("Unknown table 't'", None))
+
+    def testPlannerLimitIsComparedWithSpark(self):
+        # exists-joins-and-set-ops and in-set-operations after the batch 32 merge: Spark 3.5 raises an error of its
+        # own class, Spark 4.2 returns rows. The old text "Not support the subquery!" was compared as well.
+        msg = ("Getting analyzing error. Detail message: Correlated subquery with UNION, INTERSECT or EXCEPT is not "
+               "supported: SELECT * FROM emp.")
+        spark35 = ("AnalysisException", "UNSUPPORTED_SUBQUERY_EXPRESSION_CATEGORY.CORRELATED_COLUMN_NOT_ALLOWED")
+        self.assertFalse(replay.is_unsupported(msg, spark35))
+        self.assertFalse(replay.same_error_class(msg, spark35))
+        self.assertFalse(replay.is_unsupported(msg, None))
 
 
 class MapOrderTest(unittest.TestCase):

@@ -73,6 +73,44 @@ class CategoryTest(unittest.TestCase):
             row = classify.classify_record(r)
             self.assertTrue(row["category"].startswith("unsupported:docs-unsupported"), (q, row["category"]))
 
+    def testCorrelatedSetOperationFollowsTheSparkVersion(self):
+        query = "SELECT * FROM emp WHERE EXISTS (SELECT 1 FROM dept WHERE dept.id = emp.id UNION SELECT 1 FROM bonus)"
+        err = ("ERROR Getting analyzing error. Detail message: Correlated subquery with UNION, INTERSECT or EXCEPT is "
+               "not supported: SELECT 1.")
+        s35 = classify.classify_record(rec(
+            "subquery/exists-subquery/exists-joins-and-set-ops", query, category="mismatch",
+            kind="error class differs",
+            spark="ERROR UNSUPPORTED_SUBQUERY_EXPRESSION_CATEGORY.CORRELATED_COLUMN_NOT_ALLOWED", sr=err))
+        self.assertEqual("known:error-class", s35["category"])
+        s42 = classify.classify_record(rec(
+            "subquery/exists-subquery/exists-joins-and-set-ops", query, category="mismatch",
+            kind="raises where Spark returns rows", spark=["1"], sr=err))
+        self.assertEqual("unsupported:docs-unsupported", s42["category"])
+
+    def testNullInEmptySubqueryIsKnownOnlyUnderTheLegacyConf(self):
+        file = "subquery/in-subquery/in-null-semantics"
+        key = "spark.sql.legacy.nullInEmptyListBehavior"
+
+        def run(statements):
+            records = []
+            for i, (query, spark, sr) in enumerate(statements):
+                is_set = query.startswith("set ")
+                r = rec(file, query, category="match" if is_set else "mismatch",
+                        kind="SET accepted" if is_set else "rows differ", spark=[spark], sr=[sr])
+                records.append(dict(r, idx=i))
+            return [row["category"] for row in classify.classify_records(records)]
+
+        known, open_ = "known:null-in-empty-subquery", "open:P0"
+        legacy = ("set %s = true" % key, "", "")
+        in_table = ("select null in (select e from t_empty)", "NULL", "0")
+        not_in_view = ("select null not in (select e from v_empty)", "NULL", "1")
+        self.assertEqual(["match", known, known], run([legacy, in_table, not_in_view]))
+        # without the SET, after SET false, and for another statement or result, the difference stays open
+        self.assertEqual([open_], run([in_table]))
+        self.assertEqual(["match", "match", open_], run([legacy, ("set %s = false" % key, "", ""), in_table]))
+        self.assertEqual(["match", open_], run([legacy, ("select null in (select e from t_empty)", "NULL", "1")]))
+        self.assertEqual(["match", open_], run([legacy, ("select null in (select c from t)", "NULL", "0")]))
+
     def testFix4KnownDifferencesAndUnsupported(self):
         cases = [
             ("grouping_set", "SELECT a, b, c, count(d) FROM t GROUP BY a, b, c GROUPING SETS (())",

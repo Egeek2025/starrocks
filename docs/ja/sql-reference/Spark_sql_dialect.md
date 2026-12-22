@@ -550,6 +550,14 @@ StarRocks に同等機能があるものの動作が同一でない場合、こ�
   *原因*: StarRocks は `col.a` をテーブル `col` の列 `a` として解決します。
   *回避策*: `CAST(NULL AS STRUCT<a: ...>)` で値に型を与えます。
 
+- **`spark.sql.legacy.nullInEmptyListBehavior` での、定数 `NULL` と空のサブクエリの `IN`。**
+  *症状*: `SELECT NULL IN (SELECT e FROM t_empty)` は `false`、`NULL NOT IN (...)` は `true` ですが、Spark は
+  `spark.sql.legacy.nullInEmptyListBehavior` が `true` の場合に `NULL` を返します。これは Spark 3.5 のデフォルトであり、ANSI
+  モードがオフの Spark 4.2 のデフォルトの動作でもあります。ANSI モードがオンの Spark 4.2 は同じく `false` と `true` を返します。
+  *適用範囲*: Spark 方言、両方のバージョン。
+  *原因*: 方言はこのキーを受け入れますが、無視します。SQL では、オペランドが何であっても 0 行に対する `IN` は `false` です。
+  *回避策*: `CASE WHEN x IS NOT NULL THEN x IN (SELECT ...) END` は、オペランドが `NULL` の場合に `NULL` を返します。
+
 - **キーが `ARRAY`、`MAP`、`STRUCT` の `MAP`。**
   *症状*: `map(array(1), 1)` は `Map key doesn't support type: ARRAY<BIGINT>` で失敗しますが、Spark は map を作ります。
   *適用範囲*: Spark 方言、両バージョン。
