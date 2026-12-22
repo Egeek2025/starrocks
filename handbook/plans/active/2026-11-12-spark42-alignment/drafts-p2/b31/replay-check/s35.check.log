@@ -137,7 +137,7 @@ subquery/exists-subquery/exists-aggregate	11	0	0	0
 subquery/exists-subquery/exists-basic	10	3	0	0
 subquery/exists-subquery/exists-cte	8	0	0	0
 subquery/exists-subquery/exists-having	3	5	0	0
-subquery/exists-subquery/exists-joins-and-set-ops	17	3	5	0
+subquery/exists-subquery/exists-joins-and-set-ops	17	8	0	0
 subquery/exists-subquery/exists-orderby-limit	20	0	0	0
 subquery/exists-subquery/exists-outside-filter	14	0	1	0
 subquery/exists-subquery/exists-within-and-or	6	2	0	0
@@ -150,7 +150,7 @@ subquery/in-subquery/in-multiple-columns	3	0	5	0
 subquery/in-subquery/in-null-semantics	23	6	0	0
 subquery/in-subquery/in-nullability	9	0	0	0
 subquery/in-subquery/in-order-by	14	4	0	0
-subquery/in-subquery/in-set-operations	13	7	8	0
+subquery/in-subquery/in-set-operations	13	15	0	0
 subquery/in-subquery/in-with-cte	13	0	0	0
 subquery/in-subquery/nested-not-in	19	0	2	0
 subquery/in-subquery/not-in-group-by	6	2	0	0
@@ -240,32 +240,6 @@ unpivot	2	0	6	0
 url-functions	14	1	0	0
 using-join	41	0	0	0
 window	18	16	29	0
-TOTAL	7549	1140	1764	727	match/sent=72.2%	match/all=67.5%
-CHECK passed=10317 oos=837 failed=17 stale=9 drift=0
-FAIL subquery/exists-subquery/exists-joins-and-set-ops idx=17 sha1=561a0b796843 occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
-FAIL subquery/exists-subquery/exists-joins-and-set-ops idx=18 sha1=28eb422f592e occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
-FAIL subquery/exists-subquery/exists-joins-and-set-ops idx=20 sha1=00a2bb09888b occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
-FAIL subquery/exists-subquery/exists-joins-and-set-ops idx=22 sha1=5cb86ac852b1 occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
-FAIL subquery/exists-subquery/exists-joins-and-set-ops idx=24 sha1=baeed0a6895d occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
-FAIL subquery/in-subquery/in-null-semantics idx=19 sha1=c1a7379aa85e occ=2 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=mismatch/rows differ :: result kind changed
-FAIL subquery/in-subquery/in-null-semantics idx=20 sha1=c9bd5da3861f occ=2 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=mismatch/rows differ :: result kind changed
-FAIL subquery/in-subquery/in-null-semantics idx=21 sha1=9e0d9a1b7aa0 occ=2 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=mismatch/rows differ :: result kind changed
-FAIL subquery/in-subquery/in-null-semantics idx=22 sha1=327a9eb563a8 occ=2 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=mismatch/rows differ :: result kind changed
-FAIL subquery/in-subquery/in-set-operations idx=16 sha1=0b29d8290bd7 occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
-FAIL subquery/in-subquery/in-set-operations idx=17 sha1=b17f7bb79613 occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
-FAIL subquery/in-subquery/in-set-operations idx=19 sha1=3caf29ef07af occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
-FAIL subquery/in-subquery/in-set-operations idx=21 sha1=75c73b7e1139 occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
-FAIL subquery/in-subquery/in-set-operations idx=22 sha1=7730cd0c2674 occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
-FAIL subquery/in-subquery/in-set-operations idx=23 sha1=05aee4f5027d occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
-FAIL subquery/in-subquery/in-set-operations idx=25 sha1=e26f93eb6bbd occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
-FAIL subquery/in-subquery/in-set-operations idx=27 sha1=bc7b0e17b1f3 occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
-STALE cte idx=24 sha1=483a1c5afa59 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
-STALE subquery/in-subquery/in-null-semantics idx=12 sha1=c1a7379aa85e occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
-STALE subquery/in-subquery/in-null-semantics idx=13 sha1=c9bd5da3861f occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
-STALE subquery/in-subquery/in-null-semantics idx=14 sha1=9e0d9a1b7aa0 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
-STALE subquery/in-subquery/in-null-semantics idx=15 sha1=327a9eb563a8 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
-STALE subquery/in-subquery/in-nullability idx=4 sha1=c76619da3160 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
-STALE subquery/in-subquery/in-nullability idx=6 sha1=757af7b6b4a5 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
-STALE subquery/in-subquery/in-nullability idx=7 sha1=cecef8f1638c occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
-STALE subquery/in-subquery/in-nullability idx=8 sha1=ecc8f10048bf occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
-RESULT: FAIL
+TOTAL	7549	1153	1751	727	match/sent=72.2%	match/all=67.5%
+CHECK passed=10343 oos=837 failed=0 stale=0 drift=0
+RESULT: PASS

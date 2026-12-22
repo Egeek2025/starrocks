@@ -240,6 +240,13 @@ P31-98 (FE, native) a column renamed to the name of another column of its relati
     order by t1.v3), SparkB31OrderByFallbackTest#usingJoinReadsTheMergedColumn, #oneRenamedColumnAndAnExpression.
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
+P31-99 (BE, batch 32, backport of c84d4dfd401 #82535) a STRUCT -> STRUCT cast of a constant stays a constant of all rows
+    (CastStructExpr::evaluate_checked). off: a bare column of 1 row. Red:
+    VectorizedCastExprTest.const_struct_to_struct_keeps_row_count.
+P31-100 (FE, batch 32, backport of #78238) ReduceCastRule keeps a middle cast that changes the value (#isValueChangingCast).
+    off: CAST(CAST(x AS BIGINT) AS DOUBLE) of a DOUBLE is x. Red: ReduceCastRuleTest#testFloatToIntegralCastIsNotReduced,
+    #testFloatToIntegralCastFoldsToTruncatedValue, #testIntegralToFloatCastIsNotReducedWhenItRounds,
+    ExpressionTest#testReduceNumberCast, SparkB29StringDivideAndFloatConstantTest#testFloatConstantWidensWithTheFloatValue.
 """
 import os
 import sys
@@ -273,6 +280,9 @@ RELATIONFIELDS = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/an
 SCALARAPPLYANALYTIC = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/rule/transformation/"
                                    "ScalarApply2AnalyticRule.java")
 QUERYTRANSFORMER = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/QueryTransformer.java")
+
+CASTNESTED = os.path.join(WT, "be/src/exprs/cast_nested.cpp")
+REDUCECAST = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/rewrite/scalar/ReduceCastRule.java")
 
 EDITS = {
     "P31-1": [
@@ -713,6 +723,16 @@ EDITS = {
     "P31-98": [
         (SELECTANALYZER, "        if (field.getRelationAlias() == null || field.getType().isStructType()\n",
          "        if (true || field.getRelationAlias() == null || field.getType().isStructType() // REVERTED P31-98\n"),
+    ],
+    "P31-99": [
+        (CASTNESTED,
+         "    if (orig_column->is_constant()) {\n        return ConstColumn::create(std::move(casted_struct), orig_column->size());\n",
+         "    if (false && orig_column->is_constant()) { // REVERTED P31-99\n"
+         "        return ConstColumn::create(std::move(casted_struct), orig_column->size());\n"),
+    ],
+    "P31-100": [
+        (REDUCECAST, "        if (isValueChangingCast(grandChild, child)) {\n",
+         "        if (false && isValueChangingCast(grandChild, child)) { // REVERTED P31-100\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

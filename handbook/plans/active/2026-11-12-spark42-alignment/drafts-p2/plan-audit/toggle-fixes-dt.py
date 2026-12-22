@@ -39,9 +39,8 @@ DT9 (FE) ANSI: a string operand of / is promoted like one of + - * % (BIGINT wit
     #testAnsiStringDividePromotesToBigintWithAnIntegral, #testAnsiStringDivideWithoutANumericPromotionFails,
     #testTryArithmeticPromotesAStringWithoutRaising.
 DT10 (FE) a FLOAT constant converts with its FLOAT value in the Spark dialect (ConstantOperator#sparkWidenedFloat),
-    a FLOAT between two casts of a DOUBLE/INT/BIGINT is not reduced away (ReduceCastRule#isLossyFloatInTheMiddle),
-    and an exponent literal is a DOUBLE (SparkExprBuilder#visitExponentLiteral). off: the DOUBLE it was created from,
-    CAST(CAST(x AS FLOAT) AS DOUBLE) is CAST(x AS DOUBLE), 1e-1 a FLOAT; also the analysis time fold of a FLOAT constant
+    and an exponent literal is a DOUBLE (SparkExprBuilder#visitExponentLiteral). A FLOAT between two casts of a
+    DOUBLE/INT/BIGINT stays since P31-100 in every dialect. off: the DOUBLE it was created from, 1e-1 a FLOAT; also the analysis time fold of a FLOAT constant
     cast to an integer (SparkFunctionRewriter#constantFloating, #constantIntegral), off: CAST(CAST(16777217 AS FLOAT)
     AS BIGINT) folds to 16777217. Red: SparkB29StringDivideAndFloatConstantTest#testFloatConstantWidensWithTheFloatValue,
     #testExponentLiteralIsADouble.
@@ -66,7 +65,6 @@ REWRITER = os.path.join(WT, SPARK + "function/SparkFunctionRewriter.java")
 ANALYSIS = os.path.join(WT, SPARK + "SparkExpressionAnalysis.java")
 BUILDER = os.path.join(WT, SPARK + "SparkExprBuilder.java")
 CONSTANT = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/operator/scalar/ConstantOperator.java")
-REDUCE = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/rewrite/scalar/ReduceCastRule.java")
 MATH = os.path.join(WT, "be/src/exprs/spark_native_math_functions.cpp")
 
 EDITS = {
@@ -132,8 +130,6 @@ EDITS = {
          "        if (false && widenedFloat != null) { // REVERTED DT10\n"),
         (BUILDER, "        return doubleLiteral(Double.parseDouble(ctx.getText()), pos(ctx));\n",
          "        return new FloatLiteral(Double.parseDouble(ctx.getText()), pos(ctx)); // REVERTED DT10\n"),
-        (REDUCE, "        if (isLossyFloatInTheMiddle(child, grandChild)) {\n",
-         "        if (false && isLossyFloatInTheMiddle(child, grandChild)) { // REVERTED DT10\n"),
         (REWRITER, "            return asFloatingType(literal.getType(), literal.getDoubleValue());\n",
          "            return literal.getDoubleValue(); // REVERTED DT10\n"),
         (REWRITER, "            return value == null ? null : asFloatingType(target, value);\n",

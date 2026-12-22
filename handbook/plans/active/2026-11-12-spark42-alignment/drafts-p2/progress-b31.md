@@ -4492,3 +4492,119 @@ STALE subquery/in-subquery/in-nullability idx=7 sha1=cecef8f1638c occ=1 expected
 STALE subquery/in-subquery/in-nullability idx=8 sha1=ecc8f10048bf occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
 RESULT: FAIL
 ```
+## 2026-12-22 22:34 进行中(N87 step1):b32 两处原生修复复测开工，sync 与 checkstyle
+- 状态:进行中
+- 进度:第 31 批 100%；第 32 批 N87 约 5%
+- 当前步骤:N87 第 1 步：`ALLOW_BUSY=1 cycle.sh sync`、`ALLOW_BUSY=1 cycle.sh checkstyle`
+- 做了:
+  1. 读 N87：P31-99（BE CastStructExpr 常量包装）、P31-100（FE ReduceCastRule 中段 cast）、replay/classify/docs 改动已在工作树未提交；授权 `build b32b`/`deploy b32b`；不 push
+- 下一步:sync/checkstyle → FE 类列表（299 + 6.5 节 FE 类，tag b32bfe）→ BE `VectorizedCastExprTest.*:SubfieldExprTest.*`（b32bbe）→ 撤改 P31-99 / P31-100+DT10 → build/deploy b32b → 6.5 节 test/sql → harness/replay-check-all（按 26 条核对后 --update-expected）→ 拆提交
+- 需要决定:无
+- 已读 notes 到:N87
+## 2026-12-22 22:45 绿(N87 step2):FE 单测 317 类全绿；开始 BE VectorizedCastExprTest/SubfieldExprTest
+- 状态:绿
+- 进度:第 31 批 100%；第 32 批 N87 约 25%
+- 当前步骤:N87 第 3 步：`ALLOW_BUSY=1 cycle.sh be-ut "VectorizedCastExprTest.*:SubfieldExprTest.*" b32bbe`
+- 做了:
+  1. `ALLOW_BUSY=1 cycle.sh fe-ut "<299 类 + 6.5 节 FE 类，去重共 317 类>" b32bfe` → `rc=0`、`BUILD SUCCESS`（含新/改 ReduceCastRuleTest、ExpressionTest、ScalarOperatorRewriterTest、ConstantExpressionTest、JoinTest、ReduceCastVarcharPlanTest、SparkB29StringDivideAndFloatConstantTest 等，无失败）
+- 下一步:BE 单测 → 撤改 P31-99（VectorizedCastExprTest.*）/ P31-100+DT10（FE 类）→ `sync --check` → build b32b（free available ≥300G）→ deploy b32b → 6.5 节 test/sql → harness/replay-check-all
+- 需要决定:无
+- 已读 notes 到:N87
+## 2026-12-22 22:53 绿(N87 step3-4):BE 单测通过、P31-99 / P31-100+DT10 撤改 REVERT OK、sync --check 一致；开始 build b32b
+- 状态:绿
+- 进度:第 31 批 100%；第 32 批 N87 约 45%
+- 当前步骤:N87 第 5 步：`free -g` available ≥300G 后 `ALLOW_BUSY=1 cycle.sh build b32b`
+- 做了:
+  1. `ALLOW_BUSY=1 cycle.sh be-ut "VectorizedCastExprTest.*:SubfieldExprTest.*" b32bbe` → `rc=0`、`[ PASSED ] 103 tests.`
+  2. `ALLOW_BUSY=1 cycle.sh revert-be "VectorizedCastExprTest.*" P31-99` → `rc=1`，`[ FAILED ] VectorizedCastExprTest.const_struct_to_struct_keeps_row_count`，恢复后 `REVERT-BE OK`
+  3. `ALLOW_BUSY=1 cycle.sh revert "ReduceCastRuleTest,ExpressionTest,SparkB29StringDivideAndFloatConstantTest" "P31-100 DT10"` → `DT fixes off DT10`、`P31 fixes off P31-100`；fe-ut `rc=1`，`Tests run: 140, Failures: 6`（ReduceCastRuleTest 3、ExpressionTest 1、SparkB29StringDivideAndFloatConstantTest 2），三类均 RED，恢复后 `REVERT OK`
+  4. `ALLOW_BUSY=1 cycle.sh sync --check` → `files 589, total 21MB`、`SYNC OK: 589 个文件两边 sha256 一致`
+  5. `free -g`：`total 376, used 45, free 190, available 319G`（≥300G，满足 N86 门槛）；load 9.26
+- 下一步:build b32b → 确认 `pgrep -af rerun-rep1` 无运行（N87 第6步）→ deploy b32b → 核对制品/进程启动时间 → 6.5 节 test/sql → harness/replay-check-all（按 26 条核对后 --update-expected）→ 拆提交
+- 需要决定:无
+- 已读 notes 到:N87
+## 2026-12-22 22:58 进行中(N87 step5-6):build b32b 成功，rerun-rep1 未运行，开始 deploy b32b
+- 状态:进行中
+- 进度:第 31 批 100%；第 32 批 N87 约 55%
+- 当前步骤:N87 第 6 步：`ALLOW_BUSY=1 cycle.sh deploy b32b`，核对制品与 FE/BE 启动时间
+- 做了:
+  1. `ALLOW_BUSY=1 cycle.sh build b32b`（22:53:34 开始）→ `rc=0`：FE `d607eeedf845599f`、grammar `a4e5563bb0a2d62b`、BE `3e0b1b9cfdc8cf55`
+  2. 部署前检查 `pgrep -af rerun-rep1`（本机与 hpdev）均无 rerun-rep1 在跑（仅 pgrep 自身命令行）
+- 下一步:deploy b32b → 核对进程启动时间晚于制品 → 6.5 节 test/sql 目录 → harness 四组 `--tag b32b`、`replay-check-all`（按 26 条核对后 `--update-expected`）→ 拆提交
+- 需要决定:无
+- 已读 notes 到:N87
+## 2026-12-22 23:01 已部署(N87 step6):deploy b32b 完成，开始 6.5 节 test/sql 17 目录
+- 状态:已部署
+- 进度:第 31 批 100%；第 32 批 N87 约 65%
+- 当前步骤:N87 第 7 步：`cycle.sh sql` 跑 6.5 节列出的 17 个 test/sql 目录
+- 做了:
+  1. `ALLOW_BUSY=1 cycle.sh deploy b32b` → `rc=0`：共享集群 `FE_CORE d607eeedf845599f BE 3e0b1b9cfdc8cf55 BE_ALIVE true`；共享 FE 启动 `Tue Dec 22 22:59:08 2026`、BE `22:58:58`（晚于制品 22:58）；`sr-sparkcompat-35/42` 均 alive
+- 下一步:跑 17 个目录；必须 `test_json_cast_nested_const_row_count`、`test_cast_float_to_int_bound_jit` 变绿；`test_cast_lossy_middle_cast` R 不符原样贴；预期仍失败仅列出的那些 → harness 四组 `--tag b32b`、`replay-check-all`（按 26 条核对后 `--update-expected`）→ 拆提交
+- 需要决定:无
+- 已读 notes 到:N87
+## 2026-12-22 23:32 失败(N87 step7):17 目录跑完；目标两条由红变绿，出现预期外 `test_variant_cast` 失败；继续 step8 收集 harness/replay 差异
+- 状态:失败(收齐后 STOP)
+- 进度:第 31 批 100%；第 32 批 N87 约 75%
+- 当前步骤:N87 第 7 步完成；第 8 步 harness 四组 `--tag b32b` 与 `replay-check-all`（先不更新 expected）
+- 做了:
+  1. `test_cast` → `9 OK`（含 `test_cast_float_to_int_bound_jit`、`test_cast_lossy_middle_cast` 均通过）
+  2. `test_json` → `61 FAILED (failures=5)`：`test_json_cast_nested_const_row_count` 已转绿；剩余 `test_invalid_json`（100-continue）、`test_json_contains`、`null:test_json_null`、`test_json_remove`、`to_json`（后四条均 `replication_num=3` 报错）
+  3. 其余 OK/预期失败：`test_decimal` 17 OK、`test_push_down_predicate` 8 OK、`test_time_drift_constraint` 1 OK、6 个 `test_spark*` 均 1 OK；`test_function` 7 失败（`test_named_argments` 行值差异 + 6 个 replication）；`test_agg_function` 3 失败（均 replication）；`test_agg_state` 6 失败（均 replication）；`test_cte` 1 失败（replication）；`test_materialized_view_rewrite` 2 失败（均 replication）
+  4. **预期外**：`test_variant_cast` → `8 FAILED (failures=1)`，`test_variant_null_count_and_json`：`SELECT count(variant_query(parse_json('{"a": null}'), '$.a')), count(variant_query(parse_json('{"a": 1}'), '$.b'));` 期望 `['1\t0']` 实际 `['1\t1']`
+- 下一步:跑 harness 四组与 `replay-check-all` 收集差异；完成后按 N87 失败处理收齐 STOP，等需求负责人归因
+- 需要决定:`test_variant_cast` 1 失败（不在预期仍失败清单）请归因；其余失败是否为预期 replication/expected 清单请确认
+- 已读 notes 到:N87
+## 2026-12-22 23:45 进行中(N88/N87 step8):回放差异只在允许的 26 条内，开始四模式全量 replay 生成新 expected
+- 状态:进行中
+- 进度:第 31 批 100%；第 32 批 N87/N88 约 85%
+- 当前步骤:N87 第 8 步：按 N87/N88 判定差异符合允许范围，全量 replay 四模式生成新 expected
+- 做了:
+  1. 读 N88：`test_variant_cast` 归因为上游 4.1 缺失前置行为，计入预期仍失败，不阻塞 N87；不改代码；`sql-par` 先不用；之后全量回归/TPC-DS 等 N89
+  2. harness 四组 `--tag b32b`（3.5/4.2 × false/true）→ 均 `rc=0`、`RESULT: PASS`；false 组 `schema checks: 21 pass, 0 allowlisted, 0 fail`
+  3. `replay-check-all`（不更新 expected）→ s35 `passed=10330 oos=837 failed=4 stale=9 drift=0`、s42a `passed=13901 oos=3847 failed=4 stale=9 drift=0`；s35a/s42 未跑（first pair 失败即停）。s35/s42a 差异都在允许的 26 条内：s35 FAIL 4 条 `in-null-semantics` idx 19–22、STALE 9 条（`cte` 24、`in-null-semantics` 12–15、`in-nullability` 4/6/7/8）；s42a FAIL 4 条 `in-null-semantics` idx 23–26、STALE 9 条（`cte` 27、其余同上）；s35/s42a 的 13 条 set-op 报错类已随 replay.py 修正恢复匹配
+  4. 启动四模式全量 replay 到 `P/b31/replay-b31n87/`（s35/s42 并行，随后 s35a/s42a 并行）
+- 下一步:classify.py 生成新 expected 并核对 diff 仅允许的 26 条 → 复制 expected 并 gzip jsonl → `replay-check-all` 到四模式 PASS → 按 N87 第 9 步拆四份提交并填 upstream-candidates 待填
+- 需要决定:无
+- 已读 notes 到:N88
+## 2026-12-22 23:57 STOP(N87 step8):classify 新 expected 出现允许 26 条之外的差异（column-resolution-sort 4 等），未更新 expected
+- 状态:待决定
+- 进度:第 31 批 100%；第 32 批 N87/N88 约 90%
+- 当前步骤:N87 第 8 步：四模式全量 replay 与 classify 完成；按 N87“有别的差异就 STOP 贴原文”停下，未复制 expected
+- 做了:
+  1. 四模式全量 replay 完成（`P/b31/replay-b31n87/`）：s35 TOTAL 7549/1153/1751/727、s35a 707/58/500/15、s42 811/72/629/11、s42a 9053/2661/4683/1364
+  2. `classify.py` 生成新 expected（`tmp/expected-n87/`）并 diff 当前 expected：
+     - s35a/s42 无变化
+     - s35/s42a 均包含 N87 允许的变化：9 条 STALE→match、4 条 in-null-semantics→`known:null-in-empty-subquery`；s42a 13 条 set-op 报错文字更新（exists-joins-and-set-ops 17/18/20/22/24、in-set-operations 16/17/19/21/22/23/25/27）
+     - **额外差异（不在允许 26 条内）**：
+       a. `column-resolution-sort` idx 4：`open:native-column-statistics` → `unsupported:docs-unsupported`（s35 与 s42a 均出现；新 reason `planner cannot run it (docs Unsupported): ERROR Only support use correlated columns in the where clause of subqueries`）
+       b. `non-excludable-rule` idx 3：category 不变（open:P2）但 reason 由 `ERROR Cannot invoke ? because ? is null` → `ERROR Unknown error`（s35/s42a）
+       c. `subquery/scalar-subquery/scalar-subquery-predicate` idx 53/54/55（s42a）：category 不变（open:P2）但 reason 由 `ERROR Index N out of bounds for length N` → `ERROR Unknown error`
+       d. `subquery/in-subquery/in-limit` idx 8（s35）/ 3、15（s42a）：`tool:nondeterministic-limit` 的 kind 文本闪动（空 ↔ `rows differ`；N62 已记录此抖动）
+  3. 未复制新 expected、未执行 `replay-check-all` 更新后复跑、未提交；当前工作树改动（P31-99/P31-100/replay/classify/docs/toggle/upstream 等）仍保持未提交
+- 下一步:等需求负责人判定 column-resolution-sort 4 与错误文字 `Unknown error` 抖动是否可接受，及 expected 更新口径；判定允许后复制 expected、`replay-check-all` 到四模式 PASS，按 N87 第 9 步拆四份提交
+- 需要决定:上述额外差异 a–d 是否允许；特别是 `column-resolution-sort` idx 4 的分类变化不在 N87 列出的 26 条内
+- 已读 notes 到:N88
+## 2026-12-23 00:28 进行中(N89):merge-expected 写入成功，sync 一致，开始 replay-check-all 验证
+- 状态:进行中
+- 进度:第 31 批 100%；第 32 批 N87/N88/N89 约 95%
+- 当前步骤:N89：`merge-expected.py --write` 后 `cycle.sh replay-check-all` 四模式验证
+- 做了:
+  1. 读 N89：a–d 额外差异均非结果回归，放行；b/c 的 `Unknown error`、d 的 `in-limit` 保留旧行；用 `merge-expected.py` 更新 expected
+  2. `python3 P/b32/merge-expected.py tmp/expected-n87` dry-run：`s35 {'planner error text': 1, 'now matches Spark': 9, 'kept old row': 2, 'legacy null-in-empty': 4}`、`s35a no change`、`s42 no change`、`s42a {'planner error text': 1, 'now matches Spark': 9, 'kept old row': 6, 'set-op error text': 13, 'legacy null-in-empty': 4}`、`OK (dry run)`
+  3. `--write` → `OK written`；`ALLOW_BUSY=1 cycle.sh sync` → `files 589, total 21MB`、`SYNC OK`
+  4. 启动 `ALLOW_BUSY=1 cycle.sh replay-check-all`
+- 下一步:等四模式 PASS → 按 N87 第 9 步拆四份提交（P31-99、P31-100、回放工具/expected/文档、记录；不 push），填提交号进 upstream-candidates 待填处
+- 需要决定:无
+- 已读 notes 到:N89
+## 2026-12-23 00:36 完成(N87/N88/N89):两处原生修复复测通过、expected 更新后 replay-check-all PASS，拆四份提交（不 push）
+- 状态:完成
+- 进度:第 31 批 100%；第 32 批 N87/N88/N89 100%
+- 当前步骤:N87 第 9 步提交完成
+- 做了:
+  1. 第 7 步复测：`test_cast` 9 OK（含 `test_cast_float_to_int_bound_jit`、`test_cast_lossy_middle_cast`）；`test_json_cast_nested_const_row_count` 转绿；`test_variant_cast` 1 失败按 N88 归因为上游缺失前置行为、预期仍失败；其余失败均为 replication 类 / `test_invalid_json` / `test_named_argments` 等预期项
+  2. 第 8 步：四模式全量 replay 后 classify 出现额外差异（`column-resolution-sort` idx4 分类变化、`Unknown error` 文本、in-limit kind 抖动），按 N87 STOP 后由 N89 定性全部放行；`merge-expected.py` dry-run 计数符合（s35 1/9/2/4、s35a/s42 无变化、s42a 再加 13 条 set-op），`--write` OK；`sync` 一致后 `ALLOW_BUSY=1 replay-check-all` → 四模式全 PASS（s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847）
+  3. 第 9 步提交（不 push）：① P31-99 `0674f7aed07` `[BugFix] Keep the constant wrapper when casting a constant STRUCT to another STRUCT`；② P31-100 `e3077917b81` `[BugFix] Keep a value-changing middle cast in ReduceCastRule`；③ 回放工具/expected/文档 `[Tool] Spark dialect: batch 32 replay classification, expected results and docs`；④ 记录 `[Tool] Spark dialect: batch 32 native fix records and replay outputs`
+  4. 已在 `b31/upstream-candidates.md` 填入 P31-99 `0674f7aed07`、P31-100 `e3077917b81`
+- 下一步:等 N90（全量回归与 TPC-DS）；未 push
+- 需要决定:无
+- 已读 notes 到:N89

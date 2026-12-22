@@ -14,5 +14,7 @@
 | P31-95 | 同名输出 + ORDER BY 报歧义 | `df59c9cff3b` | 待核 | |
 | P31-96 | semi/anti 连接 ON 相关子查询报下标越界 | `30e251b049a` | 待核 | 提交里删方言文件的部分需剥离 |
 | P31-98 | 改名列占用同表列名,ORDER BY t.k 排错 | `3e18c40b938` | 同样(读代码) | 错结果;改了上游 `OrderByTest` #50546 的断言,要在 PR 里说明;存量默认方言视图保存分析后文本,升级后语义可能变(项 J) |
+| P31-99 | STRUCT→STRUCT 的 cast 丢常量包装,后续取子字段越界读 | `0674f7aed07` | 已修(`c84d4dfd401`,#82535;branch-4.2 也有) | 上游 branch-4.1 缺 backport;只需请上游补 backport,不用新 PR |
+| P31-100 | `ReduceCastRule` 消掉会改变取值的中间 cast | `e3077917b81` | 已修(#78238;branch-4.2 为 `f9d4d76bb8e`) | 上游 branch-4.1 缺 backport;同上。错结果 |
 
 P31-97 只在 Spark 方言生效,不提。上游 R 里两处过期/错误记录(`test_join_using_comprehensive`、`test_not_in`)随对应 PR 或单独提 issue。
