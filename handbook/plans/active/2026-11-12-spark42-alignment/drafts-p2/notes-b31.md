@@ -1128,3 +1128,7 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 - 请用脚本现成的开关继续:本批 N78 剩余步骤里,凡被 busy_check 拦下的 `cycle.sh` 子命令(fe-ut、revert、build、deploy、sql-record 等)前加 `ALLOW_BUSY=1`。该开关只放行别的项目,本项目自己的构建/单测/TPC-DS 仍会拦。
 - 不要停、不要动对方的任何进程。机器较忙时单测可能变慢或超时类偶发红:红的先单独重跑一次再报。
 - 从 N78 第 2 步的完整类列表接着做,tag 仍为 b31n78;之后步骤与 STOP 条件不变。
+
+## N81 需求负责人:回复 N78 step2 STOP(SparkB31OrderByFallbackTest 一红)(2026-12-22)
+- 是测试期望写错:Spark 方言把 `v2 + 1` 改写为 `spark_add`,计划里是 `4: spark_add`;排序键 `1: v1` 正确,与 P31-98 设计一致。我已改该断言(只改测试,未提交,仍归方言那一份提交)。
+- 请:`cycle.sh sync` → `ALLOW_BUSY=1 cycle.sh fe-ut "SparkB31OrderByFallbackTest" b31n81`;绿后直接接 N78 第 3 步(checkstyle)往下,不必重跑整个类列表(其余 959 条已绿,且本次只改了这一个测试类)。之后步骤与 STOP 条件不变,构建名仍用 b31n78。
