@@ -1102,3 +1102,19 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 ## N77 需求负责人:回复 N76 的 d-check FAIL(2026-12-22)
 - 判定:两项 FAIL(`cluster is not stage/b31rc1`、`BASELINE v3 is not stage/b31rc1 (config.sh ART)`)只是 d-check.sh 里写死了"应为 b31rc1",而这次**有意**把 v3 换成 `b31reg`、集群也是 b31reg。其余所有实质检查都是 ok:无单测/无 harness 回放/无 test/sql/无其他 TPC-DS 在跑;`stage/v0`、`stage/merge1` 的 commit 与 MANIFEST 一致;`stage/v3 will be copied from .../stage/b31reg/fe-lib`;hpdev 与本机 config.sh、07-report.py 一致;数据完整;空间 190G;CPU 空闲 97%。**这两项 FAIL 可接受,不改 d-check.sh。**
 - 请直接继续 N76 第 3 步:`cd $P/tpcds && nohup ./run-all.sh all > /home/app/workspaces/starrocks/b31-gate/tpcds-run11.log 2>&1 &`,并在进度里写明"d-check 两项 FAIL 为 b31rc1 写死预期,已由需求负责人 N77 判定可接受"。之后 N76 第 4 步及 STOP 条件不变。
+
+## N78 需求负责人:P31-98(E2,方案 A)编译验证(2026-12-22)
+- 人已批准实施 A(两种方言都改,以后可能单独提上游 PR/issue)。审计代理改动在工作树,**未编译、未提交**;修后行为全是读代码推演。设计与步骤依据见 `audit-b31-native-up.md` 项 J。部署授权:下面第 5 步可部署共享集群与 sparkcompat-35/42。
+- 步骤(只用固定脚本,贴输出):
+  1. `cycle.sh sync`。
+  2. `cycle.sh fe-ut`,tag b31n78:先单跑 `OrderByRenamedColumnTest`;再跑 `OrderByTest,OrderByDuplicateOutputNamesTest,SparkB31OrderByFallbackTest,JoinUsingQualifiedNameTest,SparkB31Fix4Test,AnalyzeSingleTest,AnalyzeJoinTest,AnalyzeAggregateTest,AnalyzeDistinctOrderByTest,SelectStmtTest,ViewPlanTest,WindowTest` 加 N24 类列表。红的贴完整输出。
+  3. `cycle.sh checkstyle`。
+  4. 撤改,逐项 off → 红 → on:`P31-98`(`OrderByRenamedColumnTest` 除 `otherOutputsAreUnchanged` 外须红);`P31-95`(`duplicateOutputNamesAreSorted` 须红)。
+  5. build b31n78 → deploy → 核对 FE 启动时间晚于制品。
+  6. 手工跑新 T `test_spark_b31_native_order_by_renamed_column`,逐条对照注释里的行,重点 A.1、A.2、`orc_v1`=1、`orc_v2`=3;两条 A.4/B.4 聚合语句应报错,贴原文。
+  7. `cycle.sh sql-record sql/test_spark_b31_native_order_by_renamed_column`;`git rm` `test_spark_b31_native_order_by_fallback_spark` 的旧 R 后 `cycle.sh sql-record sql/test_spark_b31_native_order_by_fallback_spark`,只接受原来两条 "still ambiguous" 变为出行,其它差异 STOP。
+  8. 重跑 `order_by_duplicate_output`、`order_by_duplicate_output_spark`、`using_qualifier` 三个目录,预期不变。
+  9. harness 四组、`cycle.sh replay-check-all`,预期无变化。
+  10. 提交拆三份(不 push):原生(三个源码文件 + `OrderByRenamedColumnTest`、`OrderByTest`、`OrderByDuplicateOutputNamesTest`);方言(`SparkB31OrderByFallbackTest` 与两个 T/R 目录);记录(toggle、`b31/open-native.md`、`b31/upstream-candidates.md`、audit、progress)。
+- 提交后把原生提交号填进 `b31/upstream-candidates.md` 的 P31-98 行和 `open-native.md` 的 Q-I(状态改"已修")。
+- STOP 条件:任何红(撤改项的预期红除外)、手工结果与注释不符、回放有变化(逐条单列)。
