@@ -1532,3 +1532,86 @@ s42a 预计 8 条由 unsupported:docs-unsupported 转 match:
 10. 提交拆两份:
     - 上游 R 重录(test_join_using_comprehensive、test_not_in),提交说明注明 P31-93 / 三值逻辑与 Spark 对照;
     - Spark 方言 T/R + JoinUsingQualifiedNameTest + 记录。
+
+## 项 J(E2,原生修复 P31-98,方案 A,审计代理,2026-12-22;基于 c8ea31e0cbc,集群 b31reg 只读)
+
+未编译、未部署。"修后"的行为都是读代码推演，没有在 SR 上验证。临时库 `b31tmp_e2` 已 drop,`show databases like 'b31tmp%'` 为空。
+
+### 根因与改法
+
+- `t.a AS k` 的输出字段带着表别名 t,所以在 ORDER BY 作用域第一层(输出)里 `t.k` 命中这一项，轮不到 FROM 的 k。
+- 反方向也错，是这次新发现的：不带限定的 `k` 分析后被写成 `t.k`(`setTblName`),计划阶段按这个名字再解析，与真正的 `t.k` 分不清。
+- 改法:`SelectAnalyzer#takesNameOfFromColumn`。改名的列引用，如果新名字是同一张表的另一列，它在 ORDER BY 作用域里的字段去掉表别名。这样 `k` 是别名，`t.k` 落到 FROM;分析与计划用同一个作用域，两边一致，不改 `Scope#resolveField`。
+- 计划侧 `QueryTransformer#projectForOrder`:这类项按不带表名的 `k` 登记(`isNamedWithoutRelation`)。FULL OUTER USING 的合并列作分组键时也没有表名，会与别名撞键，所以别名在并入下层映射之后再登记一次;输出里本来就有同名列时不做，免得盖掉它。
+- 保持现状:FROM 没有该列(`t.a AS z ORDER BY t.z`)、DISTINCT、非列引用的项(`t.a + 0 AS k`)、STRUCT 类型的项(见"没有覆盖")。
+
+### 实测依据(修前集群;Spark 4.2.0 本地)
+
+新 T 的全部语句在修前集群上跑过，B 段同样的语句在 Spark 上跑过，注释里的期望行取自 Spark。A.1 中除分组键一条和两条互换列名的语句外，默认方言结果都与 Spark 不同;A.3 全部相同。新发现的错例(默认方言与 Spark 方言相同):
+
+| 语句(t 的 (k,a)=(1,3)(2,1)(3,2)) | 修前 SR | Spark |
+|---|---|---|
+| `a as k, k as x from t order by k limit 1` | (3,1) | (1,2) |
+| `a as k, b from t group by t.k, a, b order by k` | (3,10)(1,20)(2,30) | (1,20)(2,30)(3,10) |
+| `*, a as k from t order by t.k` | 按 a | 按 t.k |
+| `u.c as k from t join u using(k) order by u.k` | 7 8 9 | 9 8 7 |
+| `a as k, k from t order by t.k`(仅默认方言) | 报 ambiguous | (3,1)(1,2)(2,3) |
+
+### 行为变化:原来能跑、修后报错
+
+1. 聚合查询里 t.k 不是分组键:`select t.a as k, count(*) from t group by t.a order by t.k`,含 ROLLUP/CUBE/GROUPING SETS,也含 `order by t.k + 1` 之类。
+   - 修前按别名跑;修后预期报 `must be an aggregate expression or appear in GROUP BY clause`(换成别名 x 时，集群现在就报这个错)。
+   - Spark 4.2 对普通分组与 ROLLUP 都报 `UNRESOLVED_COLUMN`(实测),两边都报错。
+   - `sql_mode` 去掉 ONLY_FULL_GROUP_BY 时不报错，改按 `any_value(t.k)` 排。
+2. 连接两侧都有 k(ON 连接),ORDER BY 的窗口函数或聚合函数里写不带限定的 k:`t.a as k ... order by row_number() over (order by k)`、`... group by t.a order by sum(k)`。
+   - 修前静默读 t.k;修后预期报 `Column 'k' is ambiguous`。单表时不变，仍读 t.k。
+   - Spark 4.2 对这两句都报错(`UNSUPPORTED_EXPR_FOR_OPERATOR`、`MISSING_ATTRIBUTES`,实测)。
+3. t.k 的类型不能排序而 t.a 能:`t.a as k order by t.k` 修后报类型不能排序。
+4. 存量默认方言视图，见风险 1。
+
+原来报错、修后能跑：默认方言的 `a as k, k ... order by t.k`;Spark 方言的 `a as k, a + 1 as k ... order by k`、`t.a as k, u.c as k ... using (k) order by k`。
+
+### 与 P31-95、P31-97 的关系
+
+- P31-95(`isAmbiguousOutputColumn`):有表别名的来源不再走到它，因为改名项已不带表名，`t.v1` 只命中一个字段。来源没有表名时(FULL OUTER USING 的合并列)仍需要。
+  - 因此 `OrderByDuplicateOutputNamesTest` 原有用例在 `off P31-95` 时不会再红。我加了一条 FULL OUTER USING 用例，撤改 P31-95 靠它变红(列号 7: v1 在集群 EXPLAIN 核对过)。
+- P31-97(`ambiguityFallsBackToParent`):`resolvesAgainOnParent` 原来拒绝的两种形态现在能回落。原"仍报 ambiguous"的两条断言改为按 1: v1 排;`order_by_fallback_spark` 的 T 改了注释，R 要重录。保护条件保留，只剩 STRUCT 项会触发。
+
+### 风险
+
+1. **存量默认方言视图(升级影响)**。视图保存的是分析后的文本(`ViewAnalyzer` 的 `AstToSQLBuilder.toSQLWithCredential`),查询时重新解析(`View#getQueryStatement`)。
+   - 修前创建的 `create view v as select t.a as k from t order by k limit 2`,内部文本是 `ORDER BY t.k`。升级后会改按列 k 排;若是聚合视图且 t.k 不是分组键，查询会直接报错。`SHOW CREATE VIEW` 显示原文，看不出来。
+   - 物化视图定义用同样的方式生成(`MaterializedViewAnalyzer`)。
+   - 处理：升级后用原文重建这类视图。修后新建的视图文本是 `ORDER BY k`,没有这个问题(单测 `analyzedTextKeepsTheMeaning`、T 的 orc_v1/orc_v2 覆盖)。
+   - Spark 方言建的视图保存 Spark 原文，不受影响。当前集群 `information_schema.views` 与 `materialized_views` 中，定义含 order by 的都是 0 个。
+2. 默认方言视图 `t.a as z ... order by z` 的文本是 `ORDER BY t.z`;以后给 t 加了列 z,排序会变成按新列。修前不会。
+3. **上游测试写死了旧行为**:`OrderByTest#duplicateAliasSql` 的 `select v1 v3, ... from (...) t1 order by t1.v3` 期望按别名排(来自 #50546)。已改为按 t1.v3,另加不带限定的 `order by v3` 保留原断言。提上游时要说明这是有意改变。
+
+### 没有覆盖
+
+- STRUCT 类型的项(`t.s as k`)仍带表别名:`order by t.k` 仍命中这一项。去掉表别名会让 `order by k.f` 解析不到。
+- ORDER BY 的窗口函数里，单表时不带限定的 k 仍读 t.k(修前后相同;Spark 报错)。
+- `a.v2 + 0 as v1 ... full outer join using (v1) group by a.v2, v1 order by v1`:表达式项与合并分组键撞名，仍按合并列排(集群实测现状)。不是改名的列引用，不在方案 A 内。
+- `enable_strict_order_by=false`(默认 true)按名字去重，`k, a as k ... order by k` 之类的既有行为没有改。
+
+### 预计回放变化
+
+无。扫了 s35、s35a、s42、s42a 有 expected 的条目，找"限定名撞改名项""聚合里别名撞改名项""ORDER BY 报 ambiguous"三类。命中的要么来源没有同名列(using-join 7/21/29/37、natural-join 19、grouping_set、group-by-all-mosha 1),要么在 pipe 语法、LATERAL、两边都报错的条目里。扫描用正则，不保证无漏;出现变化请单列。
+
+### N78 步骤草稿(只用 cycle.sh 等固定脚本)
+
+1. sync。
+2. fe-ut:先单跑 `OrderByRenamedColumnTest`;再跑 `OrderByTest`、`OrderByDuplicateOutputNamesTest`、`SparkB31OrderByFallbackTest`、`JoinUsingQualifiedNameTest`、`SparkB31Fix4Test`、`AnalyzeSingleTest`、`AnalyzeJoinTest`、`AnalyzeAggregateTest`、`AnalyzeDistinctOrderByTest`、`SelectStmtTest`、`ViewPlanTest`、`WindowTest` + N24 类列表。红的贴完整输出。
+3. checkstyle。
+4. 撤改，每项 off → 红 → on,记 REVERT OK:
+   - `P31-98`:`OrderByRenamedColumnTest` 除 `otherOutputsAreUnchanged` 外须红;
+   - `P31-95`:`OrderByDuplicateOutputNamesTest#duplicateOutputNamesAreSorted` 须红(靠新用例)。
+5. build b31n78 → deploy → 核对 FE 启动时间。
+6. 手工跑新 T,逐条对照注释里的行;重点看 A.1、A.2、orc_v1=1、orc_v2=3。
+7. `cycle.sh sql-record sql/test_spark_b31_native_order_by_renamed_column`;先 `git rm` 旧 R,再 `cycle.sh sql-record sql/test_spark_b31_native_order_by_fallback_spark`,只接受最后两条 "still ambiguous" 变成出行。
+8. 重跑 `order_by_duplicate_output`、`order_by_duplicate_output_spark`、`using_qualifier` 三个 T 目录，预期不变。
+9. harness 四组、`replay-check-all`,预期无变化。
+10. 提交拆三份:
+    - 原生:`SelectAnalyzer.java`、`QueryTransformer.java`、`Scope.java`(只有注释)、`OrderByRenamedColumnTest.java`、`OrderByTest.java`、`OrderByDuplicateOutputNamesTest.java`;
+    - 方言:`SparkB31OrderByFallbackTest.java`、两个 T/R 目录;
+    - 记录:toggle、open-native、本文件。

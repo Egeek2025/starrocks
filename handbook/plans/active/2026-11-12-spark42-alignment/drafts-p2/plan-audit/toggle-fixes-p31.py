@@ -234,6 +234,11 @@ P31-97 (FE) an ORDER BY name of several select-list items resolves on the FROM c
     QueryTransformer#projectForOrder maps no item by such a name). off: "Column 'v1' is ambiguous". Red:
     SparkB31OrderByFallbackTest#nameOfSeveralItemsReadsTheFromClause, #usingJoinReadsTheMergedColumn,
     #groupingKeyOfTheFromClause.
+P31-98 (FE, native) a column renamed to the name of another column of its relation (t.a AS k) has no relation in the
+    ORDER BY scope, so t.k is the column of the FROM clause and k the alias (SelectAnalyzer#takesNameOfFromColumn;
+    QueryTransformer#isNamedWithoutRelation maps the alias without the relation). off: t.k orders by t.a. Red:
+    OrderByRenamedColumnTest (all methods but #otherOutputsAreUnchanged), OrderByTest (the duplicate alias case with
+    order by t1.v3), SparkB31OrderByFallbackTest#usingJoinReadsTheMergedColumn, #oneRenamedColumnAndAnExpression.
 The off state compiles. Every on string is checked not to be a substring of its off string, so a repeated on or off is
 skipped.
 """
@@ -709,6 +714,10 @@ EDITS = {
     "P31-97": [
         (SELECTANALYZER, "        boolean orderByFallsBack = !selectList.isDistinct() && SparkClauseNames.orderByReadsFromOnAmbiguity(sortClause);\n",
          "        boolean orderByFallsBack = false; // REVERTED P31-97\n"),
+    ],
+    "P31-98": [
+        (SELECTANALYZER, "        if (field.getRelationAlias() == null || field.getType().isStructType()\n",
+         "        if (true || field.getRelationAlias() == null || field.getType().isStructType() // REVERTED P31-98\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

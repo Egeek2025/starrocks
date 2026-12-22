@@ -4009,3 +4009,274 @@ Categories: same (identical after NULL/space normalisation), tol (equal only thr
 
 GATE: PASS
 ```
+## 2026-12-22 10:53 进行中(N78 step1-2):P31-98(E2 方案 A)验证开工，sync 并单跑 OrderByRenamedColumnTest
+- 状态:进行中
+- 进度:fix11b 100%；R6 门禁 100%；N69-N77 100%；N78 约 10%
+- 当前步骤:N78 第 1–2 步：`cycle.sh sync`；单跑 `cycle.sh fe-ut "OrderByRenamedColumnTest" b31n78`
+- 做了:
+  1. 读 N78：P31-98（E2 方案 A）编译验证；部署授权共享集群与 sparkcompat-35/42；审计项 J 改动在工作树未编译
+- 下一步:单跑通过后跑完整类列表（`OrderByTest,OrderByDuplicateOutputNamesTest,SparkB31OrderByFallbackTest,JoinUsingQualifiedNameTest,SparkB31Fix4Test,AnalyzeSingleTest,AnalyzeJoinTest,AnalyzeAggregateTest,AnalyzeDistinctOrderByTest,SelectStmtTest,ViewPlanTest,WindowTest` + N24 类列表，tag b31n78），红的贴完整输出
+- 需要决定:无
+- 已读 notes 到:N78
+## 2026-12-22 10:58 STOP(N78 step2):`OrderByRenamedColumnTest` 测试编译失败（static 方法调用非 static 的 getFragmentPlan）
+- 状态:待决定
+- 进度:fix11b 100%；R6 门禁 100%；N69-N77 100%；N78 约 15%
+- 当前步骤:N78 第 2 步：单跑 `cycle.sh fe-ut "OrderByRenamedColumnTest" b31n78` → 编译失败，按 N78 STOP 条件“任何红”停下，未改代码
+- 做了:
+  1. `cycle.sh sync` → `files 216, total 6MB`、`SYNC OK: 216 个文件两边 sha256 一致`
+  2. `cycle.sh fe-ut "OrderByRenamedColumnTest" b31n78` → `rc=1`、`BUILD FAILURE`（fe-core testCompile 失败，`OrderByRenamedColumnTest.java:[32,23]` 与 `[37,70]`：`non-static method getFragmentPlan(java.lang.String) cannot be referenced from a static context`）
+  3. 原因在审计代理新增的测试辅助方法：`private static void assertOrderBy(...)` / `assertFails(...)` 中直接调用非 static 的 `getFragmentPlan(sql)`；未修改测试、未继续完整类列表，等审计代理/需求负责人处理
+- 下一步:等需求负责人/审计代理修订 `OrderByRenamedColumnTest` 后从 sync 重跑 N78 第 2 步起
+- 需要决定:请修订 `OrderByRenamedColumnTest`（去掉辅助方法的 `static` 或改调用方式）；修订后我继续 fe-ut 完整类列表、checkstyle、撤改、build/deploy、手工、sql-record、重跑、harness、replay 与三份提交
+- 已读 notes 到:N78
+
+`OrderByRenamedColumnTest` 编译错误完整输出（hpdev fe-ut-b31n78.log）:
+```
+[WARNING] COMPILATION WARNING : 
+[INFO] -------------------------------------------------------------
+[WARNING] /workspace/fe/fe-core/src/test/java/com/starrocks/connector/parser/trino/TrinoTestBase.java: Some input files use or override a deprecated API.
+[WARNING] /workspace/fe/fe-core/src/test/java/com/starrocks/connector/parser/trino/TrinoTestBase.java: Recompile with -Xlint:deprecation for details.
+[WARNING] /workspace/fe/fe-core/src/test/java/com/starrocks/utframe/StarRocksAssert.java: Some input files use unchecked or unsafe operations.
+[WARNING] /workspace/fe/fe-core/src/test/java/com/starrocks/utframe/StarRocksAssert.java: Recompile with -Xlint:unchecked for details.
+[INFO] 4 warnings 
+[INFO] -------------------------------------------------------------
+[INFO] -------------------------------------------------------------
+[ERROR] COMPILATION ERROR : 
+[INFO] -------------------------------------------------------------
+[ERROR] /workspace/fe/fe-core/src/test/java/com/starrocks/sql/plan/OrderByRenamedColumnTest.java:[32,23] non-static method getFragmentPlan(java.lang.String) cannot be referenced from a static context
+[ERROR] /workspace/fe/fe-core/src/test/java/com/starrocks/sql/plan/OrderByRenamedColumnTest.java:[37,70] non-static method getFragmentPlan(java.lang.String) cannot be referenced from a static context
+[INFO] 2 errors 
+[INFO] -------------------------------------------------------------
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Summary for starrocks-fe 4.1:
+[INFO] 
+[INFO] starrocks-fe ....................................... SUCCESS [  0.193 s]
+[INFO] fe-grammar ......................................... SUCCESS [  3.963 s]
+[INFO] fe-grammar-spark ................................... SUCCESS [  3.111 s]
+[INFO] fe-type ............................................ SUCCESS [  0.537 s]
+[INFO] fe-parser .......................................... SUCCESS [  0.161 s]
+[INFO] fe-spi ............................................. SUCCESS [  0.536 s]
+[INFO] fe-utils ........................................... SUCCESS [  0.739 s]
+[INFO] fe-testing ......................................... SUCCESS [  1.310 s]
+[INFO] spark-dpp .......................................... SUCCESS [  8.786 s]
+[INFO] hive-udf ........................................... SUCCESS [  1.920 s]
+[INFO] fe-core ............................................ FAILURE [03:58 min]
+[INFO] fe-server .......................................... SKIPPED
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  04:09 min (Wall Clock)
+[INFO] Finished at: 2026-12-22T02:57:59Z
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.1:testCompile (default-testCompile) on project fe-core: Compilation failure: Compilation failure: 
+[ERROR] /workspace/fe/fe-core/src/test/java/com/starrocks/sql/plan/OrderByRenamedColumnTest.java:[32,23] non-static method getFragmentPlan(java.lang.String) cannot be referenced from a static context
+[ERROR] /workspace/fe/fe-core/src/test/java/com/starrocks/sql/plan/OrderByRenamedColumnTest.java:[37,70] non-static method getFragmentPlan(java.lang.String) cannot be referenced from a static context
+[ERROR] -> [Help 1]
+```
+## 2026-12-22 11:08 绿(N79):OrderByRenamedColumnTest 单跑 6/6 通过；开始完整类列表
+- 状态:绿
+- 进度:fix11b 100%；R6 门禁 100%；N69-N77 100%；N78/N79 约 25%
+- 当前步骤:N78 第 2 步完整类列表（`OrderByRenamedColumnTest,OrderByTest,OrderByDuplicateOutputNamesTest,SparkB31OrderByFallbackTest,JoinUsingQualifiedNameTest,SparkB31Fix4Test,AnalyzeSingleTest,AnalyzeJoinTest,AnalyzeAggregateTest,AnalyzeDistinctOrderByTest,SelectStmtTest,ViewPlanTest,WindowTest` + N24 类列表，tag b31n78）
+- 做了:
+  1. 读 N79：requirement owner 已去掉 `OrderByRenamedColumnTest` 两处辅助方法 `static`（仍归原生提交）
+  2. `cycle.sh sync` → 216 文件一致；`cycle.sh fe-ut "OrderByRenamedColumnTest" b31n78` → `rc=0`、`Tests run: 6, Failures: 0, Errors: 0, Skipped: 0`、`BUILD SUCCESS`
+- 下一步:完整类列表全绿 → `checkstyle` → 撤改 P31-98 / P31-95 → build b31n78 → deploy → 手工 → sql-record → 重跑三目录 → harness → replay-check-all（预期无变化）→ 三份提交
+- 需要决定:无
+- 已读 notes 到:N79
+## 2026-12-22 11:08 STOP(N78 step2):hpdev 上有别的进程在跑，`cycle.sh fe-ut` busy_check 拒绝
+- 状态:待决定
+- 进度:fix11b 100%；R6 门禁 100%；N69-N77 100%；N78/N79 约 25%
+- 当前步骤:N78 第 2 步完整类列表：`cycle.sh fe-ut ... b31n78` 在 busy_check 处 STOP（rc=4）
+- 做了:
+  1. N79 修订后单跑 `OrderByRenamedColumnTest` 已 6/6 通过（`BUILD SUCCESS`）
+  2. 启动完整类列表时 `cycle.sh fe-ut` busy_check 报下述进程在跑并 STOP（`STOP: hpdev 上还有构建/测试在跑(上面),等它结束或报给需求负责人`）；未 kill 进程、未继续
+- 下一步:等 hpdev 空闲（该进程结束）或需求负责人处理；之后原命令重跑完整类列表（tag b31n78），再 checkstyle、撤改、build/deploy、手工、sql-record、重跑、harness、replay 与三份提交
+- 需要决定:hpdev 上运行中的进程见下（不是本会话启动；不自行 kill）；请确认何时可重跑
+- 已读 notes 到:N79
+
+busy_check 输出（首行进程命令截断）:
+```
+2021375       00:31 /usr/java/jdk-21.0.9/bin/java -cp r5/patch-coal/classes:/home/app/sparkport-bench/r5/jars/sql_core_target_scala-2.13_spark-sql_2.13-4.2.1-SNAPSHOT-tests.jar:/home/app/sparkport-bench/r5/jars/sql_core_+# ...（进程命令行很长，已截断）...
+STOP: hpdev 上还有构建/测试在跑(上面),等它结束或报给需求负责人
+```
+## 2026-12-22 11:35 进行中(N80):允许与 sparkport-bench 并行，以 ALLOW_BUSY=1 重跑 N78 完整类列表
+- 状态:进行中
+- 进度:fix11b 100%；R6 门禁 100%；N69-N77 100%；N78/N79/N80 约 25%
+- 当前步骤:N78 第 2 步完整类列表（tag b31n78，`ALLOW_BUSY=1`）
+- 做了:
+  1. 读 N80：挡住的是另一项目 `sparkport-bench`；人已批准并行；剩余被 busy_check 拦下的 cycle.sh 子命令前加 `ALLOW_BUSY=1`，不动对方进程；红先单独重跑一次再报
+- 下一步:`ALLOW_BUSY=1 cycle.sh fe-ut ... b31n78` 完整类列表 → checkstyle → 撤改 P31-98/P31-95 → build/deploy → 手工 → sql-record → 重跑三目录 → harness → replay-check-all（预期无变化）→ 三份提交
+- 需要决定:无
+- 已读 notes 到:N80
+## 2026-12-22 11:46 STOP(N78 step2):完整类列表 1 红，单跑仍红（SparkB31OrderByFallbackTest.oneRenamedColumnAndAnExpression）
+- 状态:待决定
+- 进度:fix11b 100%；R6 门禁 100%；N69-N77 100%；N78/N79/N80 约 25%
+- 当前步骤:N78 第 2 步完整类列表：1 Failure；按 N80“红的先单独重跑一次”单跑仍红，按 N78 STOP 停下
+- 做了:
+  1. `ALLOW_BUSY=1 cycle.sh fe-ut "<完整类列表>" b31n78` → `Tests run: 960, Failures: 1, Errors: 0, Skipped: 0`、`BUILD FAILURE`；唯一失败 `SparkB31OrderByFallbackTest.oneRenamedColumnAndAnExpression:66->assertOrderBy:38 select v2 as v1, v2 + 1 as v1 from t0 order by v1`
+  2. 按 N80 单独重跑 `ALLOW_BUSY=1 cycle.sh fe-ut "SparkB31OrderByFallbackTest" b31n78-rerun` → `Tests run: 6, Failures: 1, Errors: 0, Skipped: 0`、仍红（同一用例）
+  3. 计划里 `order by: <slot 1> 1: v1 ASC` 符合排序键，但第 1 个断言期望 `OUTPUT EXPRS:2: v2 | 4: expr`，实际计划为 `OUTPUT EXPRS:2: v2 | 4: spark_add`；未改测试/代码
+- 下一步:等审计代理/需求负责人确认 `SparkB31OrderByFallbackTest` 该断言（输出表达式写法）；修订后从 sync 重跑 N78 第 2 步起
+- 需要决定:请确认/修订 `SparkB31OrderByFallbackTest.oneRenamedColumnAndAnExpression` 对 `OUTPUT EXPRS` 的期望（实际为 `2: v2 | 4: spark_add`）
+- 已读 notes 到:N80
+
+单跑完整失败输出（hpdev fe-ut-b31n78-rerun.log）:
+```
+[ERROR] com.starrocks.connector.parser.spark.SparkB31OrderByFallbackTest.oneRenamedColumnAndAnExpression -- Time elapsed: 0.056 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: 
+select v2 as v1, v2 + 1 as v1 from t0 order by v1
+PLAN FRAGMENT 0
+ OUTPUT EXPRS:2: v2 | 4: spark_add
+  PARTITION: UNPARTITIONED
+
+  RESULT SINK
+
+  4:Project
+  |  <slot 2> : 2: v2
+  |  <slot 4> : 4: spark_add
+  |  
+  3:MERGING-EXCHANGE
+
+PLAN FRAGMENT 1
+ OUTPUT EXPRS:
+  PARTITION: RANDOM
+
+  STREAM DATA SINK
+    EXCHANGE ID: 03
+    UNPARTITIONED
+
+  2:SORT
+  |  order by: <slot 1> 1: v1 ASC
+  |  offset: 0
+  |  
+  1:Project
+  |  <slot 1> : 1: v1
+  |  <slot 2> : 2: v2
+  |  <slot 4> : spark_add(2: v2, 1, 0)
+  |  
+  0:OlapScanNode
+     TABLE: t0
+     PREAGGREGATION: ON
+     partitions=1/1
+     rollup: t0
+     tabletRatio=3/3
+     tabletList=10006,10008,10010
+     cardinality=1
+     avgRowSize=3.0
+ ==> expected: <true> but was: <false>
+	at com.starrocks.connector.parser.spark.SparkB31OrderByFallbackTest.assertOrderBy(SparkB31OrderByFallbackTest.java:38)
+	at com.starrocks.connector.parser.spark.SparkB31OrderByFallbackTest.oneRenamedColumnAndAnExpression(SparkB31OrderByFallbackTest.java:66)
+
+[INFO] 
+[INFO] Results:
+[INFO] 
+[ERROR] Failures: 
+[ERROR]   SparkB31OrderByFallbackTest.oneRenamedColumnAndAnExpression:66->assertOrderBy:38 select v2 as v1, v2 + 1 as v1 from t0 order by v1
+PLAN FRAGMENT 0
+ OUTPUT EXPRS:2: v2 | 4: spark_add
+  PARTITION: UNPARTITIONED
+
+  RESULT SINK
+
+  4:Project
+  |  <slot 2> : 2: v2
+  |  <slot 4> : 4: spark_add
+  |  
+  3:MERGING-EXCHANGE
+
+PLAN FRAGMENT 1
+ OUTPUT EXPRS:
+  PARTITION: RANDOM
+
+  STREAM DATA SINK
+    EXCHANGE ID: 03
+    UNPARTITIONED
+
+  2:SORT
+  |  order by: <slot 1> 1: v1 ASC
+  |  offset: 0
+  |  
+  1:Project
+  |  <slot 1> : 1: v1
+  |  <slot 2> : 2: v2
+  |  <slot 4> : spark_add(2: v2, 1, 0)
+  |  
+  0:OlapScanNode
+     TABLE: t0
+     PREAGGREGATION: ON
+     partitions=1/1
+     rollup: t0
+     tabletRatio=3/3
+     tabletList=10006,10008,10010
+     cardinality=1
+     avgRowSize=3.0
+ ==> expected: <true> but was: <false>
+[INFO] 
+[ERROR] Tests run: 6, Failures: 1, Errors: 0, Skipped: 0
+[INFO] 
+```
+## 2026-12-22 12:03 绿(N81):fe-ut 通过、checkstyle 0、P31-98/P31-95 撤改 REVERT OK；开始 build b31n78
+- 状态:绿
+- 进度:fix11b 100%；R6 门禁 100%；N69-N77 100%；N78/N79/N80/N81 约 45%
+- 当前步骤:N78 第 5 步：`ALLOW_BUSY=1 cycle.sh build b31n78` → `deploy b31n78`
+- 做了:
+  1. 读 N81：需求负责人已把 `SparkB31OrderByFallbackTest` 期望修为 `4: spark_add`；`cycle.sh sync` 216 文件一致；`ALLOW_BUSY=1 cycle.sh fe-ut "SparkB31OrderByFallbackTest" b31n81` → 6/6 通过 BUILD SUCCESS（此前完整类列表其余 959 条已绿）
+  2. `ALLOW_BUSY=1 cycle.sh checkstyle` → `rc=0`、0 Checkstyle violations、BUILD SUCCESS
+  3. `ALLOW_BUSY=1 cycle.sh revert OrderByRenamedColumnTest P31-98` → `P31 fixes off P31-98`、`Tests run: 6, Failures: 5`（除 `otherOutputsAreUnchanged` 外 5 条红），恢复后 `REVERT OK`
+  4. `ALLOW_BUSY=1 cycle.sh revert OrderByDuplicateOutputNamesTest P31-95` → `P31 fixes off P31-95`、`Tests run: 3, Errors: 2`（`duplicateOutputNamesAreSorted:45`、`planIsTheSameWithoutStrictOrderBy:56` 均 `Column 'v1' is ambiguous`），恢复后 `REVERT OK`
+- 下一步:build b31n78 → deploy b31n78 → 核对制品 sha 与 FE 启动时间晚于制品 → 手工新 T → sql-record → 重跑三目录 → harness/replay-check-all（预期无变化）→ 三份提交
+- 需要决定:无
+- 已读 notes 到:N81
+## 2026-12-22 12:08 进行中(N78 step5):build b31n78 完成，开始 deploy b31n78
+- 状态:进行中
+- 进度:fix11b 100%；R6 门禁 100%；N69-N77 100%；N78/N79/N80/N81 约 55%
+- 当前步骤:N78 第 5 步：`ALLOW_BUSY=1 cycle.sh deploy b31n78`，核对 FE 启动时间晚于制品
+- 做了:
+  1. `ALLOW_BUSY=1 cycle.sh build b31n78` → `rc=0`：FE `cd095267f85c5647`、grammar `8d79baad691e0d42`、BE `c970b3e30e4726ec`
+- 下一步:deploy b31n78 → 核对制品 sha/FE 启动时间 → 手工新 T `test_spark_b31_native_order_by_renamed_column` 逐条对照（重点 A.1、A.2、orc_v1=1、orc_v2=3；两条 A.4/B.4 聚合语句应报错贴原文）→ sql-record → 重跑三目录 → harness/replay-check-all → 三份提交
+- 需要决定:无
+- 已读 notes 到:N81
+## 2026-12-22 12:14 已部署(N78 step5-6):b31n78 部署完成，手工新 T 全部符合注释
+- 状态:已部署
+- 进度:fix11b 100%；R6 门禁 100%；N69-N77 100%；N78/N79/N80/N81 约 70%
+- 当前步骤:N78 第 7 步：`sql-record` 新 T 与 `order_by_fallback_spark`
+- 做了:
+  1. `ALLOW_BUSY=1 cycle.sh deploy b31n78` → `rc=0`：共享集群 `FE_CORE cd095267f85c5647 BE c970b3e30e4726ec BE_ALIVE true`；共享 FE 进程启动 `Tue Dec 22 12:09:35 2026`（晚于 build 12:03:29）；`sr-sparkcompat-35/42` 均 `fe-core cd095267f85c5647 be c970b3e30e4726ec alive true`
+  2. 手工临时库 `b31n78_manual`（已 `drop database ... force`，复查 `show databases like 'b31n78%'` 无结果）逐条对照 T 注释：
+     - A.1 `orc_t.a as k ... order by orc_t.k` 等 6 条均 `3,1,2`；LIMIT 两条均 `3`；`using` 隐藏键 `9,8,7`；star `(1,3,10,3)(2,1,20,1)(3,2,30,2)`；互换列名按 `orc_t.k` `(3,1)(1,2)(2,3)`、按 `orc_t.a` `(1,2)(2,3)(3,1)`；同名列 `(3,1)(1,2)(2,3)`；分组键 `(3,1)(1,1)(2,1)`
+     - A.2 不带限定 `k` 为别名 `1,2,3`；`a as k, k as x ... order by k` `(1,2)(2,3)(3,1)`；limit `(1,2)`；分组 `(1,20)(2,30)(3,10)`
+     - A.3 六条与注释 `(3,1)(1,2)(2,3)`、`(1,3)(2,1)(3,2)`、`3,1,2`、`2,1,3`、`(1,3)(2,1)(3,2)`、`(3,2)` 全部一致
+     - A.4 报错原文：`ERROR 1064 (HY000) at line 3: Getting analyzing error from line 1, column 67 to line 1, column 73. Detail message: '\`b31n78_manual\`.\`orc_t\`.\`k\`' must be an aggregate expression or appear in GROUP BY clause.`
+     - `orc_t.z` 仍按别名 `1,2,3`；DISTINCT `1,2,3`；视图 `orc_v1` = `1`、`orc_v2` = `3`
+     - B.1/B.2/B.3 与 A 对应结果一致（B 分组列名为 `count(1)`，行值相同）；B.4 同一报错原文；B 段 `orc_t.z` `1,2,3`
+- 下一步:`ALLOW_BUSY=1 cycle.sh sql-record sql/test_spark_b31_native_order_by_renamed_column`；`git rm` 旧 R 后 `sql-record sql/test_spark_b31_native_order_by_fallback_spark`（只接受原来两条 still ambiguous 变为出行，其它差异 STOP）
+- 需要决定:无
+- 已读 notes 到:N81
+## 2026-12-22 12:21 STOP(N78 step7 后):新 T `order_by_renamed_column` 录 R 后重跑失败（R 里写入了临时库名 test_db_<uuid>）
+- 状态:待决定
+- 进度:fix11b 100%；R6 门禁 100%；N69-N77 100%；N78/N79/N80/N81 约 80%
+- 当前步骤:N78 第 7 步 R 已录完；额外用 `cycle.sh sql` 验证新 T 时发现 R 记录临时库名导致重跑失败，按 N78“任何红”停下（step 8 已完成，step 9–10 未做）
+- 做了:
+  1. `ALLOW_BUSY=1 cycle.sh sql-record sql/test_spark_b31_native_order_by_renamed_column` → `1 OK`，生成 R；R 中 A.4/B.4 两行错误文本含录制时的随机库名 `` `test_db_c1bc8feecadc452bb577ff07801697b0`.`orc_t`.`k` ``
+  2. `git rm` 旧 R 后 `ALLOW_BUSY=1 cycle.sh sql-record sql/test_spark_b31_native_order_by_fallback_spark` → `1 OK`；新 R 与旧 R diff 只在两条原 still ambiguous 变出行：`select a as k, a + 1 as k ... order by k` → `(30,31)(20,21)(10,11)`；`select obf_t.a as k, obf_u.c as k ... using (k) order by k` → `(30,9)(20,8)(10,7)`；其它无差异
+  3. 第 8 步重跑三目录：`order_by_duplicate_output`、`order_by_duplicate_output_spark`、`using_qualifier` 均 `1 OK`
+  4. 额外验证新 T：`ALLOW_BUSY=1 cycle.sh sql sql/test_spark_b31_native_order_by_renamed_column` → `1 FAILED (failures=1)`，连续 2 次同样失败；原因：R 期望 `"Getting analyzing error ... '\`test_db_c1bc8feecadc452bb577ff07801697b0\`.\`orc_t\`.\`k\`' must be an aggregate expression ..."`，重跑实际随机库为 `test_db_525df6626dd2469abc161314fe401449`，sql-tester 未归一化库名（fallback T 重跑 `1 OK`）
+  5. 未改测试/R 中的库名；未继续 harness/replay 与三份提交
+- 下一步:等需求负责人/审计代理确认如何让新 T 的 A.4/B.4 错误期望稳定（如代码/测试生成方式、T 中处理库名或 `sql-record` 归一化）；之后从 `sync` 重做相关步骤、重跑新 T、harness/replay 与三份提交
+- 需要决定:新 T 的 R 含录制时随机库名 `test_db_<uuid>`，重跑必失败；请指示修订方式（是否改 T/审计代理、是否重录并替换库名占位）
+- 已读 notes 到:N81
+## 2026-12-22 12:37 完成(N78/N79/N80/N81/N82):P31-98(E2 方案 A)验证与三份提交完成（不 push）
+- 状态:完成
+- 进度:fix11b 100%；R6 门禁 100%；N69-N77 100%；N78/N79/N80/N81/N82 100%
+- 当前步骤:N78 第 9–10 步完成；三份提交与文档补填完成
+- 做了:
+  1. 第 9 步：harness 四组 `--tag b31n78`（`ALLOW_BUSY=1`）全 `RESULT: PASS`（false 组 `schema checks: 21 pass, 0 allowlisted, 0 fail`）；`replay-check-all`（不加 --update-expected）→ `REPLAY-CHECK ALL: PASS`（s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847；failed=0 stale=0 drift=0，预期无变化）
+  2. 新 T 修正后的验证：`cycle.sh sync` 216 文件一致；`sql/test_spark_b31_native_order_by_renamed_column` 连跑两次均 `1 OK`；`sql/test_spark_b31_native_order_by_fallback_spark` 重跑 `1 OK`；第 8 步三目录 `order_by_duplicate_output`、`..._spark`、`using_qualifier` 均 `1 OK`
+  3. 第 10 步提交拆三份（不 push）：
+     - 原生：`3e18c40b938` `[BugFix] Resolve an ORDER BY name of a renamed column to the FROM column`（Scope、SelectAnalyzer、QueryTransformer、OrderByRenamedColumnTest、OrderByTest、OrderByDuplicateOutputNamesTest）
+     - 方言：`[Spark] Spark dialect: adjust ORDER BY fallback and renamed-column records`（`SparkB31OrderByFallbackTest`、`test_spark_b31_native_order_by_renamed_column` T/R、`test_spark_b31_native_order_by_fallback_spark` T/R）
+     - 记录：`[Tool] Spark dialect: batch 31 ORDER BY renamed column records`（`toggle-fixes-p31.py`、`b31/open-native.md`、`b31/upstream-candidates.md`、`audit-b31-native-up.md`、progress）
+  4. 已将原生提交号 `3e18c40b938` 填入 `b31/upstream-candidates.md` 的 P31-98 行；`b31/open-native.md` 的 Q-I 状态改为“已修”并补原生提交号
+- 下一步:等需求负责人下一条 N；未 push
+- 需要决定:无
+- 已读 notes 到:N82
