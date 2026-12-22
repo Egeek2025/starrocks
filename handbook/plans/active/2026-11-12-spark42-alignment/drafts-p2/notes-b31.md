@@ -1167,3 +1167,23 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 - 人定:构建保持 `-j 96`。占内存的 strace 已由人批准停掉,hpdev 可用内存恢复到约 333G。`cycle.sh build` 已改回 `-j 96`,从下一次构建起生效。
 - 正在跑的 `build b32`(`-j 48`)不要中断,让它跑完;成功后照 N85 接 `deploy b32` 及之后步骤。构建结束后、下一步之前先 `cycle.sh sync` 一次(`cycle.sh` 与 notes 有改动)。
 - 以后每次 `build` 前看 `free -g`:available 低于 300G 就不要开,报给我(取代 N85 的 120G)。
+
+## N87 需求负责人:b32 两处差异的归因、两处原生修复与复测(2026-12-22)
+- **归因(你报的 64 实为 58,逐目录相加)**:44 条是单 BE 建不了 3 副本;1 条 100-continue、1 条 iceberg 未配置;9 条是上游用例本身与 4.1 不符;`..._with_group_by_exprs` 是异步刷新后命中视图,实测结果正确。以上都不改产品代码。44 条由我用 `P/b32/rerun-rep1.sh` 临时单副本复跑(人已同意),**你不要改 `default_replication_num`,也不用重跑它们**。
+- **真缺陷 2 条,都是上游 branch-4.1 缺 backport,人已同意修**,代码在工作树(未提交),我已审过 diff:
+  - P31-99 `CastStructExpr` 丢常量包装(`test_json_cast_nested_const_row_count`)。
+  - P31-100 `ReduceCastRule` 消掉会改值的中间 cast(`test_cast_float_to_int_bound_jit`),backport #78238。
+- **回放 26 条**:13 条是上游换了报错文字、`replay.py` 误归 unsupported,已修;9 条 STALE 现在与 Spark 一致;4 条 in-null-semantics 是 `nullInEmptyListBehavior=true` 的旧语义,登记为 `known:null-in-empty-subquery`。
+- **授权**:同意 `build b32b` 与 `deploy b32b`。hpdev 与别的进程并行时用 `ALLOW_BUSY=1`。不要 push。
+- 按顺序做(固定脚本,贴输出):
+  1. `cycle.sh sync`、`cycle.sh checkstyle`。
+  2. `cycle.sh fe-ut`:`P/b32/fe-ut-classes.txt` 加 `P/audit-b32-merge.md` 6.5 节列出的 FE 类(去重),tag `b32bfe`。
+  3. `cycle.sh be-ut "VectorizedCastExprTest.*:SubfieldExprTest.*" b32bbe`。
+  4. 撤改须失败:P31-99(`VectorizedCastExprTest.const_struct_to_struct_keeps_row_count`)、P31-100 与 DT10(测试类见 6.5 节)。`REVERT OK` 后再 `sync --check`。脚本不认某个编号就 STOP,不要自己拼命令。
+  5. `free -g` available 不低于 300G 时 `build b32b`。
+  6. 部署前确认 `P/b32/rerun-rep1.sh` 没在跑(`pgrep -af rerun-rep1`),再 `deploy b32b`,核对制品与 FE/BE 启动时间。
+  7. `cycle.sh sql` 跑 6.5 节列出的 test/sql 目录。必须由红变绿:上面两条;`test_cast_lossy_middle_cast` 的 R 是手写的,不符时贴原文,不要重录。预期仍失败的只有:replication 类、`test_invalid_json`、`test_named_argments`、`test_split_or`、`test_low_array_with_dict_predicate`、`..._with_group_by_exprs`、test_subquery 两条、minmax 三条、`test_field_null_first_argument`。
+  8. harness 四组 `--tag b32b`;`replay-check-all` 先不更新 expected。差异**只允许**落在原来那 26 条里:13 条在 s35 为 `known:error-class`、在 s42a 为 `unsupported:docs-unsupported`;9 条 match;4 条 `known:null-in-empty-subquery`。符合就 `--update-expected` 再跑一次到四模式 PASS;有别的差异就 STOP 贴原文。
+  9. 全绿后拆提交(不 push):P31-99 与 P31-100 各一份 `[BugFix]`(代码、单测、SQL 用例,新增未跟踪的 `test_cast_lossy_middle_cast` T/R 别漏);回放工具、expected、文档一份;记录一份。然后把提交号填进 `P/b31/upstream-candidates.md` 的"待填"。
+- **失败的处理**:第 2、3、4、7、8 步遇到测试失败,把该步剩余部分与不依赖它的步骤跑完,收齐后一次 STOP;编译、部署失败或进程异常则立即 STOP。
+- 之后的全量回归与 TPC-DS 等 N88。

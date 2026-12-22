@@ -108,3 +108,70 @@ test/sql:
 - 再跑 `test_agg`、`test_agg_function`、`test_array_fn`、`test_cast`、`test_decimal`、`test_function`、`test_grouping_sets`、`test_join`、`test_json`、`test_limit`、`test_low_cardinality`、`test_nullif`、`test_string_functions`、`test_trino_dialect`、`test_window_function`、`test_materialized_view`。
 
 最后跑 sqltest 四模式回放,对照第 4 节的预期变化。
+
+## 6. 两处原生缺陷、回放分类与一条物化视图用例(基于 HEAD 8dd174caa38)
+
+没有编译,没有跑 FE/BE 单测和 test/sql。已跑:sqltest 工具单测 81 个通过;3 个 Java 文件离线 checkstyle 无告警;撤改项 P31-99、P31-100、DT9、DT10 在副本上 off→on 能还原。
+
+### 6.1 改动文件
+
+- P31-99:`be/src/exprs/cast_nested.cpp`、`be/test/exprs/cast_expr_test.cpp`。
+- P31-100:`ReduceCastRule.java`、`ReduceCastRuleTest.java`、`ExpressionTest.java`,新增 `test/sql/test_cast/{T,R}/test_cast_lossy_middle_cast`(R 手写,要实录核对)。
+- 回放:`tools/spark-compat/sqltest/` 的 `replay.py`、`classify.py`、`test_replay.py`、`test_classify.py`;`docs/{en,zh,ja}/sql-reference/Spark_sql_dialect.md` 各加一条 Known differences。
+- 登记:`plan-audit/toggle-fixes-p31.py`(P31-99、P31-100)、`plan-audit/toggle-fixes-dt.py`(DT10 去掉一处)、`b31/upstream-candidates.md`、`b31/open-native.md`。编号沿用 P31-,因为 `cycle.sh` 只同步和识别 `toggle-fixes-p31.py` 与 `P31-<n>`,新开 P32 脚本要改 `cycle.sh`。
+
+### 6.2 P31-99 CastStructExpr(读代码)
+
+- 与 `c84d4dfd401` 写法相同;`CastMapExpr`、`CastArrayExpr` 已有同样的分支。头文件 `column/const_column.h` 原来就有。
+- 全 NULL 常量在函数开头由 `count_nulls == size` 提前返回,不到新分支。常量包着 nullable 且值非 NULL 时走新分支,结果的数据列是非 nullable 的 struct,值不变。
+- 单测:`VectorizedCastExprTest.const_struct_to_struct_keeps_row_count`,size=12,数据列 nullable 与否各一遍,断言 size、is_constant 和取值。
+
+### 6.3 P31-100 ReduceCastRule(读代码)
+
+- backport #78238 的 `isValueChangingCast`,保留 `child.isBoolean()` 检查。不依赖 4.1 没有的提交。
+- `isLossyFloatInTheMiddle` 已删:它管的 DOUBLE、INT、BIGINT、LARGEINT → FLOAT,在新判断里分别是 53、31、63、127 > 24,全部覆盖,且不再区分方言。
+- 影响面:只有链式数值 cast 且中间一步会改值时不再化简。单层 `cast(col) = 常量` 走 `visitBinaryPredicate`,没有改,所以推断分区裁剪和谓词下推不变;查询与物化视图定义走同一规则,推断改写匹配不变。含这种链的谓词会多留一层 cast。
+- 没有找到断言默认方言仍化简的单测、test/sql 或文档。`SparkB29StringDivideAndFloatConstantTest#testNativeDialectKeepsItsFloatFolding` 断言的是常量折叠,推断仍通过。
+- 剩余缺口(推断,未实测):默认方言的 FLOAT 常量在 `ConstantOperator` 里保留 DOUBLE 原值,`cast(cast(16777217 as float) as bigint)` 用常量写时可能仍折成 16777217。新用例因此只用表列。
+
+### 6.4 回放分类
+
+- 3a 根因:报错 `Correlated subquery with UNION, INTERSECT or EXCEPT is not supported` 命中 `replay.py` 的 `UNSUPPORTED`(`not supported`),在回放阶段就记成 `unsupported`,没有 kind;`classify.py` 的规则只看 "raises where Spark returns rows",`--check` 比的又是原始记录。现在 `replay.py` 用 `PLANNER_LIMIT` 把这条报错排除在外。
+- 期望分两种:s35(Spark 也报错)是 `known:error-class`;s42a(Spark 返回行)是 `unsupported:docs-unsupported`,与现有基线一致。
+- 3b:新类别 `known:null-in-empty-subquery`。同时满足才命中:文件是 in-null-semantics;语句是 `select null [not] in (select e from t_empty|v_empty)`;同一文件里前面最近一次 SET 把 `spark.sql.legacy.nullInEmptyListBehavior` 设成 true;Spark 为 NULL,我方 IN 为 false、NOT IN 为 true。
+- 基线要重跑回放再生成,只重跑 `classify.py` 不够(category 在回放时写入)。
+- 没处理:同一配置下 `t left join t2 on (...) is null` 的行(s35 idx 23、24,s42a idx 27、28)仍会是 `open:P0`,需要决定是否也接受。
+
+### 6.5 要跑的测试
+
+- BE:`VectorizedCastExprTest.*`、`SubfieldExprTest.*`。撤改:P31-99 → `VectorizedCastExprTest.const_struct_to_struct_keeps_row_count`。
+- FE 必跑:`ReduceCastRuleTest`、`ExpressionTest`、`ScalarOperatorRewriterTest`、`ConstantExpressionTest`、`JoinTest`、`ReduceCastVarcharPlanTest`、`SparkB29StringDivideAndFloatConstantTest`。
+- FE 含链式 cast 的计划断言:`AggregateTest`、`CTEPlanTest`、`ScanTest`、`PruneComplexSubfieldTest`、`TrinoQueryTest`、`DropPartitionWithExprRangeTest`、`InsertSelectSourceColumnsTest`、`SparkP0FunctionsTest`、`SparkFunctionAlignmentTest`、`SparkVersion42ParserTest`;另跑物化视图改写、分区裁剪、谓词下推的类作回归。
+- 撤改:P31-100 → `ReduceCastRuleTest,ExpressionTest,SparkB29StringDivideAndFloatConstantTest`;DT10 → `SparkB29StringDivideAndFloatConstantTest`。
+- test/sql:`test_cast`、`test_json`、`test_variant_cast`、`test_decimal`、`test_function`、`test_agg_function`、`test_agg_state`、`test_cte`、`test_materialized_view_rewrite`、`test_push_down_predicate`、`test_time_drift_constraint`、`test_spark_b15_leftovers`、`test_spark_b16_leftovers`、`test_spark_b18_semantics`、`test_spark_b28_replay_defects`、`test_spark_b29_string_divide_float`、`test_spark_b31_fix6`。
+- 预期变化:`test_json_cast_nested_const_row_count`、`test_cast_float_to_int_bound_jit` 由失败变通过,R 不改;其余 R 没有发现要改的。
+
+### 6.6 test_materialized_view_agg_pushdown_rewrite_with_group_by_exprs(只读,未定论)
+
+已核实(读代码和 diff):
+
+- `git diff 7ed986b9703 HEAD` 里,物化视图改写链路只有 `SqlParser.parse` 改为 `parseInternal`、Spark 方言门控的钩子和 CallOperator 的方言标记;聚合下推改写、分区补偿、时效判断都没改。
+- 查询只选 20251001 一个分区,INSERT 后它正是过期分区。`OlapTableCompensation.build` 在所选分区全部过期时返回不改写,所以期望 False 合理;带补偿的改写只在扫描分区还没裁剪时才会出现。
+- `print_hit_materialized_view` 现在最多轮询 10 秒,命中一次就返回 True(#78981)。上游 main 在 #81500(`ad58232f286`)给它加了 `expect_hit=False`,并用在这几条语句上;4.1 与 4.2 都没有。
+- 物化视图没写 REFRESH,建表时会提交一次异步刷新任务。
+
+推断:最可能是建表时的刷新任务在 INSERT 之后才跑完,视图已是新数据,轮询因此命中,结果正确,与我方改动无关。还不能排除直接读过期数据。区分方法,在 INSERT 之后立即执行,10 秒内重复几次(`<Q>` 是用例里的那条 SELECT):
+
+```sql
+<Q>;                                   -- 正确:NULL 1.0 与 2025-10-01 00:00:00 9.0 两行;只有 9.0 就是读了过期数据
+-- 同一条 SELECT 加 /*+ SET_VAR(enable_materialized_view_rewrite = false) */ 作对照
+EXPLAIN <Q>;                           -- UNION + 基表扫描 = 带补偿;只扫 mv_hourly_events = 视图已刷新或读了过期数据
+SELECT * FROM mv_hourly_events;        -- 有第 10 条(metric_time_1h 为 NULL)说明视图已刷新
+SELECT TASK_NAME, STATE, CREATE_TIME, FINISH_TIME, EXTRA_MESSAGE FROM information_schema.task_runs
+ WHERE `DATABASE` = '<库名>' ORDER BY CREATE_TIME;   -- 有没有在 INSERT 之后完成的刷新
+TRACE LOGS MV <Q>;                     -- 补偿状态
+```
+
+判定:EXPLAIN 只扫视图、对照查询多出 NULL 1.0、而视图里没有第 10 条,才是结果错误。若确认是轮询造成,建议另行 backport #81500 的测试框架和 T/R 改动。
+
+实测结论(需求负责人,2026-12-22 22:29,b32,临时库,已删):INSERT 后第一次探测不命中,建视图时的第二次异步刷新完成后(约 2 秒内)命中,此时视图已有第 10 条;6 次探测的结果都是 `NULL 1`、`2025-10-01 9` 两行,与关闭改写的对照一致。没有读过期数据,与我方改动无关,是用例期望与轮询不配。
