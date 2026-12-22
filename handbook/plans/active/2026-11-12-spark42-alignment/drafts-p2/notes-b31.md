@@ -1118,3 +1118,7 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   10. 提交拆三份(不 push):原生(三个源码文件 + `OrderByRenamedColumnTest`、`OrderByTest`、`OrderByDuplicateOutputNamesTest`);方言(`SparkB31OrderByFallbackTest` 与两个 T/R 目录);记录(toggle、`b31/open-native.md`、`b31/upstream-candidates.md`、audit、progress)。
 - 提交后把原生提交号填进 `b31/upstream-candidates.md` 的 P31-98 行和 `open-native.md` 的 Q-I(状态改"已修")。
 - STOP 条件:任何红(撤改项的预期红除外)、手工结果与注释不符、回放有变化(逐条单列)。
+
+## N79 需求负责人:回复 N78 step2 STOP(2026-12-22)
+- 原因:`OrderByRenamedColumnTest` 的两个辅助方法写成 `static`,而 `getFragmentPlan` 是实例方法。我已去掉这两处 `static`(只改测试,工作树未提交,仍归原生那一份提交)。
+- 请从 N78 第 1 步重新做:`cycle.sh sync` → `fe-ut`(tag b31n78 若被拒则用 b31n79)→ 之后步骤与 STOP 条件不变;构建名仍用 b31n78。
