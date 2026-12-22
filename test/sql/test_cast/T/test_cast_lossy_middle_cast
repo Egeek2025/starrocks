@@ -1,0 +1,13 @@
+-- name: test_cast_lossy_middle_cast
+-- A middle cast that rounds (integer to a float with too few mantissa bits) or truncates (float to integer) changes
+-- the value, so CAST(CAST(x AS a) AS b) must not be reduced to CAST(x AS b). Table columns, not constants.
+create database db_${uuid0};
+use db_${uuid0};
+create table t_lossy (id int, b bigint, i int, d double) duplicate key(id) distributed by hash(id) buckets 1 properties ("replication_num" = "1");
+insert into t_lossy values (1, 9007199254740993, 16777217, 100e0/3), (2, 100, 100, -2.5), (3, null, null, null);
+select id, cast(cast(b as double) as bigint) from t_lossy order by id;
+select id, cast(cast(i as float) as bigint) from t_lossy order by id;
+select id, cast(cast(d as bigint) as double), cast(cast(d as bigint) as string) from t_lossy order by id;
+select id from t_lossy where cast(cast(d as bigint) as double) = 33 order by id;
+select id from t_lossy where cast(cast(b as double) as bigint) = 9007199254740993 order by id;
+drop database db_${uuid0} force;

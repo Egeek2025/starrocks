@@ -1,0 +1,41 @@
+-- name: test_cast_lossy_middle_cast
+create database db_${uuid0};
+-- result:
+-- !result
+use db_${uuid0};
+-- result:
+-- !result
+create table t_lossy (id int, b bigint, i int, d double) duplicate key(id) distributed by hash(id) buckets 1 properties ("replication_num" = "1");
+-- result:
+-- !result
+insert into t_lossy values (1, 9007199254740993, 16777217, 100e0/3), (2, 100, 100, -2.5), (3, null, null, null);
+-- result:
+-- !result
+select id, cast(cast(b as double) as bigint) from t_lossy order by id;
+-- result:
+1	9007199254740992
+2	100
+3	None
+-- !result
+select id, cast(cast(i as float) as bigint) from t_lossy order by id;
+-- result:
+1	16777216
+2	100
+3	None
+-- !result
+select id, cast(cast(d as bigint) as double), cast(cast(d as bigint) as string) from t_lossy order by id;
+-- result:
+1	33.0	33
+2	-2.0	-2
+3	None	None
+-- !result
+select id from t_lossy where cast(cast(d as bigint) as double) = 33 order by id;
+-- result:
+1
+-- !result
+select id from t_lossy where cast(cast(b as double) as bigint) = 9007199254740993 order by id;
+-- result:
+-- !result
+drop database db_${uuid0} force;
+-- result:
+-- !result

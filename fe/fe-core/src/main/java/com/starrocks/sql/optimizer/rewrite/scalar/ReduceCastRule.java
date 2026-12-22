@@ -15,7 +15,6 @@
 
 package com.starrocks.sql.optimizer.rewrite.scalar;
 
-import com.starrocks.qe.ConnectContext;
 import com.starrocks.qe.GlobalVariable;
 import com.starrocks.sql.ast.expression.BinaryType;
 import com.starrocks.sql.common.TypeManager;
@@ -55,6 +54,10 @@ import java.util.Optional;
 //   a(String)
 //
 public class ReduceCastRule extends TopDownScalarOperatorRewriteRule {
+    // IEEE-754 significand widths: binary32 is exact up to 2^24, binary64 up to 2^53
+    private static final int FLOAT_MANTISSA_BITS = 24;
+    private static final int DOUBLE_MANTISSA_BITS = 53;
+
     @Override
     public ScalarOperator visitCastOperator(CastOperator operator, ScalarOperatorRewriteContext context) {
         if (SPMFunctions.isSPMFunctions(operator.getChild(0))) {
@@ -156,10 +159,6 @@ public class ReduceCastRule extends TopDownScalarOperatorRewriteRule {
             return false;
         }
 
-        if (isLossyFloatInTheMiddle(child, grandChild)) {
-            return false;
-        }
-
         if (!(parent.isNumericType() || parent.isStringType()) ||
                 !(child.isNumericType() || child.isBoolean()) ||
                 !(grandChild.isNumericType() || grandChild.isBoolean())) {
@@ -169,6 +168,11 @@ public class ReduceCastRule extends TopDownScalarOperatorRewriteRule {
         // x -> boolean maps every non-zero value to 1.
         // e.g. cast(cast(2 as boolean) as int) must stay 1, not 2
         if (child.isBoolean() && !grandChild.isBoolean()) {
+            return false;
+        }
+
+        // the size check below misses this: getTypeSize() reports 8 bytes for FLOAT, DOUBLE and BIGINT
+        if (isValueChangingCast(grandChild, child)) {
             return false;
         }
 
@@ -183,20 +187,30 @@ public class ReduceCastRule extends TopDownScalarOperatorRewriteRule {
         return childCompatibleType != InvalidType.INVALID && parentCompatibleType != InvalidType.INVALID;
     }
 
-    /**
-     * Spark dialect batch 29 (audit-b29.md section 13.5): a FLOAT between two casts rounds a DOUBLE, INT, BIGINT or
-     * LARGEINT value to 24 bits, so CAST(CAST(x AS FLOAT) AS DOUBLE) is not CAST(x AS DOUBLE): Spark gives
-     * 0.10000000149011612 for x = 0.1D and 1.6777216E7 for the INT 16777217, the reduced cast 0.1 and 16777217. The
-     * FLOAT slot size is 8 like the DOUBLE one, so the size check below does not see it. Only in a Spark dialect
-     * session: the native dialect keeps its reduction.
-     */
-    private static boolean isLossyFloatInTheMiddle(Type child, Type grandChild) {
-        if (!child.isFloat() || !(grandChild.isDouble() || grandChild.isInt() || grandChild.isBigint()
-                || grandChild.isLargeint())) {
-            return false;
+    // float -> integral truncates; integral -> float and double -> float round.
+    // e.g. cast(cast(100 / 3 as bigint) as varchar) must stay '33', not '33.333333333333336'
+    private static boolean isValueChangingCast(Type from, Type to) {
+        if (from.isFloatingPointType()) {
+            return !to.isFloatingPointType() || mantissaBits(from) > mantissaBits(to);
         }
-        ConnectContext ctx = ConnectContext.get();
-        return ctx != null && "spark".equalsIgnoreCase(ctx.getSessionVariable().getSqlDialect());
+        if (to.isFloatingPointType()) {
+            return exactValueBits(from) > mantissaBits(to);
+        }
+        return false;
+    }
+
+    private static int mantissaBits(Type type) {
+        return type.isFloat() ? FLOAT_MANTISSA_BITS : DOUBLE_MANTISSA_BITS;
+    }
+
+    // value bits from the stored width, minus the sign bit: BIGINT is 8 bytes, so 63
+    private static int exactValueBits(Type type) {
+        int slotSize = type.getPrimitiveType().getSlotSize();
+        if (slotSize <= 0) {
+            // no width to compare, assume lossy
+            return Integer.MAX_VALUE;
+        }
+        return (slotSize << 3) - 1;
     }
 
     private ScalarOperator inheritVarcharLengthAfterReduceCast(CastOperator operator) {
