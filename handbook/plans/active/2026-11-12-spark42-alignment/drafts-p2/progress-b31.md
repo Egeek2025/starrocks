@@ -4280,3 +4280,215 @@ PLAN FRAGMENT 1
 - 下一步:等需求负责人下一条 N；未 push
 - 需要决定:无
 - 已读 notes 到:N82
+## 2026-12-22 14:03 进行中(N83 step1):第 32 批合并上游 branch-4.1 后编译验证开工，sync 与 checkstyle
+- 状态:进行中
+- 进度:第 31 批 100%；第 32 批 N83 约 5%
+- 当前步骤:N83 第 1 步：`ALLOW_BUSY=1 cycle.sh sync`，再 `ALLOW_BUSY=1 cycle.sh checkstyle`
+- 做了:
+  1. 读 N83：合并提交 `8145d1008fa`（上游 `7ed986b9703` 251 commits）；`cycle.sh` SYNC_BASE 已挪至 `e08e5ea446d`；progress 仍写 progress-b31.md；与其它项目并行使用 `ALLOW_BUSY=1`；不提交产品代码、不 push
+- 下一步:sync → checkstyle → fe-ut 299 类（tag b32fe，依赖下载失败 STOP）→ be-ut（tag b32be）→ build/deploy b32 → 重录 exists_union R → sql 全部 test_spark* + 审计第 5 节原生目录 → harness/replay-check-all（预期差异写 progress，不更新 expected）
+- 需要决定:无
+- 已读 notes 到:N83
+## 2026-12-22 14:03 STOP(N83 step1):sync 发现 hpdev 上仍有已删除的 ShortCircuitPlannerHybrid.java
+- 状态:待决定
+- 进度:第 31 批 100%；第 32 批 N83 约 5%
+- 当前步骤:N83 第 1 步 `ALLOW_BUSY=1 cycle.sh sync` → STOP
+- 做了:
+  1. `ALLOW_BUSY=1 cycle.sh sync` 输出：
+     `fe/fe-core/src/main/java/com/starrocks/sql/ShortCircuitPlannerHybrid.java`
+     `STOP: 这个文件在本机被删除、hpdev 上还在,报给需求负责人`
+  2. 按 N83 前提“人已删掉 hpdev 上的 ShortCircuitPlannerHybrid.java；没删时 sync 会 STOP，照常记录等待，不要自己删”，未手工删除远端文件、未继续 checkstyle/fe-ut
+- 下一步:等人在 hpdev 上删除 `ShortCircuitPlannerHybrid.java` 后重跑 `ALLOW_BUSY=1 cycle.sh sync`，再继续 N83 第 1 步 checkstyle 及后续
+- 需要决定:请删除 hpdev 上的 `fe/fe-core/src/main/java/com/starrocks/sql/ShortCircuitPlannerHybrid.java`（或告知处理方式）；我未自行删除
+- 已读 notes 到:N83
+## 2026-12-22 14:39 进行中(N84):checkstyle 0，开始 FE 299 类单测（tag b32fe）
+- 状态:进行中
+- 进度:第 31 批 100%；第 32 批 N83/N84 约 15%
+- 当前步骤:N83 第 2 步：`ALLOW_BUSY=1 cycle.sh fe-ut "$(cat $P/b32/fe-ut-classes.txt)" b32fe`
+- 做了:
+  1. 读 N84：人已删 hpdev `ShortCircuitPlannerHybrid.java`，requirement owner 已跑 `sync` `SYNC OK: 587 个文件两边 sha256 一致`
+  2. `ALLOW_BUSY=1 cycle.sh checkstyle` → `rc=0`、`You have 0 Checkstyle violations.`、`BUILD SUCCESS`
+- 下一步:跑 FE 299 类单测；依赖下载失败即 STOP 贴原文；之后 be-ut（b32be）、build/deploy b32、重录 exists_union R、sql、harness/replay-check-all
+- 需要决定:无
+- 已读 notes 到:N84
+## 2026-12-22 14:51 绿(N83 step2):FE 299 类单测 4294 tests 全通过；开始 BE 单测
+- 状态:绿
+- 进度:第 31 批 100%；第 32 批 N83/N84 约 30%
+- 当前步骤:N83 第 3 步：`ALLOW_BUSY=1 cycle.sh be-ut "$(cat $P/b32/be-ut-filter.txt)" b32be`
+- 做了:
+  1. `ALLOW_BUSY=1 cycle.sh fe-ut "$(cat $P/b32/fe-ut-classes.txt)" b32fe` → `rc=0`、`BUILD SUCCESS`；hpdev 日志汇总 `Tests run: 4294, Failures: 0, Errors: 0, Skipped: 5`（无依赖下载失败）
+- 下一步:be-ut（b32be）→ build b32 → deploy b32（已获同意）→ 核对 FE/BE 启动时间晚于制品 → 重录 exists_union R → sql 全部 test_spark* + 审计第 5 节原生目录 → harness/replay-check-all
+- 需要决定:无
+- 已读 notes 到:N84
+## 2026-12-22 15:16 绿(N83 step3):BE 单测通过；开始 build b32
+- 状态:绿
+- 进度:第 31 批 100%；第 32 批 N83/N84 约 45%
+- 当前步骤:N83 第 4 步：`ALLOW_BUSY=1 cycle.sh build b32` → `deploy b32`（已获同意）
+- 做了:
+  1. `ALLOW_BUSY=1 cycle.sh be-ut "$(cat $P/b32/be-ut-filter.txt)" b32be` → `rc=0`，`[ PASSED ] 1452 tests.`、`[ PASSED ] 14 tests.`（另有 3 个 0 tests 的过滤项）
+- 下一步:build b32 → deploy b32 → 核对 FE/BE 进程启动时间晚于制品 → git rm 旧 R 重录 `test_spark_b31_native_exists_union`（预期只有两条报错文字为 `Correlated subquery with UNION, INTERSECT or EXCEPT is not supported ...`）→ sql 全部 test_spark* 与审计第 5 节原生目录 → harness/replay-check-all（差异写 progress，不更新 expected）
+- 需要决定:无
+- 已读 notes 到:N84
+## 2026-12-22 19:48 STOP(N83 step4):`build b32` 构建失败
+- 状态:失败(用户指示先停一下，暂未继续读取日志)
+- 进度:第 31 批 100%；第 32 批 N83/N84 约 45%
+- 当前步骤:N83 第 4 步 `ALLOW_BUSY=1 cycle.sh build b32` → `BUILD FAILED`
+- 做了:
+  1. `ALLOW_BUSY=1 cycle.sh build b32`（15:16:59 开始，日志 hpdev:`/usr/local/devstack/tpcds-ab/cycle/build-b32.log`）结束：本地输出 `BUILD FAILED`、`STOP: 构建失败,看 hpdev:/usr/local/devstack/tpcds-ab/cycle/build-b32.log`、`EXIT=4`
+  2. 用户此前指示“先停一下”，暂未继续读取 hpdev 完整编译错误、未修改代码、未部署
+- 下一步:读取 hpdev `build-b32.log` 整理完整编译错误（按 N83 一批收齐再停）后回报；等需求负责人/审计代理处理编译错误或指示
+- 需要决定:`build b32` 失败，请指示是否继续取完整日志；编译错误详情待在 hpdev build-b32.log 读取
+- 已读 notes 到:N84
+## 2026-12-22 20:05 进行中(N85):按 -j 48 重试 build b32（free available 333G）
+- 状态:进行中
+- 进度:第 31 批 100%；第 32 批 N83/N84/N85 约 45%
+- 当前步骤:N83 第 4 步重跑：`ALLOW_BUSY=1 cycle.sh build b32`（cycle.sh 已改为 `-j 48`）
+- 做了:
+  1. 读 N85：build b32 失败原因是合并后 BE 全量重编 + `-j 96` 内存耗尽（非编译错误）；已由需求负责人把 `cycle.sh build` 改为 `-j 48`；不动别人 strace 进程；构建前查 free，低于 120G 不开；构建中 load 异常/ssh 连不上记 progress 停下
+  2. 核对 `cycle.sh` 第 572 行改为 `./build.sh --fe --be -j 48 --output ...`；`ssh hpdev free -g` → `Mem: total 376 used 30 free 332 available 333`、`Swap: 0`（available 333G >= 120G）
+  3. 启动后台 `ALLOW_BUSY=1 cycle.sh build b32`（沿用名字，增量复用）
+- 下一步:等 build b32 完成 → `ALLOW_BUSY=1 cycle.sh deploy b32`（已同意）→ 核对进程启动时间晚于制品 → 重录 exists_union R → sql → harness/replay-check-all
+- 需要决定:无
+- 已读 notes 到:N85
+## 2026-12-22 20:18 进行中(N86):继续等 -j 48 的 build b32，完成后按指示先 sync
+- 状态:进行中
+- 进度:第 31 批 100%；第 32 批 N83/N84/N85/N86 约 50%
+- 当前步骤:等待正在运行的 `ALLOW_BUSY=1 cycle.sh build b32`（`-j 48`）完成；完成后 `cycle.sh sync` 再 `deploy b32` 及 N83 后续
+- 做了:
+  1. 读 N86：需求负责人已把 `cycle.sh build` 改回 `-j 96`（下一次构建起生效）；正在跑的 `-j 48` build 不中断；构建结束后下一步前先 `cycle.sh sync`；以后 build 前 available 低于 300G 不要开
+  2. 当前 `ssh hpdev uptime/free -g`：load 15.39，available 319G
+- 下一步:等 build b32 完成 → `cycle.sh sync` → `deploy b32` → 核对进程启动时间 → 重录 exists_union R → test/sql → harness/replay-check-all
+- 需要决定:无
+- 已读 notes 到:N86
+## 2026-12-22 20:24 进行中(N85/N86):build b32 成功，sync 一致，开始 deploy b32
+- 状态:进行中
+- 进度:第 31 批 100%；第 32 批 N83-N86 约 60%
+- 当前步骤:N83 第 4 步 `deploy b32`（已获同意）
+- 做了:
+  1. `ALLOW_BUSY=1 cycle.sh build b32`（`-j 48`，20:06:01 开始）→ `rc=0`：FE `3eda0bee7afe6a00`、grammar `944b3404dd9f041d`、BE `2c0087edcf29e669`
+  2. 按 N86 先 `ALLOW_BUSY=1 cycle.sh sync` → `files 587, total 21MB`、`SYNC OK: 587 个文件两边 sha256 一致`
+  3. 启动 `ALLOW_BUSY=1 cycle.sh deploy b32`
+- 下一步:核对 FE/BE 进程启动时间晚于制品 → `git rm` 旧 R 重录 `test_spark_b31_native_exists_union`（预期只有两条报错文字为 `Correlated subquery with UNION, INTERSECT or EXCEPT is not supported ...`；含临时库名的按 N82 改子串）→ `cycle.sh sql` 全部 test_spark* + 审计第 5 节原生目录 → harness 四组、replay-check-all（不更新 expected，差异写 progress）
+- 需要决定:无
+- 已读 notes 到:N86
+## 2026-12-22 20:27 已部署(N83 step4-5):deploy b32 完成、exists_union R 重录一致；开始 test/sql 67 目录
+- 状态:已部署
+- 进度:第 31 批 100%；第 32 批 N83-N86 约 65%
+- 当前步骤:N83 第 6 步：`cycle.sh sql` 46 个 `test_spark*` + 21 个审计第 5 节原生目录（顺序逐个）
+- 做了:
+  1. `ALLOW_BUSY=1 cycle.sh deploy b32` → `rc=0`：共享集群 `FE_CORE 3eda0bee7afe6a00 BE 2c0087edcf29e669 BE_ALIVE true`；共享 FE 启动 `Tue Dec 22 20:24:38 2026`、BE `20:24:27`（晚于制品 build 20:06）；`sr-sparkcompat-35/42` 均 alive
+  2. `git rm` 旧 R 后 `ALLOW_BUSY=1 cycle.sh sql-record sql/test_spark_b31_native_exists_union` → `rc=0`、`1 OK`；新 R 与旧手写 R `diff -u` 无差异（两条报错均为 `Correlated subquery with UNION, INTERSECT or EXCEPT is not supported: dept_id refers to the outer query.`，uncorrelated 返回 `1 10 / 2 20 / 3 30 / 4 None`）
+- 下一步:逐个跑 46+21 目录并记录结果（任何红按 N83 收齐后 STOP，不改产品代码）→ harness 四组、replay-check-all（不更新 expected，差异原文和条数写 progress）→ 提交重录 R 与 progress（不提交产品代码、不 push）
+- 需要决定:无
+- 已读 notes 到:N86
+## 2026-12-22 21:52 失败(N83 step6):test/sql 67 目录跑完，46 个 test_spark* 全 OK；原生目录 11 个 FAILED（按 N83 收齐失败，继续 step7 harness/replay 收集差异）
+- 状态:失败(不自行归因)
+- 进度:第 31 批 100%；第 32 批 N83-N86 约 75%
+- 当前步骤:N83 第 6 步完成（所有 67 目录均已跑）；第 7 步 harness 四组（`--tag b32`）与 `replay-check-all` 开始收集差异
+- 做了:
+  1. `test_spark*` 46 个目录（含重录 R 的 `test_spark_b31_native_exists_union`）全部 `1 OK`
+  2. 审计第 5 节 21 个原生目录结果：OK 10 个（`test_pivot` 4、`test_set_operation` 5、`test_order_by` 1、`test_binary_type` 4、`test_array_fn` 35、`test_decimal` 17、`test_grouping_sets` 7、`test_limit` 2、`test_nullif` 1、`test_trino_dialect` 5）；**FAILED 11 个**：
+     - `test_subquery` 9 FAILED (failures=2)：`test_constant_in_subquery_as_value`、`test_correlated_subquery_with_set_operation`
+     - `test_agg` 31 FAILED (errors=3)：`test_monotonic_minmax_rewrite_args: test_monotonic_minmax_rewrite_clock_rollback / test_monotonic_minmax_rewrite_keeps_args`、`test_monotonic_minmax_rewrite_projection: test_monotonic_minmax_rewrite_projection`
+     - `test_agg_function` 43 FAILED (failures=3)：`test_ds_hll`、`test_ds_theta_count_distinct`、`test_hll_sketch_count`
+     - `test_cast` 8 FAILED (failures=1)：`test_cast_float_to_int_bound_jit`
+     - `test_function` 58 FAILED (failures=7)：`test_cast_string_to_datetime`、`test_cast_string_to_varbinary`、`test_cast_varbinary_to_string`、`test_xxh3`、`test_named_argments`、`test_round`、`test_str_to_map`
+     - `test_join` 34 FAILED (failures=1)：`test_lazy_materialize`（此前已知 `replication_num` 环境限制）
+     - `test_json` 61 FAILED (failures=6)：`test_json_null`、`test_invalid_json`、`test_json_cast_nested_const_row_count`、`test_json_contains`、`test_json_remove`、`test_to_json`
+     - `test_low_cardinality` 16 FAILED (failures=2)：`test_low_array_with_dict_predicate`、`test_split_or`
+     - `test_materialized_view` 71 FAILED (errors=1, failures=29)：首个 `test_auto_refresh`，其余见 `tmp/n83-sql/test_materialized_view.out`
+     - `test_string_functions` 15 FAILED (failures=1)：`test_field_null_first_argument`
+     - `test_window_function` 29 FAILED (failures=2)：`test_window_functions_with_hll_bitmap`、`test_window_function_with_join`（此前已知 `replication_num` 环境限制）
+  3. 未改产品代码；逐条首个差异片段后续整理
+- 下一步:跑 harness 四组与 `replay-check-all`（不更新 expected），把差异原文和条数写入 progress；收齐后 STOP 等需求负责人归因
+- 需要决定:11 个原生 test/sql 目录共 64 个失败用例（列表见上），请归因
+- 已读 notes 到:N86
+## 2026-12-22 22:04 STOP(N83 step7):harness 四组 PASS；replay-check-all 在 s35/s42a 各 17 FAIL + 9 STALE 处失败，继续单独收集 s35a/s42
+- 状态:待决定(不更新 expected)
+- 进度:第 31 批 100%；第 32 批 N83-N86 约 85%
+- 当前步骤:N83 第 7 步：harness 四组完成 PASS；`replay-check-all` 返回 rc=4（s35/s42a 不 PASS），单独跑 s35a、s42 的 replay-check 以收集全部差异
+- 做了:
+  1. harness 四组 `--tag b32`（3.5/4.2 × false/true）→ 均 `rc=0`、`RESULT: PASS`；false 组 `schema checks: 21 pass, 0 allowlisted, 0 fail`
+  2. `replay-check-all`（不加 --update-expected）→ 失败：s35 `CHECK passed=10317 oos=837 failed=17 stale=9 drift=0`、s42a `CHECK passed=13888 oos=3847 failed=17 stale=9 drift=0`；`STOP: replay-check-all: s35/s42a 失败(rc=4/4)`；未更新 expected
+  3. s35/s42a 差异（原文见下，共各 26 条：17 FAIL + 9 STALE）：
+     - FAIL 17（s35/s42a 同）：`exists-joins-and-set-ops` idx 17/18/20/22/24（expected `known:error-class`→actual `unsupported`）、`in-set-operations` idx 16/17/19/21/22/23/25/27（expected `known:error-class`→actual `unsupported`）、`in-null-semantics` idx 19/20/21/22（s35）/23/24/25/26（s42a）expected `unsupported:docs-unsupported`→actual `mismatch`
+     - STALE 9（s35/s42a 同）：`cte` idx 24（s35）/27（s42a）、`in-null-semantics` idx 12/13/14/15、`in-nullability` idx 4/6/7/8（expected `unsupported:docs-unsupported`→actual `match`）
+  4. 正在单独运行 `replay-check s35a`、`replay-check s42` 以收集另外两模式差异（同样不更新 expected）
+- 下一步:收集 s35a/s42 差异后把四模式差异原文和条数写入 progress；按 N83 STOP 等需求负责人归因（不更新 expected）；只提交 R 重录与 progress（不提交产品代码、不 push）
+- 需要决定:四模式回放差异请归因（s35/s42a 各 17 FAIL + 9 STALE；另有 11 个原生 test/sql 目录 64 用例失败）；是否更新 expected 等指示
+- 已读 notes 到:N86
+## 2026-12-22 22:07 STOP(N83 step7 完成):四模式回放差异收齐（s35/s42a 各 17 FAIL + 9 STALE；s35a/s42 PASS）；未更新 expected
+- 状态:待决定
+- 进度:第 31 批 100%；第 32 批 N83-N86 约 90%
+- 当前步骤:N83 第 7 步完成：harness 四组 PASS；replay-check 四模式差异已收集，按 STOP 等需求负责人归因
+- 做了:
+  1. `replay-check s35a` → `CHECK passed=1280 oos=0 failed=0 stale=0 drift=0` `RESULT: PASS`
+  2. `replay-check s42` → `CHECK passed=1523 oos=0 failed=0 stale=0 drift=0` `RESULT: PASS`
+  3. 四模式汇总：s35 `CHECK passed=10317 oos=837 failed=17 stale=9 drift=0` `RESULT: FAIL`；s35a PASS（0 差异）；s42 PASS（0 差异）；s42a `CHECK passed=13888 oos=3847 failed=17 stale=9 drift=0` `RESULT: FAIL`
+  4. s35/s42a 的 FAIL/STALE 原文见下（共各 26 条）；未更新 expected；harness 四组 `--tag b32` 全 `RESULT: PASS`
+- 下一步:等需求负责人归因 11 个原生 test/sql 目录 64 用例失败与四模式回放差异；按 N83 只提交重录 R、progress 与回放记录（不提交产品代码、不 push）
+- 需要决定:四模式回放差异（s35/s42a 各 17 FAIL + 9 STALE，原文见下）及 11 个原生 test/sql 目录 64 用例失败请归因；是否更新 expected 等指示
+- 已读 notes 到:N86
+
+s35.check.log 差异原文:
+```
+CHECK passed=10317 oos=837 failed=17 stale=9 drift=0
+FAIL subquery/exists-subquery/exists-joins-and-set-ops idx=17 sha1=561a0b796843 occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
+FAIL subquery/exists-subquery/exists-joins-and-set-ops idx=18 sha1=28eb422f592e occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
+FAIL subquery/exists-subquery/exists-joins-and-set-ops idx=20 sha1=00a2bb09888b occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
+FAIL subquery/exists-subquery/exists-joins-and-set-ops idx=22 sha1=5cb86ac852b1 occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
+FAIL subquery/exists-subquery/exists-joins-and-set-ops idx=24 sha1=baeed0a6895d occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-null-semantics idx=19 sha1=c1a7379aa85e occ=2 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=mismatch/rows differ :: result kind changed
+FAIL subquery/in-subquery/in-null-semantics idx=20 sha1=c9bd5da3861f occ=2 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=mismatch/rows differ :: result kind changed
+FAIL subquery/in-subquery/in-null-semantics idx=21 sha1=9e0d9a1b7aa0 occ=2 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=mismatch/rows differ :: result kind changed
+FAIL subquery/in-subquery/in-null-semantics idx=22 sha1=327a9eb563a8 occ=2 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=mismatch/rows differ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=16 sha1=0b29d8290bd7 occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=17 sha1=b17f7bb79613 occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=19 sha1=3caf29ef07af occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=21 sha1=75c73b7e1139 occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=22 sha1=7730cd0c2674 occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=23 sha1=05aee4f5027d occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=25 sha1=e26f93eb6bbd occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=27 sha1=bc7b0e17b1f3 occ=1 expected=known:error-class/error class differs actual=unsupported/ :: result kind changed
+STALE cte idx=24 sha1=483a1c5afa59 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-null-semantics idx=12 sha1=c1a7379aa85e occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-null-semantics idx=13 sha1=c9bd5da3861f occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-null-semantics idx=14 sha1=9e0d9a1b7aa0 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-null-semantics idx=15 sha1=327a9eb563a8 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-nullability idx=4 sha1=c76619da3160 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-nullability idx=6 sha1=757af7b6b4a5 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-nullability idx=7 sha1=cecef8f1638c occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-nullability idx=8 sha1=ecc8f10048bf occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+RESULT: FAIL
+```
+s42a.check.log 差异原文:
+```
+CHECK passed=13888 oos=3847 failed=17 stale=9 drift=0
+FAIL subquery/exists-subquery/exists-joins-and-set-ops idx=17 sha1=561a0b796843 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=unsupported/ :: result kind changed
+FAIL subquery/exists-subquery/exists-joins-and-set-ops idx=18 sha1=28eb422f592e occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=unsupported/ :: result kind changed
+FAIL subquery/exists-subquery/exists-joins-and-set-ops idx=20 sha1=00a2bb09888b occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=unsupported/ :: result kind changed
+FAIL subquery/exists-subquery/exists-joins-and-set-ops idx=22 sha1=5cb86ac852b1 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=unsupported/ :: result kind changed
+FAIL subquery/exists-subquery/exists-joins-and-set-ops idx=24 sha1=baeed0a6895d occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-null-semantics idx=23 sha1=c1a7379aa85e occ=2 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=mismatch/rows differ :: result kind changed
+FAIL subquery/in-subquery/in-null-semantics idx=24 sha1=c9bd5da3861f occ=2 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=mismatch/rows differ :: result kind changed
+FAIL subquery/in-subquery/in-null-semantics idx=25 sha1=9e0d9a1b7aa0 occ=2 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=mismatch/rows differ :: result kind changed
+FAIL subquery/in-subquery/in-null-semantics idx=26 sha1=327a9eb563a8 occ=2 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=mismatch/rows differ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=16 sha1=0b29d8290bd7 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=17 sha1=b17f7bb79613 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=19 sha1=3caf29ef07af occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=21 sha1=75c73b7e1139 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=22 sha1=7730cd0c2674 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=23 sha1=05aee4f5027d occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=25 sha1=e26f93eb6bbd occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=unsupported/ :: result kind changed
+FAIL subquery/in-subquery/in-set-operations idx=27 sha1=bc7b0e17b1f3 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=unsupported/ :: result kind changed
+STALE cte idx=27 sha1=483a1c5afa59 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-null-semantics idx=12 sha1=c1a7379aa85e occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-null-semantics idx=13 sha1=c9bd5da3861f occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-null-semantics idx=14 sha1=9e0d9a1b7aa0 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-null-semantics idx=15 sha1=327a9eb563a8 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-nullability idx=4 sha1=c76619da3160 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-nullability idx=6 sha1=757af7b6b4a5 occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-nullability idx=7 sha1=cecef8f1638c occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+STALE subquery/in-subquery/in-nullability idx=8 sha1=ecc8f10048bf occ=1 expected=unsupported:docs-unsupported/raises where Spark returns rows actual=match/ :: expected non-match now matches; update expected
+RESULT: FAIL
+```
