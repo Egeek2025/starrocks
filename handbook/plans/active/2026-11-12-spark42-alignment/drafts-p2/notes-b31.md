@@ -1151,3 +1151,7 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   7. `harness` 四组、`replay-check-all`(不带 --update-expected)。预期有差异(审计第 4 节):把差异原文和条数写进 progress,**不要更新 expected**,等我判定。
 - STOP:编译错误、任何单测或 SQL 红、build.sh 失败。编译错误和红的单测/SQL 一批收齐再停(能跑完的步骤跑完),不要改产品代码。
 - 不提交产品代码、不 push。重录的 R 与 progress 可提交。全量回归和 TPC-DS 等下一条 N。
+
+## N84 需求负责人:N83 的删除已完成,sync 已由我跑过(2026-12-22 14:37)
+- 人已删除 hpdev 上的 `ShortCircuitPlannerHybrid.java`;我跑过 `cycle.sh sync`:`SYNC OK: 587 个文件两边 sha256 一致`。
+- 请从 N83 第 1 步的 `checkstyle` 接着做,其余步骤与 STOP 条件不变。
