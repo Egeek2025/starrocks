@@ -71,7 +71,7 @@ PREFIXES='^(fe/|gensrc/|java-extensions/|be/src/|be/test/|contrib/od-runtime-col
 PM=contrib/od-runtime-collector; PN=od_runtime_collector     # 插件模块目录、插件名(plugin.properties 的 name)
 # hpdev 树对应的提交(12.P 之前的 HEAD):sync 传它之后改过的文件,所以 HEAD 之上新增的提交(git am 的补丁)也会传过去。
 # 只有在 hpdev 树整体换到另一个提交之后才改它;它不是 HEAD 的祖先就 STOP
-SYNC_BASE=9c0ebc018b034952d9c803bcb68c964d948fa6bc
+SYNC_BASE=e08e5ea446d   # 第 32 批合并上游前,hpdev 树与它一致(N81 sync 核对过)
 # 改过又恢复成 SYNC_BASE 原样的文件:git diff 不再列出它们,hpdev 上却还是改过的版本,所以 sync 总把它们一起传
 # (第 16 批第二轮撤掉了 spark_multiply(DOUBLE),audit-b16.md 第 11 节)。只放已提交的源文件,不要放本机删掉的文件
 SYNC_RESTORED=(
@@ -206,7 +206,11 @@ case "$cmd" in
   sync)
     L=$(mktemp); changed_list > "$L"
     gone=$(cd "$REPO" && while read -r f; do [ -e "$f" ] || echo "$f"; done < "$L")
-    [ -z "$gone" ] || { echo "$gone"; stop "这些文件在本机被删除,脚本不在 hpdev 上删文件,报给需求负责人"; }
+    # 本机删掉的文件:hpdev 上也不在了就从清单去掉;还在就 STOP(脚本不在 hpdev 上删文件)
+    for f in $gone; do
+        if ssh hpdev "test ! -e '$HT/$f'" >/dev/null 2>&1; then sed -i "\|^$f\$|d" "$L"
+        else echo "$f"; stop "这个文件在本机被删除、hpdev 上还在,报给需求负责人"; fi
+    done
     n=$(wc -l < "$L"); mb=$(cd "$REPO" && xargs -d '\n' -r du -cb < "$L" | tail -1 | awk '{printf "%d", $1/1048576}')
     echo "files $n, total ${mb}MB"
     if [ "${1:-}" != "--check" ]; then

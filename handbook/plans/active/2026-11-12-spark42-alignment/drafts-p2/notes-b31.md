@@ -1136,3 +1136,18 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 ## N82 需求负责人:回复 N78 step7 STOP(新 R 含随机库名)(2026-12-22)
 - 框架对 `E: (code, '...')` 做子串匹配(`sr_sql_lib.py` 的 `check`)。我已把新 R 里两条 `E:` 行改成稳定子串 `'must be an aggregate expression or appear in GROUP BY clause'`,只改 R 这两行,不必重录。
 - 请:`cycle.sh sync` → `ALLOW_BUSY=1 cycle.sh sql sql/test_spark_b31_native_order_by_renamed_column` 连跑两次均 OK;`sql/test_spark_b31_native_order_by_fallback_spark` 也重跑一次(确认新 R 可重跑)。然后接 N78 第 9 步(harness、replay)和第 10 步(三份提交)。STOP 条件不变。
+
+## N83 需求负责人:第 32 批——合并上游 branch-4.1 后编译验证(2026-12-22)
+- 合并提交 `8145d1008fa`(上游 `7ed986b9703`,251 个提交)。解法与语义风险见 `drafts-p2/audit-b32-merge.md`;**全部未编译**。
+- `cycle.sh` 两处改动:`SYNC_BASE` 挪到 `e08e5ea446d`;本机删掉且 hpdev 上也不在的文件从清单去掉。
+- 前提:人已删掉 hpdev 上的 `ShortCircuitPlannerHybrid.java`。没删时 `sync` 会 STOP,照常记录等待,不要自己删。
+- 步骤(与其它项目并行继续用 `ALLOW_BUSY=1`;progress 仍写 progress-b31.md):
+  1. `cycle.sh sync`,再 `cycle.sh checkstyle`。
+  2. `cycle.sh fe-ut "$(cat <drafts-p2>/b32/fe-ut-classes.txt)" b32fe`(299 类)。上游升了 staros 4.1.8、jackson 等依赖,下载依赖失败就 STOP,贴原文。
+  3. `cycle.sh be-ut "$(cat <drafts-p2>/b32/be-ut-filter.txt)" b32be`。
+  4. `cycle.sh build b32`;**同意部署 b32**,`cycle.sh deploy b32`,核对 FE/BE 进程启动时间晚于制品。
+  5. `git rm` `test_spark_b31_native_exists_union` 的 R 后 `sql-record` 重录(R 是手写的);预期只有两条报错文字为 `Correlated subquery with UNION, INTERSECT or EXCEPT is not supported ...`。含临时库名的按 N82 改成子串。
+  6. `cycle.sh sql`:`test/sql/test_spark*` 全部,再跑审计第 5 节列的原生目录。
+  7. `harness` 四组、`replay-check-all`(不带 --update-expected)。预期有差异(审计第 4 节):把差异原文和条数写进 progress,**不要更新 expected**,等我判定。
+- STOP:编译错误、任何单测或 SQL 红、build.sh 失败。编译错误和红的单测/SQL 一批收齐再停(能跑完的步骤跑完),不要改产品代码。
+- 不提交产品代码、不 push。重录的 R 与 progress 可提交。全量回归和 TPC-DS 等下一条 N。
