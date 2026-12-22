@@ -4614,3 +4614,11 @@ RESULT: FAIL
 - 做了:验收 N87–N89;`cycle.sh sync --check` 一致;TPC-DS run12 参数改好(v3 = stage/b32b)
 - 下一步:以上全部结束后 TPC-DS run12(独占 hpdev):hpdev 上 `stage/v3` 改名为 `stage/v3.b31reg`(不删)→ ship → `BRANCH_STAGE=b32b gate-b31/d-check.sh` → run-all.sh all
 - 需要决定:无
+## 2026-12-23 01:27 完成(N90):并行 test/sql 与串行结果一致
+- 状态:进行中(FE 全量单测还在跑)
+- 做了:
+  1. `sql-par b32full -j 4`:原生 21 目录 + 46 个 test_spark*,总耗时 31m48s(串行 21 目录 77 分钟 + Spark 目录 5.5 分钟);test_spark* 46/46 OK
+  2. 单跑后仍失败 56 条,与串行名单逐条相同(原 58 条减去 P31-99/P31-100 两条):44 条 3 副本,12 条为 N87 已定性项;FLAKY 0
+  3. 修 `sql-par.sh`:T 与 R 文件名不同时按用例名找 R(test_decimal 有 5 条因此漏跑),补跑 `sql-par dec` 17/17 OK
+- 下一步:FE 三段与 BE 全量结束后跑 TPC-DS run12
+- 需要决定:无

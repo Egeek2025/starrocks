@@ -20,6 +20,10 @@ OUT=$SQ/par-$tag; mkdir -p "$OUT"; R=$OUT/result.tsv; touch "$R"; TIMES=$SQ/par-
 exec 9> "$SQ/par.lock"; flock -n 9 || stop "已有 sql-par 在跑"
 cd "$REPO/test" || exit 4
 for d in "${dirs[@]}"; do for x in $d; do [ -d "$x/T" ] || stop "没有目录 $x/T"; ls -d "$x"/T/*; done; done | sort -u > "$OUT/files.txt" || exit 4
+# T 与 R 的文件名可以不同(框架按目录跑时以 R 为准、按用例名对应):R 不同名时找含同名用例的 R 文件
+rfile() { local r=${1/\/T\//\/R\/} c; [ -f "$r" ] && { echo "$r"; return; }
+          c=$(grep -m1 -oE '^-- name: *[^ ]+' "$1" | sed 's/.*: *//'); [ -n "$c" ] && grep -lE "^-- name: *$c( |\$)" "$(dirname "$r")"/* 2>/dev/null | head -1; }
+while read -r f; do [ -n "$(rfile "$f")" ] || echo "没有对应的 R(跑不了,不计入):$f"; done < "$OUT/files.txt"
 grep -q . "$OUT/files.txt" || stop "清单为空"
 GLOBAL_RE='admin +set +frontend +config|set +global |update_config|admin +execute|failpoint'
 xargs -a "$OUT/files.txt" grep -liE "$GLOBAL_RE" > "$OUT/excl.txt"
@@ -35,7 +39,7 @@ same() { [ -e "$OUT/RESTARTED" ] && return 1; local n; n=$(ident)
 one() {  # one <T 文件> <段> [attr]
     local f=$1 ph=$2 log t0 r n st s fails; grep -qF "$f	$ph	" "$R" && return 0
     same "" || return 255   # xargs 收到 255 不再派新文件
-    log=$OUT/$ph-$(echo "${f#sql/}" | tr / _).log; r=${f/\/T\//\/R\/}; t0=$(date +%s)
+    log=$OUT/$ph-$(echo "${f#sql/}" | tr / _).log; r=$(rfile "$f"); t0=$(date +%s)
     timeout -k 30 3600 "$PY" run.py -d "$r" --config "$CONF" -c 1 ${3:+-a "$3"} > "$log" 2>&1 < /dev/null
     same "" || return 255   # 跑的过程中集群重启过:这条不记结果
     n=$(sqlsum "$log" | cut -f1); st=$(sqlsum "$log" | cut -f2); s=$(( $(date +%s) - t0 ))
@@ -47,7 +51,7 @@ one() {  # one <T 文件> <段> [attr]
     case "$st" in OK*|SKIP*) ;; *) echo "$ph $st ${s}s $f $fails" ;; esac
 }
 SRH=${MY[2]}; SRP=${MY[4]}; ID0=$(ident); [ "$(grep -c . <<< "$ID0")" -ge 2 ] || stop "读不到 FE/BE 启动时间"; rm -f "$OUT/RESTARTED"
-export -f one sqlsum sqlfails ident same; export OUT R TIMES PY CONF SRH SRP ID0
+export -f rfile one sqlsum sqlfails ident same; export OUT R TIMES PY CONF SRH SRP ID0
 alive() { [ ! -e "$OUT/RESTARTED" ] || stop "跑到一半集群被重启或连不上(启动时间 ${ID0//$'\n'/ } -> $(xargs < "$OUT/RESTARTED"));已有结果只到重启前,同 tag 重跑可续"; }
 T0=$(date +%s); el() { echo "$(( ($(date +%s) - T0) / 60 ))m$(( ($(date +%s) - T0) % 60 ))s"; }
 echo "并行 $(wc -l < "$OUT/par.txt") 个文件(-j $J),独占 $(wc -l < "$OUT/excl.txt"),@sequential $(wc -l < "$OUT/seq.txt")"
