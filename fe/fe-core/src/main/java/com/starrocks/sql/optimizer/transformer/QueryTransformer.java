@@ -197,6 +197,7 @@ public class QueryTransformer {
 
         int outputExprIdx = 0;
         Map<Expr, ColumnRefOperator> mappedByField = new HashMap<>();
+        Map<Expr, ColumnRefOperator> renamedColumns = new HashMap<>();
         for (Expr expression : outputExprList) {
             Map<ScalarOperator, SubqueryOperator> subqueryPlaceholders = Maps.newHashMap();
             ScalarOperator scalarOperator = SqlToScalarOperatorTranslator.translate(expression,
@@ -220,7 +221,12 @@ public class QueryTransformer {
                     outputTranslations.put(expression, columnRefOperator);
                 }
                 TableName resolveTableName = queryBlock.getResolveTableName();
-                if (expression instanceof SlotRef) {
+                boolean namedWithoutRelation =
+                        isNamedWithoutRelation(scope, expression, outputNames.get(outputExprIdx));
+                if (namedWithoutRelation) {
+                    // t.a AS k, where t.k is another column: only the unqualified k is the item
+                    resolveTableName = null;
+                } else if (expression instanceof SlotRef) {
                     resolveTableName = queryBlock.getRelation().getResolveTableName();
                 }
                 SlotRef alias = new SlotRef(resolveTableName, outputNames.get(outputExprIdx));
@@ -231,9 +237,9 @@ public class QueryTransformer {
                 // expressionToColumns to ensure this projection can output v1 with alias cc, v2 with alias cc and v3.
                 // We don't need to ensure the uniqueness of the alias in the fieldMappings.
                 // if the alias used in the order by expr like:
-                // select v1 v3, v2 cc from (select abs(v1) v1, abs(v2) v2, v3 from t0) t1 order by t1.v3.
-                // order by expr t1.v3 referenced the v1 with alias v3, we need set the fieldMappings to ensure order by
-                // expr can be resolved.
+                // select v1 v3, v2 cc from (select abs(v1) v1, abs(v2) v2, v3 from t0) t1 order by v3.
+                // order by expr v3 referenced the v1 with alias v3, we need set the fieldMappings to ensure order by
+                // expr can be resolved (order by t1.v3 is the column v3 of t1).
                 if (scope.getRelationFields().resolveFields(alias).size() > 1) {
                     // Spark dialect (P31-97): ORDER BY reads such a name from the FROM clause, and the column there
                     // is the same key (the relation and the name), so the name is not mapped to an item
@@ -243,6 +249,9 @@ public class QueryTransformer {
                     }
                 } else {
                     outputTranslations.put(alias, columnRefOperator);
+                    if (namedWithoutRelation && !queryBlock.getOutputExpression().contains(alias)) {
+                        renamedColumns.put(alias, columnRefOperator);
+                    }
                 }
 
             } else if (isAmbiguousOutputColumn(scope, expression)) {
@@ -279,11 +288,24 @@ public class QueryTransformer {
         }
 
         outputTranslations.addExpressionToColumns(subOpt.getExpressionMapping().getExpressionToColumns());
+        // a grouping key without a relation (the merged column of FULL OUTER JOIN USING) can have the name of the item
+        renamedColumns.forEach(outputTranslations.getExpressionToColumns()::put);
         outputTranslations.addColumnRefToConstOperators(subOpt.getColumnRefToConstOperators());
         outputTranslations.addGeneratedColumnExprOpToColumnRef(subOpt.getGeneratedColumnExprOpToColumnRef());
 
         LogicalProjectOperator projectOperator = new LogicalProjectOperator(projections);
         return new OptExprBuilder(projectOperator, Lists.newArrayList(subOpt), outputTranslations);
+    }
+
+    /**
+     * Whether the ORDER BY scope has the output column under its new name without a relation: a column renamed to the
+     * name of another column of its relation (SelectAnalyzer#takesNameOfFromColumn).
+     */
+    private static boolean isNamedWithoutRelation(Scope scope, Expr expression, String outputName) {
+        return expression instanceof SlotRef slot && slot.getTblNameWithoutAnalyzed() != null
+                && !slot.getColumnName().equalsIgnoreCase(outputName)
+                && scope.getRelationFields().getAllFields().stream().anyMatch(field -> field.getRelationAlias() == null
+                        && outputName.equals(field.getName()) && expression.equals(field.getOriginExpression()));
     }
 
     /**

@@ -143,8 +143,9 @@ public class Scope {
 
     /**
      * The analyzed column carries the alias of the relation of the parent field, and the plan resolves it again by
-     * that qualified name: it must not then name another single field here (the item x AS c of a relation that has a
-     * column c, where c is also the name of another item). The column itself as an item is the same column.
+     * that qualified name: it must not then name another single field here (a STRUCT item x AS c of a relation that
+     * has a column c, where c is also the name of another item; an item of another type has no relation there, see
+     * SelectAnalyzer#takesNameOfFromColumn). The column itself as an item is the same column.
      */
     private boolean resolvesAgainOnParent(Field parentField) {
         List<Field> here = relationFields.resolveFields(new SlotRef(parentField.getRelationAlias(),

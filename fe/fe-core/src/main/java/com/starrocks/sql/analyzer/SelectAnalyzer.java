@@ -117,7 +117,7 @@ public class SelectAnalyzer {
         // Spark dialect (batch 31, P31-97): an ORDER BY name of several select-list items reads the FROM clause
         boolean orderByFallsBack = !selectList.isDistinct() && SparkClauseNames.orderByReadsFromOnAmbiguity(sortClause);
         // Construct sourceAndOutputScope with sourceScope and outputScope
-        Scope sourceAndOutputScope = computeAndAssignOrderScope(analyzeState, sourceScope, outputScope,
+        Scope sourceAndOutputScope = computeAndAssignOrderScope(analyzeState, sourceScope, outputScope, sourceScope,
                 selectList.isDistinct(), orderByFallsBack);
 
         List<OrderByElement> orderByElements =
@@ -218,8 +218,8 @@ public class SelectAnalyzer {
                     .collect(Collectors.toList());
 
             Scope sourceScopeForOrder = new Scope(RelationId.anonymous(), new RelationFields(sourceForOrderFields));
-            computeAndAssignOrderScope(analyzeState, sourceScopeForOrder, outputScope, selectList.isDistinct(),
-                    orderByFallsBack);
+            computeAndAssignOrderScope(analyzeState, sourceScopeForOrder, outputScope, sourceScope,
+                    selectList.isDistinct(), orderByFallsBack);
             analyzeState.setOrderSourceExpressions(orderSourceExpressions);
         }
 
@@ -983,8 +983,13 @@ public class SelectAnalyzer {
         }
     }
 
+    /**
+     * @param sourceScope the second level of the scope: the FROM fields, or the sources of ORDER BY in an aggregation
+     * @param fromScope   the FROM fields in both cases
+     */
     private Scope computeAndAssignOrderScope(AnalyzeState analyzeState, Scope sourceScope, Scope outputScope,
-                                             boolean isDistinct, boolean ambiguityFallsBackToParent) {
+                                             Scope fromScope, boolean isDistinct,
+                                             boolean ambiguityFallsBackToParent) {
 
         List<Field> allFields = Lists.newArrayList();
         if (isDistinct) {
@@ -1001,6 +1006,8 @@ public class SelectAnalyzer {
             allFields.add(field);
         }
         allFields = removeDuplicateField(allFields);
+        allFields.replaceAll(field -> takesNameOfFromColumn(field, fromScope) ? new Field(field.getName(),
+                field.getType(), null, field.getOriginExpression(), field.isVisible(), field.isNullable()) : field);
 
         Scope orderScope = new Scope(outputScope.getRelationId(), new RelationFields(allFields));
 
@@ -1013,6 +1020,23 @@ public class SelectAnalyzer {
         orderScope.setAmbiguityFallsBackToParent(ambiguityFallsBackToParent);
         analyzeState.setOrderScope(orderScope);
         return orderScope;
+    }
+
+    /**
+     * Whether a select-list item is a renamed column whose new name is another column of its relation: t.a AS k, where
+     * t has a column k. The output field carries the alias of the relation, so t.k named the item and
+     * "select t.a as k from t order by t.k" was ordered by t.a. In the ORDER BY scope such an item has no relation:
+     * k is the item and t.k the column. Without a column t.k, ORDER BY t.k still names the item. A struct item keeps
+     * its relation, which Field#canResolve needs to resolve a path of the item (ORDER BY k.f).
+     */
+    private static boolean takesNameOfFromColumn(Field field, Scope fromScope) {
+        if (field.getRelationAlias() == null || field.getType().isStructType()
+                || !(field.getOriginExpression() instanceof SlotRef slot)
+                || slot.getColumnName().equalsIgnoreCase(field.getName())) {
+            return false;
+        }
+        return fromScope.getRelationFields().resolveFields(new SlotRef(field.getRelationAlias(), field.getName()))
+                .stream().anyMatch(column -> field.getRelationAlias().equals(column.getRelationAlias()));
     }
 
     private Expr analyzeExpression(Expr expr, AnalyzeState analyzeState, Scope scope) {

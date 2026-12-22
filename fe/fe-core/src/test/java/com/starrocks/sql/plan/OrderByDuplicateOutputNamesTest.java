@@ -34,6 +34,9 @@ public class OrderByDuplicateOutputNamesTest extends PlanTestBase {
             {"select v1, v2 as v1 from t0 order by 1 desc", "OUTPUT EXPRS:1: v1 | 2: v2", "order by: <slot 1> 1: v1 DESC"},
             {"select a.v2 as v1, b.v3 as v1, v1 from t0 a join t0 b using (v1) order by 3",
                     "OUTPUT EXPRS:2: v2 | 6: v3 | 1: v1", "order by: <slot 1> 1: v1 ASC"},
+            // the merged column of FULL OUTER JOIN USING has no relation: its name alone is ambiguous
+            {"select a.v2 as v1, v1 from t0 a full outer join t0 b using (v1) order by 2",
+                    "OUTPUT EXPRS:2: v2 | 7: v1", "order by: <slot 7> 7: v1 ASC"},
     };
 
     @Test

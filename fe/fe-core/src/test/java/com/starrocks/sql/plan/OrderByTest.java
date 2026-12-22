@@ -784,8 +784,11 @@ class OrderByTest extends PlanTestBase {
                         "  |  <slot 3> : 3: v3\n" +
                         "  |  <slot 4> : abs(1: v1)\n" +
                         "  |  <slot 5> : abs(2: v2)"));
-        list.add(Arguments.of("select v1 v3, v2 cc from (select abs(v1) v1, abs(v2) v2, v3 from t0) t1 order by t1.v3",
+        list.add(Arguments.of("select v1 v3, v2 cc from (select abs(v1) v1, abs(v2) v2, v3 from t0) t1 order by v3",
                 "order by: <slot 4> 4: abs ASC"));
+        // the qualified name is the column of t1, not the alias
+        list.add(Arguments.of("select v1 v3, v2 cc from (select abs(v1) v1, abs(v2) v2, v3 from t0) t1 order by t1.v3",
+                "order by: <slot 3> 3: v3 ASC"));
         list.add(Arguments.of("select v1, v2 cc from (select abs(v1) v1, abs(v2) v2, v3 from t0) t1 order by t1.v3",
                 "order by: <slot 3> 3: v3 ASC"));
         return list.stream();
