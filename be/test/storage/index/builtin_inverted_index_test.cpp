@@ -19,11 +19,17 @@
 #include <string>
 #include <vector>
 
+#include "common/object_pool.h"
+#include "exprs/expr.h"
+#include "exprs/expr_context.h"
 #include "fs/fs_memory.h"
+#include "gen_cpp/Exprs_types.h"
 #include "gen_cpp/segment.pb.h"
 #include "roaring/roaring.hh"
 #include "runtime/exec_env.h"
+#include "runtime/runtime_state.h"
 #include "storage/chunk_helper.h"
+#include "storage/column_expr_predicate.h"
 #include "storage/column_predicate.h"
 #include "storage/index/inverted/builtin/builtin_inverted_index_iterator.h"
 #include "storage/index/inverted/builtin/builtin_inverted_reader.h"
@@ -32,6 +38,7 @@
 #include "storage/index/inverted/inverted_index_common.h"
 #include "storage/index/inverted/inverted_index_option.h"
 #include "storage/rowset/bitmap_index_reader.h"
+#include "storage/rowset/options.h"
 #include "storage/tablet_index.h"
 #include "storage/types.h"
 #include "testutil/assert.h"
@@ -249,6 +256,54 @@ TEST_F(BuiltinInvertedIndexTest, test_english_parser_queries) {
     }
 
     delete iter;
+}
+
+TEST_F(BuiltinInvertedIndexTest, test_prefix_bounds_between_dictionary_pages) {
+    // Fill the first page with one term so that "charge" starts the next page.
+    // Both "charg" (lower bound of charg%) and "b" (upper bound of a%) fall in the gap.
+    std::string first_term(PageBuilderOptions().data_page_size, 'a');
+    std::vector<Slice> values{Slice(first_term), Slice("charge"), Slice("charging"), Slice("order")};
+    auto index = std::make_shared<TabletIndex>();
+    index->add_index_properties(INVERTED_INDEX_PARSER_KEY, INVERTED_INDEX_PARSER_ENGLISH);
+    index->add_index_properties(INVERTED_INDEX_DICT_GRAM_NUM_KEY, "3");
+    const auto file_name = kTestDir + "/prefix_bounds";
+    ColumnMetaPB meta;
+    {
+        ASSIGN_OR_ABORT(auto file, _fs->new_writable_file(file_name));
+        std::unique_ptr<InvertedWriter> writer;
+        ASSERT_OK(BuiltinInvertedWriter::create(get_type_info(TYPE_VARCHAR), index.get(), &writer));
+        ASSERT_OK(writer->init());
+        writer->add_values(values.data(), values.size());
+        ASSERT_OK(writer->finish(file.get(), &meta));
+        ASSERT_OK(file->close());
+    }
+
+    auto builtin_meta = meta.indexes(0).builtin_inverted_index();
+    ASSERT_FALSE(builtin_meta.bitmap_index().dict_column().value_index_meta().is_root_data_page());
+    ASSIGN_OR_ABORT(auto file, _fs->new_random_access_file(file_name));
+    _opts.read_file = file.get();
+    _opts.segment_rows = values.size();
+    std::unique_ptr<InvertedReader> reader;
+    ASSERT_OK(BuiltinInvertedReader::create(index, TYPE_VARCHAR, &reader));
+    ASSERT_OK(reader->load(_opts, &builtin_meta));
+    InvertedIndexIterator* raw_iter = nullptr;
+    ASSERT_OK(reader->new_iterator(index, &raw_iter, _opts));
+    std::unique_ptr<InvertedIndexIterator> iter(raw_iter);
+
+    auto check = [&](Slice query, const roaring::Roaring& expected,
+                     InvertedIndexQueryType type = InvertedIndexQueryType::MATCH_WILDCARD_QUERY) {
+        roaring::Roaring rows;
+        ASSERT_OK(iter->read_from_inverted_index("c0", &query, type, &rows));
+        EXPECT_EQ(expected, rows) << query.to_string();
+    };
+    check("charg%", roaring::Roaring::bitmapOf(2, 1, 2));
+    check("charg%%", roaring::Roaring::bitmapOf(2, 1, 2));
+    check("charg", {}, InvertedIndexQueryType::EQUAL_QUERY);
+    check("charge", roaring::Roaring::bitmapOf(1, 1), InvertedIndexQueryType::EQUAL_QUERY);
+    check("a%", roaring::Roaring::bitmapOf(1, 0));
+    check("b%", {});
+    check("ord%", roaring::Roaring::bitmapOf(1, 3));
+    check("z%", {});
 }
 
 // Test MATCH_ANY and MATCH_ALL semantics for english parser, with and without wildcard tokens.
@@ -1452,6 +1507,124 @@ TEST_F(BuiltinInvertedIndexTest, test_numeric_ne_and_not_in_seek_drop_null_rows)
     preds.emplace_back(new_column_not_in_predicate(type_info, 0, {"9"}));
     for (const auto& pred : preds) {
         expect_seek_keeps_evaluated_rows(*pred, *column, &iter);
+    }
+}
+
+static TExprNode c0_slot_ref_node() {
+    TExprNode node;
+    node.node_type = TExprNodeType::SLOT_REF;
+    node.type = gen_type_desc(TPrimitiveType::VARCHAR);
+    node.num_children = 0;
+    TSlotRef slot_ref;
+    slot_ref.slot_id = 0;
+    slot_ref.tuple_id = 0;
+    node.__set_slot_ref(slot_ref);
+    node.is_nullable = true;
+    return node;
+}
+
+static TExprNode string_literal_node(const std::string& value) {
+    TExprNode node;
+    node.node_type = TExprNodeType::STRING_LITERAL;
+    node.type = gen_type_desc(TPrimitiveType::VARCHAR);
+    node.num_children = 0;
+    TStringLiteral literal;
+    literal.value = value;
+    node.__set_string_literal(literal);
+    node.is_nullable = false;
+    return node;
+}
+
+static TExprNode function_call_node(const std::string& fn_name, int num_children, std::optional<int64_t> fid) {
+    TExprNode node;
+    node.node_type = TExprNodeType::FUNCTION_CALL;
+    node.type = gen_type_desc(TPrimitiveType::BOOLEAN);
+    node.num_children = num_children;
+    TFunction fn;
+    fn.name.function_name = fn_name;
+    fn.binary_type = TFunctionBinaryType::BUILTIN;
+    fn.ret_type = gen_type_desc(TPrimitiveType::BOOLEAN);
+    if (fid.has_value()) {
+        fn.__set_fid(*fid);
+    }
+    node.__set_fn(fn);
+    node.is_nullable = true;
+    return node;
+}
+
+// Builds an expression predicate on c0 from the pre-order nodes of one expression tree.
+static const ColumnPredicate* make_c0_expr_predicate(ObjectPool* pool, RuntimeState* state,
+                                                     std::vector<TExprNode> nodes) {
+    TExpr t_expr;
+    t_expr.nodes = std::move(nodes);
+    std::vector<ExprContext*> ctxs;
+    CHECK(Expr::create_expr_trees(pool, {t_expr}, &ctxs, nullptr).ok());
+    CHECK(Expr::prepare(ctxs, state).ok());
+    CHECK(Expr::open(ctxs, state).ok());
+    auto pred =
+            ColumnExprPredicate::make_column_expr_predicate(get_type_info(TYPE_VARCHAR), 0, state, ctxs[0], nullptr);
+    CHECK(pred.ok());
+    return pool->add(pred.value());
+}
+
+// is_not_null_pred is a FUNCTION_CALL node but not a VectorizedFunctionCallExpr. The FE derives such a predicate,
+// e.g. substring(c0, 1, 9) IS NOT NULL from an inner join on that expression; seeking it must fall back to the scan
+// instead of reading the expression as a function call.
+TEST_F(BuiltinInvertedIndexTest, test_seek_non_vectorized_function_call_expr) {
+    const std::vector<std::string> values = {"hello world", "help", "world"};
+    RuntimeState state{TQueryGlobals()};
+    ObjectPool pool;
+
+    for (const std::string& parser : {INVERTED_INDEX_PARSER_ENGLISH, INVERTED_INDEX_PARSER_NONE}) {
+        SCOPED_TRACE(parser);
+        TabletIndex tablet_index;
+        tablet_index.add_index_properties(INVERTED_INDEX_PARSER_KEY, parser);
+        std::string file_name = kTestDir + "/non_vectorized_fn_" + parser;
+        ColumnMetaPB meta;
+        {
+            ASSIGN_OR_ABORT(auto wfile, _fs->new_writable_file(file_name));
+            std::unique_ptr<InvertedWriter> writer;
+            ASSERT_OK(BuiltinInvertedWriter::create(get_type_info(TYPE_VARCHAR), &tablet_index, &writer));
+            ASSERT_OK(writer->init());
+            for (const auto& v : values) {
+                Slice value(v);
+                writer->add_values(&value, 1);
+            }
+            ASSERT_OK(writer->finish(wfile.get(), &meta));
+            ASSERT_TRUE(wfile->close().ok());
+        }
+        ASSIGN_OR_ABORT(auto rfile, _fs->new_random_access_file(file_name));
+        _opts.read_file = rfile.get();
+        _opts.segment_rows = values.size();
+        auto tablet_index_sp = std::make_shared<TabletIndex>(tablet_index);
+        std::unique_ptr<InvertedReader> reader;
+        ASSERT_OK(BuiltinInvertedReader::create(tablet_index_sp, TYPE_VARCHAR, &reader));
+        BuiltinInvertedIndexPB builtin_meta = meta.indexes(0).builtin_inverted_index();
+        ASSERT_OK(reader->load(_opts, &builtin_meta));
+        InvertedIndexIterator* raw_iter = nullptr;
+        ASSERT_OK(reader->new_iterator(tablet_index_sp, &raw_iter, _opts));
+        std::unique_ptr<InvertedIndexIterator> iter(raw_iter);
+
+        const auto* is_not_null = make_c0_expr_predicate(
+                &pool, &state, {function_call_node("is_not_null_pred", 1, {}), c0_slot_ref_node()});
+        roaring::Roaring bitmap;
+        bitmap.addRange(0, values.size());
+        ASSERT_TRUE(is_not_null->seek_inverted_index("c0", iter.get(), &bitmap).is_not_supported());
+        ASSERT_EQ(values.size(), bitmap.cardinality());
+
+        // LIKE is still answered by an untokenized index.
+        if (parser == INVERTED_INDEX_PARSER_NONE) {
+            const auto* like = make_c0_expr_predicate(
+                    &pool, &state,
+                    {function_call_node("like", 2, 60010), c0_slot_ref_node(), string_literal_node("hel%")});
+            roaring::Roaring like_bitmap;
+            like_bitmap.addRange(0, values.size());
+            ASSERT_OK(like->seek_inverted_index("c0", iter.get(), &like_bitmap));
+            roaring::Roaring expected;
+            expected.add(0);
+            expected.add(1);
+            ASSERT_EQ(expected, like_bitmap);
+        }
     }
 }
 

@@ -25,9 +25,13 @@
 #include <string>
 #include <vector>
 
+#include "column/column_helper.h"
+#include "column/variant_column.h"
 #include "exprs/agg/base_aggregate_test.h"
 #include "exprs/agg/spark_collect_set.h"
+#include "util/json.h"
 #include "util/time.h"
+#include "util/variant_encoder.h"
 
 namespace starrocks {
 // adaptor to TypeDescriptor
@@ -530,6 +534,70 @@ TEST_F(AggregateTest, test_min_by) {
 
 TEST_F(AggregateTest, test_min_by_v2) {
     test_min_by_helper(ctx, "min_by_v2");
+}
+
+// max_by / min_by with a VARIANT value: the value is kept serialized, so it must round-trip through
+// update, serialize / merge and finalize.
+static void test_max_min_by_variant_helper(FunctionContext* ctx, const char* name, int expected_row) {
+    for (bool window : {false, true}) {
+        const AggregateFunction* f = window ? get_window_function(name, TYPE_INT, TYPE_VARIANT, false)
+                                            : get_aggregate_function(name, TYPE_INT, TYPE_VARIANT, false);
+        ASSERT_NE(nullptr, f) << name << " window=" << window;
+    }
+    const AggregateFunction* func = get_aggregate_function(name, TYPE_INT, TYPE_VARIANT, false);
+
+    std::vector<std::string> jsons{R"({"a": 1, "b": "x"})", R"("text")", R"([1, 2, null])"};
+    std::vector<VariantRowValue> rows;
+    for (const auto& json : jsons) {
+        auto parsed = JsonValue::parse(json);
+        ASSERT_TRUE(parsed.ok());
+        auto row = VariantEncoder::encode_json_to_variant(parsed.value());
+        ASSERT_TRUE(row.ok());
+        rows.emplace_back(std::move(row.value()));
+    }
+    auto value_column = VariantColumn::create();
+    for (auto& row : rows) {
+        value_column->append_datum(Datum(&row));
+    }
+    auto key_column = Int32Column::create();
+    for (int key : {2, 5, 1}) {
+        key_column->append(key);
+    }
+    std::vector<const Column*> raw_columns{value_column.get(), key_column.get()};
+
+    auto expected_json = rows[expected_row].to_json();
+    ASSERT_TRUE(expected_json.ok());
+    auto check = [&](const VariantColumn* result) {
+        ASSERT_EQ(1, result->size());
+        const VariantRowValue* value = result->get_object(0);
+        ASSERT_NE(nullptr, value);
+        auto json = value->to_json();
+        ASSERT_TRUE(json.ok());
+        ASSERT_EQ(expected_json.value(), json.value());
+    };
+
+    auto state = ManagedAggrState::create(ctx, func);
+    func->update_batch_single_state(ctx, key_column->size(), raw_columns.data(), state->state());
+    auto result = VariantColumn::create();
+    func->finalize_to_column(ctx, state->state(), result.get());
+    check(result.get());
+
+    // two-phase: serialize the state and merge it into another one
+    auto serialized = BinaryColumn::create();
+    func->serialize_to_column(ctx, state->state(), serialized.get());
+    auto merged_state = ManagedAggrState::create(ctx, func);
+    func->merge(ctx, serialized.get(), merged_state->state(), 0);
+    auto merged_result = VariantColumn::create();
+    func->finalize_to_column(ctx, merged_state->state(), merged_result.get());
+    check(merged_result.get());
+}
+
+TEST_F(AggregateTest, test_max_min_by_variant) {
+    // keys 2, 5, 1: max_by picks row 1, min_by row 2
+    test_max_min_by_variant_helper(ctx, "max_by", 1);
+    test_max_min_by_variant_helper(ctx, "max_by_v2", 1);
+    test_max_min_by_variant_helper(ctx, "min_by", 2);
+    test_max_min_by_variant_helper(ctx, "min_by_v2", 2);
 }
 
 void test_max_by_with_nullable_aggregator_helper(FunctionContext* ctx, const char* max_by_name) {
@@ -1476,6 +1544,52 @@ TEST_F(AggregateTest, test_percentile_disc) {
 
     // [3,4,6], rate = 0.1 -> 4
     ASSERT_EQ(4, result_column->get_data()[0]);
+}
+
+// percentile_disc and percentile_disc_lc on DECIMAL256, with values outside the int128 range and a
+// serialize/merge round trip between two partial states.
+TEST_F(AggregateTest, test_percentile_disc_decimal256) {
+    const auto desc = TypeDescriptor::create_decimalv3_type(TYPE_DECIMAL256, 76, 0);
+    const int256_t big = int256_t(1) << 200;
+    const std::vector<int256_t> part1 = {-big, int256_t(1), int256_t(2)};
+    const std::vector<int256_t> part2 = {int256_t(2), big};
+
+    for (const char* name : {"percentile_disc", "percentile_disc_lc"}) {
+        // sorted: -big, 1, 2, 2, big
+        for (auto [rate, expected] :
+             std::vector<std::pair<double, int256_t>>{{0.0, -big}, {0.5, int256_t(2)}, {1.0, big}}) {
+            std::vector<TypeDescriptor> arg_types = {desc, TYPE_DOUBLE_DESC};
+            std::unique_ptr<FunctionContext> local_ctx(
+                    FunctionContext::create_test_context(std::move(arg_types), desc));
+            ColumnPtr rate_column = ColumnHelper::create_const_column<TYPE_DOUBLE>(rate, 1);
+            local_ctx->set_constant_columns({nullptr, rate_column});
+            const AggregateFunction* func = get_aggregate_function(name, TYPE_DECIMAL256, TYPE_DECIMAL256, false);
+            ASSERT_NE(nullptr, func) << name;
+
+            auto update = [&](const std::vector<int256_t>& values) {
+                auto state = ManagedAggrState::create(ctx, func);
+                auto data_column = Decimal256Column::create(76, 0);
+                for (const auto& v : values) {
+                    data_column->append(v);
+                }
+                std::vector<const Column*> raw_columns = {data_column.get(), rate_column.get()};
+                func->update_batch_single_state(local_ctx.get(), data_column->size(), raw_columns.data(),
+                                                state->state());
+                return state;
+            };
+            auto state1 = update(part1);
+            auto state2 = update(part2);
+
+            MutableColumnPtr serde_column = BinaryColumn::create();
+            func->serialize_to_column(local_ctx.get(), state1->state(), serde_column.get());
+            func->merge(local_ctx.get(), serde_column.get(), state2->state(), 0);
+
+            auto result_column = Decimal256Column::create(76, 0);
+            func->finalize_to_column(local_ctx.get(), state2->state(), result_column.get());
+            ASSERT_EQ(1, result_column->size());
+            ASSERT_TRUE(expected == result_column->get_data()[0]) << name << " rate=" << rate;
+        }
+    }
 }
 
 TEST_F(AggregateTest, test_intersect_count) {

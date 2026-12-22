@@ -18,11 +18,15 @@ package com.starrocks.connector.iceberg;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
+import com.starrocks.catalog.FunctionSet;
 import com.starrocks.catalog.IcebergTable;
 import com.starrocks.common.util.TimeUtils;
 import com.starrocks.connector.exception.StarRocksConnectorException;
+import com.starrocks.qe.ConnectContext;
+import com.starrocks.sql.ast.expression.BinaryType;
 import com.starrocks.sql.ast.expression.BoolLiteral;
 import com.starrocks.sql.optimizer.operator.scalar.BinaryPredicateOperator;
+import com.starrocks.sql.optimizer.operator.scalar.CallOperator;
 import com.starrocks.sql.optimizer.operator.scalar.CastOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ColumnRefOperator;
 import com.starrocks.sql.optimizer.operator.scalar.CompoundPredicateOperator;
@@ -51,12 +55,15 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.math.RoundingMode;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static org.apache.iceberg.expressions.Expressions.and;
@@ -239,6 +246,21 @@ public class ScalarOperatorToIcebergExpr {
         }
 
         @Override
+        public Expression visitVariableReference(ColumnRefOperator operator, IcebergContext context) {
+            if (context.isStrict() || context.isInsideNot() || !operator.getType().isBoolean()) {
+                return null;
+            }
+            // The optimizer simplifies boolean_column = TRUE to the column itself. Only a resolved,
+            // top-level BOOLEAN column is eligible; casts, subfields and other types retain the fallback.
+            String columnName = getColumnName(operator);
+            if (columnName == null) {
+                return null;
+            }
+            Type type = context.getSchema().fieldType(columnName);
+            return type != null && type.typeId() == Type.TypeID.BOOLEAN ? equal(columnName, true) : null;
+        }
+
+        @Override
         public Expression visitIsNullPredicate(IsNullPredicateOperator operator, IcebergContext context) {
             String columnName = getColumnName(operator.getChild(0));
             if (columnName == null || getResultType(columnName, context) == null) {
@@ -255,7 +277,7 @@ public class ScalarOperatorToIcebergExpr {
         public Expression visitBinaryPredicate(BinaryPredicateOperator operator, IcebergContext context) {
             String columnName = getColumnName(operator.getChild(0));
             if (columnName == null) {
-                return null;
+                return convertDateTruncDayEquality(operator, context);
             }
 
             Type icebergType = getResultType(columnName, context);
@@ -290,6 +312,56 @@ public class ScalarOperatorToIcebergExpr {
             }
         }
 
+        private Expression convertDateTruncDayEquality(BinaryPredicateOperator operator, IcebergContext context) {
+            // Leave NOT residual: Iceberg's two-valued negation must not turn a SQL UNKNOWN into a match.
+            if (context.isStrict() || context.isInsideNot() || operator.getBinaryType() != BinaryType.EQ
+                    || !(operator.getChild(0) instanceof CallOperator call)
+                    || !FunctionSet.DATE_TRUNC.equalsIgnoreCase(call.getFnName())
+                    || call.getChildren().size() != 2 || !call.getType().isDatetime()
+                    || !call.getChild(1).getType().isDatetime()
+                    || !(call.getChild(0) instanceof ConstantOperator unit)
+                    || unit.isNull() || !unit.getType().isStringType() || !"day".equalsIgnoreCase(unit.getVarchar())
+                    || !(operator.getChild(1) instanceof ConstantOperator value)
+                    || value.isNull() || !value.getType().isDatetime()) {
+                return null;
+            }
+
+            String columnName = getColumnName(call.getChild(1));
+            if (columnName == null) {
+                return null;
+            }
+            Type icebergType = getResultType(columnName, context);
+            if (icebergType == null || icebergType.typeId() != Type.TypeID.TIMESTAMP) {
+                return null;
+            }
+
+            LocalDateTime lower = value.getDatetime();
+            if (!lower.toLocalTime().equals(LocalTime.MIDNIGHT)) {
+                return null;
+            }
+            boolean timestampWithZone = Types.TimestampType.withZone().equals(icebergType);
+            // A background planning thread has no query session time zone to interpret TIMESTAMPTZ.
+            if (timestampWithZone && ConnectContext.get() == null) {
+                return null;
+            }
+            ZoneId zone = timestampWithZone ? TimeUtils.getTimeZone().toZoneId() : ZoneOffset.UTC;
+            // A BE may use parquet_fast_timezone_conversion, which reads TIMESTAMPTZ with the
+            // current fixed offset instead of each value's historical offset. FE cannot observe that
+            // per-BE setting, so only derive a range when both reading modes have identical semantics.
+            if (!zone.getRules().isFixedOffset()) {
+                return null;
+            }
+            try {
+                LocalDateTime upper = lower.plusDays(1);
+                long lowerMicros = Math.multiplyExact(lower.atZone(zone).toEpochSecond(), 1_000_000L);
+                long upperMicros = Math.multiplyExact(upper.atZone(zone).toEpochSecond(), 1_000_000L);
+                return and(greaterThanOrEqual(columnName, lowerMicros), lessThan(columnName, upperMicros));
+            } catch (DateTimeException | ArithmeticException e) {
+                return null;
+            }
+        }
+
+
         @Override
         public Expression visitLargeInPredicate(LargeInPredicateOperator operator, IcebergContext context) {
             throw new UnsupportedOperationException("not support large in predicate in the ScalarOperatorToIcebergExpr");
@@ -310,7 +382,7 @@ public class ScalarOperatorToIcebergExpr {
                     .map(childOperator -> {
                         Type.TypeID typeID = icebergType.typeId();
                         Object literalValue = ScalarOperatorToIcebergExpr.getLiteralValue(childOperator, icebergType);
-                        if (typeID == Type.TypeID.BOOLEAN) {
+                        if (literalValue != null && typeID == Type.TypeID.BOOLEAN) {
                             literalValue = convertBoolLiteralValue(literalValue);
                         }
                         return literalValue;
@@ -343,13 +415,22 @@ public class ScalarOperatorToIcebergExpr {
                     if (literal == null) {
                         return null;
                     }
-                    // startsWith compares the prefix against the file bounds as a plain string, so a pattern
-                    // still holding SQL wildcards prunes data files that do hold matching rows: '_' matches
-                    // any single character, and '\' escapes the character behind it, including a trailing
-                    // '%' that is then not a wildcard at all. FlussPredicateConverter rejects the same two.
-                    if (literal.indexOf("%") == literal.length() - 1
-                            && literal.indexOf('_') < 0 && literal.indexOf('\\') < 0) {
-                        return startsWith(columnName, literal.substring(0, literal.length() - 1));
+                    // Do not interpret SQL escapes or '_' as literal prefix characters.
+                    int firstWildcard = literal.indexOf('%');
+                    if (firstWildcard < 0 || literal.indexOf('_') >= 0 || literal.indexOf('\\') >= 0) {
+                        return null;
+                    }
+                    if (firstWildcard == literal.length() - 1) {
+                        // A single trailing '%' is exactly startsWith, including the existing '%' case.
+                        return startsWith(columnName, literal.substring(0, firstWildcard));
+                    }
+                    // A complex LIKE only implies startsWith: retain the complete row predicate and use
+                    // this superset for inclusive pruning, never under NOT or for strict conversion.
+                    if (firstWildcard > 0 && !context.isStrict() && !context.isInsideNot()
+                            && operator.getChild(0) instanceof ColumnRefOperator
+                            && operator.getChild(0).getType().isVarchar()
+                            && getResultType(columnName, context).typeId() == Type.TypeID.STRING) {
+                        return startsWith(columnName, literal.substring(0, firstWildcard));
                     }
                 }
             }
@@ -470,7 +551,8 @@ public class ScalarOperatorToIcebergExpr {
             if (context != null && needCast(operator.getType().getPrimitiveType(), context.typeId())) {
                 operator = tryCastToResultType(operator, context.typeId());
             }
-            if (operator == null) {
+            // the typed getters below turn a NULL into a stand-in value such as 0 or LocalDateTime.MIN
+            if (operator == null || operator.isNull()) {
                 return null;
             }
             switch (operator.getType().getPrimitiveType()) {
@@ -516,9 +598,10 @@ public class ScalarOperatorToIcebergExpr {
                         zoneId = ZoneOffset.UTC;
                     }
 
-                    long value = operator.getDatetime().atZone(zoneId).toEpochSecond() * 1000
-                            * 1000 * 1000 + operator.getDatetime().getNano();
-                    return TimeUnit.MICROSECONDS.convert(value, TimeUnit.NANOSECONDS);
+                    // counting in nanoseconds would overflow before 1677 and after 2262
+                    Instant instant = operator.getDatetime().atZone(zoneId).toInstant();
+                    return Math.addExact(Math.multiplyExact(instant.getEpochSecond(), 1_000_000L),
+                            instant.getNano() / 1000);
                 case VARBINARY:
                 case BINARY:
                     return operator.getBinary();

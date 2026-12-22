@@ -20,6 +20,7 @@
 #include "storage/chunk_helper.h"
 #include "storage/del_vector.h"
 #include "storage/delta_column_group.h"
+#include "storage/flat_json_config.h"
 #include "storage/lake/column_mode_partial_update_handler.h"
 #include "storage/lake/lake_local_persistent_index.h"
 #include "storage/lake/lake_persistent_index.h"
@@ -519,7 +520,7 @@ Status UpdateManager::publish_primary_key_tablet(const TxnLogPB_OpWrite& op_writ
                     shared_status.update(submit_st);
                 }
             }
-            token->wait();
+            RETURN_IF_ERROR(token->wait());
             RETURN_IF_ERROR(shared_status);
 
             for (uint32_t i = batch_start; i < batch_end; i++) {
@@ -576,13 +577,6 @@ Status UpdateManager::publish_primary_key_tablet(const TxnLogPB_OpWrite& op_writ
                 RETURN_IF_ERROR(_do_update_with_condition(params, rowset_id, global_segment_id, condition_column,
                                                           state.upserts(local_id), index, &new_deletes));
             }
-            if (state.auto_increment_deletes(local_id) != nullptr) {
-                RETURN_IF_ERROR(index.erase(metadata, *state.auto_increment_deletes(local_id), &new_deletes,
-                                            del_rebuild_rssid));
-            }
-            _index_cache.update_object_size(index_entry, index.memory_usage());
-            state.release_segment(local_id);
-            _update_state_cache.update_object_size(state_entry, state.memory_usage());
             if (op_write.ssts_size() > 0 && use_cloud_native_pk_index(*metadata)) {
                 DelvecPagePB delvec_page_pb = builder->delvec_page(rowset_id + global_segment_id);
                 delvec_page_pb.set_version(metadata->version());
@@ -590,6 +584,12 @@ Status UpdateManager::publish_primary_key_tablet(const TxnLogPB_OpWrite& op_writ
                                                  rowset_id + global_segment_id, metadata->version(), delvec_page_pb,
                                                  dv_generated_during_merge_update));
             }
+            // Only now that this segment's rows, its prebuilt sstable included, are in the index.
+            RETURN_IF_ERROR(_do_auto_increment_delete(metadata, state, local_id, rowset_id + global_segment_id, index,
+                                                      &new_deletes));
+            _index_cache.update_object_size(index_entry, index.memory_usage());
+            state.release_segment(local_id);
+            _update_state_cache.update_object_size(state_entry, state.memory_usage());
             // Apply del files that logically follow this segment, right after its index update, so the
             // upsert/delete order within this transaction is preserved.
             if (auto it = del_plan.dels_after_segment.find(global_segment_id);
@@ -902,6 +902,11 @@ Status UpdateManager::_handle_column_upsert_mode(const TxnLogPB_OpWrite& op_writ
                 static_cast<size_t>(std::max<int32_t>(1, config::column_mode_partial_update_insert_batch_size));
 
         SegmentWriterOptions wopts;
+        // Full-schema inserted rows must use the same pinned table config as this publish.
+        if (metadata->has_flat_json_config()) {
+            wopts.flat_json_config = std::make_shared<FlatJsonConfig>();
+            wopts.flat_json_config->update(metadata->flat_json_config());
+        }
         WritableFileOptions fopts{.sync_on_close = true, .mode = FileSystem::CREATE_OR_OPEN_WITH_TRUNCATE};
         if (config::enable_transparent_data_encryption) {
             ASSIGN_OR_RETURN(auto pair, KeyCache::instance().create_encryption_meta_pair_using_current_kek());
@@ -1211,6 +1216,31 @@ Status UpdateManager::_do_delete(uint32_t del_id, uint32_t del_rssid, const Rows
     return Status::OK();
 }
 
+// Erase the keys the auto-increment fill gave a 0 id in segment |segment_id|, whose rssid is |rssid|. Call it once
+// that segment's rows are in the index, its prebuilt sstable included, so the erase finds them there as it does in
+// the memtable. The delete is ordered right after the segment, like a del file that follows it: its tombstone sorts
+// after the sstable (rowid UINT32_MAX vs UINT32_MAX - 1) and before the next segment. The erase moves the memtable's
+// max_rss_rowid even with no key to erase, so erasing before the ingest, or at the rssid of the last segment, let the
+// memtable flushed by the next ingest_sst outrank that sstable, and commit failed with "sstables are not ordered" on
+// every retry.
+Status UpdateManager::_do_auto_increment_delete(const TabletMetadataPtr& metadata, const RowsetUpdateState& state,
+                                                uint32_t segment_id, uint32_t rssid, LakePrimaryIndex& index,
+                                                DeletesMap* new_deletes) {
+    const auto& keys = state.auto_increment_deletes(segment_id);
+    if (!keys) {
+        return Status::OK();
+    }
+    RETURN_IF_ERROR(index.erase(metadata, *keys, new_deletes, rssid));
+    // No del file records these deletes, so a cold rebuild gets them back only by replaying the segment with its
+    // delete vector, and it does not replay a segment an sstable already covers (an ingested one always does).
+    // Flush the tombstones now so this publish persists them; otherwise a reload finds the key again, at the row
+    // its delete vector deletes.
+    if (!keys->empty()) {
+        RETURN_IF_ERROR(index.sync_flush_persistent_index(config::pk_index_memtable_max_wait_flush_timeout_ms * 1000));
+    }
+    return Status::OK();
+}
+
 // Handles condition-based merge for a single chunk of primary keys during parallel publish.
 // This function is invoked concurrently for different chunks to compare condition column values
 // between new and existing rows, deciding which version should be retained.
@@ -1381,7 +1411,7 @@ Status UpdateManager::_do_update_with_condition_parallel(const RowsetUpdateState
     if (token) {
         // Barrier: Wait for all submitted tasks to complete before proceeding
         // IMPORTANT: Ensures all deletions are collected before returning
-        token->wait();
+        RETURN_IF_ERROR(token->wait());
     }
 
     RETURN_IF_ERROR(status);
@@ -1570,7 +1600,7 @@ Status UpdateManager::_do_update_with_condition(const RowsetUpdateStateParams& p
 
     if (token) {
         TRACE_COUNTER_SCOPE_LATENCY_US("condition_update_compare_phase_us");
-        token->wait();
+        RETURN_IF_ERROR(token->wait());
     }
     RETURN_IF_ERROR(status);
     RETURN_IF_ERROR(upsert->status());
@@ -1643,7 +1673,7 @@ Status UpdateManager::_do_update_with_condition(const RowsetUpdateStateParams& p
         }
         {
             TRACE_COUNTER_SCOPE_LATENCY_US("condition_update_upsert_phase_us");
-            token->wait();
+            RETURN_IF_ERROR(token->wait());
         }
         RETURN_IF_ERROR(upsert_status);
         // Persist the active-memtable batch built up by the parallel upserts.
@@ -2526,11 +2556,8 @@ Status UpdateManager::execute_index_major_compaction(const TabletMetadataPtr& me
     // error-propagation paths.
     FAIL_POINT_TRIGGER_EXECUTE(fail_execute_index_major_compaction,
                                { return Status::InternalError("injected index major compaction failure"); });
-    if (config::enable_pk_index_parallel_compaction) {
-        return LakePersistentIndex::parallel_major_compact(ExecEnv::GetInstance()->parallel_compact_mgr(), _tablet_mgr,
-                                                           metadata, txn_log);
-    }
-    return LakePersistentIndex::major_compact(_tablet_mgr, metadata, txn_log);
+    return LakePersistentIndex::parallel_major_compact(ExecEnv::GetInstance()->parallel_compact_mgr(), _tablet_mgr,
+                                                       metadata, txn_log);
 }
 
 Status UpdateManager::pk_index_major_compaction(int64_t tablet_id, DataDir* data_dir) {

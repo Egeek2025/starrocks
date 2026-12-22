@@ -23,6 +23,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static com.starrocks.sql.analyzer.AnalyzeTestUtil.analyzeFail;
 import static com.starrocks.sql.analyzer.AnalyzeTestUtil.analyzeSuccess;
 
@@ -81,6 +83,28 @@ public class AnalyzeAggregateTest {
                 "No matching function with signature: min_by(bigint(20), bigint(20), bigint(20)).");
         analyzeFail("select min_by(v1,1) from t0", "min_by function args must be column");
         analyzeFail("select min_by(1,v1) from t0", "min_by function args must be column");
+    }
+
+    @Test
+    public void testUserVariableInAggregateQuery() {
+        // A user variable is a constant, like a system variable, so a grouped query may use it anywhere.
+        analyzeSuccess("select count(*), @v from t0");
+        analyzeSuccess("select v1, @v from t0 group by v1");
+        analyzeSuccess("select v1 from t0 group by v1 having v1 > @v");
+        analyzeSuccess("select v1 from t0 group by v1 order by v1 + @v");
+        analyzeSuccess("select count(*), @@sql_mode, @v from t0");
+        analyzeFail("select count(*), v2 + @v from t0", "GROUP BY clause");
+    }
+
+    @Test
+    public void testMultiColumnInSubqueryInAggregateQuery() {
+        // (a, b) IN (subquery) follows the same grouping rules as a single-column IN.
+        analyzeSuccess("select v1 from t0 group by v1 having (v1, v1) in (select v4, v5 from t1)");
+        analyzeSuccess("select v1 from t0 group by v1 having (v1, sum(v2)) in (select v4, v5 from t1)");
+        analyzeSuccess("select v1 from t0 group by v1 having (v1, v1) not in (select v4, v5 from t1)");
+        analyzeSuccess("select v1, v2 from t0 group by v1, v2 having (v1, v2) in (select v4, v5 from t1)");
+        analyzeFail("select v1 from t0 group by v1 having (v1, v2) in (select v4, v5 from t1)",
+                "GROUP BY clause");
     }
 
     @Test
@@ -389,6 +413,41 @@ public class AnalyzeAggregateTest {
         analyzeSuccess("select percentile_cont(tj, cast(0.5 as double)) from tall group by tb");
         analyzeSuccess("select percentile_cont(1, 0.4);");
         analyzeSuccess("select percentile_cont(1, cast(0.4 as double));");
+    }
+
+    @Test
+    public void testPercentileDiscOnlyForTypesTheBackendRegisters() {
+        // percentile_disc_lc has no string implementation.
+        analyzeFail("select percentile_disc_lc(ta, 0.5) from tall",
+                "No matching function with signature: percentile_disc_lc(varchar");
+        analyzeFail("select percentile_disc_lc(cast(ta as char(10)), 0.5) from tall",
+                "No matching function with signature: percentile_disc_lc(char(10)");
+
+        analyzeSuccess("select percentile_disc(cast(tb as decimal(50, 2)), 0.5) from tall");
+        analyzeSuccess("select percentile_disc_lc(cast(tb as decimal(76, 0)), 0.5) from tall");
+
+        analyzeSuccess("select percentile_disc(ta, 0.5) from tall");
+        analyzeSuccess("select percentile_disc(cast(tb as decimal(38, 2)), 0.5) from tall");
+        analyzeSuccess("select percentile_disc_lc(tb, 0.5), percentile_disc_lc(td, 0.5) from tall");
+        analyzeSuccess("select percentile_disc_lc(cast(tb as decimal(38, 2)), 0.5) from tall");
+        analyzeSuccess("select percentile_disc_lc(cast(tb as decimalv2(10, 2)), 0.5) from tall");
+    }
+
+    @Test
+    public void testFusedMultiDistinctIsNotCallable() {
+        for (String fn : List.of("fused_multi_distinct_count", "fused_multi_distinct_count_sum",
+                "fused_multi_distinct_count_avg", "fused_multi_distinct_count_sum_avg")) {
+            analyzeFail("select v2, " + fn + "(v1) from t0 group by v2",
+                    fn + " is an internal function and cannot be called directly");
+            analyzeFail("select " + fn + "(v1) over (partition by v2) from t0",
+                    fn + " is an internal function and cannot be called directly");
+            analyzeFail("select " + fn + "(cast(v1 as decimal(20, 2))) over (partition by v2) from t0",
+                    fn + " is an internal function and cannot be called directly");
+            analyzeFail("select " + fn + "_if(v1, v2 > 0) from t0", fn);
+            analyzeFail("select " + fn + "_state(v1) from t0", fn);
+        }
+        analyzeSuccess("select count(distinct v1) over (partition by v2), sum(distinct v1) over (partition by v2), " +
+                "avg(distinct v1) over (partition by v2) from t0");
     }
 
     @Test

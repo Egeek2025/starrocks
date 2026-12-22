@@ -175,8 +175,8 @@ EDITS = {
          "        return false /* REVERTED Q19 */ && operand instanceof CastOperator && operand.getType().isInt()\n"),
     ],
     "Q20": [
-        (DATE_LITERAL, "        if (expr instanceof DateLiteral other) {\n",
-         "        if (false /* REVERTED Q20 */ && expr instanceof DateLiteral other) {\n"),
+        (DATE_LITERAL, "        if (expr instanceof DateLiteral) {\n",
+         "        if (false /* REVERTED Q20 */ && expr instanceof DateLiteral) {\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

@@ -293,6 +293,11 @@ public class FunctionAnalyzer {
     private static void analyzeBuiltinAggFunction(String fnName,
                                                   FunctionParams fnParams,
                                                   FunctionCallExpr functionCallExpr) {
+        if (FunctionSet.FUSED_MULTI_DISTINCT_FUNCTIONS.contains(fnName)) {
+            throw new SemanticException(fnName + " is an internal function and cannot be called directly",
+                    functionCallExpr.getPos());
+        }
+
         if (fnParams.isStar() && !fnName.equals(FunctionSet.COUNT)) {
             throw new SemanticException("'*' can only be used in conjunction with COUNT: " + ExprToSql.toSql(functionCallExpr),
                     functionCallExpr.getPos());
@@ -1031,8 +1036,12 @@ public class FunctionAnalyzer {
             TypeManager.getCommonSuperType(arrayTypes);
             for (int i = 0; i < argumentTypes.length; ++i) {
                 if (!argumentTypes[i].isArrayType()) {
-                    node.setChild(i, new ArrayExpr(new ArrayType(argumentTypes[i]),
-                            Lists.newArrayList(node.getChild(i))));
+                    Expr child = node.getChild(i);
+                    ArrayExpr arrayExpr = new ArrayExpr(new ArrayType(argumentTypes[i]), Lists.newArrayList(child));
+                    // ArrayExpr clones its items, and the clone of a subquery is re-parsed and not analyzed: keep the
+                    // child that has already been analyzed
+                    arrayExpr.setChild(0, child);
+                    node.setChild(i, arrayExpr);
                 }
             }
 
@@ -1333,7 +1342,10 @@ public class FunctionAnalyzer {
         if (fnName.equals(FunctionSet.COUNT) && isDistinct) {
             // Compatible with the logic of the original search function "count distinct"
             // TODO: fix how we equal count distinct.
-            fn = ExprUtils.getBuiltinFunction(FunctionSet.COUNT, new Type[] { argumentTypes[0] },
+            // count(VARIANT) is only for plain counting: there is no distinct aggregate over VARIANT, so count
+            // distinct keeps casting a VARIANT argument to VARCHAR as it did before the VARIANT overload existed.
+            Type distinctArgType = argumentTypes[0].isVariantType() ? VarcharType.VARCHAR : argumentTypes[0];
+            fn = ExprUtils.getBuiltinFunction(FunctionSet.COUNT, new Type[] { distinctArgType },
                     Function.CompareMode.IS_NONSTRICT_SUPERTYPE_OF);
         } else if (fnName.equals(FunctionSet.EXCHANGE_BYTES) || fnName.equals(FunctionSet.EXCHANGE_SPEED)) {
             fn = ExprUtils.getBuiltinFunction(fnName, argumentTypes, Function.CompareMode.IS_NONSTRICT_SUPERTYPE_OF);
@@ -1391,6 +1403,11 @@ public class FunctionAnalyzer {
         } else if (FunctionSet.PERCENTILE_DISC.equals(fnName) || FunctionSet.LC_PERCENTILE_DISC.equals(fnName)) {
             argumentTypes[1] = FloatType.DOUBLE;
             fn = ExprUtils.getBuiltinFunction(fnName, argumentTypes, Function.CompareMode.IS_IDENTICAL);
+            if (fn == null) {
+                throw new SemanticException("No matching function with signature: %s(%s)",
+                        fnName,
+                        Arrays.stream(argumentTypes).map(Type::toSql).collect(Collectors.joining(", ")));
+            }
             // correct decimal's precision and scale
             if (fn.getArgs()[0].isDecimalV3()) {
                 List<Type> argTypes = Arrays.asList(argumentTypes[0], fn.getArgs()[1]);

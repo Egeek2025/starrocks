@@ -780,6 +780,15 @@ SELECT * FROM information_schema.be_configs [WHERE NAME LIKE "%<name_pattern>%"]
 - 描述：控制 random bucketing 大小检查在 Lake metadata 缓存未命中时是否允许回退到对象存储 LIST。`true` 表示回退到 LIST 元数据文件计算 base size（历史行为、估算更准确）；`false` 表示跳过 LIST，直接使用 `base_size = 0`，可减少 LIST object 请求，但因大小估算精度下降，可能使 immutable 标记稍晚触发。
 - 引入版本：4.1.0, 4.0.7, 3.5.15
 
+### enable_check_char_bytes_after_nul
+
+- 默认值：false
+- 类型：Boolean
+- 单位：-
+- 是否动态：是
+- 描述：CHAR 值的第一个 NUL 字节（0x00）之后如果还有非 NUL 字节（例如 `'b\0x'`），导入时是否拒绝该行。CHAR 值到第一个 NUL 字节为止。取值为 `false` 时，导入只保留第一个 NUL 之前的字节，丢弃其后的字节。取值为 `true` 时，这样的行作为错误数据被过滤，导入是否失败由 `max_filter_ratio` 决定（INSERT 由 `enable_insert_strict` 和 `insert_max_filter_ratio` 决定）。第一个 NUL 之后全是 NUL 字节的值，只要不超过列长，无论该参数为 `true` 还是 `false` 都能正常导入，这些 NUL 字节会被丢弃。该参数作用于 INSERT、Stream Load、Broker Load、Routine Load、`FILES()` 和 Pipe，不作用于 Spark Load。各 BE 和 CN 分别使用自己的取值。修改后对之后校验的数据生效，因此修改时正在运行的导入，可能一部分数据按旧值校验，其余按新值校验。向正在进行在线优化（FE 配置项 `enable_online_optimize_table`）的表导入数据时，请勿修改此参数。在线优化期间，导入会把每一行同时写入表和优化作业的临时分区，两边的结果可能不一致：导入运行期间修改此参数，同一行可能在一边被拒绝、在另一边被写入；`enable_check_string_lengths` 为 `false` 时，被拒绝的行如果 CHAR 值超过列长，仍可能被写入临时分区。
+- 引入版本：-
+
 ### enable_stream_load_verbose_log
 
 - 默认值：false
@@ -994,7 +1003,7 @@ SELECT * FROM information_schema.be_configs [WHERE NAME LIKE "%<name_pattern>%"]
 - 类型：Boolean
 - 单位：-
 - 是否动态：否
-- 描述：是否开启导入写入的分段并行处理。开启可提升吞吐，但会增加资源占用。
+- 描述：该参数自 v4.1.10 起已删除，存算分离表的 rowset 和 Segment 始终串行加载。此前的版本中，开启该参数后，rowset 和 Segment 会在后台线程池中并行加载。线程池拒绝任务时，回退为串行加载的逻辑可能打乱 rowset 的读取顺序，导致 Vertical Compaction 把不同行的列值拼接在一起。该参数默认关闭，为避免误用，相关的并行加载逻辑已删除。如果 `be.conf` 或 `cn.conf` 中仍配置了该参数，BE 或 CN 启动时会忽略它，并打印 `Ignored unknown config: enable_load_segment_parallel`，可以将其从配置文件中删除。
 - 引入版本：-
 
 ### enable_load_channel_rpc_async

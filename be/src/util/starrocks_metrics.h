@@ -321,6 +321,9 @@ public:
     METRIC_DEFINE_INT_COUNTER(primary_key_wait_apply_done_total, MetricUnit::REQUESTS);
     METRIC_DEFINE_INT_COUNTER(pk_index_sst_read_error_total, MetricUnit::REQUESTS);
     METRIC_DEFINE_INT_COUNTER(pk_index_sst_write_error_total, MetricUnit::REQUESTS);
+    // One per index compaction, or sstable part of a parallel compaction, that a publish attempt drops because none of
+    // its input sstable filesets is in the index. Counted because filesets lost to a bug are dropped the same way.
+    METRIC_DEFINE_INT_COUNTER(lake_pk_index_compaction_dropped_total, MetricUnit::OPERATIONS);
 
     // StarOS shared-data fallback metrics. Incremented when StarOSWorker issues
     // a starlet get_shard_info() RPC to starmgr because the local cache did
@@ -464,6 +467,20 @@ public:
     METRIC_DEFINE_INT_COUNTER(flat_json_compaction_mixed_inputs_total, MetricUnit::OPERATIONS);
     // Flat JSON compactions that outgrew their buffer without a flat layout and wrote the segment as whole JSON.
     METRIC_DEFINE_INT_COUNTER(flat_json_compaction_plain_fallback_total, MetricUnit::OPERATIONS);
+    // Compactions that could not flatten and wrote the column as plain JSON instead. Without this the
+    // fallback is invisible: the compaction succeeds and the column silently changes shape with nothing
+    // to see.
+    METRIC_DEFINE_INT_COUNTER(flat_json_compaction_fallback_total, MetricUnit::OPERATIONS);
+    // Loads that could not flatten and wrote the column as plain JSON instead. The write path has the
+    // same blind spot the compaction path had: nothing on the finished segment records that it was meant
+    // to be flat. Counts only genuine failures -- a column with nothing worth flattening is not a fallback.
+    METRIC_DEFINE_INT_COUNTER(flat_json_write_fallback_total, MetricUnit::OPERATIONS);
+    // Loads that DECIDED not to flatten a column and wrote it as plain JSON instead. Deliberately
+    // separate from flat_json_write_fallback_total: that one means flattening was attempted and
+    // failed, this one means the deriver refused to attempt it because a configured threshold said
+    // so. Folding the two together would cost the fallback counter its meaning as a failure signal,
+    // and a decision that a config knob can reverse is not a failure.
+    METRIC_DEFINE_INT_COUNTER(flat_json_write_declined_total, MetricUnit::OPERATIONS);
 
     // data cache metrics
     METRIC_DEFINE_INT_GAUGE(datacache_mem_quota_bytes, MetricUnit::BYTES);

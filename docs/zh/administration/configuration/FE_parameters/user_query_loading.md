@@ -147,6 +147,24 @@ ADMIN SET FRONTEND CONFIG ("key" = "value");
 - 描述: 单条外部表统计信息收集查询允许运行的最长时间。统计收集会按 (分区, 列组) 拆分成多条查询，每条只读取一个分区、受上述扫描预算限制并产出固定大小的 sketch，正常情况下远小于一秒即可返回。若没有该上限，每条查询都会继承 `statistic_collect_query_timeout` 的剩余时间——而后者是整个收集任务的预算，因此一条被过载 BE 卡住的查询就可能耗尽全部预算，导致其后的所有分区都来不及采集。对于冷存储或远端对象存储，受限扫描确实可能更慢，可调大该值。取值 `0` 或更小表示不设置独立上限，查询可再次使用任务的全部剩余预算。实际生效的超时始终取该值与任务剩余预算中的较小者。
 - 引入版本: v4.1
 
+### `connector_table_analyze_columns_per_branch`
+
+- 默认值: 0
+- 类型: Int
+- 单位: -
+- 是否可变: Yes
+- 描述: 当使用 `statistic_collect_parallel` 大于 1、且对关闭了所有扫描上限的 Iceberg 表收集单个分区时，每个扫描分支包含的最小列数。列会被拆分为多个独立的 CTE 扫描分支（每个分支只投影自己的列），并在一条查询中通过 `UNION ALL` 合并。分支列宽为 `max(该值, ceil(列数 / statistic_collect_parallel))`；取值 `0` 或更小时使用 `ceil(列数 / statistic_collect_parallel)`。因此分支数最多为 `statistic_collect_parallel`。当任一扫描上限为正，或 connector 不是 Iceberg 时，查询保持单扫描形态。
+- 引入版本: -
+
+### `connector_table_analyze_branch_pipeline_dop_limit`
+
+- 默认值: 4
+- 类型: Int
+- 单位: -
+- 是否可变: Yes
+- 描述: 外部表统计信息收集查询被拆成独立列扫描分支时，单条分支查询允许的最大 `pipeline_dop`。拆分 task 的分支管道并行度为 `min(该值, max(1, statistic_collect_parallel / branch_count))`；单扫描查询仍使用原配置的并行度。该上限避免分支数较少时每个分支拿到过大的 `pipeline_dop`，同时在分支较少时仍能适当提高并行。取值小于 `1` 时按 `1` 处理。
+- 引入版本: -
+
 ### `connector_table_query_trigger_analyze_large_table_interval`
 
 - 默认值: 12 * 3600
@@ -228,6 +246,15 @@ ADMIN SET FRONTEND CONFIG ("key" = "value");
 - 是否可变: Yes
 - 描述: 是否在创建后立即刷新异步物化视图。当此项设置为 `true` 时，新创建的物化视图将立即刷新。
 - 引入版本: v3.2.3
+
+### `default_mv_refresh_mode`
+
+- 默认值: pct
+- 类型: String
+- 单位: -
+- 是否可变: Yes
+- 描述: 已废弃，不再生效。未指定 `refresh_mode` 属性创建的物化视图，无论该参数取何值，都使用并显示为 `PCT`。要创建增量物化视图，请在属性中指定 `refresh_mode`。有效取值仍为 `pct` 和 `incremental`（不区分大小写），已有的设置仍会被接受。
+- 引入版本: v4.1
 
 ### `dynamic_partition_check_interval_seconds`
 

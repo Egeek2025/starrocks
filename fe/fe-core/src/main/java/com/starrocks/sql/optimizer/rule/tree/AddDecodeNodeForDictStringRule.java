@@ -24,7 +24,6 @@ import com.starrocks.catalog.Column;
 import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.catalog.OlapTable;
-import com.starrocks.catalog.PhysicalPartition;
 import com.starrocks.common.FeConstants;
 import com.starrocks.common.Pair;
 import com.starrocks.qe.ConnectContext;
@@ -359,6 +358,7 @@ public class AddDecodeNodeForDictStringRule implements TreeRewriteRule {
                             .setOp(newTopN)
                             .setInputs(Lists.newArrayList(newChildExpr))
                             .setStatistics(optExpression.getStatistics())
+                            .setOutputProperty(optExpression.getOutputProperty())
                             .setLogicalProperty(rewriteLogicProperty(optExpression.getLogicalProperty(),
                                     context.stringColumnIdToDictColumnIds))
                             .setCost(optExpression.getCost());
@@ -502,6 +502,7 @@ public class AddDecodeNodeForDictStringRule implements TreeRewriteRule {
                             .setLogicalProperty(rewriteLogicProperty(optExpression.getLogicalProperty(),
                                     context.stringColumnIdToDictColumnIds))
                             .setStatistics(optExpression.getStatistics())
+                            .setOutputProperty(optExpression.getOutputProperty())
                             .setCost(optExpression.getCost());
                     return visitProjectionAfter(builder.build(), context);
                 }
@@ -897,6 +898,7 @@ public class AddDecodeNodeForDictStringRule implements TreeRewriteRule {
                             .setOp(newAggOper)
                             .setInputs(Lists.newArrayList(newChildExpr))
                             .setStatistics(aggExpr.getStatistics())
+                            .setOutputProperty(aggExpr.getOutputProperty())
                             .setCost(aggExpr.getCost())
                             .setLogicalProperty(rewriteLogicProperty(aggExpr.getLogicalProperty(),
                                     context.stringColumnIdToDictColumnIds));
@@ -932,6 +934,7 @@ public class AddDecodeNodeForDictStringRule implements TreeRewriteRule {
                             .setOp(newExchangeOper)
                             .setInputs(Lists.newArrayList(newChildExpr))
                             .setStatistics(exchangeExpr.getStatistics())
+                            .setOutputProperty(exchangeExpr.getOutputProperty())
                             .setCost(exchangeExpr.getCost())
                             .setLogicalProperty(rewriteLogicProperty(exchangeExpr.getLogicalProperty(),
                                     context.stringColumnIdToDictColumnIds));
@@ -957,8 +960,7 @@ public class AddDecodeNodeForDictStringRule implements TreeRewriteRule {
 
         for (PhysicalOlapScanOperator scanOperator : scanOperators) {
             OlapTable table = (OlapTable) scanOperator.getTable();
-            long version = table.getPartitions().stream().flatMap(p -> p.getSubPartitions().stream()).map(
-                    PhysicalPartition::getVisibleVersionTime).max(Long::compareTo).orElse(0L);
+            long version = table.getGlobalDictVersionTime();
 
             if ((table.getKeysType().equals(KeysType.PRIMARY_KEYS))) {
                 continue;
@@ -1056,6 +1058,8 @@ public class AddDecodeNodeForDictStringRule implements TreeRewriteRule {
                 .setOp(decodeOperator)
                 .setInputs(Lists.newArrayList(childExpr))
                 .setStatistics(childExpr.get(0).getStatistics())
+                // decoding does not move rows, so the distribution is still the child's
+                .setOutputProperty(childExpr.get(0).getOutputProperty())
                 .setCost(childExpr.get(0).getCost())
                 .setLogicalProperty(
                         DecodeVisitor.rewriteLogicProperty(decodeProperty, decodeOperator.getDictIdToStringsId()));

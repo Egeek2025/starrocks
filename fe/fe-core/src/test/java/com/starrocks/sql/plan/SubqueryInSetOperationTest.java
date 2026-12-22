@@ -21,8 +21,8 @@ import org.junit.jupiter.api.Test;
  * A subquery whose UNION, INTERSECT or EXCEPT has a branch that refers to an outer column is correlated. The set
  * operation dropped the correlation of its children, so the subquery was planned as an uncorrelated one with the
  * outer column left in a branch, and the statistics failed with "only found column statistics: ..., but missing
- * statistic of col". The optimizer cannot decorrelate through a set operation, so the subquery is reported as not
- * supported; a set operation without outer columns is still planned.
+ * statistic of col". The optimizer cannot decorrelate through a set operation, so RelationTransformer reports the
+ * subquery as not supported; a set operation without outer columns is still planned.
  */
 public class SubqueryInSetOperationTest extends PlanTestBase {
 
@@ -38,7 +38,9 @@ public class SubqueryInSetOperationTest extends PlanTestBase {
         };
         for (String sql : sqls) {
             Exception e = Assertions.assertThrows(Exception.class, () -> getFragmentPlan(sql), sql);
-            Assertions.assertTrue(e.getMessage().contains("Not support the subquery"), sql + "\n" + e.getMessage());
+            Assertions.assertTrue(e.getMessage().contains(
+                    "Correlated subquery with UNION, INTERSECT or EXCEPT is not supported"),
+                    sql + "\n" + e.getMessage());
         }
     }
 

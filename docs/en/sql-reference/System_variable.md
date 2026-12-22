@@ -1044,6 +1044,13 @@ If a Join (other than Broadcast Join and Replicated Join) has multiple equi-join
 * **Default**: false
 * **Introduced in**: v3.2.3
 
+### enable_sleep_function
+
+* **Scope**: Session, Global
+* **Description**: Whether `sleep()` actually sleeps. When set to `false`, `sleep(n)` returns its usual result (`true`, or `NULL` for a `NULL` argument) at once without sleeping. A `sleep()` in a `WHERE` clause runs once per row and holds a scan thread for the whole query. To stop SQL injected through an application from stalling the scan threads of every BE, an administrator can run `SET GLOBAL enable_sleep_function = false`. Like other global variables, the new value applies only to the current session and new sessions. Run [REFRESH CONNECTIONS](sql-statements/cluster-management/config_vars/REFRESH_CONNECTIONS.md) to apply it to existing connections, such as those in an application's connection pool. Statements that are already running are not affected.
+* **Default**: `true`
+* **Data Type**: boolean
+
 ### enable_sort_aggregate
 
 * **Description**: Specifies whether to enable sorted streaming. `true` indicates sorted streaming is enabled to sort data in data streams.
@@ -1153,6 +1160,13 @@ When aggregation spilling is enabled, grouping keys that cannot be sorted, such 
 * **Scope**: Session
 * **Data Type**: boolean
 * **Introduced in**: v3.2.4
+
+### enable_union_child_subfield_pushdown
+
+* **Description**: Allows the optimizer to visit UNION branches and push down their own JSON or complex-type subfield expressions even when no subfield expression needs to be pushed down from above the UNION. This can expose scan access paths for expressions inside a branch, such as a JSON extraction above a JOIN. Requires the applicable subfield-pruning optimizations to be enabled. Setting this variable to `false` restores the previous behavior for this branch traversal only; it does not disable existing pushdown of subfield expressions from above a UNION or optimization of queries without a UNION. Check `ColumnAccessPath` or `ExtendedColumnAccessPath` in `EXPLAIN VERBOSE` to inspect the selected paths.
+* **Default**: `true`
+* **Data type**: Boolean
+* **Scope**: Session
 
 ### enable_view_based_mv_rewrite
 

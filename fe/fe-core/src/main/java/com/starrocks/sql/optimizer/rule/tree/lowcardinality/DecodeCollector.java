@@ -25,7 +25,6 @@ import com.starrocks.catalog.FunctionSet;
 import com.starrocks.catalog.HiveTable;
 import com.starrocks.catalog.IcebergTable;
 import com.starrocks.catalog.OlapTable;
-import com.starrocks.catalog.PhysicalPartition;
 import com.starrocks.catalog.Table;
 import com.starrocks.common.FeConstants;
 import com.starrocks.common.Pair;
@@ -922,8 +921,7 @@ public class DecodeCollector extends OptExpressionVisitor<DecodeInfo, DecodeInfo
     public DecodeInfo visitPhysicalOlapScan(OptExpression optExpression, DecodeInfo context) {
         PhysicalOlapScanOperator scan = optExpression.getOp().cast();
         OlapTable table = (OlapTable) scan.getTable();
-        long version = table.getPartitions().stream().flatMap(p -> p.getSubPartitions().stream()).map(
-                PhysicalPartition::getVisibleVersionTime).max(Long::compareTo).orElse(0L);
+        long version = table.getGlobalDictVersionTime();
 
         if (table.hasForbiddenGlobalDict()) {
             return DecodeInfo.empty();
@@ -1220,8 +1218,11 @@ public class DecodeCollector extends OptExpressionVisitor<DecodeInfo, DecodeInfo
                 }
 
                 // whole expression support dictionary, define new dict column
-                // only support varchar/array<varchar> column
-                if (exprs.contains(value) && supportLowCardinality(value.getType())) {
+                // only support varchar/array<varchar> column. The output column has to be one too: the JSON path
+                // rewrite assigns the VARCHAR sub-column to the CHAR output of CAST(j->'$.k' AS CHAR), and
+                // DecodeContext does not handle a CHAR dict column
+                if (exprs.contains(value) && supportLowCardinality(value.getType())
+                        && supportLowCardinality(key.getType())) {
                     stringRefToDefineExprMap.put(key.getId(), value);
                     expressionStringRefCounter.putIfAbsent(key.getId(), 0);
                     info.outputStringColumns.union(key.getId());

@@ -44,6 +44,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * Spark specific query constructs: LATERAL VIEW and generators, named windows, SORT BY / CLUSTER BY, intervals,
@@ -647,21 +648,20 @@ public class SparkQueryExtTest extends SparkTestBase {
     }
 
     /**
-     * Review round 1 (R7), corrected in review round 4: keeping the arguments after the measure in the aggregate a
-     * PIVOT is rewritten to is a Spark dialect rule (the eval_mode of spark_sum/spark_avg). The default dialect
-     * keeps the measure alone, exactly as the baseline 216ff3f5205 does ({@code new FunctionCallExpr(name,
-     * Lists.newArrayList(caseWhen))} in visitPivotRelation). The StarRocks parser always gives group_concat a
-     * separator argument, so the one argument group_concat of that rewrite fails the group_concat check of
-     * ExpressionAnalyzer, on the baseline as here: the default dialect statement is rejected with the baseline
-     * message. Carrying the arguments in the default dialect (the bug R7 fixed) makes the statement plan with
-     * {@code '|'}, and the assertThrows fails.
+     * The default dialect keeps the constant arguments after the measure (upstream since the batch 32 merge; it dropped
+     * them before, so the separator of group_concat was lost and the statement was rejected), and still rejects a later
+     * argument that reads a column: the Spark rule for such an argument (SparkDialectHooks#pivotArgument) must not
+     * reach it.
      */
     @Test
-    public void testDefaultDialectPivotKeepsOnlyTheMeasure() {
+    public void testDefaultDialectPivotTakesConstantLaterArgumentsOnly() {
         withDefaultDialect(() -> {
-            SemanticException e = Assertions.assertThrows(SemanticException.class, () -> getFragmentPlan(
+            String plan = Assertions.assertDoesNotThrow(() -> getFragmentPlan(
                     "select * from sales pivot (group_concat(product, '|') for yr in (2020, 2021))"));
-            Assertions.assertTrue(e.getMessage().contains("group_concat should have output expressions before [ORDER BY]"),
+            Assertions.assertTrue(plan.contains("'|'"), plan);
+            SemanticException e = Assertions.assertThrows(SemanticException.class, () -> getFragmentPlan(
+                    "select * from sales pivot (max_by(product, amount) for yr in (2020, 2021))"));
+            Assertions.assertTrue(e.getMessage().contains("supports a column only in its first argument"),
                     e.getMessage());
         });
     }
@@ -672,6 +672,30 @@ public class SparkQueryExtTest extends SparkTestBase {
         String plan = getFragmentPlan("select * from (select product, yr, cast(amount as decimal(10, 2)) a "
                 + "from sales) pivot (sum(a) for yr in (2020, 2021))");
         Assertions.assertTrue(plan.contains("spark_sum"), plan);
+    }
+
+    /**
+     * Batch 32: a later argument that reads a column is limited to the rows of the pivot value like the first one.
+     * Without it the ordering of max_by saw every row.
+     */
+    @Test
+    public void testSparkPivotLimitsEveryArgumentToThePivotValue() throws Exception {
+        String plan = getFragmentPlan("select * from sales pivot (max_by(product, amount) for yr in (2020))");
+        // one conditional over each column; the condition itself may be a common expression of the two
+        for (String column : List.of("product", "amount")) {
+            Assertions.assertTrue(Pattern.compile("(?i)(if\\(|CASE WHEN )[^\\n]*: " + column).matcher(plan).find(),
+                    column + "\n" + plan);
+        }
+    }
+
+    /** Batch 32: the DISTINCT of a measure was dropped, so count(DISTINCT x) counted every row. */
+    @Test
+    public void testSparkPivotKeepsDistinct() throws Exception {
+        String sql = "select * from (select product, yr, amount from sales) "
+                + "pivot (count(%s amount) for yr in (2020))";
+        String distinct = getFragmentPlan(String.format(sql, "distinct"));
+        String all = getFragmentPlan(String.format(sql, ""));
+        Assertions.assertNotEquals(all, distinct);
     }
 
     @Test

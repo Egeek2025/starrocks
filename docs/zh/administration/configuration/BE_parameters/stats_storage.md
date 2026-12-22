@@ -458,15 +458,6 @@ SELECT * FROM information_schema.be_configs WHERE NAME LIKE "%<name_pattern>%"
 - 描述：在导入线程内存占用达到硬上限后，是否允许新的导入线程。`true` 表示允许新导入线程，`false` 表示拒绝新导入线程。
 - 引入版本：v3.3.2
 
-### enable_pk_index_parallel_compaction
-
-- 默认值：true
-- 类型：Boolean
-- 单位：-
-- 是否动态：是
-- 描述：是否启用存算分离集群中主键索引的并行 Compaction。
-- 引入版本：-
-
 ### enable_pk_index_parallel_execution
 
 - 默认值：true
@@ -973,6 +964,14 @@ SELECT * FROM information_schema.be_configs WHERE NAME LIKE "%<name_pattern>%"
 - 描述：存算分离集群中,主键索引 SSTable 文件的采样间隔大小。当 SSTable 文件大小超过该阈值时,系统会按照此间隔对 SSTable 中的键进行采样,用于优化 Compaction 任务的边界划分;对于小于该阈值的 SSTable,仅使用起始键作为边界键。默认为 16 MB。
 - 引入版本：-
 
+### enable_pk_index_sstable_index_block_prefix_compression
+
+- 默认值：false
+- 类型：Boolean
+- 单位：-
+- 是否动态：是
+- 描述：存算分离集群中，是否对新写入的主键索引 SSTable 的 index block 做前缀压缩。开启后，index block 中每个键只存储与前一个键不同的部分，每 16 个键保留一个完整键，常驻内存的 index block 随之变小；查找 SSTable 中不存在的键时开销略有增加。仅对新写入的 SSTable 生效。各版本都能读取两种方式写出的 SSTable，因此可以随时关闭。
+- 引入版本：-
 ### pk_index_target_file_size
 
 - 默认值：67108864

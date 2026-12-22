@@ -256,6 +256,7 @@ set(EXEC_FILES
         ./exprs/string_fn_test.cpp
         ./exprs/string_fn_trim_test.cpp
         ./exprs/string_fn_money_format_decimal_test.cpp
+        ./exprs/string_fn_url_decode_test.cpp
         ./exprs/string_fn_url_extract_parameter_test.cpp
         ./exprs/string_fn_ngram_test.cpp
         ./exprs/struct_functions_test.cpp
@@ -335,6 +336,7 @@ set(EXEC_FILES
         ./geo/wkt_parse_test.cpp
         ./formats/parquet/statistics_helper_test.cpp
         ./http/default_path_handlers_test.cpp
+        ./http/download_action_test.cpp
         ./http/dump_tablet_metadata_action_test.cpp
         ./http/ev_http_server_test.cpp
         ./http/greplog_action_test.cpp
@@ -512,6 +514,7 @@ set(EXEC_FILES
         ./util/stack_trace_mutex_test.cpp
         ./util/download_util_test.cpp
         ./util/numeric_types_test.cpp
+        ./util/variant_converter_test.cpp
         ./util/stack_util_test.cpp
         ./util/byte_stream_split_test.cpp
         ./util/url_coding_test.cpp
@@ -527,6 +530,7 @@ set(EXEC_FILES
         ./service/service_be/backend_service_test.cpp
         ./service/service_be/http_auth_response_test.cpp
         ./service/service_be/internal_service_test.cpp
+        ./service/service_be/start_failure_test.cpp
         ./service/staros_worker_test.cpp
         ./cache/datacache_utils_test.cpp
         ./cache/datacache_metrics_test.cpp

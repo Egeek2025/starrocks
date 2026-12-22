@@ -164,6 +164,7 @@ PLANNER_DOC_PATTERNS = (
     "except does not support all qualifier",
     "intersect does not support all qualifier",
     "not support the subquery",
+    "correlated subquery with union, intersect or except is not supported",
     "not support non-eq correlated predicate",
     "not support exists correlation subquery",
     "unsupported correlated in predicate subquery",

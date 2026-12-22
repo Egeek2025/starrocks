@@ -359,6 +359,10 @@ public class FunctionSet {
     public static final String FUSED_MULTI_DISTINCT_COUNT_SUM = "fused_multi_distinct_count_sum";
     public static final String FUSED_MULTI_DISTINCT_COUNT_AVG = "fused_multi_distinct_count_avg";
     public static final String FUSED_MULTI_DISTINCT_COUNT_SUM_AVG = "fused_multi_distinct_count_sum_avg";
+    // Planner internals for DISTINCT aggregates over windows, built by the optimizer only. The BE implements them
+    // only as window functions, and their registered struct return type is not the one the BE returns.
+    public static final Set<String> FUSED_MULTI_DISTINCT_FUNCTIONS = ImmutableSet.of(FUSED_MULTI_DISTINCT_COUNT,
+            FUSED_MULTI_DISTINCT_COUNT_SUM, FUSED_MULTI_DISTINCT_COUNT_AVG, FUSED_MULTI_DISTINCT_COUNT_SUM_AVG);
     public static final String DICT_MERGE = "dict_merge";
     public static final String WINDOW_FUNNEL = "window_funnel";
     public static final String DISTINCT_PC = "distinct_pc";
@@ -1059,6 +1063,7 @@ public class FunctionSet {
                     .add(EXCHANGE_BYTES)
                     .add(EXCHANGE_SPEED)
                     .add(FIRST_VALUE_REWRITE)
+                    .addAll(FUSED_MULTI_DISTINCT_FUNCTIONS)
                     .add(HISTOGRAM)
                     .add(HISTOGRAM_HLL_NDV)
                     .add(DICT_MERGE)
@@ -1190,7 +1195,8 @@ public class FunctionSet {
             functionSet.addBuiltin(ScalarFunction.createBuiltinOperator(
                     ArithmeticExpr.Operator.INT_DIVIDE.getName(), Lists.newArrayList(t, t), t));
         }
-        for (Type t : Arrays.asList(DecimalType.DECIMAL32, DecimalType.DECIMAL64, DecimalType.DECIMAL128)) {
+        for (Type t : Arrays.asList(DecimalType.DECIMAL32, DecimalType.DECIMAL64, DecimalType.DECIMAL128,
+                DecimalType.DECIMAL256)) {
             functionSet.addBuiltin(ScalarFunction.createBuiltinOperator(
                     ArithmeticExpr.Operator.INT_DIVIDE.getName(), Lists.newArrayList(t, t), IntegerType.BIGINT));
         }
@@ -1440,7 +1446,14 @@ public class FunctionSet {
                 false, false, false));
 
         for (Type t : SUPPORTED_TYPES) {
-            if (t.isFunctionType() || t.isVariantType()) {
+            if (t.isFunctionType()) {
+                continue;
+            }
+            if (t.isVariantType()) {
+                // Only count: without it count(v) casts v to VARCHAR, which turns a variant null into a SQL NULL
+                // and drops it from the count, although `v IS NULL` is false.
+                addBuiltin(AggregateFunction.createBuiltin(FunctionSet.COUNT,
+                        Lists.newArrayList(t), IntegerType.BIGINT, IntegerType.BIGINT, false, true, true));
                 continue;
             }
             if (t.isNull()) {
@@ -2083,7 +2096,11 @@ public class FunctionSet {
                     Lists.newArrayList(type, FloatType.DOUBLE), type, VarbinaryType.VARBINARY,
                     false, false, false));
         }
+        // The BE has no string implementation of percentile_disc_lc.
         for (Type type : SORTABLE_TYPES) {
+            if (type.isStringType()) {
+                continue;
+            }
             addBuiltin(AggregateFunction.createBuiltin(FunctionSet.LC_PERCENTILE_DISC,
                     Lists.newArrayList(type, FloatType.DOUBLE), type, VarbinaryType.VARBINARY,
                     false, false, false));

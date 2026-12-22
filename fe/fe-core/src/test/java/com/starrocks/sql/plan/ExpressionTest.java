@@ -56,6 +56,20 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 public class ExpressionTest extends PlanTestBase {
 
     @Test
+    public void testIntegerToBooleanCastIsKept() throws Exception {
+        // x -> boolean maps every non-zero value to 1, so the boolean cast must not be removed
+        String plan = getFragmentPlan("select v1 from t0 where cast(v2 as boolean) = 1");
+        assertContains(plan, "CAST(CAST(2: v2 AS BOOLEAN) AS TINYINT) = 1");
+
+        plan = getFragmentPlan("select cast(cast(v2 as boolean) as int) from t0");
+        assertContains(plan, "CAST(CAST(2: v2 AS BOOLEAN) AS INT)");
+
+        plan = getFragmentPlan("select cast(cast(2 as boolean) as int), cast(cast(-128 as boolean) as int)");
+        assertContains(plan, "CAST(CAST(2 AS BOOLEAN) AS INT)");
+        assertContains(plan, "CAST(CAST(-128 AS BOOLEAN) AS INT)");
+    }
+
+    @Test
     public void testExpression() throws Exception {
         String sql = "select v1 + v2, v1 + v2 + v3, v1 + v2 + v3 + 1 from t0";
         String planFragment = getFragmentPlan(sql);
@@ -1311,6 +1325,20 @@ public class ExpressionTest extends PlanTestBase {
         Assertions.assertTrue(StringUtils.containsIgnoreCase(getFragmentPlan(sql25),
                 "'a'"));
 
+        // 2.5.1 a WHEN TRUE arm can't match a FALSE case value, so it must not end the CASE
+        String sql251 = "select case 1 = 2 when true then v1 else v2 end from t0";
+        String plan251 = getFragmentPlan(sql251);
+        Assertions.assertTrue(plan251.contains("OUTPUT EXPRS:2: v2"), plan251);
+
+        String sql252 = "select case 1 = 2 when v3 = 1 then 'x' when true then 'y' else 'z' end from t0";
+        String plan252 = getFragmentPlan(sql252);
+        Assertions.assertTrue(plan252.contains("if(3: v3 = 1 = FALSE, 'x', 'z')"), plan252);
+
+        // 2.5.2 a TRUE case value still ends the CASE at its WHEN TRUE arm
+        String sql253 = "select case 1 = 1 when v3 = 1 then 'x' when true then 'y' else 'z' end from t0";
+        String plan253 = getFragmentPlan(sql253);
+        Assertions.assertTrue(plan253.contains("if(3: v3 = 1, 'x', 'y')"), plan253);
+
         // 2.6 when expr equals case expr in middle
         String sql26 = "select case 'a' when substr(k7,2,1) then 2 " +
                 "when 'a' then 'b' else 'other' end as col2 from test.baseall;";
@@ -2208,5 +2236,41 @@ public class ExpressionTest extends PlanTestBase {
         plan = getFragmentPlan("select count(*) from t0 where X'01' = X'01'");
         assertNotContains(plan, "EMPTYSET");
         Assertions.assertEquals(getFragmentPlan("select count(*) from t0 where 1 = 1"), plan);
+    }
+
+    private static final String VB_EQ_TABLE = "create table vb_eq_t (k int, c1 int, c2 int, c3 int, vb varbinary) " +
+            "duplicate key(k) distributed by hash(k) buckets 1 properties('replication_num'='1')";
+
+    private static String scanPredicates(String plan) {
+        return plan.lines().map(String::trim).filter(line -> line.startsWith("PREDICATES:")).findFirst().orElse("");
+    }
+
+    @Test
+    public void testGroupByVarbinaryExpressionReusedInSelect() {
+        starRocksAssert.withTable(VB_EQ_TABLE, () -> {
+            // The X'AB' in SELECT and the one in GROUP BY are separate literals. With four grouping keys the
+            // expression mapping is large enough to be looked up by hash.
+            assertContains(getFragmentPlan("select vb = X'AB', count(*) from vb_eq_t group by vb = X'AB'"),
+                    "AGGREGATE");
+            assertContains(getFragmentPlan(
+                    "select vb = X'AB', count(*) from vb_eq_t group by vb = X'AB', c1, c2, c3"), "AGGREGATE");
+        });
+    }
+
+    @Test
+    public void testVarbinaryEqualityAndInListKeepMatchingRows() {
+        starRocksAssert.withTable(VB_EQ_TABLE, () -> {
+            // Intersecting the equality with the IN list must keep X'AB' instead of turning into a NULL predicate
+            String plan = getFragmentPlan("select * from vb_eq_t where vb = X'AB' and vb in (X'AB', X'CD')");
+            Assertions.assertEquals("PREDICATES: 5: vb = 'AB'", scanPredicates(plan), plan);
+        });
+    }
+
+    @Test
+    public void testDuplicateVarbinaryPredicatesAreMerged() {
+        starRocksAssert.withTable(VB_EQ_TABLE, () -> {
+            String plan = getFragmentPlan("select * from vb_eq_t where vb = X'01' or vb = X'01'");
+            Assertions.assertEquals("PREDICATES: 5: vb = '01'", scanPredicates(plan), plan);
+        });
     }
 }

@@ -785,6 +785,15 @@ This topic introduces the following types of BE configurations:
 - Description: Controls whether to allow object-storage LIST fallback when lake metadata cache misses during random bucketing size checks. `true` means fallback to LIST metadata files to compute base size (historical behavior, more accurate size estimation). `false` means skip LIST and use `base_size = 0`, which reduces LIST object requests but may delay immutable marking due to less accurate size estimation.
 - Introduced in: 4.1.0, 4.0.7, 3.5.15
 
+### enable_check_char_bytes_after_nul
+
+- Default: false
+- Type: Boolean
+- Unit: -
+- Is mutable: Yes
+- Description: Whether a load rejects a row whose CHAR value has a byte other than NUL (0x00) after its first NUL byte, for example `'b\0x'`. A CHAR value ends at its first NUL byte. When this item is `false`, a load keeps the bytes before the first NUL and drops the rest. When it is `true`, such a row is filtered out as a row with invalid data, and `max_filter_ratio` (for INSERT, `enable_insert_strict` and `insert_max_filter_ratio`) decides whether the load fails. A value whose bytes after the first NUL are all NUL is accepted whether this item is `true` or `false`, as long as it fits the column length, and those NUL bytes are dropped. This item applies to INSERT, Stream Load, Broker Load, Routine Load, `FILES()`, and Pipe. It does not apply to Spark Load. Each BE or CN uses its own value. A change takes effect for the data validated after it, so a load that runs during the change can check part of its data with the old value and the rest with the new one. Do not change this item while you load data into a table that an online optimization job (FE configuration item `enable_online_optimize_table`) is rewriting. During such a job, a load writes each row both to the table and to the temporary partitions of the job, and the two can disagree: a change made while the load runs can reject a row for one and write it to the other, and when `enable_check_string_lengths` is `false`, a rejected row whose CHAR value is longer than the column can still be written to the temporary partitions.
+- Introduced in: -
+
 ### enable_stream_load_verbose_log
 
 - Default: false
@@ -1000,7 +1009,7 @@ When this value is set to less than `0`, the system uses the product of its abso
 - Type: Boolean
 - Unit: -
 - Is mutable: No
-- Description: When enabled, rowset segment loading and rowset-level reads are performed concurrently using StarRocks background thread pools (ExecEnv::load_segment_thread_pool and ExecEnv::load_rowset_thread_pool). Rowset::load_segments and TabletReader::get_segment_iterators submit per-segment or per-rowset tasks to these pools, falling back to serial loading and logging a warning if submission fails. Enable this to reduce read/load latency for large rowsets at the cost of increased CPU/IO concurrency and memory pressure. Note: parallel loading can change the load completion order of segments and therefore prevents partial compaction (code checks `_parallel_load` and disables partial compaction when enabled); consider implications for operations that rely on segment order.
+- Description: This item is removed from v4.1.10 onwards. Rowsets and segments of shared-data tables are always loaded serially. In earlier versions, enabling this item loaded rowsets and segments in parallel on background thread pools. When a thread pool rejected a task, the serial fallback could change the order in which rowsets were read, and vertical compaction could then combine column values from different rows. Because the item was disabled by default, the parallel loading path was removed to prevent misuse. If `be.conf` or `cn.conf` still sets this item, the BE or CN ignores it at startup and prints `Ignored unknown config: enable_load_segment_parallel`. You can delete it from the configuration file.
 - Introduced in: v3.3.0, v3.4.0, v3.5.0
 
 ### enable_streaming_load_thread_pool

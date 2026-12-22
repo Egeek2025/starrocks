@@ -503,6 +503,11 @@ public class ExpressionAnalyzer {
             List<String> rightNames = Lists.newArrayList();
             Type tmpType = child.getType();
             for (String fieldName : fieldNames) {
+                if (!tmpType.isStructType()) {
+                    // a field in the middle of the chain, e.g. `a` in named_struct('a', 1).a.b, is not a struct
+                    throw new SemanticException(String.format("Cannot resolve subfield '%s' of type %s, " +
+                            "it is not a struct type", fieldName, tmpType.toSql()), node.getPos());
+                }
                 StructType structType = (StructType) tmpType;
                 StructField structField = structType.getField(fieldName);
                 if (structField == null) {
@@ -2159,6 +2164,10 @@ public class ExpressionAnalyzer {
                 Preconditions.checkArgument(typeTriple != null);
                 Type[] args = {typeTriple.lhsTargetType, typeTriple.rhsTargetType};
                 Function fn = ExprUtils.getBuiltinFunction(op.getName(), args, Function.CompareMode.IS_IDENTICAL);
+                if (fn == null) {
+                    throw new SemanticException(String.format("No matching function with signature: %s(%s, %s)",
+                            op.getName(), args[0].toSql(), args[1].toSql()), node.getPos());
+                }
                 // In resolved function instance, it's argTypes and resultType are wildcard decimal type
                 // (both precision and and scale are -1, only used in function instance resolution), it's
                 // illegal for a function and expression to has a wildcard decimal type as its type in BE,

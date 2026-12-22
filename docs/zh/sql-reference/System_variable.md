@@ -882,6 +882,13 @@ FROM test;
 * 默认值：false
 * 引入版本：v3.2.3
 
+### enable_sleep_function
+
+* **作用范围**：Session，Global
+* **描述**：`sleep()` 是否真正休眠。设为 `false` 时，`sleep(n)` 立即返回原本的结果（`true`；参数为 `NULL` 时返回 `NULL`），不再休眠。`WHERE` 子句中的 `sleep()` 会逐行执行并在整个查询期间占住扫描线程。为防止经由应用注入的 SQL 卡住所有 BE 的扫描线程，管理员可以执行 `SET GLOBAL enable_sleep_function = false`。与其他全局变量一样，新值只对当前会话和后续新建的会话生效。执行 [REFRESH CONNECTIONS](sql-statements/cluster-management/config_vars/REFRESH_CONNECTIONS.md) 可以让已有连接（例如应用连接池中的连接）也使用新值。已在运行的语句不受影响。
+* **默认值**：`true`
+* **类型**：Boolean
+
 ### enable_sort_aggregate
 
 * 描述：是否开启 sorted streaming 聚合。`true` 表示开启 sorted streaming 聚合功能，对流中的数据进行排序。
@@ -952,6 +959,13 @@ FROM test;
 * **范围**: Session
 * **数据类型**: boolean
 * **引入版本**: v3.2.4
+
+### enable_union_child_subfield_pushdown
+
+* **描述**：允许优化器在 UNION 上方没有待下推子字段表达式时，仍遍历各分支并下推分支内部的 JSON 或复杂类型子字段表达式。例如，分支中位于 JOIN 上方的 JSON 提取表达式因此可以形成扫描访问路径。需要启用相应的子字段裁剪优化。设为 `false` 仅恢复此次分支遍历优化之前的行为，不会关闭已有的从 UNION 上方向下推送子字段表达式的优化，也不会影响不含 UNION 的查询。可通过 `EXPLAIN VERBOSE` 中的 `ColumnAccessPath` 或 `ExtendedColumnAccessPath` 查看选中的路径。
+* **默认值**：`true`
+* **数据类型**：Boolean
+* **作用域**：Session
 
 ### enable_view_based_mv_rewrite
 

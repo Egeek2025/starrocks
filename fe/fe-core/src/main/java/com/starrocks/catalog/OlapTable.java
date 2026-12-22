@@ -149,6 +149,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -842,6 +843,14 @@ public class OlapTable extends Table {
     }
 
     public Status doAfterRestore(MvRestoreContext mvRestoreContext) throws DdlException {
+        return doAfterRestore(mvRestoreContext, new HashSet<>());
+    }
+
+    /**
+     * @param rebuiltMvs the mvs already rebuilt in this restore. A restore job walks every restored table, and a
+     *                   base table also rebuilds its related mvs, so an mv must be skipped once it is rebuilt.
+     */
+    public Status doAfterRestore(MvRestoreContext mvRestoreContext, Set<MvId> rebuiltMvs) throws DdlException {
         // check table's partition existence, otherwise return error
         for (PhysicalPartition partition : getAllPhysicalPartitions()) {
             long physicalPartitionId = partition.getParentId();
@@ -865,7 +874,8 @@ public class OlapTable extends Table {
         }
 
         Map<MvId, MvBackupInfo> mvIdTableNameMap = mvRestoreContext.getMvIdToTableNameMap();
-        for (MvId mvId : relatedMaterializedViews) {
+        // Iterate a copy: rebuilding an mv replaces its remote MvId with the local one in this set.
+        for (MvId mvId : Lists.newArrayList(relatedMaterializedViews)) {
             // Find the associated mv if possible
             MvBackupInfo mvBackupInfo = mvIdTableNameMap.get(mvId);
             if (mvBackupInfo == null) {
@@ -890,7 +900,7 @@ public class OlapTable extends Table {
             }
             MaterializedView mv = (MaterializedView) mvTable;
             // Do this no matter whether mv is active or not to restore version map for mv rewrite.
-            mv.doAfterRestore(mvRestoreContext);
+            mv.doAfterRestore(mvRestoreContext, rebuiltMvs);
         }
         return Status.OK;
     }
@@ -1551,6 +1561,30 @@ public class OlapTable extends Table {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * The version time of the table's low-cardinality global dicts: the newest visible version time among the
+     * formal physical partitions that were ever loaded. A partition still at PARTITION_INIT_VERSION holds no rows,
+     * so adding one (dynamic partitioning, automatic partitioning, a new random-bucket sub-partition) adds no value
+     * to any column and must not make every dict of the table look out of date. Its first load moves it to
+     * PARTITION_INIT_VERSION + 1 and sets its visible version time, so that load still advances this version.
+     * The dict collection and the planner's dict check must both use this method so they agree on the version.
+     */
+    public long getGlobalDictVersionTime() {
+        long versionTime = 0L;
+        for (Partition partition : idToPartition.values()) {
+            for (PhysicalPartition physicalPartition : partition.getSubPartitions()) {
+                versionTime = Math.max(versionTime, globalDictVersionTime(physicalPartition));
+            }
+        }
+        return versionTime;
+    }
+
+    // A physical partition's visible version time on the global dict clock: 0 while it was never loaded.
+    private static long globalDictVersionTime(PhysicalPartition physicalPartition) {
+        return physicalPartition.getVisibleVersion() == PhysicalPartition.PARTITION_INIT_VERSION
+                ? 0L : physicalPartition.getVisibleVersionTime();
+    }
+
     public Collection<PhysicalPartition> getAllPhysicalPartitions() {
         List<PhysicalPartition> physicalPartitions = idToPartition.values().stream()
                 .flatMap(partition -> partition.getSubPartitions().stream()).collect(Collectors.toList());
@@ -1826,6 +1860,9 @@ public class OlapTable extends Table {
         }
 
         lastSchemaUpdateTime = new AtomicLong(-1);
+
+        relatedMaterializedViews = relatedMaterializedViews == null
+                ? Sets.newConcurrentHashSet() : Sets.newConcurrentHashSet(relatedMaterializedViews);
     }
 
     public OlapTable selectiveCopy(Collection<String> reservedPartitions, boolean resetState, IndexExtState extState) {

@@ -192,6 +192,7 @@ public class QueryTransformer {
         List<Integer> outputExprInOrderByScope = queryBlock.getOutputExprInOrderByScope();
         Scope scope = queryBlock.getOrderScope();
         ExpressionMapping outputTranslations = new ExpressionMapping(scope);
+        keepOuterScope(subOpt, outputTranslations);
         Map<ColumnRefOperator, ScalarOperator> projections = Maps.newHashMap();
         List<Expr> outputExprList = Lists.newArrayList(outputExpression);
 
@@ -321,9 +322,19 @@ public class QueryTransformer {
         return project(subOpt, expressions, -1);
     }
 
+    /**
+     * A mapping rebuilt over subOpt's scope still reaches the outer query through the scope's parents. Keep the outer
+     * scope id with it, so that a later clause (such as the ORDER BY of a subquery) reports an outer column as
+     * correlation instead of planning it inside the subquery.
+     */
+    private static void keepOuterScope(OptExprBuilder subOpt, ExpressionMapping rebuilt) {
+        rebuilt.setOuterScopeRelationId(subOpt.getExpressionMapping().getOuterScopeRelationId());
+    }
+
     private OptExprBuilder project(OptExprBuilder subOpt, Iterable<Expr> expressions, long limit) {
         ExpressionMapping outputTranslations = new ExpressionMapping(subOpt.getScope(), subOpt.getFieldMappings(),
                 subOpt.getColumnRefToConstOperators());
+        keepOuterScope(subOpt, outputTranslations);
 
         Map<ColumnRefOperator, ScalarOperator> projections = Maps.newHashMap();
         for (Expr expression : expressions) {
@@ -425,6 +436,7 @@ public class QueryTransformer {
          */
         if (!allColumnRef) {
             ExpressionMapping outputTranslations = new ExpressionMapping(subOpt.getScope());
+            keepOuterScope(subOpt, outputTranslations);
             List<ColumnRefOperator> fieldMappings = new ArrayList<>();
             Map<ColumnRefOperator, ScalarOperator> projections = Maps.newHashMap();
 
@@ -591,6 +603,7 @@ public class QueryTransformer {
         ExpressionMapping groupingTranslations =
                 new ExpressionMapping(subOpt.getScope(), subOpt.getFieldMappings(),
                         subOpt.getColumnRefToConstOperators());
+        keepOuterScope(subOpt, groupingTranslations);
 
         List<ColumnRefOperator> groupByColumnRefs = new ArrayList<>();
 

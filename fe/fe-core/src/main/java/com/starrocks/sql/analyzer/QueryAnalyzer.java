@@ -41,6 +41,7 @@ import com.starrocks.common.AnalysisException;
 import com.starrocks.common.DdlException;
 import com.starrocks.common.ErrorCode;
 import com.starrocks.common.ErrorReport;
+import com.starrocks.common.FeConstants;
 import com.starrocks.common.Pair;
 import com.starrocks.common.profile.Timer;
 import com.starrocks.common.profile.Tracers;
@@ -1184,7 +1185,9 @@ public class QueryAnalyzer {
                             throw new SemanticException(Type.NOT_SUPPORT_JOIN_ERROR_MSG);
                         }
                         
-                        Type compatibleType = TypeManager.getCompatibleTypeForBinary(true, leftType, rightType);
+                        // USING is an equi-join, so ask for the equality compatible type, as the merged output
+                        // column does below; the range one has no common type for MAP or STRUCT.
+                        Type compatibleType = TypeManager.getCompatibleTypeForBinary(false, leftType, rightType);
                         if (!canCastTo(leftType, compatibleType) || !canCastTo(rightType, compatibleType)) {
                             throw new SemanticException(
                                     "USING column '%s' has incompatible types: %s and %s",
@@ -1567,6 +1570,12 @@ public class QueryAnalyzer {
             }
 
             Scope queryOutputScope = process(subquery.getQueryStatement(), context);
+            // An ORDER BY without LIMIT does not change what a derived table returns, so it is dropped -- after the
+            // query has been analyzed with it, so that an ORDER BY on an unknown column is still an error
+            QueryRelation subqueryRelation = subquery.getQueryStatement().getQueryRelation();
+            if (!subqueryRelation.hasLimit() && subqueryRelation.hasOrderByClause()) {
+                subqueryRelation.setOrderBy(new ArrayList<>());
+            }
 
             ImmutableList.Builder<Field> outputFields = ImmutableList.builder();
 
@@ -1608,9 +1617,26 @@ public class QueryAnalyzer {
                 return;
             }
             List<Expr> outputExpressions = query.getOutputExpression();
-            for (OrderByElement orderByElement : query.getOrderBy()) {
+            List<OrderByElement> orderByElements = query.getOrderBy();
+            if (orderByElements.stream().anyMatch(OrderByElement::isOrderByAll)) {
+                // ORDER BY ALL is ORDER BY 1, ..., n over the output columns, as SelectAnalyzer expands it for a SELECT
+                if (orderByElements.size() > 1) {
+                    throw new SemanticException("ORDER BY ALL cannot be used with other ORDER BY elements",
+                            orderByElements.get(0).getPos());
+                }
+                OrderByElement all = orderByElements.get(0);
+                orderByElements = new ArrayList<>();
+                for (int i = 1; i <= outputExpressions.size(); i++) {
+                    orderByElements.add(new OrderByElement(new IntLiteral(i, all.getPos()), all.getIsAsc(),
+                            all.getNullsFirstParam(), all.getPos()));
+                }
+                query.setOrderBy(orderByElements);
+            }
+            for (OrderByElement orderByElement : orderByElements) {
                 Expr expression = orderByElement.getExpr();
                 AnalyzerUtils.verifyNoGroupingFunctions(expression, "ORDER BY");
+                // like the ORDER BY of a SELECT: this ORDER BY is translated without a plan to attach a subquery to
+                AnalyzerUtils.verifyNoSubQuery(expression, "ORDER BY");
 
                 if (expression instanceof IntLiteral) {
                     long ordinal = ((IntLiteral) expression).getLongValue();
@@ -1624,6 +1650,15 @@ public class QueryAnalyzer {
                 // operation or a parenthesized query (batch 23 item 4, audit-b23.md: x / 2 becomes spark_divide,
                 // d + 1 days_add); the replaced root was never visited and has no type
                 expression = analyzeExpression(expression, new AnalyzeState(), scope);
+
+                // This ORDER BY sorts the rows the set operation / parenthesized query already produced; nothing
+                // aggregates them or computes a window over them here, so neither can be evaluated.
+                AnalyzerUtils.verifyNoWindowFunctions(expression, "ORDER BY");
+                List<Expr> aggregations = Lists.newArrayList();
+                expression.collectAll(e -> ExprUtils.isAggregate(e), aggregations);
+                if (!aggregations.isEmpty()) {
+                    throw new SemanticException("ORDER BY clause cannot contain aggregations", expression.getPos());
+                }
 
                 if (!expression.getType().canOrderBy()) {
                     throw new SemanticException(Type.NOT_SUPPORT_ORDER_ERROR_MSG);
@@ -1849,9 +1884,15 @@ public class QueryAnalyzer {
                 }
             }
 
+            List<String> columnNames = node.getColumnOutputNames();
+            if (columnNames.size() != outputTypes.length) {
+                throw new SemanticException("In definition of view, derived table or common table expression, " +
+                        "VALUES list and column names list have different column counts", node.getPos());
+            }
+
             List<Field> fields = new ArrayList<>();
             for (int fieldIdx = 0; fieldIdx < outputTypes.length; ++fieldIdx) {
-                fields.add(new Field(node.getColumnOutputNames().get(fieldIdx), outputTypes[fieldIdx],
+                fields.add(new Field(columnNames.get(fieldIdx), outputTypes[fieldIdx],
                         node.getResolveTableName(), rows.isEmpty() ? null : rows.get(0).get(fieldIdx)));
             }
 
@@ -1938,10 +1979,38 @@ public class QueryAnalyzer {
                     List<CaseWhenClause> clauses = Lists.newArrayList(caseWhenClause);
 
                     CaseExpr caseWhen = new CaseExpr(null, clauses, null);
-                    FunctionCallExpr originalCall = pivotAggregation.getFunctionCallExpr();
-                    FunctionCallExpr functionCallExpr = new FunctionCallExpr(originalCall.getFnName().toString(),
-                            SparkDialectHooks.pivotArguments(originalCall, caseWhen));
+                    // Keep DISTINCT and the constant arguments after the first, as in count(DISTINCT x) or
+                    // percentile_approx(x, 0.5); they were dropped, so count(DISTINCT x) counted every row.
+                    // Only the first argument is limited to the rows of the pivot value, so a later argument that
+                    // reads a column, as in max_by(x, y), would see every row: reject it.
+                    // The ORDER BY of the measure (array_agg(x ORDER BY y)) is kept: it only orders the rows, so
+                    // reading every row there does not change the result.
+                    FunctionCallExpr measure = pivotAggregation.getFunctionCallExpr();
+                    FunctionParams measureParams = measure.getParams();
+                    List<Expr> args = Lists.newArrayList(caseWhen);
+                    if (measureParams.exprs() != null) {
+                        // the ORDER BY keys of the measure follow its arguments
+                        int argCount = measureParams.exprs().size() - measureParams.getOrderByElemNum();
+                        for (int j = 1; j < argCount; j++) {
+                            Expr arg = measure.getChild(j);
+                            // Spark: such an argument is limited to the rows of the pivot value as well
+                            Expr sparkArg = SparkDialectHooks.pivotArgument(measure, arg, whenExpr);
+                            if (sparkArg != null) {
+                                args.add(sparkArg);
+                                continue;
+                            }
+                            if (!arg.isConstant()) {
+                                throw new SemanticException("PIVOT aggregate function %s supports a column only in " +
+                                        "its first argument, got %s", measure.getFnName(), ExprToSql.toSql(arg));
+                            }
+                            args.add(arg);
+                        }
+                        args.addAll(measureParams.exprs().subList(argCount, measureParams.exprs().size()));
+                    }
+                    FunctionCallExpr functionCallExpr = new FunctionCallExpr(measure.getFnName().toString(),
+                            new FunctionParams(measure.isDistinct(), args, measureParams.getOrderByElements()));
                     analyzeExpression(functionCallExpr, analyzeState, queryScope);
+                    SparkDialectHooks.keepPivotDistinctMarker(measure, functionCallExpr);
                     node.addRewrittenAggFunction(functionCallExpr);
                 }
             }
@@ -1950,7 +2019,12 @@ public class QueryAnalyzer {
             Set<String> usedColumns = node.getUsedColumns().keySet();
             ImmutableList.Builder<Field> outputFields = ImmutableList.builder();
             for (Field field : queryFields) {
-                if (!usedColumns.contains(field.getName())) {
+                // Only the columns SELECT * expands to are the input's columns. Hidden ones, such as the virtual
+                // _row_id_, the columns of a synchronous MV or the generated column of an expression partition, would
+                // split the rows into extra groups, and an MV column does not exist in the base index the scan reads
+                // (RB-1425).
+                if (field.isVisible() && !field.getName().startsWith(FeConstants.GENERATED_PARTITION_COLUMN_PREFIX) &&
+                        !usedColumns.contains(field.getName())) {
                     outputFields.add(field);
                     Expr expr = new SlotRef(field.getRelationAlias(), field.getName());
                     analyzeExpression(expr, analyzeState, queryScope);
@@ -1996,6 +2070,15 @@ public class QueryAnalyzer {
             List<String> names = node.getFunctionParams().getExprsNames();
             String[] namesArray = null;
             if (names != null && !names.isEmpty()) {
+                // A repeated name (start => 1, start => 2) matches no signature, so report it as the scalar
+                // function path does instead of as an unknown table function
+                Set<String> seenNames = new HashSet<>();
+                for (String name : names) {
+                    if (!seenNames.add(name)) {
+                        throw new SemanticException(String.format("%s() duplicate parameter '%s'",
+                                node.getFunctionName().getFunction(), name));
+                    }
+                }
                 namesArray = names.toArray(String[]::new);
             }
             Function fn = ExprUtils.getBuiltinFunction(node.getFunctionName().getFunction(), argTypes, namesArray,
@@ -2741,6 +2824,13 @@ public class QueryAnalyzer {
             PartitionRef partitionNamesObject = tableRelation.getPartitionNames();
             if (table.isExternalTableWithFileSystem() && partitionNamesObject != null) {
                 throw unsupportedException("Unsupported table type for partition clause, type: " + table.getType());
+            }
+            // PARTITION (col = value) keeps the value apart from the partition names, and no read path resolves it,
+            // so it would read no partition of a partitioned table and every row of an unpartitioned one.
+            if (partitionNamesObject != null && partitionNamesObject.isKeyPartitionNames()) {
+                throw unsupportedException(String.format("PARTITION (column = value) is not supported when reading "
+                        + "table '%s'; specify partition names, as in PARTITION (p1), or filter the rows with WHERE",
+                        table.getName()));
             }
 
             if (partitionNamesObject != null && table.isNativeTable()) {

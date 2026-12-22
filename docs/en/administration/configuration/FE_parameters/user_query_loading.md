@@ -147,6 +147,24 @@ This topic introduces the following types of FE configurations:
 - Description: The maximum time a single external-table statistics collection query may run. Statistics collection issues one query per (partition, column group); each of them reads one partition under the scan caps above into fixed-size sketches and normally returns in well under a second. Without this ceiling every such query inherits whatever is left of `statistic_collect_query_timeout`, which is the budget for the whole collection job, so one query stuck behind an overloaded backend can consume the entire budget and leave every remaining partition uncollected. Raise this for cold or distant object storage where a capped scan can legitimately take longer. A value of `0` or less removes the separate ceiling, so a query may again use the job's whole remaining budget. The effective timeout is always the smaller of this value and the job's remaining budget.
 - Introduced in: v4.1
 
+### `connector_table_analyze_columns_per_branch`
+
+- Default: 0
+- Type: Int
+- Unit: -
+- Is mutable: Yes
+- Description: The minimum number of columns in one scan branch when a single partition is collected with `statistic_collect_parallel` greater than 1 on an Iceberg table with all scan caps disabled. The columns are split into independent CTE scan branches (each projecting only its own columns) combined with `UNION ALL` in one query. The branch width is `max(this value, ceil(column_count / statistic_collect_parallel))`; a value of `0` or less uses `ceil(column_count / statistic_collect_parallel)`. The number of branches is therefore at most `statistic_collect_parallel`. When any scan cap is positive or the connector is not Iceberg, the query keeps the single-scan shape.
+- Introduced in: -
+
+### `connector_table_analyze_branch_pipeline_dop_limit`
+
+- Default: 4
+- Type: Int
+- Unit: -
+- Is mutable: Yes
+- Description: The maximum `pipeline_dop` assigned to an external-table statistics collection query split into independent column scan branches. A split task gets `min(this value, max(1, statistic_collect_parallel / branch_count))`; single-scan queries keep the configured parallelism. The cap prevents a small number of branches from receiving an overly large per-branch pipeline DOP while still raising parallelism when branches are few. Values less than `1` are treated as `1`.
+- Introduced in: -
+
 ### `connector_table_query_trigger_analyze_large_table_interval`
 
 - Default: 12 * 3600
@@ -228,6 +246,15 @@ Starting from version 3.3.0, the system defaults to refreshing one partition at 
 - Is mutable: Yes
 - Description: Whether to refresh an asynchronous materialized view immediately after creation. When this item is set to `true`, newly created materialized view will be refreshed immediately.
 - Introduced in: v3.2.3
+
+### `default_mv_refresh_mode`
+
+- Default: pct
+- Type: String
+- Unit: -
+- Is mutable: Yes
+- Description: Deprecated and has no effect. A materialized view created without the `refresh_mode` property uses `PCT` and reports `PCT`, whatever this value is. To create an incremental materialized view, specify `refresh_mode` in its properties. Valid values are still `pct` and `incremental` (case-insensitive), so an existing setting is still accepted.
+- Introduced in: v4.1
 
 ### `dynamic_partition_check_interval_seconds`
 

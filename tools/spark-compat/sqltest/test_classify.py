@@ -291,6 +291,14 @@ class CategoryTest(unittest.TestCase):
                 sr="ERROR Getting analyzing error. Detail message: ERROR only found column statistics: {1: dept_id}, but missing ...")
         self.assertEqual("open:native-column-statistics", classify.classify_record(r)["category"])
 
+    def testCorrelatedSetOperationIsDocumentedUnsupported(self):
+        r = rec("subquery/exists-subquery/exists-joins-and-set-ops",
+                "SELECT * FROM emp WHERE EXISTS (SELECT * FROM dept UNION SELECT * FROM dept WHERE dept.dept_id = emp.dept_id)",
+                category="mismatch", kind="raises where Spark returns rows", spark=["1"],
+                sr="ERROR Getting analyzing error. Detail message: Correlated subquery with UNION, INTERSECT or EXCEPT "
+                   "is not supported: dept_id refers to the outer query.")
+        self.assertEqual("unsupported:docs-unsupported", classify.classify_record(r)["category"])
+
     def testAfterUnsupportedSemanticSetIsKnown(self):
         records = [
             rec("group-by-alias", "set spark.sql.groupByAliases=false", category="unsupported",

@@ -131,12 +131,20 @@ public:
     Status ingest_sst(const FileMetaPB& sst_meta, const PersistentIndexSstableRangePB& sst_range, uint32_t rssid,
                       int64_t version, const DelvecPagePB& delvec_page, DelVectorPtr delvec);
 
+    // Serial major compaction, only called by unit tests. It picks sstables from the flattened list, so it can
+    // take part of a range-split fileset, and apply_opcompaction then drops the rest of that fileset (issue
+    // #84533). Production code must use parallel_major_compact, which always takes whole filesets.
     static Status major_compact(TabletManager* tablet_mgr, const TabletMetadataPtr& metadata, TxnLogPB* txn_log);
 
     static Status parallel_major_compact(LakePersistentIndexParallelCompactMgr* compact_mgr, TabletManager* tablet_mgr,
                                          const TabletMetadataPtr& metadata, TxnLogPB* txn_log);
 
-    Status apply_opcompaction(const TabletMetadataPtr& metadata, const TxnLogPB_OpCompaction& op_compaction);
+    // Replaces the input sstable filesets of |op_compaction| with its output sstables. If none of the input filesets
+    // is in the index (a full replication or an index rebuild replaced them), leaves the index unchanged: sets
+    // |*applied| to false and returns OK when |applied| is given, else returns InternalError. Otherwise |*applied|
+    // is set to true.
+    Status apply_opcompaction(const TabletMetadataPtr& metadata, const TxnLogPB_OpCompaction& op_compaction,
+                              bool* applied = nullptr);
 
     // Write the sstables into |builder|'s metadata. |wait_inflight_flushes|: wait for the async flushes
     // still running and persist them too; the publish passes true when its load rebuilt rows from

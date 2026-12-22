@@ -13,11 +13,11 @@ INSERT INTO eud VALUES (10, 'CA'), (20, 'NY'), (30, 'TX');
 -- !result
 SELECT * FROM eue WHERE EXISTS (SELECT * FROM eud WHERE dept_id = eue.dept_id AND state = 'CA' UNION SELECT * FROM eud WHERE dept_id = eue.dept_id AND state = 'TX') ORDER BY id;
 -- result:
-E: (1064, 'Not support the subquery!')
+E: (1064, 'Getting analyzing error. Detail message: Correlated subquery with UNION, INTERSECT or EXCEPT is not supported: dept_id refers to the outer query.')
 -- !result
 SELECT * FROM eue WHERE NOT EXISTS (SELECT dept_id FROM eud WHERE dept_id = eue.dept_id INTERSECT SELECT dept_id FROM eud) ORDER BY id;
 -- result:
-E: (1064, 'Not support the subquery!')
+E: (1064, 'Getting analyzing error. Detail message: Correlated subquery with UNION, INTERSECT or EXCEPT is not supported: dept_id refers to the outer query.')
 -- !result
 SELECT * FROM eue WHERE EXISTS (SELECT dept_id FROM eud WHERE state = 'CA' UNION SELECT dept_id FROM eud WHERE state = 'TX') ORDER BY id;
 -- result:

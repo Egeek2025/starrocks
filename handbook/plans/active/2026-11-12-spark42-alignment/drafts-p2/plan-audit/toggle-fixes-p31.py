@@ -208,9 +208,8 @@ P31-89 (FE, native) ExpressionAnalyzer.Visitor#visitLambdaFunctionExpr keeps the
 P31-90 (FE, native) an IN/EXISTS subquery of the ON clause on the side an outer or anti join keeps is evaluated to a
     boolean, not a semi/anti join that filters that side (RelationTransformer#parseJoinOnPredicate). off: the filter.
     Red: SubqueryInOuterJoinOnTest#subqueryOfTheKeptSideIsNotAFilter.
-P31-91 (FE, native) a set operation passes on the correlation of its children (RelationTransformer
-    #processSetOperation), so a correlated branch is reported as not supported. off: the correlation is dropped and the
-    statistics fail. Red: SubqueryInSetOperationTest#correlatedSetOperationIsNotSupported.
+P31-91 (FE, native) withdrawn: the batch 32 merge took the upstream fix (e8f0c9bce1e), RelationTransformer
+    #processSetOperation rejects a branch that refers to the outer query; no edit.
 P31-92 (FE, native) the HAVING of a correlated scalar count subquery is evaluated after the join on ifnull(count, 0)
     (ScalarApplyNormalizeCountRule). off: the HAVING stays in the join condition. Red: ScalarSubqueryCountHavingTest
     #havingIsEvaluatedOnTheCountAfterTheJoin.
@@ -680,10 +679,6 @@ EDITS = {
          "                        session, cteContext, leftOpt, subqueryPlaceholders, true); // REVERTED P31-90\n"),
         (RELTRANSFORMER, "                        session, cteContext, rightOpt, subqueryPlaceholders, !keepsRightRows);\n",
          "                        session, cteContext, rightOpt, subqueryPlaceholders, true); // REVERTED P31-90 right\n"),
-    ],
-    "P31-91": [
-        (RELTRANSFORMER, "        return new LogicalPlan(root, outputColumns, setCorrelation);\n",
-         "        return new LogicalPlan(root, outputColumns, List.of()); // REVERTED P31-91\n"),
     ],
     "P31-92": [
         (NORMALIZECOUNT, "        if (having != null && new ColumnRefSet(agg.getAggregations().keySet()).containsAll(having.getUsedColumns())) {\n",

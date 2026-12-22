@@ -191,7 +191,7 @@ Status LakePrimaryIndex::_do_lake_load(TabletManager* tablet_mgr, const TabletMe
 }
 
 Status LakePrimaryIndex::apply_opcompaction(const TabletMetadataPtr& metadata,
-                                            const TxnLogPB_OpCompaction& op_compaction) {
+                                            const TxnLogPB_OpCompaction& op_compaction, bool* applied) {
     if (!_enable_persistent_index) {
         return Status::OK();
     }
@@ -203,7 +203,7 @@ Status LakePrimaryIndex::apply_opcompaction(const TabletMetadataPtr& metadata,
     case PersistentIndexTypePB::CLOUD_NATIVE: {
         auto* lake_persistent_index = dynamic_cast<LakePersistentIndex*>(_persistent_index.get());
         if (lake_persistent_index != nullptr) {
-            return lake_persistent_index->apply_opcompaction(metadata, op_compaction);
+            return lake_persistent_index->apply_opcompaction(metadata, op_compaction, applied);
         } else {
             return Status::InternalError("Persistent index is not a LakePersistentIndex.");
         }
@@ -501,7 +501,7 @@ Status LakePrimaryIndex::parallel_get(ThreadPoolToken* token, SegmentPKIterator*
     }
     if (token) {
         TRACE_COUNTER_SCOPE_LATENCY_US("parallel_get_wait_us");
-        token->wait(); // Wait for all submitted tasks to complete
+        RETURN_IF_ERROR(token->wait());
     }
 
     RETURN_IF_ERROR(status); // Check for errors from parallel tasks
@@ -569,7 +569,7 @@ Status LakePrimaryIndex::batch_parallel_get_rss_rowids(ThreadPoolToken* token,
 
     if (token) {
         TRACE_COUNTER_SCOPE_LATENCY_US("batch_parallel_get_rss_rowids_wait_us");
-        token->wait();
+        RETURN_IF_ERROR(token->wait());
     }
     RETURN_IF_ERROR(status);
 
@@ -664,7 +664,7 @@ Status LakePrimaryIndex::parallel_upsert(ThreadPoolToken* token, uint32_t rssid,
     // Synchronize parallel execution if enabled
     if (token) {
         TRACE_COUNTER_SCOPE_LATENCY_US("parallel_upsert_wait_us");
-        token->wait(); // Wait for all submitted tasks to complete
+        RETURN_IF_ERROR(token->wait());
 
         // Check for errors from parallel tasks
         RETURN_IF_ERROR(status);

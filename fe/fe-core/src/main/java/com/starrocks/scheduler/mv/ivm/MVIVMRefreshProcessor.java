@@ -51,6 +51,7 @@ import com.starrocks.scheduler.TaskRunBuilder;
 import com.starrocks.scheduler.TaskRunContext;
 import com.starrocks.scheduler.mv.BaseTableSnapshotInfo;
 import com.starrocks.scheduler.mv.MVRefreshExecutor;
+import com.starrocks.scheduler.mv.MVRefreshPinState;
 import com.starrocks.scheduler.mv.MVRefreshProcessor;
 import com.starrocks.scheduler.persist.MVTaskRunExtraMessage;
 import com.starrocks.server.GlobalStateMgr;
@@ -218,15 +219,16 @@ public final class MVIVMRefreshProcessor extends MVRefreshProcessor {
         // InsertLoadTxnCallbackFactory registers the TVR-persistence callback.
         boolean prevIvmEnabled = ctx.getSessionVariable().isEnableIVMRefresh();
         String prevTvrTargetMvId = ctx.getSessionVariable().getTvrTargetMvId();
+        String prevTvrStagingOwner = ctx.getTvrStagingOwner();
+        String owner = mvContext.getStatus().getStartTaskRunId();
         ctx.getSessionVariable().setEnableIVMRefresh(true);
         ctx.getSessionVariable().setTvrTargetMvid(GsonUtils.GSON.toJson(mv.getMvId()));
+        ctx.setTvrStagingOwner(owner);
         try {
             try (Timer ignored = Tracers.watchScope("MVRefreshMaterializedView")) {
-                MaterializedView.AsyncRefreshContext mvRefreshContext =
-                        mv.getRefreshScheme().getAsyncRefreshContext();
                 logger.info("staged tvr delta map: {}", stagedTvrDeltaMap);
-                String owner = mvContext.getStatus().getStartTaskRunId();
-                mvRefreshContext.replaceTempBaseTableInfoTvrDeltaMap(owner, stagedTvrDeltaMap);
+                MVRefreshPinState.updateTempTvrState(mv, mvRefreshContext ->
+                        mvRefreshContext.replaceTempBaseTableInfoTvrDeltaMap(owner, stagedTvrDeltaMap));
                 executor.executePlan(execPlan, insertStmt);
             }
 
@@ -238,6 +240,7 @@ public final class MVIVMRefreshProcessor extends MVRefreshProcessor {
         } finally {
             ctx.getSessionVariable().setEnableIVMRefresh(prevIvmEnabled);
             ctx.getSessionVariable().setTvrTargetMvid(prevTvrTargetMvId);
+            ctx.setTvrStagingOwner(prevTvrStagingOwner);
         }
     }
 
@@ -589,17 +592,8 @@ public final class MVIVMRefreshProcessor extends MVRefreshProcessor {
 
             try (Timer ignored = Tracers.watchScope("MVRefreshPlanner")) {
                 ctx.getSessionVariable().setEnableInsertSelectExternalAutoRefresh(false); //already refreshed before
-                boolean previousBypassAuthorizerCheck = ctx.isBypassAuthorizerCheck();
-                try {
-                    // Match PCT by skipping authorization for the trusted refresh INSERT. External column authorization
-                    // launches an auxiliary optimizer before InsertPlanner has bound the IVM aggregate state columns
-                    // required by the rewrite.
-                    ctx.setBypassAuthorizerCheck(true);
-                    ExecPlan execPlan = StatementPlanner.plan(insertStmt, ctx);
-                    mvContext.setExecPlan(execPlan);
-                } finally {
-                    ctx.setBypassAuthorizerCheck(previousBypassAuthorizerCheck);
-                }
+                ExecPlan execPlan = StatementPlanner.plan(insertStmt, ctx);
+                mvContext.setExecPlan(execPlan);
             }
             return insertStmt;
         } finally {

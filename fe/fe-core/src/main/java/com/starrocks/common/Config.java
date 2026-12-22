@@ -934,7 +934,13 @@ public class Config extends ConfigBase {
      * DNS cache TTL (Time-To-Live) in seconds for successful DNS lookups.
      * This sets the Java security property 'networkaddress.cache.ttl' which controls
      * how long the JVM caches successful DNS lookups.
+     * The FE also keeps the last resolved IP of each node hostname (see DnsCache) and re-resolves it in the
+     * background once it is older than this TTL; a failed re-resolution keeps the last resolved IP.
      * Default is 60 seconds. Set to -1 to cache forever, 0 to disable caching.
+     * With -1, a node whose IP changes keeps being reached at its old IP until the FE restarts.
+     * With 0, every use waits for DNS: a slow or unreachable DNS server delays loads and queries, and a load
+     * that waits while holding a table lock also blocks other operations on that table, such as DDL and
+     * compaction.
      * Note: This is a static configuration and requires FE restart to take effect.
      */
     @ConfField
@@ -3011,6 +3017,22 @@ public class Config extends ConfigBase {
             "additionally bounded by statistic_collect_query_timeout.")
     public static long connector_table_analyze_query_timeout = 360; // unit: second, default 6min
 
+    // On a single unbounded Iceberg partition (all scan caps disabled), statistic_collect_parallel may split the
+    // columns into parallel UNION ALL CTE scan branches instead of scanning all columns in one scan and sharing it
+    // via a single base CTE. 0 derives the branch width from the parallelism (ceil(columns /
+    // statistic_collect_parallel)); a positive value is a lower bound on the number of columns per branch,
+    // capping the number of parallel branches.
+    @ConfField(mutable = true, comment = "Minimum number of columns per scan branch for external-table analyze " +
+            "of a single unbounded Iceberg partition; 0 derives the width from statistic_collect_parallel.")
+    public static int connector_table_analyze_columns_per_branch = 0;
+
+    // Upper bound for pipeline_dop on a statistics query split into independent column scan branches. Split
+    // tasks get min(this, max(1, statistic_collect_parallel / branchCount)); single-scan tasks keep the
+    // configured parallelism. Values below 1 are treated as 1.
+    @ConfField(mutable = true, comment = "Maximum pipeline_dop for an external-table analyze query split into " +
+            "column scan branches; the effective value is min(this, max(1, statistic_collect_parallel / branches)).")
+    public static int connector_table_analyze_branch_pipeline_dop_limit = 4;
+
     /**
      * If set to true, Planner will try to select replica of tablet on same host as this Frontend.
      * This may reduce network transmission in following case:
@@ -4329,7 +4351,8 @@ public class Config extends ConfigBase {
             "adaptive by default")
     public static String default_mv_partition_refresh_strategy = "adaptive";
 
-    @ConfField(mutable = true)
+    @ConfField(mutable = true, comment = "Deprecated and has no effect: a materialized view created without "
+            + "the refresh_mode property is always PCT")
     public static String default_mv_refresh_mode = "pct";
 
     @ConfField(mutable = true, comment = "Check the schema of materialized view's base table strictly or not")

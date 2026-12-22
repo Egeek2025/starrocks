@@ -344,11 +344,17 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
          * columns used in other children to be pruned
          */
         List<List<ColumnRefOperator>> childOutputColumnList = new ArrayList<>();
-        // the outer columns that the children refer to: a set operation in a correlated subquery is correlated
-        List<ColumnRefOperator> setCorrelation = new ArrayList<>();
         for (QueryRelation relation : setOperationRelation.getRelations()) {
             LogicalPlan setPlan = visit(relation);
-            setPlan.getCorrelation().stream().filter(c -> !setCorrelation.contains(c)).forEach(setCorrelation::add);
+            // The set operation drops the correlation of its branches, so an Apply above it would be planned as
+            // uncorrelated with outer columns left inside the branch (RB-1433). Decorrelating through a set
+            // operation is not supported.
+            if (!setPlan.getCorrelation().isEmpty()) {
+                throw new SemanticException("Correlated subquery with UNION, INTERSECT or EXCEPT is not supported: " +
+                        setPlan.getCorrelation().stream().map(ColumnRefOperator::getName).distinct()
+                                .collect(Collectors.joining(", ")) +
+                        " refers to the outer query");
+            }
             OptExprBuilder optExprBuilder = setPlan.getRootBuilder();
             List<ColumnRefOperator> childOutputColumn = setPlan.getOutputColumn();
 
@@ -446,7 +452,7 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
 
         root = addProject(root, outputColumns, setOperationRelation);
         root = addOrderByLimit(root, setOperationRelation);
-        return new LogicalPlan(root, outputColumns, setCorrelation);
+        return new LogicalPlan(root, outputColumns, List.of());
     }
 
     /**
@@ -475,6 +481,19 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
         }
         childOutputColumnList.set(last, normalized);
         return child.withNewRoot(new LogicalProjectOperator(projections));
+    }
+
+    /**
+     * A VALUES row and the arguments of a table function are translated without a plan builder, so a subquery in
+     * them is never turned into an Apply: a scalar subquery reached the backend as an unplanned subquery ("Subquery
+     * needs to be rewritten before it can be sent to the backend"), or as a cast to an invalid type once it was
+     * compared with something; an IN / EXISTS subquery dereferenced the missing builder. The error is the one the
+     * analyzer gives for a subquery in the ORDER BY of a set operation or a SELECT.
+     * The check is here rather than in the analyzer so that privilege checks still see the tables such a subquery
+     * reads (ReadRelationPrivilegeTest analyzes these statements).
+     */
+    private static void checkNoSubquery(Expr expr, String clause) {
+        AnalyzerUtils.verifyNoSubQuery(expr, clause);
     }
 
     private OptExprBuilder addProject(OptExprBuilder root, List<ColumnRefOperator> outputColumns,
@@ -581,6 +600,7 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
                     }
                 }
 
+                checkNoSubquery(row.get(fieldIdx), "VALUES");
                 ScalarOperator constant = SqlToScalarOperatorTranslator.translate(row.get(fieldIdx),
                         new ExpressionMapping(new Scope(RelationId.anonymous(), new RelationFields())),
                         columnRefFactory);
@@ -1218,6 +1238,7 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
             outputColumns.add(columnRefFactory.create(colName, tableFunction.getTableFnReturnTypes().get(i), true));
         }
 
+        node.getChildExpressions().forEach(e -> checkNoSubquery(e, "Table Function"));
         FunctionCallExpr expr = new FunctionCallExpr(tableFunction.getFunctionName().getFunction(), node.getChildExpressions());
         expr.setFn(tableFunction);
         ScalarOperator operator = SqlToScalarOperatorTranslator.translate(expr, context, columnRefFactory);
@@ -1629,11 +1650,7 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
             return true;
         }
 
-        SelectRelation selectRelation = extractSubqueryRelation(subqueries);
-        RelationId subqueryRelationId = selectRelation.getRelation().getScope().getRelationId();
-        List<FieldId> correlatedFieldIds = selectRelation.getColumnReferences().values().stream()
-                .filter(field -> !Objects.equals(subqueryRelationId, field.getRelationId()))
-                .collect(Collectors.toList());
+        List<FieldId> correlatedFieldIds = collectCorrelatedFieldIds(extractSubqueryRelation(subqueries));
 
         /*
          * Apply comprises two children, R and E(r) respectively
@@ -1733,7 +1750,7 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
         return cteOutputColumnRefMap;
     }
 
-    private static SelectRelation extractSubqueryRelation(List<Subquery> subqueries) {
+    private static QueryRelation extractSubqueryRelation(List<Subquery> subqueries) {
         Subquery subquery = subqueries.get(0);
         QueryStatement subqueryStmt = subquery.getQueryStatement();
         while ((subqueryStmt.getQueryRelation() instanceof SubqueryRelation) &&
@@ -1741,7 +1758,28 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
             // Eliminate anonymous subqueries, like a in (((( select... ))))
             subqueryStmt = ((SubqueryRelation) subqueryStmt.getQueryRelation()).getQueryStatement();
         }
-        return (SelectRelation) subqueryStmt.getQueryRelation();
+        return subqueryStmt.getQueryRelation();
+    }
+
+    // The columns of the outer scope that a subquery references. A subquery is not always a SELECT: it can be a
+    // UNION / INTERSECT / EXCEPT, whose branches are checked one by one, or e.g. a VALUES list.
+    private static List<FieldId> collectCorrelatedFieldIds(QueryRelation relation) {
+        if (relation instanceof SelectRelation) {
+            SelectRelation selectRelation = (SelectRelation) relation;
+            RelationId subqueryRelationId = selectRelation.getRelation().getScope().getRelationId();
+            return selectRelation.getColumnReferences().values().stream()
+                    .filter(field -> !Objects.equals(subqueryRelationId, field.getRelationId()))
+                    .collect(Collectors.toList());
+        } else if (relation instanceof SetOperationRelation) {
+            List<FieldId> fieldIds = Lists.newArrayList();
+            for (QueryRelation branch : ((SetOperationRelation) relation).getRelations()) {
+                fieldIds.addAll(collectCorrelatedFieldIds(branch));
+            }
+            return fieldIds;
+        } else if (relation instanceof SubqueryRelation) {
+            return collectCorrelatedFieldIds(((SubqueryRelation) relation).getQueryStatement().getQueryRelation());
+        }
+        return Lists.newArrayList();
     }
 
     private Map<ColumnRefOperator, ScalarOperator> generateNewConstMap(

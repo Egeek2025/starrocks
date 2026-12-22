@@ -76,6 +76,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -91,34 +92,47 @@ import static com.starrocks.sql.optimizer.Utils.getLongFromDateTime;
 public class StatisticUtils {
     private static final Logger LOG = LogManager.getLogger(StatisticUtils.class);
 
+    // How many names a log line shows from a partition list. A table can have tens of thousands of partitions,
+    // and a whole list on one line makes it megabytes long; the full list is logged at DEBUG instead.
+    static final int LOG_NAMES_LIMIT = 10;
+
+    // Renders a name list for a log line as its size and its first LOG_NAMES_LIMIT names, e.g.
+    // "3 [p1, p2, p3]" or "5000 [p1, ..., p10, ...]". "null" stands for "no list" (e.g. the whole table).
+    public static String summarizeNamesForLog(Collection<String> names) {
+        if (names == null) {
+            return "null";
+        }
+        StringBuilder sb = new StringBuilder().append(names.size()).append(" [");
+        int i = 0;
+        for (String name : names) {
+            if (i == LOG_NAMES_LIMIT) {
+                sb.append(", ...");
+                break;
+            }
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append(name);
+            i++;
+        }
+        return sb.append(']').toString();
+    }
+
     private static final List<String> COLLECT_DATABASES_BLACKLIST = ImmutableList.<String>builder()
             .add(StatsConstants.STATISTICS_DB_NAME)
             .add("starrocks_monitor")
             .add("information_schema").build();
 
-    public static ConnectContext buildConnectContext() {
-        return buildConnectContext(TResultSinkType.MYSQL_PROTOCAL);
+    public static ConnectContext buildConnectContextWithWarehouse(long warehouseId) {
+        ConnectContext context = buildConnectContext();
+        context.setCurrentWarehouseId(warehouseId);
+        applyStatsSessionOverrides(context);
+        return context;
     }
 
-    public static ConnectContext buildConnectContext(TResultSinkType connectType) {
-        ConnectContext context;
-        switch (connectType) {
-            case MYSQL_PROTOCAL:
-                context = ConnectContext.buildInner();
-                break;
-            case HTTP_PROTOCAL:
-                context = new HttpConnectContext();
-                break;
-            default:
-                throw new IllegalStateException("Unexpected value: " + connectType);
-        }
-        // Set warehouse FIRST: ConnectContext.setCurrentWarehouse() replaces sessionVariable
-        // with a fresh clone of defaultSessionVariable, which would discard every override
-        // applied below (enable_profile, queryTimeoutS, parallelism, pipeline, CTE reuse, etc.).
-        WarehouseManager manager = GlobalStateMgr.getCurrentState().getWarehouseMgr();
-        Warehouse warehouse = manager.getBackgroundWarehouse();
-        context.setCurrentWarehouse(warehouse.getName());
-
+    // Re-apply the statistics session overrides after a warehouse switch: ConnectContext.setCurrentWarehouse()
+    // replaces sessionVariable with a fresh clone of defaultSessionVariable, discarding everything below.
+    public static void applyStatsSessionOverrides(ConnectContext context) {
         // Note: statistics query does not register query id to QeProcessorImpl::coordinatorMap,
         // but QeProcessorImpl::reportExecStatus will check query id,
         // So we must disable report query status from BE to FE
@@ -143,6 +157,31 @@ public class StatisticUtils {
         context.getSessionVariable().setEnableSPMRewrite(false);
         context.getSessionVariable().setSingleNodeExecPlan(false);
         context.getSessionVariable().setEnablePredicateColLateMaterialize(false);
+    }
+
+    public static ConnectContext buildConnectContext() {
+        return buildConnectContext(TResultSinkType.MYSQL_PROTOCAL);
+    }
+
+    public static ConnectContext buildConnectContext(TResultSinkType connectType) {
+        ConnectContext context;
+        switch (connectType) {
+            case MYSQL_PROTOCAL:
+                context = ConnectContext.buildInner();
+                break;
+            case HTTP_PROTOCAL:
+                context = new HttpConnectContext();
+                break;
+            default:
+                throw new IllegalStateException("Unexpected value: " + connectType);
+        }
+        // Set warehouse FIRST: ConnectContext.setCurrentWarehouse() replaces sessionVariable
+        // with a fresh clone of defaultSessionVariable, which would discard every override
+        // applied below (enable_profile, queryTimeoutS, parallelism, pipeline, CTE reuse, etc.).
+        WarehouseManager manager = GlobalStateMgr.getCurrentState().getWarehouseMgr();
+        Warehouse warehouse = manager.getBackgroundWarehouse();
+        context.setCurrentWarehouse(warehouse.getName());
+        applyStatsSessionOverrides(context);
 
         context.setStatisticsContext(true);
         context.setOnlyReadIcebergCache(true);

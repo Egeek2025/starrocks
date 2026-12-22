@@ -969,18 +969,31 @@ public final class SparkDialectHooks {
     // ===================================================================================== QueryAnalyzer (F18e)
 
     /**
-     * The arguments of the aggregate a PIVOT rewrites: the CASE measure, then, for a Spark call only, every argument
-     * after the original measure (the eval_mode of spark_sum/spark_avg, the flags of collect_list/collect_set).
-     * Every other dialect keeps the measure alone, as the baseline {@code Lists.newArrayList(caseWhen)}.
+     * An argument after the first of a PIVOT measure, for a Spark call. A constant (the eval_mode of
+     * spark_sum/spark_avg, a percentage, the dedup_nan of spark_collect_set) stays as it is. An argument that reads a
+     * column, the ordering of max_by(x, y) or the second column of corr(x, y), becomes CASE WHEN whenExpr THEN arg END
+     * like the first one: these aggregates skip a row whose argument is NULL, so only the rows of the pivot value
+     * count. Spark rewrites every argument of the aggregate the same way.
+     *
+     * @return the argument, or null for a call of another dialect, which accepts constants only (QueryAnalyzer)
      */
-    public static List<Expr> pivotArguments(FunctionCallExpr originalCall, Expr measure) {
-        List<Expr> rewrittenArgs = Lists.newArrayList(measure);
-        if (originalCall.isSparkDialect() || SparkSemantics.of(originalCall) != null) {
-            for (int j = 1; j < originalCall.getChildren().size(); j++) {
-                rewrittenArgs.add(originalCall.getChild(j));
-            }
+    public static Expr pivotArgument(FunctionCallExpr measure, Expr arg, Expr whenExpr) {
+        if (!measure.isSparkDialect()) {
+            return null;
         }
-        return rewrittenArgs;
+        return arg.isConstant() ? arg
+                : new CaseExpr(null, Lists.newArrayList(new CaseWhenClause(whenExpr.clone(), arg)), null);
+    }
+
+    /**
+     * The rewritten DISTINCT measure of a Spark PIVOT is a Spark call for the plan check that rejects a DISTINCT the
+     * backend would ignore (SparkDistinctAggChecker). Set after the analysis: its name and arguments are the rewritten
+     * ones already, so the analysis must not rewrite them again.
+     */
+    public static void keepPivotDistinctMarker(FunctionCallExpr measure, FunctionCallExpr rewritten) {
+        if (measure.isSparkDialect() && rewritten.isDistinct()) {
+            rewritten.setSparkSemantics(measure.getSparkSemantics());
+        }
     }
 
     // ======================================================= PlanFragmentBuilder.createPhysicalPlan (F45, solution A)
