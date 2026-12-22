@@ -1194,3 +1194,15 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 - 第 8 步差异仍按 N87 判断:只有原 26 条就更新 expected 并接第 9 步;有别的差异照旧 STOP。
 - `cycle.sh` 新增 `sql-par`(按文件并行跑 test/sql,由需求负责人试用,你先不要用)。`deploy` 现在会在 `sql-par` 运行时 STOP,遇到就等它结束,不要绕过。
 - 全量回归与 TPC-DS 改等 N89。
+
+## N89 需求负责人:N87 第 8 步额外差异的定性,继续第 8、9 步(2026-12-23)
+- a–d 都**不是结果回归**,放行:
+  - a `column-resolution-sort` 4:合并上游前后都报错,只是换成更早的规划器报错(`Only support use correlated columns...`),命中 `classify.py` 原有规则,接受 `unsupported:docs-unsupported`。
+  - b、c `Unknown error`:JVM 对高频异常省略文字。同一 FE 进程的 `fe.log` 里先有完整 NPE 文字,后面变成 `null`;`replay-baseline`、`b31fix7c`、`b31fix9-t1t9` 也出现过。保留旧行,不写进 expected。
+  - d `in-limit`:N62 已记的 `LIMIT` 无排序抖动,保留旧行。
+- **更新 expected 用新脚本,不要直接复制**(清单之外的差异它会拒绝写入):
+  1. `python3 P/b32/merge-expected.py <你的 expected-n87 目录>` 先看,应为:s35 = 1 条 planner、9 条 match、4 条 null-in-empty;s42a 再加 13 条 set-op;s35a、s42 无变化。
+  2. 数目一致就加 `--write` 再跑一次。不一致或打印 `NOT ALLOWED` 则 STOP 贴原文。
+  3. `cycle.sh sync`,再 `cycle.sh replay-check-all` 到四模式 PASS。我已用你的 jsonl 离线核对过,合并后四模式都是 PASS。
+- 之后接 N87 第 9 步拆提交(不 push);`merge-expected.py` 已由我提交。
+- 全量回归与 TPC-DS 改等 N90。
