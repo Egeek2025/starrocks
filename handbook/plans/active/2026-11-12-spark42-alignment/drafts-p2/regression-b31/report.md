@@ -798,3 +798,22 @@ GATE: PASS
   - `ProcProfileCollectorTest.runAfterCatalogReady`：rest 段 1 Failure，单跑绿（偶发）。
   - test/sql 6 目录 8 用例（见第 3.2 节）。
 - 全部失败已原样记录，未判断是否既有、未修改代码、未 push。
+
+## 10. 需求负责人归因结论（2026-12-22，覆盖第 8、9 节的"待归因"）
+
+结论:全量回归未发现本批引入的回归。
+
+| 项 | 归因 | 依据 |
+|---|---|---|
+| `IcebergPartitionUtilsTest.testNormalizeTimePartitionName` | 环境问题（临时目录创建失败 `Couldn't create folders null`） | N71 |
+| `ProcProfileCollectorTest.runAfterCatalogReady` | 偶发 | 单独重跑绿 |
+| `test_join_using_comprehensive` | P31-93 修复后上游 R 记录的报错变为正确结果，已重录 | N72、N73 |
+| `test_subquery/test_not_in` | 上游 R 本身有误，基线 `b31fix11b` 结果相同，已重录 | N72、N73 |
+| `test_spark_b31_native_order_by_duplicate_output_spark` | P31-97 后 R 过期，已改 T 并重录 | N72 |
+| 其余 5 例（`test_recursive_cte`、`test_lazy_materialize`、`test_union_all_with_topn`、`test_window_function` 两例） | 环境限制（`default_replication_num=3`，共享集群只有 1 个 BE） | `test_lazy_materialize` 基线同样失败；其余 4 例只有同类佐证，**未单独验证** |
+
+补充核对:
+
+- 部署的 `fe-core-4.1.jar`（sha256 前 16 位 `cffc5cf65de4217e`）中没有 `SparkJoinConditionSubqueries` 的类。
+- `17cf8ca6d4d` 之后 `fe/`、`be/`、`gensrc/` 只改了一个测试文件（`JoinUsingQualifiedNameTest`，+5 行，撤改后红已验证），回归结果对当前 HEAD 有效。
+- 未验证:上述 4 例的 `replication_num` 环境限制（要验证需临时改共享 FE 配置，未获同意）；BE 单测未跑（本批 BE 未改）。
