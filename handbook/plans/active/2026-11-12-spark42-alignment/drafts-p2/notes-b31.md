@@ -1187,3 +1187,10 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
   9. 全绿后拆提交(不 push):P31-99 与 P31-100 各一份 `[BugFix]`(代码、单测、SQL 用例,新增未跟踪的 `test_cast_lossy_middle_cast` T/R 别漏);回放工具、expected、文档一份;记录一份。然后把提交号填进 `P/b31/upstream-candidates.md` 的"待填"。
 - **失败的处理**:第 2、3、4、7、8 步遇到测试失败,把该步剩余部分与不依赖它的步骤跑完,收齐后一次 STOP;编译、部署失败或进程异常则立即 STOP。
 - 之后的全量回归与 TPC-DS 等 N88。
+
+## N88 需求负责人:`test_variant_cast` 归因,N87 继续(2026-12-22)
+- **归因**:`test_variant_null_count_and_json` 失败不是本批改动引起。字段不存在时,4.1 的 `VariantPath::seek` 返回 variant null 而不是"未找到",`count` 多计 1;主干已区分两者(`be/src/column/variant_path_parser.cpp` 的 `variant path not found`),上游 2026-12-18 把用例带进 4.1(#87361),没带这个前置行为。只读查询已复现。Spark 方言的 `variant_get`/`try_variant_get` 报不支持,不受影响。
+- 它计入"预期仍失败",**不阻塞 N87**。是否修由人定,你不要改。第 7 步其余失败(replication 类、`test_invalid_json`、`test_named_argments`)都是预期。
+- 第 8 步差异仍按 N87 判断:只有原 26 条就更新 expected 并接第 9 步;有别的差异照旧 STOP。
+- `cycle.sh` 新增 `sql-par`(按文件并行跑 test/sql,由需求负责人试用,你先不要用)。`deploy` 现在会在 `sql-par` 运行时 STOP,遇到就等它结束,不要绕过。
+- 全量回归与 TPC-DS 改等 N89。

@@ -580,6 +580,8 @@ zo.close()\" && sha256sum od-runtime-collector-k0.zip | cut -c1-16" || stop "k0 
   deploy)
     name=${1:?name}
     hp "[ -f $W/stage/$name/MANIFEST ]" || stop "stage/$name 没有 MANIFEST,先 build"
+    . "$REPO/$PLAN/wp7-fe/lib-sql.sh"; exec 9> "$SQ/par.lock"
+    flock -n 9 || stop "sql-par 正在共享集群上跑,部署会重启 FE/BE 打断它;等它结束或先问需求负责人"
     hp "$W/bin/02-swap.sh $name"
     "$0" compat-deploy
     ;;

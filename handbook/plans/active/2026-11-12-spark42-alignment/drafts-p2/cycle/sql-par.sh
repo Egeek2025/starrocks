@@ -27,19 +27,28 @@ grep -vxFf "$OUT/excl.txt" "$OUT/files.txt" > "$OUT/par.txt"
 : > "$OUT/seq.txt"; [ $seq = 0 ] || xargs -a "$OUT/files.txt" grep -lE '^-- name:.*@sequential' > "$OUT/seq.txt"
 while read -r f; do t=$(awk -F'\t' -v f="$f" '$1==f{t=$2} END{print t}' "$TIMES")
     printf '%s\t%s\n' "${t:-$(( $(stat -c %s "$f") / 400 ))}" "$f"; done < "$OUT/par.txt" | sort -rn | cut -f2 > "$OUT/order.txt"
+# 集群身份:FE 与 BE 的启动时间。中途变了说明被重启或重新部署,之后的结果不能用
+ident() { local h; for h in frontends backends; do mysql -h "$SRH" -P "$SRP" -uroot -E -e "show $h" 2>/dev/null; done \
+          | awk '$1=="StartTime:"||$1=="LastStartTime:"{print $1,$2,$3}'; }
+same() { [ -e "$OUT/RESTARTED" ] && return 1; local n; n=$(ident)
+         [ "$(wc -l <<< "$n")" -ge 2 ] && [ "$n" = "$ID0" ] && return 0; [ -n "$1" ] || { sleep 5; same retry; return; }; echo "$n" > "$OUT/RESTARTED"; return 1; }
 one() {  # one <T 文件> <段> [attr]
     local f=$1 ph=$2 log t0 r n st s fails; grep -qF "$f	$ph	" "$R" && return 0
+    same "" || return 255   # xargs 收到 255 不再派新文件
     log=$OUT/$ph-$(echo "${f#sql/}" | tr / _).log; r=${f/\/T\//\/R\/}; t0=$(date +%s)
     timeout -k 30 3600 "$PY" run.py -d "$r" --config "$CONF" -c 1 ${3:+-a "$3"} > "$log" 2>&1 < /dev/null
+    same "" || return 255   # 跑的过程中集群重启过:这条不记结果
     n=$(sqlsum "$log" | cut -f1); st=$(sqlsum "$log" | cut -f2); s=$(( $(date +%s) - t0 ))
     fails=$(sqlfails "$log" | sed 's/.*://' | xargs)
     # 全部用例都被过滤(只有 @sequential 等)时框架报 0 个用例
     [ "$n" = 0 ] && [ -z "$fails" ] && st="SKIP(0 用例,看日志)"
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$f" "$ph" "$n" "$st" "$s" "$fails" >> "$R"
-    [ "$ph" = par ] && printf '%s\t%s\n' "$f" "$s" >> "$TIMES"
+    [ "$ph" = par ] && [[ $st = OK* ]] && printf '%s\t%s\n' "$f" "$s" >> "$TIMES"
     case "$st" in OK*|SKIP*) ;; *) echo "$ph $st ${s}s $f $fails" ;; esac
 }
-export -f one sqlsum sqlfails; export OUT R TIMES PY CONF
+SRH=${MY[2]}; SRP=${MY[4]}; ID0=$(ident); [ "$(grep -c . <<< "$ID0")" -ge 2 ] || stop "读不到 FE/BE 启动时间"; rm -f "$OUT/RESTARTED"
+export -f one sqlsum sqlfails ident same; export OUT R TIMES PY CONF SRH SRP ID0
+alive() { [ ! -e "$OUT/RESTARTED" ] || stop "跑到一半集群被重启或连不上(启动时间 ${ID0//$'\n'/ } -> $(xargs < "$OUT/RESTARTED"));已有结果只到重启前,同 tag 重跑可续"; }
 T0=$(date +%s); el() { echo "$(( ($(date +%s) - T0) / 60 ))m$(( ($(date +%s) - T0) % 60 ))s"; }
 echo "并行 $(wc -l < "$OUT/par.txt") 个文件(-j $J),独占 $(wc -l < "$OUT/excl.txt"),@sequential $(wc -l < "$OUT/seq.txt")"
 if [ $compat = 1 ]; then
@@ -53,14 +62,16 @@ if [ $compat = 1 ]; then
       echo $rc > "$OUT/compat.rc" ) 9>&- & cp=$!
 fi
 xargs -a "$OUT/order.txt" -P "$J" -I{} bash -c 'one "$1" par' _ {} 9>&-
+[ $compat = 0 ] || [ ! -e "$OUT/RESTARTED" ] || wait $cp
+alive
 echo "== 并行段结束 $(el)"
 if [ $compat = 1 ]; then wait $cp; echo "== harness/回放结束 $(el) rc=$(cat "$OUT/compat.rc")"
     grep -HE '^RESULT|^STOP|^REPLAY-CHECK' "$OUT"/harness-*.log "$OUT/replay.log" | sed "s#$OUT/##"; fi
-while read -r f; do one "$f" excl; done < "$OUT/excl.txt"
-while read -r f; do one "$f" seq sequential; done < "$OUT/seq.txt"
+while read -r f; do one "$f" excl; done < "$OUT/excl.txt"; alive
+while read -r f; do one "$f" seq sequential; done < "$OUT/seq.txt"; alive
 echo "== 独占段结束 $(el)"
 awk -F'\t' '$2=="par" && $4 !~ /^(OK|SKIP)/ {print $1}' "$R" > "$OUT/retry.txt"
-while read -r f; do one "$f" alone; done < "$OUT/retry.txt"
+while read -r f; do one "$f" alone; done < "$OUT/retry.txt"; alive
 echo "== 失败单跑结束 $(el)"
 awk -F'\t' '{k=$1; n[$2]++; c[$2]+=$3} $4 !~ /^(OK|SKIP)/ {b[$2]++} $4 ~ /^SKIP/ {sk++} $2=="alone" && $4 ~ /^OK/ {fl++; print "FLAKY(单跑通过) " k}
      END {printf "并行 %d 文件/%d 用例,首轮失败文件 %d;单跑后仍失败 %d,FLAKY %d;独占失败 %d;@sequential 失败 %d;0 用例 %d\n", n["par"],c["par"],b["par"],b["alone"],fl,b["excl"],b["seq"],sk}' "$R"
