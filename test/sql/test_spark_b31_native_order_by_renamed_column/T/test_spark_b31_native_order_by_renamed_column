@@ -1,0 +1,94 @@
+-- name: test_spark_b31_native_order_by_renamed_column
+-- P31-98: a column renamed to the name of another column of its relation. ORDER BY t.k is the column k of the FROM
+-- clause and the plain k is the alias, in both dialects. "select t.a as k from t order by t.k" was ordered by t.a.
+-- Expected rows from Spark 4.2.0 (orc_t, orc_u as temporary views of the same rows).
+CREATE TABLE orc_t (k int, a int, b int) DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+CREATE TABLE orc_u (k int, c int) DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+INSERT INTO orc_t VALUES (1, 3, 10), (2, 1, 20), (3, 2, 30);
+INSERT INTO orc_u VALUES (1, 9), (2, 8), (3, 7);
+set sql_dialect = 'starrocks';
+-- A.1 ORDER BY t.k is the column: 3 1 2
+select orc_t.a as k from orc_t order by orc_t.k;
+select a as k from orc_t order by orc_t.k;
+select orc_t.a as K from orc_t order by orc_t.k;
+select orc_t.a as k from orc_t order by orc_t.k + 0;
+with orc_c as (select k, a from orc_t) select orc_c.a as k from orc_c order by orc_c.k;
+select orc_t.a as k from orc_t join orc_u using (k) order by orc_t.k;
+-- LIMIT: 3 and 3
+select orc_t.a as k from orc_t order by orc_t.k limit 1;
+select * from (select orc_t.a as k from orc_t order by orc_t.k limit 1) q;
+-- the hidden key of USING: 9 8 7
+select orc_u.c as k from orc_t join orc_u using (k) order by orc_u.k;
+-- a star: (1,3,10,3) (2,1,20,1) (3,2,30,2)
+select *, a as k from orc_t order by orc_t.k;
+-- swapped names: (3,1) (1,2) (2,3), then by orc_t.a: (1,2) (2,3) (3,1)
+select a as k, k as a from orc_t order by orc_t.k;
+select a as k, k as a from orc_t order by orc_t.a;
+-- the column is an item too (it failed as ambiguous in the default dialect): (3,1) (1,2) (2,3)
+select a as k, k from orc_t order by orc_t.k;
+-- a grouping key: (3,1) (1,1) (2,1)
+select a as k, count(*) from orc_t group by orc_t.k, a order by orc_t.k;
+-- A.2 the plain k is the alias: 1 2 3
+select orc_t.a as k from orc_t order by k;
+-- it read the column k here: (1,2) (2,3) (3,1), then (1,2), then (1,20) (2,30) (3,10)
+select a as k, k as x from orc_t order by k;
+select a as k, k as x from orc_t order by k limit 1;
+select a as k, b from orc_t group by orc_t.k, a, b order by k;
+-- A.3 unchanged: (3,1) (1,2) (2,3), (1,3) (2,1) (3,2), 3 1 2, 2 1 3, (1,3) (2,1) (3,2), (3,2)
+select orc_t.a as k, orc_t.k as x from orc_t order by orc_t.k;
+select orc_t.k as x, orc_t.a as k from orc_t order by orc_t.k;
+select orc_t.a + 0 as k from orc_t order by orc_t.k;
+select orc_t.a as k from orc_t join orc_u on orc_t.k = orc_u.k order by orc_u.k desc;
+select orc_t.k as x, sum(orc_t.a) as k from orc_t group by orc_t.k order by orc_t.k;
+select orc_t.k as x, sum(orc_t.a) as k from orc_t group by orc_t.k having orc_t.k > 2 order by orc_t.k;
+-- A.4 orc_t.k is no grouping key: an error, as in Spark (UNRESOLVED_COLUMN); it was ordered by the alias
+select orc_t.a as k, count(*) from orc_t group by orc_t.a order by orc_t.k;
+-- no column z: orc_t.z stays the alias, 1 2 3 (Spark: UNRESOLVED_COLUMN)
+select orc_t.a as z from orc_t order by orc_t.z;
+-- DISTINCT orders by the select list: 1 2 3
+select distinct orc_t.a as k from orc_t order by orc_t.k;
+-- a view stores the analyzed text, which keeps both meanings: 1, then 3
+create view orc_v1 as select orc_t.a as k from orc_t order by k limit 1;
+create view orc_v2 as select orc_t.a as k from orc_t order by orc_t.k limit 1;
+select * from orc_v1;
+select * from orc_v2;
+set sql_dialect = 'spark';
+-- B.1 ORDER BY t.k is the column: 3 1 2
+select orc_t.a as k from orc_t order by orc_t.k;
+select a as k from orc_t order by orc_t.k;
+select orc_t.a as K from orc_t order by orc_t.k;
+select orc_t.a as k from orc_t order by orc_t.k + 0;
+with orc_c as (select k, a from orc_t) select orc_c.a as k from orc_c order by orc_c.k;
+select orc_t.a as k from orc_t join orc_u using (k) order by orc_t.k;
+-- LIMIT: 3 and 3
+select orc_t.a as k from orc_t order by orc_t.k limit 1;
+select * from (select orc_t.a as k from orc_t order by orc_t.k limit 1) q;
+-- the hidden key of USING: 9 8 7
+select orc_u.c as k from orc_t join orc_u using (k) order by orc_u.k;
+-- a star: (1,3,10,3) (2,1,20,1) (3,2,30,2)
+select *, a as k from orc_t order by orc_t.k;
+-- swapped names: (3,1) (1,2) (2,3), then by orc_t.a: (1,2) (2,3) (3,1)
+select a as k, k as a from orc_t order by orc_t.k;
+select a as k, k as a from orc_t order by orc_t.a;
+-- the column is an item too (it failed as ambiguous in the default dialect): (3,1) (1,2) (2,3)
+select a as k, k from orc_t order by orc_t.k;
+-- a grouping key: (3,1) (1,1) (2,1)
+select a as k, count(*) from orc_t group by orc_t.k, a order by orc_t.k;
+-- B.2 the plain k is the alias: 1 2 3
+select orc_t.a as k from orc_t order by k;
+-- it read the column k here: (1,2) (2,3) (3,1), then (1,2), then (1,20) (2,30) (3,10)
+select a as k, k as x from orc_t order by k;
+select a as k, k as x from orc_t order by k limit 1;
+select a as k, b from orc_t group by orc_t.k, a, b order by k;
+-- B.3 unchanged: (3,1) (1,2) (2,3), (1,3) (2,1) (3,2), 3 1 2, 2 1 3, (1,3) (2,1) (3,2), (3,2)
+select orc_t.a as k, orc_t.k as x from orc_t order by orc_t.k;
+select orc_t.k as x, orc_t.a as k from orc_t order by orc_t.k;
+select orc_t.a + 0 as k from orc_t order by orc_t.k;
+select orc_t.a as k from orc_t join orc_u on orc_t.k = orc_u.k order by orc_u.k desc;
+select orc_t.k as x, sum(orc_t.a) as k from orc_t group by orc_t.k order by orc_t.k;
+select orc_t.k as x, sum(orc_t.a) as k from orc_t group by orc_t.k having orc_t.k > 2 order by orc_t.k;
+-- B.4 orc_t.k is no grouping key: an error, as in Spark (UNRESOLVED_COLUMN); it was ordered by the alias
+select orc_t.a as k, count(*) from orc_t group by orc_t.a order by orc_t.k;
+-- no column z: orc_t.z stays the alias, 1 2 3 (Spark: UNRESOLVED_COLUMN)
+select orc_t.a as z from orc_t order by orc_t.z;
+set sql_dialect = 'starrocks';

@@ -56,6 +56,14 @@ public class SparkB31OrderByFallbackTest extends SparkTestBase {
         // B3: the merged column of USING is the one v1 of the FROM clause
         assertOrderBy("select a.v2 as v1, a.v3 as v1 from t0 a join t0 b using (v1) order by v1", "2: v2 | 3: v3",
                 "1: v1 ASC");
+        assertOrderBy("select a.v2 as v1, b.v3 as v1 from t0 a join t0 b using (v1) order by v1", "2: v2 | 6: v3",
+                "1: v1 ASC");
+    }
+
+    @Test
+    public void oneRenamedColumnAndAnExpression() throws Exception {
+        // the FROM column t0.v1 is not the item v2 AS v1 in the plan either (P31-98)
+        assertOrderBy("select v2 as v1, v2 + 1 as v1 from t0 order by v1", "2: v2 | 4: spark_add", "1: v1 ASC");
     }
 
     @Test
@@ -71,10 +79,6 @@ public class SparkB31OrderByFallbackTest extends SparkTestBase {
         analyzeFail("select v2 as k, v3 as k from t0 order by k", "ambiguous");
         // DISTINCT keeps the select list
         analyzeFail("select distinct v2 as v1, v3 as v1 from t0 order by v1", "ambiguous");
-        // the plan resolves the analyzed column t0.v1 (a.v1) by its qualified name again, and that names the single
-        // item v2 AS v1 (a.v2 AS v1): refused rather than ordered by the item
-        analyzeFail("select v2 as v1, v2 + 1 as v1 from t0 order by v1", "ambiguous");
-        analyzeFail("select a.v2 as v1, b.v3 as v1 from t0 a join t0 b using (v1) order by v1", "ambiguous");
     }
 
     @Test

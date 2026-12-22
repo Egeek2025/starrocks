@@ -1,0 +1,100 @@
+-- name: test_spark_b31_native_order_by_fallback_spark
+CREATE TABLE obf_t (k int, a int, b int) DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+CREATE TABLE obf_u (k int, c int) DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+INSERT INTO obf_t VALUES (1, 30, 200), (2, 20, 100), (3, 10, 300);
+-- result:
+-- !result
+INSERT INTO obf_u VALUES (1, 9), (2, 8), (3, 7);
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+select a as k, b as k from obf_t order by k;
+-- result:
+30	200
+20	100
+10	300
+-- !result
+select a as k, k from obf_t order by k;
+-- result:
+30	1
+20	2
+10	3
+-- !result
+select k, a as k from obf_t order by k desc;
+-- result:
+3	10
+2	20
+1	30
+-- !result
+select obf_t.a as k, obf_t.b as k from obf_t join obf_u using (k) order by k;
+-- result:
+30	200
+20	100
+10	300
+-- !result
+select a as c, 2 as k, 3 as k from obf_t order by k;
+-- result:
+30	2	3
+20	2	3
+10	2	3
+-- !result
+select a as c, 2 as k, 3 as k from obf_t group by k, a order by k;
+-- result:
+30	2	3
+20	2	3
+10	2	3
+-- !result
+select 1 as k, 2 as k from obf_t group by k having k > 1 order by k;
+-- result:
+1	2
+1	2
+-- !result
+select obf_t.a as k, obf_u.c as k from obf_t join obf_u on obf_t.k = obf_u.k order by k;
+-- result:
+E: (1064, "Getting analyzing error. Detail message: Column 'k' is ambiguous.")
+-- !result
+select a as z, b as z from obf_t order by z;
+-- result:
+E: (1064, "Getting analyzing error. Detail message: Column 'z' is ambiguous.")
+-- !result
+select distinct a as k, b as k from obf_t order by k;
+-- result:
+E: (1064, "Getting analyzing error. Detail message: Column 'k' is ambiguous.")
+-- !result
+select a as k, a + 1 as k from obf_t order by k;
+-- result:
+30	31
+20	21
+10	11
+-- !result
+select obf_t.a as k, obf_u.c as k from obf_t join obf_u using (k) order by k;
+-- result:
+30	9
+20	8
+10	7
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select a as k, b as k from obf_t order by k;
+-- result:
+E: (1064, "Getting analyzing error. Detail message: Column 'k' is ambiguous.")
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+select a as k, b as k from obf_t order by k;
+-- result:
+30	200
+20	100
+10	300
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result

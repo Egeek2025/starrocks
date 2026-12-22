@@ -1,0 +1,334 @@
+-- name: test_spark_b31_native_order_by_renamed_column
+CREATE TABLE orc_t (k int, a int, b int) DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+CREATE TABLE orc_u (k int, c int) DUPLICATE KEY(k) DISTRIBUTED BY HASH(k) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+INSERT INTO orc_t VALUES (1, 3, 10), (2, 1, 20), (3, 2, 30);
+-- result:
+-- !result
+INSERT INTO orc_u VALUES (1, 9), (2, 8), (3, 7);
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select orc_t.a as k from orc_t order by orc_t.k;
+-- result:
+3
+1
+2
+-- !result
+select a as k from orc_t order by orc_t.k;
+-- result:
+3
+1
+2
+-- !result
+select orc_t.a as K from orc_t order by orc_t.k;
+-- result:
+3
+1
+2
+-- !result
+select orc_t.a as k from orc_t order by orc_t.k + 0;
+-- result:
+3
+1
+2
+-- !result
+with orc_c as (select k, a from orc_t) select orc_c.a as k from orc_c order by orc_c.k;
+-- result:
+3
+1
+2
+-- !result
+select orc_t.a as k from orc_t join orc_u using (k) order by orc_t.k;
+-- result:
+3
+1
+2
+-- !result
+select orc_t.a as k from orc_t order by orc_t.k limit 1;
+-- result:
+3
+-- !result
+select * from (select orc_t.a as k from orc_t order by orc_t.k limit 1) q;
+-- result:
+3
+-- !result
+select orc_u.c as k from orc_t join orc_u using (k) order by orc_u.k;
+-- result:
+9
+8
+7
+-- !result
+select *, a as k from orc_t order by orc_t.k;
+-- result:
+1	3	10	3
+2	1	20	1
+3	2	30	2
+-- !result
+select a as k, k as a from orc_t order by orc_t.k;
+-- result:
+3	1
+1	2
+2	3
+-- !result
+select a as k, k as a from orc_t order by orc_t.a;
+-- result:
+1	2
+2	3
+3	1
+-- !result
+select a as k, k from orc_t order by orc_t.k;
+-- result:
+3	1
+1	2
+2	3
+-- !result
+select a as k, count(*) from orc_t group by orc_t.k, a order by orc_t.k;
+-- result:
+3	1
+1	1
+2	1
+-- !result
+select orc_t.a as k from orc_t order by k;
+-- result:
+1
+2
+3
+-- !result
+select a as k, k as x from orc_t order by k;
+-- result:
+1	2
+2	3
+3	1
+-- !result
+select a as k, k as x from orc_t order by k limit 1;
+-- result:
+1	2
+-- !result
+select a as k, b from orc_t group by orc_t.k, a, b order by k;
+-- result:
+1	20
+2	30
+3	10
+-- !result
+select orc_t.a as k, orc_t.k as x from orc_t order by orc_t.k;
+-- result:
+3	1
+1	2
+2	3
+-- !result
+select orc_t.k as x, orc_t.a as k from orc_t order by orc_t.k;
+-- result:
+1	3
+2	1
+3	2
+-- !result
+select orc_t.a + 0 as k from orc_t order by orc_t.k;
+-- result:
+3
+1
+2
+-- !result
+select orc_t.a as k from orc_t join orc_u on orc_t.k = orc_u.k order by orc_u.k desc;
+-- result:
+2
+1
+3
+-- !result
+select orc_t.k as x, sum(orc_t.a) as k from orc_t group by orc_t.k order by orc_t.k;
+-- result:
+1	3
+2	1
+3	2
+-- !result
+select orc_t.k as x, sum(orc_t.a) as k from orc_t group by orc_t.k having orc_t.k > 2 order by orc_t.k;
+-- result:
+3	2
+-- !result
+select orc_t.a as k, count(*) from orc_t group by orc_t.a order by orc_t.k;
+-- result:
+E: (1064, 'must be an aggregate expression or appear in GROUP BY clause')
+-- !result
+select orc_t.a as z from orc_t order by orc_t.z;
+-- result:
+1
+2
+3
+-- !result
+select distinct orc_t.a as k from orc_t order by orc_t.k;
+-- result:
+1
+2
+3
+-- !result
+create view orc_v1 as select orc_t.a as k from orc_t order by k limit 1;
+-- result:
+-- !result
+create view orc_v2 as select orc_t.a as k from orc_t order by orc_t.k limit 1;
+-- result:
+-- !result
+select * from orc_v1;
+-- result:
+1
+-- !result
+select * from orc_v2;
+-- result:
+3
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+select orc_t.a as k from orc_t order by orc_t.k;
+-- result:
+3
+1
+2
+-- !result
+select a as k from orc_t order by orc_t.k;
+-- result:
+3
+1
+2
+-- !result
+select orc_t.a as K from orc_t order by orc_t.k;
+-- result:
+3
+1
+2
+-- !result
+select orc_t.a as k from orc_t order by orc_t.k + 0;
+-- result:
+3
+1
+2
+-- !result
+with orc_c as (select k, a from orc_t) select orc_c.a as k from orc_c order by orc_c.k;
+-- result:
+3
+1
+2
+-- !result
+select orc_t.a as k from orc_t join orc_u using (k) order by orc_t.k;
+-- result:
+3
+1
+2
+-- !result
+select orc_t.a as k from orc_t order by orc_t.k limit 1;
+-- result:
+3
+-- !result
+select * from (select orc_t.a as k from orc_t order by orc_t.k limit 1) q;
+-- result:
+3
+-- !result
+select orc_u.c as k from orc_t join orc_u using (k) order by orc_u.k;
+-- result:
+9
+8
+7
+-- !result
+select *, a as k from orc_t order by orc_t.k;
+-- result:
+1	3	10	3
+2	1	20	1
+3	2	30	2
+-- !result
+select a as k, k as a from orc_t order by orc_t.k;
+-- result:
+3	1
+1	2
+2	3
+-- !result
+select a as k, k as a from orc_t order by orc_t.a;
+-- result:
+1	2
+2	3
+3	1
+-- !result
+select a as k, k from orc_t order by orc_t.k;
+-- result:
+3	1
+1	2
+2	3
+-- !result
+select a as k, count(*) from orc_t group by orc_t.k, a order by orc_t.k;
+-- result:
+3	1
+1	1
+2	1
+-- !result
+select orc_t.a as k from orc_t order by k;
+-- result:
+1
+2
+3
+-- !result
+select a as k, k as x from orc_t order by k;
+-- result:
+1	2
+2	3
+3	1
+-- !result
+select a as k, k as x from orc_t order by k limit 1;
+-- result:
+1	2
+-- !result
+select a as k, b from orc_t group by orc_t.k, a, b order by k;
+-- result:
+1	20
+2	30
+3	10
+-- !result
+select orc_t.a as k, orc_t.k as x from orc_t order by orc_t.k;
+-- result:
+3	1
+1	2
+2	3
+-- !result
+select orc_t.k as x, orc_t.a as k from orc_t order by orc_t.k;
+-- result:
+1	3
+2	1
+3	2
+-- !result
+select orc_t.a + 0 as k from orc_t order by orc_t.k;
+-- result:
+3
+1
+2
+-- !result
+select orc_t.a as k from orc_t join orc_u on orc_t.k = orc_u.k order by orc_u.k desc;
+-- result:
+2
+1
+3
+-- !result
+select orc_t.k as x, sum(orc_t.a) as k from orc_t group by orc_t.k order by orc_t.k;
+-- result:
+1	3
+2	1
+3	2
+-- !result
+select orc_t.k as x, sum(orc_t.a) as k from orc_t group by orc_t.k having orc_t.k > 2 order by orc_t.k;
+-- result:
+3	2
+-- !result
+select orc_t.a as k, count(*) from orc_t group by orc_t.a order by orc_t.k;
+-- result:
+E: (1064, 'must be an aggregate expression or appear in GROUP BY clause')
+-- !result
+select orc_t.a as z from orc_t order by orc_t.z;
+-- result:
+1
+2
+3
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result

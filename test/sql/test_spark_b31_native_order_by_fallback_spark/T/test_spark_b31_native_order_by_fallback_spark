@@ -27,8 +27,8 @@ select obf_t.a as k, obf_u.c as k from obf_t join obf_u on obf_t.k = obf_u.k ord
 select a as z, b as z from obf_t order by z;
 -- DISTINCT (Spark: UNRESOLVED_COLUMN)
 select distinct a as k, b as k from obf_t order by k;
--- Spark: (30,31) (20,21) (10,11) and (30,9) (20,8) (10,7). Still ambiguous here: the plan would read obf_t.k as the
--- single item obf_t.a AS k (a known gap)
+-- a renamed column next to an expression or a column of the other table (P31-98): (30,31) (20,21) (10,11) and
+-- (30,9) (20,8) (10,7)
 select a as k, a + 1 as k from obf_t order by k;
 select obf_t.a as k, obf_u.c as k from obf_t join obf_u using (k) order by k;
 -- the native dialect keeps the error
