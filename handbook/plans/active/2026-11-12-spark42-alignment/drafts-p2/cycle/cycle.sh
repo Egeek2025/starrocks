@@ -569,7 +569,7 @@ zo.close()\" && sha256sum od-runtime-collector-k0.zip | cut -c1-16" || stop "k0 
     echo "build $name 开始 $(date '+%F %T'),日志 hpdev:$CY/build-$name.log"
     hp "set -o pipefail; . /usr/local/devstack/hpdev-scripts/config.sh; mapfile -t m < <(docker_common)
         docker run --rm --network host \"\${m[@]}\" -v $STARCACHE:/var/local/thirdparty/installed/starcache:ro \$IMAGE bash -c 'cd /workspace && export STARROCKS_HOME=/workspace && . ./env.sh && \
-          ./build.sh --fe --be -j 96 --output /workspace/output-$name/; rc=\$?; chown -R 1026:1026 /workspace/output-$name /workspace/fe /workspace/be/build_Release /workspace/gensrc 2>/dev/null; exit \$rc' \
+          ./build.sh --fe --be -j 48 --output /workspace/output-$name/; rc=\$?; chown -R 1026:1026 /workspace/output-$name /workspace/fe /workspace/be/build_Release /workspace/gensrc 2>/dev/null; exit \$rc' \
           < /dev/null > $CY/build-$name.log 2>&1 || { echo BUILD FAILED; exit 4; }
         S=$W/stage/$name; mkdir -p \$S; cp -a $HT/output-$name/fe/lib \$S/fe-lib; cp $HT/output-$name/be/lib/starrocks_be \$S/starrocks_be
         (cd \$S && find fe-lib -type f | sort | xargs sha256sum && sha256sum starrocks_be) > \$S/MANIFEST

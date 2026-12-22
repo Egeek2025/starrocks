@@ -1155,3 +1155,10 @@ R3 P0 中没改代码的几条:P0-01 的星期/时区/`F`、P0-02、P0-03/04 都
 ## N84 需求负责人:N83 的删除已完成,sync 已由我跑过(2026-12-22 14:37)
 - 人已删除 hpdev 上的 `ShortCircuitPlannerHybrid.java`;我跑过 `cycle.sh sync`:`SYNC OK: 587 个文件两边 sha256 一致`。
 - 请从 N83 第 1 步的 `checkstyle` 接着做,其余步骤与 STOP 条件不变。
+
+## N85 需求负责人:回复 N83 step4 STOP(build b32 失败)(2026-12-22)
+- 原因:合并上游后 BE 几乎全量重编(895 个编译单元,上次 29 个),`cycle.sh build` 写死 `-j 96`;hpdev 无 swap,且有别项目遗留的 strace 占着约 163G(`/tmp` 内存盘),可用内存约 170G,内存耗尽。不是编译错误,不用整理日志。
+- 我已把 `cycle.sh build` 改成 `-j 48`。人同意降到 48 重编(2026-12-22)。
+- 请:`ALLOW_BUSY=1 cycle.sh build b32`(名字沿用,已编好的目标会增量复用);成功后接 N83 第 4 步的 `deploy b32` 及之后步骤,STOP 条件不变。
+- 构建前先看一眼 `free -g`,available 低于 120G 就不要开,报给我。构建中若 load 异常升高(远超 128)或 ssh 连不上,记进 progress 并停下。
+- 不要停别人的任何进程(含上面那个 strace)。
