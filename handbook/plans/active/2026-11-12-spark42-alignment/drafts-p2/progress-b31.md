@@ -4632,3 +4632,14 @@ RESULT: FAIL
   5. 改用门禁的逐套件方式跑 BE 全量:hpdev:/home/app/b32-gate(conf.sh 的 GATE 可由环境变量覆盖),2335 个进程 + 11 条慢用例;root 属主残留已改回 app;`cycle.sh be-ut` 改为以 app(1026)执行(只查过语法,还没跑过)
 - 下一步:BE 结果出来后与 b31 门禁对比;单跑 ProcProfileCollectorTest;然后 TPC-DS run12
 - 需要决定:无
+## 2026-12-23 02:48 进行中(N90):BE 全量通过(对照 b31 无新增),等机器空闲后跑 TPC-DS run12
+- 状态:进行中
+- 做了:
+  1. BE 逐套件全量(hpdev:/home/app/b32-gate/branch,2335 进程 + 11 慢用例):ok 11465、skipped 70、failed 2、crash 1;所有计划内用例都有结果
+  2. 非 ok 的 3 条(KVStoreTest.calc_rocksdb_write_buffer_size_test、LakeDataSourceTest.test_warmup_pk_index_sst_files、ParquetCLIReaderTest.SLOW_ReadArrowFuzzingParquetFiles)与 b31 门禁相同,b31 时基线侧也失败
+  3. 相比 b31 少 5 条用例:上游 18dc68adf8f(#85969)删除;新增 200 条
+  4. UpdateConfigActionTest 改属主后 15/15;FE ProcProfileCollectorTest 单跑通过(b32full-profile-rerun 1/0/0/0)
+  5. hpdev stage/v3 改名 v3.b31reg(未删);ship 103 条;d-check 只有"别的项目(alluxio)在跑测试"与"CPU 空闲不足"两项不过
+  6. 新增 tpcds/wait-and-run.sh:连续空闲 5 分钟才开始,被占用停下后自动续跑,并记录占用时段
+- 下一步:run12 出结果后核对门禁与占用记录,写第 32 批回归报告
+- 需要决定:无
