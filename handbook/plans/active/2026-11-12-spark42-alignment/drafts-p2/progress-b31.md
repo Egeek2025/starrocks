@@ -4608,3 +4608,9 @@ RESULT: FAIL
 - 下一步:等 N90（全量回归与 TPC-DS）；未 push
 - 需要决定:无
 - 已读 notes 到:N89
+## 2026-12-23 00:55 进行中(N90):需求负责人接管,第 32 批全量回归开工
+- 状态:进行中
+- 当前步骤:1) `cycle.sh sql-par b32full -j 4`(原生 21 目录 + 全部 test_spark*);2) 同时 FE 全量三段(tag b32full-sql/-connector/-rest),再 BE 全量(b32full-be,`*:-*SLOW*`)
+- 做了:验收 N87–N89;`cycle.sh sync --check` 一致;TPC-DS run12 参数改好(v3 = stage/b32b)
+- 下一步:以上全部结束后 TPC-DS run12(独占 hpdev):hpdev 上 `stage/v3` 改名为 `stage/v3.b31reg`(不删)→ ship → `BRANCH_STAGE=b32b gate-b31/d-check.sh` → run-all.sh all
+- 需要决定:无

@@ -10,7 +10,7 @@ REPO=/home/app/workspaces/starrocks/sr-worktrees/port41       # dev03: the StarR
 HP=200.100.152.126                      # StarRocks FE address (mysql 9030, http 8030)
 MYSQL_BIN=/usr/local/devstack/bin/mysql
 W=/usr/local/devstack/tpcds-ab          # everything of the run (NOT /tmp: it is tmpfs = RAM on hpdev)
-RUN_NAME=${RUN_NAME:-run11}              # results of one run: $W/$RUN_NAME (a new name keeps the old results). 第 31 批门禁 D = run10(v3=b31rc1);批 31 后半原生修复后的 TPC-DS 对照 = run11(v3=b31reg);
+RUN_NAME=${RUN_NAME:-run12}              # results of one run: $W/$RUN_NAME (a new name keeps the old results). 第 31 批门禁 D = run10(v3=b31rc1);批 31 后半原生修复后的 TPC-DS 对照 = run11(v3=b31reg);
                                         # run8 只有 cycle.sh deploy 的 swaps.log(12-04 起),没有计时结果，不复用
 SRC=/usr/local/devstack/workspaces/starrocks/port41/output    # what hpdev-fe / hpdev-be mount
 HPDEV_TREE=/usr/local/devstack/workspaces/starrocks/port41    # hpdev source tree (checked out at the COMMIT of the base version of a build)
@@ -38,10 +38,10 @@ QUERY_COMMIT_FROM=v3                    # the native queries and create.sql are 
 # SPARK_DIALECT_VERSIONS 和 ORDER 里去掉(ORDER 改回 v0 v3 v3 v0 v0 v3 v3 v0)。
 VERSIONS=(v0 merge1 v3)                # 2026-11-18 人定:只测原版和最终版，搬家版 v1 不再测(run2 为最后一次)
 BASELINE=v3
-declare -A COMMIT=([v0]=19dcb0cfb24 [v1]=86116f0b415 [v2]=9c0ebc018b0 [merge1]=9c0ebc018b0 [v3]=17cf8ca6d4d)
+declare -A COMMIT=([v0]=19dcb0cfb24 [v1]=86116f0b415 [v2]=9c0ebc018b0 [merge1]=9c0ebc018b0 [v3]=e3077917b81)
 declare -A NAME=([v0]="初版 19dcb0cfb24" [v1]="搬家版 86116f0b415" [v2]="发布版 9c0ebc018b0(od-4.1-spark-internal-20261204)"
                  [merge1]="上一发布版 9c0ebc018b0(od-4.1-spark-internal-20261204,stage/merge1)"
-                 [v3]="第 31 批发布候选之后(原生修复 P31-89..97,HEAD 17cf8ca6d4d,stage/b31reg)")
+                 [v3]="第 32 批(合并上游 7ed986b9703 + P31-99/100,e3077917b81,stage/b32b)")
 # artifact source of every version (all on hpdev):
 #   dirs|<fe lib dir>|<be binary>        copy as is
 #   cluster|<fe-core sha16>|<be sha16>   what the cluster runs now (must match, else STOP)
@@ -51,7 +51,7 @@ declare -A NAME=([v0]="初版 19dcb0cfb24" [v1]="搬家版 86116f0b415" [v2]="�
 # v0:stage/v0 已有(MANIFEST 与 .commit 齐全,01-stage.sh 直接复用);下面的 /tmp 来源已被 hpdev 的 tmpfs 清理清空，不能再拷
 declare -A ART=([v0]="dirs|/tmp/r5b-upstream-hp/output/fe/lib|/tmp/r5b-upstream-be"
                 [merge1]="cluster|a925a70fde97a513|86d5e54f5a897416"     # stage/merge1 已有;01-stage.sh 只核对它的 fe-core 与 BE sha
-                [v3]="dirs|/usr/local/devstack/tpcds-ab/stage/b31reg/fe-lib|/usr/local/devstack/tpcds-ab/stage/b31reg/starrocks_be"   # 门禁第 0 步的构建
+                [v3]="dirs|/usr/local/devstack/tpcds-ab/stage/b32b/fe-lib|/usr/local/devstack/tpcds-ab/stage/b32b/starrocks_be"   # 门禁第 0 步的构建
                 [v1]="dirs|/usr/local/devstack/tpcds-ab/keep/v1/fe-lib|/usr/local/devstack/tpcds-ab/keep/v1/starrocks_be"   # run 1 build of 86116f0b415 (BE of 0d00fd86370), kept
                 [v2]="cluster|a925a70fde97a513|86d5e54f5a897416")   # 发布版(stage/merge1);run7 的结果是 dgfix 376c553a535
 TREE_PATHS="fe gensrc java-extensions build-support bin conf build.sh env.sh"   # verified file by file, then patched
