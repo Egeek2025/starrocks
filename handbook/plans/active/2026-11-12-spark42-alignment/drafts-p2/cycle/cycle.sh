@@ -558,7 +558,7 @@ zo.close()\" && sha256sum od-runtime-collector-k0.zip | cut -c1-16" || stop "k0 
   be-ut)
     filter=${1:?gtest_filter}; tag=${2:?tag}; busy_check
     echo "be-ut $tag 开始 $(date '+%F %T'),日志 hpdev:$CY/be-ut-$tag.log"
-    hp "docker exec $C timeout -k 60 14400 bash -c \"cd /workspace && BUILD_TYPE=Release ./run-be-ut.sh -j 48 --without-debug-symbol-split --gtest_filter='$filter'\" < /dev/null > $CY/be-ut-$tag.log 2>&1; echo rc=\$?" | tail -1
+    hp "docker exec -u 1026:1026 -e HOME=/tmp -e CUSTOM_MVN='mvn -B -s $SETTINGS' $C timeout -k 60 14400 bash -c \"cd /workspace && BUILD_TYPE=Release ./run-be-ut.sh -j 48 --without-debug-symbol-split --gtest_filter='$filter'\" < /dev/null > $CY/be-ut-$tag.log 2>&1; echo rc=\$?" | tail -1
     hp "grep -E '^\[  (PASSED|FAILED)  \]|tests? ran|FAILED TEST' $CY/be-ut-$tag.log | tail -40"
     ;;
   build)

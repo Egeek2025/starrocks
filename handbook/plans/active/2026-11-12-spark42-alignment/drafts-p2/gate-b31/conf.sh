@@ -20,7 +20,7 @@ GS=/home/app/workspaces/starrocks/b31-gate   # dev03 上的结果目录(test/sql
 
 # ---- hpdev
 HPDEV=hpdev
-GATE=/home/app/b31-gate                      # hpdev 上的结果目录与脚本(bin/)。不用 /tmp:hpdev 的 /tmp 是 tmpfs,
+GATE=${GATE:-/home/app/b31-gate}                      # hpdev 上的结果目录与脚本(bin/)。不用 /tmp:hpdev 的 /tmp 是 tmpfs,
 BR_C=r5b-ut-branch                           # 分支 UT 容器(5b 起常驻),树挂成 /workspace
 BR_TREE=/workspace
 BR_HTREE=/usr/local/devstack/workspaces/starrocks/port41

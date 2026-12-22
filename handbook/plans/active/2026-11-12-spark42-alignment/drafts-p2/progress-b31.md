@@ -4614,11 +4614,21 @@ RESULT: FAIL
 - 做了:验收 N87–N89;`cycle.sh sync --check` 一致;TPC-DS run12 参数改好(v3 = stage/b32b)
 - 下一步:以上全部结束后 TPC-DS run12(独占 hpdev):hpdev 上 `stage/v3` 改名为 `stage/v3.b31reg`(不删)→ ship → `BRANCH_STAGE=b32b gate-b31/d-check.sh` → run-all.sh all
 - 需要决定:无
-## 2026-12-23 01:27 完成(N90):并行 test/sql 与串行结果一致
+## 2026-12-23 01:23 完成(N90):并行 test/sql 与串行结果一致
 - 状态:进行中(FE 全量单测还在跑)
 - 做了:
   1. `sql-par b32full -j 4`:原生 21 目录 + 46 个 test_spark*,总耗时 31m48s(串行 21 目录 77 分钟 + Spark 目录 5.5 分钟);test_spark* 46/46 OK
   2. 单跑后仍失败 56 条,与串行名单逐条相同(原 58 条减去 P31-99/P31-100 两条):44 条 3 副本,12 条为 N87 已定性项;FLAKY 0
   3. 修 `sql-par.sh`:T 与 R 文件名不同时按用例名找 R(test_decimal 有 5 条因此漏跑),补跑 `sql-par dec` 17/17 OK
 - 下一步:FE 三段与 BE 全量结束后跑 TPC-DS run12
+- 需要决定:无
+## 2026-12-23 02:04 进行中(N90):FE 全量结束,BE 改为逐套件跑
+- 状态:进行中
+- 做了:
+  1. FE 全量:b32full-sql 7756/0/0/4 通过;b32full-connector 2984/0/1/3(`IcebergPartitionUtilsTest`);b32full-rest 12935/1/0/71(`ProcProfileCollectorTest`)。失败的两条与 b31reg 相同,没有新增
+  2. `IcebergPartitionUtilsTest` 归因(读代码推断,未改测试验证):父类实例字段与子类静态字段都是 @TempDir,JUnit 5.8.2 默认同一上下文共用一个目录,两处各建一次 temp/junit,第二次 mkdirs 返回 false。两个测试文件相对上游父提交 7ed986b9703 无改动
+  3. BE `be-ut b32full-be`(单进程跑全部):16 条 FAILED,随后在 UpdateConfigActionTest.test_update_lake_pk_preload_memory_limit_percent 处 SIGABRT(rc=134),后面的用例没有跑到。这次运行不能当作全量结果
+  4. 失败涉及的 7 个套件各起一个进程重跑:6 个全过;UpdateConfigActionTest 14/15,剩下一条是 root 运行留下的 block_cache_for_update_config 目录写不进去(Permission denied),上面崩溃的那条已通过
+  5. 改用门禁的逐套件方式跑 BE 全量:hpdev:/home/app/b32-gate(conf.sh 的 GATE 可由环境变量覆盖),2335 个进程 + 11 条慢用例;root 属主残留已改回 app;`cycle.sh be-ut` 改为以 app(1026)执行(只查过语法,还没跑过)
+- 下一步:BE 结果出来后与 b31 门禁对比;单跑 ProcProfileCollectorTest;然后 TPC-DS run12
 - 需要决定:无
