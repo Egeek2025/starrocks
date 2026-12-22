@@ -587,6 +587,9 @@ zo.close()\" && sha256sum od-runtime-collector-k0.zip | cut -c1-16" || stop "k0 
     t=${1:?用例}; . "$REPO/$PLAN/wp7-fe/lib-sql.sh"
     log=$SQ/cycle-$(basename "$t").log; sqlrun "$t" 1 "$log"; sqlsum "$log"; sqlfails "$log"
     ;;
+  sql-par)   # sql-par <tag> [-j 4] [--compat] [--seq] sql/目录 ...:按文件并行,说明见 sql-par.sh
+    exec "$REPO/$PLAN/cycle/sql-par.sh" "$@"
+    ;;
   sql-record)
     t=${1:?用例目录}; t=${t%/}
     [[ $t =~ ^sql/(test_spark_b[0-9]+_[a-z0-9_]+|test_runtime_filter_nan|test_zonemap_nan|test_sort_nan|test_multi_distinct_const)$ ]] || stop "只录 sql/test_spark_bNN_xxx 这样的方言批次用例目录(第 19 批另加 sql/test_runtime_filter_nan,第 20 批另加 sql/test_zonemap_nan,第 21 批另加 sql/test_sort_nan,第 23 批另加 sql/test_multi_distinct_const): $t"
