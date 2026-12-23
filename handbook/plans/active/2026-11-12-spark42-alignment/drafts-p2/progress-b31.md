@@ -4682,3 +4682,10 @@ RESULT: FAIL
 - 下一步:等人定
 - 需要决定:是否修含 NULL 元素的数组比较、只有空集的 GROUPING SETS;是否 push
 
+
+## 2026-12-23 完成(N93):第 33 批 fix2,NULL 元素的数组/STRUCT 比较、空分组集、NOT 下推丢方言标记(P31-105..115)
+- 状态:完成
+- 做了:审计代理(opus xhigh)写 P31-105..114,需求负责人审查并补 P31-115;单测、撤改、构建部署 b33c、录 R、SQL 用例/harness/回放全过。明细见 audit-b33-fix2.md 第 9 节;修了 cycle.sh revert 误读旧日志的漏洞
+- 共享集群现在运行 b33c
+- 下一步:等人定
+- 需要决定:是否 push;audit-b33-fix2.md 第 7 节的发现是否立项
