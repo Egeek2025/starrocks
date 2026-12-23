@@ -4652,3 +4652,10 @@ RESULT: FAIL
   4. 两遍都是对照版本偏慢,留着会对本批有利,因此全部流程结束后删这两个 done 标记重做,再重出报告
 - 下一步:重做后核对门禁,写第 32 批回归报告
 - 需要决定:无
+## 2026-12-23 10:22 完成(N90):第 32 批全量回归结束
+- 状态:完成
+- 做了:
+  1. TPC-DS run12 重做 merge1 第 11 遍(legacy 75.5 s、ansi 74.8 s)后 GATE: PASS:native v3/v0 0.9778、v3/merge1 0.9759,legacy 0.9901,ansi 0.9973;DIFF 0;变体 DIFF 0;restore IDENTICAL
+  2. 报告 `regression-b32/report.md`;default_replication_num = 3;未 push
+- 下一步:等人定下面的事项
+- 需要决定:是否 push;`test_variant_cast` 是否修;是否再次临时改副本数补测;`@sequential` 用例是否纳入
