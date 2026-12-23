@@ -130,8 +130,8 @@
 ## 7. 别的发现(没有修)
 
 **静默错结果**
-1. NOT IN 子查询写在 SELECT 列表或 OR 里:Spark 走 existence join,标量 `0.0 NOT IN (SELECT -0.0)` 为 false,我方为 true(两版)。数组在 3.5 是 false,4.2 是 true。
-2. `v IN (子查询结果含 NULL)` 写在 SELECT 列表里:不匹配时 Spark 返回 false,我方返回 NULL。
+1. (已修,audit-b33-fix4.md)NOT IN 子查询写在 SELECT 列表或 OR 里:Spark 走 existence join,标量 `0.0 NOT IN (SELECT -0.0)` 为 false,我方为 true(两版)。数组在 3.5 是 false,4.2 是 true。
+2. (已修,audit-b33-fix4.md)`v IN (子查询结果含 NULL)` 写在 SELECT 列表里:不匹配时 Spark 返回 false,我方返回 NULL。
 3. 相关标量子查询无匹配时,count_if、approx_count_distinct、collect_list/set 返回 NULL,Spark 返回 0 或 `[]`。第 3 节的限制由此而来。
 4. 4.2 的 `collect_set` 对含浮点的数组合并 -0.0 与 0.0,我方保留两个。3.5 两边一致。
 5. `GROUPING SETS ((v), (w))` 里 v、w 来自同一列时结果错。原生缺陷,默认方言也有。

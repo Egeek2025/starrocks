@@ -390,6 +390,9 @@ FLOATINGKEYS = os.path.join(WT, SPARK + "plan/SparkFloatingKeys.java")
 USINGEQUALITY = os.path.join(WT, SPARK + "SparkUsingEquality.java")
 EXISTSHAVING = os.path.join(WT, SPARK + "plan/SparkExistsHaving.java")
 
+INSUBQUERIES = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/connector/parser/spark/plan/SparkInSubqueries.java")
+B33RELATION = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/RelationTransformer.java")
+B33TRANSLATOR = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/transformer/SqlToScalarOperatorTranslator.java")
 EDITS = {
     "P31-1": [
         (BUILDER, "            if (aliasType != null) {\n",
@@ -977,6 +980,53 @@ EDITS = {
         (QUERYTRANSFORMER,
          '                mapping.getExpressionToColumns().replaceAll((expr, column) -> normalized.getOrDefault(column, column));\n',
          '                // REVERTED P31-131\n                for (Expr expr : outputExpressions) {\n                    ScalarOperator column = SqlToScalarOperatorTranslator.translate(expr, mapping, columnRefFactory);\n                    if (normalized.containsKey(column)) {\n                        mapping.put(expr, normalized.get(column));\n                    }\n                }\n'),
+    ],
+    "P31-132": [
+        (B33TRANSLATOR, "            boolean nullAwareAntiJoin = node.isNotIn() && context.useSemiAnti\n",
+         "            boolean nullAwareAntiJoin = node.isNotIn() // REVERTED P31-132\n"),
+    ],
+    "P31-133": [
+        (B33TRANSLATOR, "                    && subqueryPlan.getCorrelation().isEmpty()\n                    && !leftColRef",
+         "                    // REVERTED P31-133\n                    && !leftColRef"),
+    ],
+    "P31-134": [
+        (B33TRANSLATOR, "                    && !leftColRef.getUsedColumns().isEmpty();\n",
+         "                    && true; // REVERTED P31-134\n"),
+    ],
+    "P31-135": [
+        (B33TRANSLATOR, "            return sparkExists ? ",
+         "            return false ? /* REVERTED P31-135 */ "),
+    ],
+    "P31-138": [
+        (INSUBQUERIES, "        if (staysInJoin && (ofConstant ? !node.isNotIn() : !SparkSemantics.of(node).isV42())) {\n",
+         "        if (false) { // REVERTED P31-138\n"),
+    ],
+    "P31-139": [
+        (INSUBQUERIES, "ofNull = staysInJoin && node.isNotIn() ? ", "ofNull = false ? /* REVERTED P31-139 */ "),
+    ],
+    "P31-140": [
+        (B33RELATION, "        return readsLeft && (readsRight || keepsLeftRows)",
+         "        return readsLeft && (keepsLeftRows) /* REVERTED P31-140 */"),
+    ],
+    "P31-141": [
+        (B33RELATION, "        if (onPredicate == null && !node.getJoinOp().isAnyInnerJoin() && !node.getJoinOp().isCrossJoin()) {\n",
+         "        if (false) { // REVERTED P31-141\n"),
+    ],
+    "P31-142": [
+        (INSUBQUERIES, "        return slotRefs.isEmpty() && (join.isOuterJoin()",
+         "        return false && (join.isOuterJoin() /* REVERTED P31-142 */"),
+    ],
+    "P31-143": [
+        (B33TRANSLATOR, "            boolean ofConstant = leftColRef.getUsedColumns().isEmpty();\n",
+         "            boolean ofConstant = false; // REVERTED P31-143\n"),
+    ],
+    "P31-137": [
+        (B33TRANSLATOR, "                    && !leftColRef.isConstantNull();\n",
+         "                    && true; // REVERTED P31-137\n"),
+    ],
+    "P31-136": [
+        (INSUBQUERIES, "        if (!reachesInSubquery(expr)) {\n            return null;\n",
+         "        if (true || !reachesInSubquery(expr)) { // REVERTED P31-136\n            return null;\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

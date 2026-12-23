@@ -4697,3 +4697,10 @@ RESULT: FAIL
 - TPC-DS run13 GATE: PASS,版本间与变体 DIFF 0(见 audit-b33-fix3.md 第 10 节)
 - 下一步:等人定
 - 需要决定:是否 push;audit-b33-fix3.md 第 9 节两项是否立项
+
+## 2026-12-24 完成(N95):第 33 批 fix4(IN/NOT IN 子查询按位置)与 fix5(ON 只含子查询的外/半/反连接)
+- 状态:完成
+- 做了:P31-132..140、142、143 与原生缺陷 P31-141;单测、撤改、构建部署 b33i、录 R、集群用例、harness、回放全过。明细见 audit-b33-fix4.md、audit-b33-fix5.md
+- 共享集群现在运行 b33i
+- 下一步:等人定
+- 需要决定:是否 push;是否重跑 TPC-DS;fix5 是否向上游提 PR
