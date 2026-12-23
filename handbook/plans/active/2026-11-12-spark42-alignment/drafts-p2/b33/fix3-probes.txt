@@ -1,0 +1,52 @@
+a_group|SELECT count(*) AS n FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) GROUP BY v ORDER BY 1
+a_group_struct|SELECT count(*) AS n FROM (VALUES (1, named_struct('x', 0.0D)), (2, named_struct('x', double('-0.0')))) AS t(i, v) GROUP BY v ORDER BY 1
+a_group_nested|SELECT count(*) AS n FROM (SELECT array(v) AS w FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v)) x GROUP BY w ORDER BY 1
+a_distinct|SELECT count(*) FROM (SELECT DISTINCT v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v)) x
+a_count_distinct|SELECT count(DISTINCT v) FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v)
+a_union|SELECT count(*) FROM (SELECT v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) UNION SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v)) x
+a_intersect|SELECT count(*) FROM (SELECT v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) WHERE i = 1 INTERSECT SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v)) x
+a_except|SELECT count(*) FROM (SELECT v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) WHERE i = 1 EXCEPT SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v)) x
+a_partition|SELECT i, count(*) OVER (PARTITION BY v) AS n FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) ORDER BY i
+a_in_sub|SELECT i FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) WHERE v IN (SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v)) ORDER BY i
+a_notin_sub|SELECT i FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) WHERE v NOT IN (SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v)) ORDER BY i
+a_using|SELECT i, j FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) JOIN (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v) USING (v) ORDER BY 1, 2
+a_natural|SELECT i, j FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) NATURAL JOIN (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v) ORDER BY 1, 2
+a_on|SELECT i, j FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) JOIN (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v) ON t.v = u.v ORDER BY 1, 2
+a_scalar_using|SELECT i, j FROM (VALUES (1, 0.0D), (3, double('NaN'))) AS t(i, v) JOIN (VALUES (1, double('-0.0')), (3, double('NaN'))) AS u(j, v) USING (v) ORDER BY 1, 2
+a_scalar_rollup|SELECT v, count(*) FROM (VALUES (0.0D), (double('-0.0'))) AS t(v) GROUP BY ROLLUP (v) ORDER BY 2, 1
+b_true|SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING 1 < 2) ORDER BY x
+b_false|SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING 1 > 2) ORDER BY x
+b_not|SELECT x FROM VALUES (1), (2) AS o(x) WHERE NOT EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING 1 < 2) ORDER BY x
+b_count_ge0|SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) >= 0) ORDER BY x
+b_count_eq0|SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) ORDER BY x
+b_not_count_eq0|SELECT x FROM VALUES (1), (2) AS o(x) WHERE NOT EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) ORDER BY x
+b_sum_null|SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT sum(y) FROM VALUES (1) AS i(y) WHERE y = x HAVING sum(y) IS NULL) ORDER BY x
+b_nohaving|SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x) ORDER BY x
+b_grpset|SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x GROUP BY GROUPING SETS (())) ORDER BY x
+b_groupby|SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x GROUP BY y HAVING count(*) >= 0) ORDER BY x
+b_scalar|SELECT x, (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) AS c FROM VALUES (1), (2) AS o(x) ORDER BY x
+b_in|SELECT x FROM VALUES (1), (2) AS o(x) WHERE 0 IN (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) >= 0) ORDER BY x
+c_or|SELECT x FROM VALUES (1), (2) AS o(x) WHERE x = 5 OR EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING 1 < 2) ORDER BY x
+c_select|SELECT x, EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) AS e FROM VALUES (1), (2) AS o(x) ORDER BY x
+c_nullkey|SELECT x FROM VALUES (1), (CAST(NULL AS INT)) AS o(x) WHERE EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) ORDER BY x
+c_mixed|SELECT x FROM VALUES (1), (2), (3) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1), (1), (2) AS i(y) WHERE y = x HAVING count(*) <> 1) ORDER BY x
+c_having_outer|SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) < x) ORDER BY x
+c_gs2|SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x GROUP BY GROUPING SETS (()) HAVING count(*) = 0) ORDER BY x
+c_limit|SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0 LIMIT 1) ORDER BY x
+a_left_using|SELECT i, j, v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) LEFT JOIN (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v) USING (v) ORDER BY 1, 2
+a_full_using|SELECT i, j, v FROM (VALUES (1, 0.0D), (2, 5.0D)) AS t(i, v) FULL JOIN (VALUES (1, double('-0.0')), (3, double('NaN'))) AS u(j, v) USING (v) ORDER BY 1, 2
+a_scalar_gs|SELECT v, count(*) FROM (VALUES (0.0D), (double('-0.0')), (double('NaN'))) AS t(v) GROUP BY v GROUPING SETS ((v)) ORDER BY 1
+a_group_out|SELECT v, count(*) FROM (VALUES (array(double('-0.0')))) AS t(v) GROUP BY v
+d_ge0|SELECT x FROM VALUES (1), (2) AS o(x) WHERE coalesce((SELECT count(*) >= 0 FROM VALUES (1) AS i(y) WHERE y = x), false) ORDER BY x
+d_eq0|SELECT x FROM VALUES (1), (2) AS o(x) WHERE coalesce((SELECT count(*) = 0 FROM VALUES (1) AS i(y) WHERE y = x), false) ORDER BY x
+d_noteq0|SELECT x FROM VALUES (1), (2) AS o(x) WHERE NOT coalesce((SELECT count(*) = 0 FROM VALUES (1) AS i(y) WHERE y = x), false) ORDER BY x
+d_sumnull|SELECT x FROM VALUES (1), (2) AS o(x) WHERE coalesce((SELECT sum(y) IS NULL FROM VALUES (1) AS i(y) WHERE y = x), false) ORDER BY x
+d_cntsum|SELECT x FROM VALUES (1), (2) AS o(x) WHERE coalesce((SELECT count(*) = 0 AND sum(y) IS NULL FROM VALUES (1) AS i(y) WHERE y = x), false) ORDER BY x
+d_true|SELECT x FROM VALUES (1), (2) AS o(x) WHERE coalesce((SELECT count(*) >= 0 AND 1 < 2 FROM VALUES (1) AS i(y) WHERE y = x), false) ORDER BY x
+d_outer|SELECT x FROM VALUES (1), (2) AS o(x) WHERE coalesce((SELECT count(*) < x FROM VALUES (1) AS i(y) WHERE y = x), false) ORDER BY x
+d_or|SELECT x FROM VALUES (1), (2) AS o(x) WHERE x = 5 OR coalesce((SELECT count(*) = 0 FROM VALUES (1) AS i(y) WHERE y = x), false) ORDER BY x
+d_select|SELECT x, coalesce((SELECT count(*) = 0 FROM VALUES (1) AS i(y) WHERE y = x), false) AS e FROM VALUES (1), (2) AS o(x) ORDER BY x
+d_nullkey|SELECT x FROM VALUES (1), (CAST(NULL AS INT)) AS o(x) WHERE coalesce((SELECT count(*) = 0 FROM VALUES (1) AS i(y) WHERE y = x), false) ORDER BY x
+d_mixed|SELECT x FROM VALUES (1), (2), (3) AS o(x) WHERE coalesce((SELECT count(*) <> 1 FROM VALUES (1), (1), (2) AS i(y) WHERE y = x), false) ORDER BY x
+d_noneq_exists|SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y > x HAVING count(*) = 0) ORDER BY x
+d_noneq|SELECT x FROM VALUES (1), (2) AS o(x) WHERE coalesce((SELECT count(*) = 0 FROM VALUES (1) AS i(y) WHERE y > x), false) ORDER BY x

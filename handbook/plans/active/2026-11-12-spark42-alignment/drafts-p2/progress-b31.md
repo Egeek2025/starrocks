@@ -4689,3 +4689,10 @@ RESULT: FAIL
 - 共享集群现在运行 b33c
 - 下一步:等人定
 - 需要决定:是否 push;audit-b33-fix2.md 第 7 节的发现是否立项
+
+## 2026-12-23 完成(N94):第 33 批 fix3,浮点键归一化补全与相关 EXISTS 的 HAVING(P31-116..131)
+- 状态:代码完成,TPC-DS run13 待跑
+- 做了:审计代理(opus xhigh)写 P31-116..130,需求负责人审查并补 P31-131;单测、撤改、构建部署 b33e、录 R、SQL 用例/harness/回放全过。明细见 audit-b33-fix3.md 第 10 节
+- 共享集群现在运行 b33e
+- 下一步:TPC-DS run13
+- 需要决定:是否 push;audit-b33-fix3.md 第 9 节两项是否立项

@@ -1,0 +1,39 @@
+a_group| [1] [1] [2]
+a_group_struct| [2]
+a_group_nested| [1] [1] [2]
+a_distinct| [3]
+a_count_distinct| [3]
+a_union| [3]
+a_intersect| [1]
+a_except| [0]
+a_partition| [1,2] [2,2] [3,1] [4,1]
+a_in_sub| [1] [2] [3]
+a_notin_sub| [1] [4]
+a_using| [1,1] [2,1] [3,3]
+a_natural| [1,1] [2,1] [3,3]
+a_on| [1,1] [2,1] [3,3]
+a_scalar_using| [1,1] [3,3]
+a_scalar_rollup| [NULL,2] [0.0,2]
+b_true| [1]
+b_false|
+b_not| [2]
+b_count_ge0| [1]
+b_count_eq0|
+b_not_count_eq0| [1] [2]
+b_sum_null|
+b_nohaving| [1]
+b_grpset|
+b_groupby| [1]
+b_scalar| [1,NULL] [2,0]
+b_in|
+c_or| [1]
+c_select| [1,false] [2,false]
+c_nullkey|
+c_mixed| [1]
+c_having_outer|
+c_gs2|
+c_limit|
+a_left_using| [1,1,[0.0]] [2,1,[-0.0]] [3,3,[NaN]] [4,NULL,[null]]
+a_full_using| [NULL,3,NaN] [1,1,0.0] [2,NULL,5.0]
+a_scalar_gs| [0.0,2] [NaN,1]
+a_group_out| [[0.0],1]

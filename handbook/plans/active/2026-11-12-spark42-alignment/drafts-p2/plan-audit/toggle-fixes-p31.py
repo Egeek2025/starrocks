@@ -298,6 +298,54 @@ P31-114 (BE, batch 33) spark_complex_key writes one value for -0.0 and 0.0 and o
 P31-115 (FE, native file, batch 33) the predicate that is left when the analyzer removes a NOT in WHERE or HAVING keeps the
     dialect context (ExprNegateFunction#negate): NOT (d <> NaN) lost the row. off: no context. Red:
     SparkB33Fix2Test#negatedPredicatesKeepTheSparkComparison.
+P31-116 (FE, native file, batch 33) a GROUP BY and DISTINCT key of an ARRAY or STRUCT with a FLOAT/DOUBLE in it is
+    spark_complex_normalize of it (QueryTransformer#normalizeFloatingKeys). off: the scalar keys of batch 21 only. Red:
+    SparkB33Fix3Test#groupByAndDistinctNormalizeNestedValues, #aggregateArgumentsReadTheValueNotTheKey,
+    #fieldsOfAStructKeyAreReadFromTheKey, #groupingSetsNormalizeTheirKeys, #pivotNormalizesItsImplicitKeys,
+    #viewsKeepTheKeys.
+P31-117 (FE, native file, batch 33) the keys of ROLLUP, CUBE and GROUPING SETS are normalized
+    (QueryTransformer#aggregate). off: not for grouping sets, as in batch 21. Red:
+    SparkB33Fix3Test#groupingSetsNormalizeTheirKeys, #theRepeatNodeReadsTheNormalizedKey,
+    #aggregateArgumentsReadTheValueNotTheKey, #fieldsOfAStructKeyAreReadFromTheKey, #viewsKeepTheKeys.
+P31-118 (FE, native file, batch 33) the implicit grouping keys of a Spark PIVOT are normalized
+    (RelationTransformer#visitPivotRelation). off: the native keys. Red: SparkB33Fix3Test#pivotNormalizesItsImplicitKeys.
+P31-119 (FE, native file, batch 33) UNION, INTERSECT and EXCEPT of ARRAY and STRUCT columns normalize them
+    (RelationTransformer#normalizeFloatingSetKeys). off: a scalar column only. Red:
+    SparkB33Fix3Test#setOperationsNormalizeNestedValues, #viewsKeepTheKeys.
+P31-120 (FE, batch 33) PARTITION BY and count(DISTINCT) of an ARRAY (STRUCT) use spark_complex_key
+    (SparkDialectHooks#normalizeFloatingPartitions, SparkFunctionRewriter#rewriteCountDistinctFloating). off: the native
+    key. Red: SparkB33Fix3Test#windowPartitionsUseTheKeyOfNestedValues, #countDistinctUsesTheKeyOfNestedValues,
+    #viewsKeepTheKeys.
+P31-121 (FE, batch 33) IN of a subquery compares the keys of ARRAY and STRUCT values and of a FLOAT/DOUBLE with a number
+    of another type (SparkFloatingKeys#inSubqueryKeyType). off: two FLOAT/DOUBLE sides only. Red:
+    SparkB33Fix3Test#inSubqueryComparesTheKeysOfNestedValues, #viewsKeepTheKeys.
+P31-122 (FE, batch 33) the equality of a USING or NATURAL column with a FLOAT/DOUBLE in it is Spark's
+    (SparkUsingEquality#mark). off: the native equality. Red: SparkB33Fix3Test#usingComparesFloatingKeys,
+    #naturalJoinComparesFloatingKeys, #onlyTheFloatingColumnsOfUsingAreRewritten, #usingOfTwoTypesComparesTheCommonType,
+    #usingOfAStructColumnResolves, #everyJoinOfAFromClauseIsASparkJoin, #usingOfSubqueriesWithoutAliasStaysAHashJoin,
+    #viewsKeepTheKeys.
+P31-123 (FE, batch 33) a STRUCT column of USING is read by its position (SparkUsingEquality#mark). off: by its name,
+    "Column 'sd' is ambiguous". Red: SparkB33Fix3Test#usingOfAStructColumnResolves, #viewsKeepTheKeys.
+P31-124 (FE, batch 33) FULL JOIN USING compares the keys (SparkFloatingKeys#usingEquality). off: the columns. Red:
+    SparkB33Fix3Test#usingComparesFloatingKeys, #naturalJoinComparesFloatingKeys, #usingOfTwoTypesComparesTheCommonType,
+    #everyJoinOfAFromClauseIsASparkJoin, #viewsKeepTheKeys.
+P31-125 (FE, batch 33) every join the Spark parser builds has the dialect context (SparkRelationBuilder#buildJoin). off:
+    the outermost join of a FROM clause only. Red: SparkB33Fix3Test#everyJoinOfAFromClauseIsASparkJoin.
+P31-126 (FE, batch 33) Spark 4.2: the HAVING of a correlated EXISTS of an aggregate without GROUP BY is evaluated for an
+    outer row without a match as well (SparkExistsHaving#translate). off: the semi or anti join. Red:
+    SparkB33Fix3Test#havingOfACorrelatedExistsIsEvaluatedForAnEmptyGroup, #everyFormOfNotIsRewritten,
+    #existsOutsideAWhereConjunctIsRewritten, #viewsKeepTheKeys.
+P31-127 (FE, batch 33) the semi or anti join stays when that HAVING is false or NULL for an empty input
+    (SparkExistsHaving#mayHoldForNoRows). off: always the scalar subquery. Red:
+    SparkB33Fix3Test#anExistsThatNeedsARowKeepsItsSemiJoin.
+P31-128 (FE, batch 33) NOT EXISTS negates the value of P31-126. off: the value of EXISTS. Red:
+    SparkB33Fix3Test#everyFormOfNotIsRewritten, #viewsKeepTheKeys.
+P31-129 (BE, batch 33) spark_complex_normalize changes the numbers inside the value (spark_complex_comparison.cpp). off: a
+    copy of the value. Red (gtest_filter SparkComplexComparisonTest.normalize*): normalizeArrayElements,
+    normalizeNestedFields, normalizedValuesHaveTheKeyOfTheValue, normalizeNullAndConstantArguments.
+P31-130 (FE, native file, batch 33) a field of a STRUCT key is read from the normalized key above the aggregation
+    (QueryTransformer#normalizedColumns, #distinct). off: from the column below it, which the plan does not have there.
+    Red: SparkB33Fix3Test#fieldsOfAStructKeyAreReadFromTheKey.
 """
 import os
 import sys
@@ -338,6 +386,9 @@ FLOATING = os.path.join(WT, SPARK + "function/SparkFloatingComparisons.java")
 COMPLEX = os.path.join(WT, SPARK + "function/SparkComplexComparisons.java")
 NEGATE = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/ast/expression/ExprNegateFunction.java")
 COMPLEXBE = os.path.join(WT, "be/src/exprs/spark_complex_comparison.cpp")
+FLOATINGKEYS = os.path.join(WT, SPARK + "plan/SparkFloatingKeys.java")
+USINGEQUALITY = os.path.join(WT, SPARK + "SparkUsingEquality.java")
+EXISTSHAVING = os.path.join(WT, SPARK + "plan/SparkExistsHaving.java")
 
 EDITS = {
     "P31-1": [
@@ -852,6 +903,80 @@ EDITS = {
     "P31-115": [
         (NEGATE, "            negated.setDialectContext(expr.getDialectContext());\n",
          "            negated.setDialectContext(null); // REVERTED P31-115\n"),
+    ],
+    "P31-116": [
+        (QUERYTRANSFORMER, "            if (key.isConstant() || !SparkFloatingKeys.isFloatingKey(key.getType())) {\n",
+         "            if (key.isConstant() || !SparkFloatingKeys.isFloating(key.getType())) { // REVERTED P31-116\n"),
+    ],
+    "P31-117": [
+        (QUERYTRANSFORMER,
+         "        Map<ColumnRefOperator, ColumnRefOperator> normalizedKeys = normalizeFloatingKeys(subOpt, groupByExpressions);\n",
+         "        Map<ColumnRefOperator, ColumnRefOperator> normalizedKeys = groupingSetsList != null // REVERTED P31-117\n"
+         "                ? new HashMap<>() : normalizeFloatingKeys(subOpt, groupByExpressions);\n"),
+    ],
+    "P31-118": [
+        (RELTRANSFORMER, "        queryTransformer.useFloatingKeysOf(node);   // Spark dialect, see SparkFloatingKeys\n",
+         "        // REVERTED P31-118\n"),
+    ],
+    "P31-119": [
+        (RELTRANSFORMER,
+         "        if (outputs.stream().noneMatch(c -> SparkFloatingKeys.isFloatingKey(c.getType()))) {\n",
+         "        if (outputs.stream().noneMatch(c -> SparkFloatingKeys.isFloating(c.getType()))) { // REVERTED P31-119\n"),
+    ],
+    "P31-120": [
+        (HOOKS, "            boolean nested = SparkComplexComparisons.hasFloatingKey(type);\n",
+         "            boolean nested = false; // REVERTED P31-120\n"),
+        (REWRITER,
+         "                    : SparkComplexComparisons.hasFloatingKey(arg.getType()) ? FunctionSet.SPARK_COMPLEX_KEY : null;\n",
+         "                    : null; // REVERTED P31-120\n"),
+    ],
+    "P31-121": [
+        (FLOATINGKEYS, "        if (nullAwareAntiJoin && !(isFloating(value) && isFloating(list))) {\n",
+         "        if (!(isFloating(value) && isFloating(list))) { // REVERTED P31-121\n"),
+    ],
+    "P31-122": [
+        (USINGEQUALITY, "        return join.getDialectContext() instanceof SparkSemantics semantics\n",
+         "        return false && join.getDialectContext() instanceof SparkSemantics semantics // REVERTED P31-122\n"),
+    ],
+    "P31-123": [
+        (USINGEQUALITY, "        if (isStruct(leftType) && isStruct(rightType) && leftField.getScope() == left",
+         "        if (false /* REVERTED P31-123 */ && isStruct(rightType) && leftField.getScope() == left"),
+    ],
+    "P31-124": [
+        (FLOATINGKEYS, "        Type type = !isSpark(join) ? null : keyType(left.getType(), right.getType(),\n",
+         "        Type type = true ? null : keyType(left.getType(), right.getType(), // REVERTED P31-124\n"),
+    ],
+    "P31-125": [
+        (RELATION, "        join.setDialectContext(SparkSemantics.current());\n",
+         "        // REVERTED P31-125\n"),
+    ],
+    "P31-126": [
+        (EXISTSHAVING, "        if (outerColumns.isEmpty()\n",
+         "        if (true || outerColumns.isEmpty() // REVERTED P31-126\n"),
+    ],
+    "P31-127": [
+        (EXISTSHAVING, "                || !isAggregateOfOneRow(select) || !mayHoldForNoRows(select, columnRefFactory)) {\n",
+         "                || !isAggregateOfOneRow(select)) { // REVERTED P31-127\n"),
+    ],
+    "P31-128": [
+        (EXISTSHAVING, "        return exists.isNotExists() ? CompoundPredicateOperator.not(value) : value;\n",
+         "        return false ? CompoundPredicateOperator.not(value) : value; // REVERTED P31-128\n"),
+    ],
+    "P31-129": [
+        (COMPLEXBE, "    normalize_in_place(result.get());\n",
+         "    if (false) normalize_in_place(result.get()); // REVERTED P31-129\n"),
+    ],
+    "P31-130": [
+        (QUERYTRANSFORMER, "        return normalized.isEmpty() ? columns : columns.stream()\n",
+         "        return true ? columns : columns.stream() // REVERTED P31-130\n"),
+        (QUERYTRANSFORMER,
+         "                mapping.getFieldMappings().replaceAll(column -> normalized.getOrDefault(column, column));\n",
+         "                // REVERTED P31-130\n"),
+    ],
+    "P31-131": [
+        (QUERYTRANSFORMER,
+         '                mapping.getExpressionToColumns().replaceAll((expr, column) -> normalized.getOrDefault(column, column));\n',
+         '                // REVERTED P31-131\n                for (Expr expr : outputExpressions) {\n                    ScalarOperator column = SqlToScalarOperatorTranslator.translate(expr, mapping, columnRefFactory);\n                    if (normalized.containsKey(column)) {\n                        mapping.put(expr, normalized.get(column));\n                    }\n                }\n'),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""
