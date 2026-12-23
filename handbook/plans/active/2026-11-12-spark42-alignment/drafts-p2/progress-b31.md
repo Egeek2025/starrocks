@@ -4659,3 +4659,8 @@ RESULT: FAIL
   2. 报告 `regression-b32/report.md`;default_replication_num = 3;未 push
 - 下一步:等人定下面的事项
 - 需要决定:是否 push;`test_variant_cast` 是否修;是否再次临时改副本数补测;`@sequential` 用例是否纳入
+## 2026-12-23 11:06 完成(N90):补跑 @sequential 用例
+- 状态:完成
+- 做了:`sql-par b32seq --seq-only`(新选项)23 个文件 2m55s:OK 11;FAILED 10(9 个因 BE 未编译故障注入,1 个是测试机 Python 环境);0 用例 2。详见 regression-b32/report.md 第 1 节
+- 下一步:等人同意后跑要改 FE 配置的用例
+- 需要决定:临时改 FE 配置;还原测试框架留下的 enable_mv_refresh_query_rewrite=true、task_runs_concurrency=16

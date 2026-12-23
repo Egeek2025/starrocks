@@ -17,7 +17,16 @@
 - 补跑:脚本按同名找 R 文件,漏了 test_decimal 的 5 条;修脚本后 `sql-par dec` 17/17 OK。
 - 44 条 3 副本用例另在副本数临时改为 1 时跑过:42 个文件 39 个全过。余下 3 个:物化视图 group_by_exprs(期望不严)、colocate(集群残留 3 副本分组)、`test_mv_partition_compensate_olap`(超过 10 分钟上限,**没有完整跑过一遍**)。
 
-没有覆盖:`@sequential` 用例(21 个目录里至少 25 条,`cycle.sh sql` 一直跳过,`--seq` 未跑过);需要 iceberg、hive 等外部组件的用例。
+@sequential 用例(`sql-par b32seq --seq-only`,26 个文件跑 23 个):
+
+- 通过 11 个。
+- 失败 10 个:9 个要用故障注入,报 `FailPoint is not supported, need re-compile BE with ENABLE_FAULT_INJECTION`,当前发布版编译的 BE 测不了;`test_flat_json_compaction_string_limit_fallback` 报 `nose.tools` 没有 `assert_dict_contains_subset`,是测试机的 Python 环境问题。这 10 个都没有测到被测行为。
+- 0 用例 2 个:`test_approx_top_k`(缺数据)、`test_low_cardinality_parquet_cancel`(缺外部组件)。
+- 没有跑 3 个:会改共享集群的 FE 配置,等人同意(`test_low_cardinality_force_encode_unused_column`、`test_mv_backup_restore_tpch_mvs`、`test_mv_with_iceberg_recreate`)。
+
+没有覆盖:上面 15 个 @sequential 文件;需要 iceberg、hive 等外部组件的用例。
+
+环境副作用:测试框架 `test/test_sql_cases.py` 每条用例开始时会 `admin set frontend config`,把 `enable_mv_refresh_query_rewrite` 设为 true(默认 false)、`task_runs_concurrency` 设为 16(默认 4),跑完不还原,FE 重启后才恢复。因此所有 test/sql 都是在这两个值下跑的;TPC-DS 每次换版本都重启,不受影响。
 
 ## 2. 回放与 harness
 
@@ -63,4 +72,4 @@
 
 - `test_variant_cast`:上游 4.1 缺前置行为(缺失字段返回 variant null),不是我们引入;是否修待人定。
 - 单副本补测(含 compensate_olap 完整跑一遍)要再次临时改 `default_replication_num`,待人同意。
-- `@sequential` 用例是否纳入回归,待人定。
+- 是否另编带故障注入的 BE,补测 9 个 @sequential 用例,待人定。

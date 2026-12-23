@@ -4,15 +4,16 @@
 #   第 1 段 并行:普通文件,按上次耗时(没有就按文件大小)从长到短;--compat 时 harness 四组与 replay-check-all 同时跑
 #   第 2 段 独占:会改全局变量或 FE/BE 配置的文件,一次一个;--seq 时再跑 @sequential 用例(cycle.sh sql 一直跳过它们)
 #   第 3 段 第 1 段失败的文件单独重跑一次:单跑通过 = 并行干扰(FLAKY),仍失败 = FAILED
+#   --seq-only:只跑 @sequential 用例,并跳过会 admin set frontend config 的文件(改共享集群配置要先问人),跳过的列在 seq-skipped.txt
 # 每个用例仍按框架默认连跑 3 遍。结果 $SQ/par-<tag>/result.tsv: 文件 段 用例数 结论 秒 失败用例。中断后同 tag 重跑会跳过已有行。
 . "$(dirname "$0")/../wp7-fe/lib-sql.sh"
 CYC=$(cd "$(dirname "$0")" && pwd)/cycle.sh
 stop() { echo "STOP: $*"; exit 4; }
 tag=${1:-}; shift; [[ $tag =~ ^[a-z0-9_-]+$ ]] || stop "tag 只能是小写字母、数字、_ 与 -"
-J=4; compat=0; seq=0; dirs=()
+J=4; compat=0; seq=0; seqonly=0; dirs=()
 while [ $# -gt 0 ]; do case "$1" in
     -j) J=$2; [[ $J =~ ^[1-8]$ ]] || stop "-j 只能是 1-8"; shift ;;
-    --compat) compat=1 ;; --seq) seq=1 ;;
+    --compat) compat=1 ;; --seq) seq=1 ;; --seq-only) seq=1; seqonly=1 ;;
     sql/*) dirs+=("$1") ;; *) stop "不认识的参数 $1" ;;
 esac; shift; done
 [ ${#dirs[@]} -gt 0 ] || stop "没给目录"
@@ -29,6 +30,10 @@ GLOBAL_RE='admin +set +frontend +config|set +global |update_config|admin +execut
 xargs -a "$OUT/files.txt" grep -liE "$GLOBAL_RE" > "$OUT/excl.txt"
 grep -vxFf "$OUT/excl.txt" "$OUT/files.txt" > "$OUT/par.txt"
 : > "$OUT/seq.txt"; [ $seq = 0 ] || xargs -a "$OUT/files.txt" grep -lE '^-- name:.*@sequential' > "$OUT/seq.txt"
+if [ $seqonly = 1 ]; then : > "$OUT/par.txt"; : > "$OUT/excl.txt"
+    xargs -a "$OUT/seq.txt" grep -liE 'admin +set +frontend +config' > "$OUT/seq-skipped.txt"
+    grep -vxFf "$OUT/seq-skipped.txt" "$OUT/seq.txt" > "$OUT/seq.new" && mv "$OUT/seq.new" "$OUT/seq.txt"
+    echo "跳过(会改 FE 配置):$(xargs < "$OUT/seq-skipped.txt")"; fi
 while read -r f; do t=$(awk -F'\t' -v f="$f" '$1==f{t=$2} END{print t}' "$TIMES")
     printf '%s\t%s\n' "${t:-$(( $(stat -c %s "$f") / 400 ))}" "$f"; done < "$OUT/par.txt" | sort -rn | cut -f2 > "$OUT/order.txt"
 # 集群身份:FE 与 BE 的启动时间。中途变了说明被重启或重新部署,之后的结果不能用
