@@ -8950,7 +8950,7 @@ selectExcept	34	b4fcf6b17428	1	match		matches Spark	rows:1:sha1:ac3478d69a3c:fir
 selectExcept	35	4da6895f1a95	1	unsupported:docs-unsupported		dialect not supported: Star [*]	rows:1:sha1:5ffe533b830f:first:true	error:ERROR Spark SQL syntax is not supported yet: Star [*]
 selectExcept	36	d7e5352802c4	1	open:P2	raises where Spark returns rows	P2: raises where Spark returns rows: dialect error: Unknown table ?.	rows:1:sha1:526def398b37:first:1 2	error:ERROR Getting analyzing error. Detail message: Unknown table 'c1'.
 selectExcept	37	595718047ec2	1	match		matches Spark	rows:1:sha1:356a192b7913:first:1	rows:1:sha1:356a192b7913:first:1
-selectExcept	38	2e5e42c2a954	1	open:P0	rows differ	P0: result rows differ from Spark	rows:1:sha1:356a192b7913:first:1	rows:0:sha1:da39a3ee5e6b:first:
+selectExcept	38	2e5e42c2a954	1	match		matches Spark	rows:1:sha1:356a192b7913:first:1	rows:1:sha1:356a192b7913:first:1
 selectExcept	39	544db8f4c90b	1	unsupported:docs-unsupported		dialect not supported: Star [*]	rows:1:sha1:356a192b7913:first:1	error:ERROR Spark SQL syntax is not supported yet: Star [*]
 selectExcept	40	00cd3f1e283d	1	unsupported:docs-unsupported		dialect not supported: LATERAL	rows:1:sha1:ac579b72f8b9:first:1 2 NULL 4 5	error:ERROR Spark SQL syntax is not supported yet: LATERAL
 selectExcept	41	8d0f2e14c4cf	1	unsupported:docs-unsupported		dialect not supported: LATERAL	rows:1:sha1:356a192b7913:first:1	error:ERROR Spark SQL syntax is not supported yet: LATERAL

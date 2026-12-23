@@ -32,7 +32,8 @@ P31-10 (FE) commutative grouping set expressions are unified (SparkGroupingClaus
     Red: SparkB31Fix3Test#groupingSetsCompareCommutativeExpressionsAsSpark.
 P31-11 (FE) GROUPING SETS of empty sets: MISSING_AGGREGATION/MISSING_GROUP_BY (SparkGroupingClauses
     #checkEmptyGroupingSets) and grouping_id() in HAVING/ORDER BY UNSUPPORTED_GROUPING_EXPRESSION
-    (SparkExprBuilder#groupingCall). off: accepted. Red: SparkB31Fix3Test#emptyGroupingSetsRejectAColumnOutsideAnAggregate,
+    (SparkExprBuilder#groupingCall). off: accepted; since P31-105 the AggregationAnalyzer rejects the column instead, without
+    the error class of Spark. Red: SparkB31Fix3Test#emptyGroupingSetsRejectAColumnOutsideAnAggregate,
     #groupingIdOfNoColumnIsRejectedInHavingAndOrderBy.
 P31-12 (FE) FILTER (WHERE non-boolean) of an aggregate is an error (SparkFilterCaseExpr, SparkDialectHooks#afterVisit).
     off: cast to BOOLEAN. Red: SparkB31Fix3Test#aggregateFilterMustBeBoolean.
@@ -262,6 +263,41 @@ P31-103 (FE, batch 33) a star among the arguments of a function stands for the c
 P31-104 (FE, batch 33) an alias to the left wins over the column of the generator of the SELECT list
     (SparkLateralAliases, from SparkDialectHooks#resolveSelectNames). off: the generator column wins. Red:
     SparkB33Fix1Test#anAliasToTheLeftWinsOverTheGeneratorColumn, #twoAliasesToTheLeftAreAmbiguous, #lateralAliasOfAView.
+P31-105 (FE, batch 33, audit-b33-fix2.md) GROUP BY GROUPING SETS of empty sets without an aggregate function is an
+    aggregate (SparkRelationBuilder#buildRegularQuerySpecification, SparkGroupingClauses#havingOfGlobalAggregate). off:
+    the rows of the input. Red: SparkB33Fix2Test#emptyGroupingSetsAreAnAggregateWithoutAnAggregateFunction,
+    #emptyGroupingSetsRejectAColumnOutsideAnAggregate, #emptyGroupingSetsOfOneRowNeedNoDistinct,
+    #emptyGroupingSetsOfAViewAndOfTheDefaultDialect, #existsOfOneEmptyGroupingSetIsTrue.
+P31-106 (FE, batch 33) EXISTS of that aggregate is TRUE in 4.2 (SparkDialectHooks#existsOfOneRow,
+    SparkGroupingClauses#isOneRow). off: a semi join, which loses the outer rows without a match. Red: SparkB33Fix2Test
+    #existsOfOneEmptyGroupingSetIsTrue.
+P31-107 (FE, batch 33) the condition next to the added count(*) >= 0 keeps the dialect context, so HAVING s.f reads the
+    field of an alias s (SparkGroupingClauses#havingOfGlobalAggregate). off: "Column 's.f' cannot be resolved". Red:
+    SparkB33Fix2Test#havingReadsAFieldOfAnAlias.
+P31-108 (FE, batch 33) the argument of a lambda function is no column outside an aggregate (SparkGroupingClauses
+    #columnOutsideAggregate). off: MISSING_GROUP_BY / MISSING_AGGREGATION. Red: SparkB33Fix2Test
+    #lambdaArgumentsAreNoColumnsOfTheInput.
+P31-109 (FE, batch 33) = <> < <= > >= of ARRAY and STRUCT values compare NULL elements as Spark does
+    (SparkComplexComparisons#rewriteComparison, from SparkFloatingComparisons#rewriteComparison). off: the native
+    predicates. Red: SparkB33Fix2Test#nullElementsAreCompared, #joinKeysStayHashJoinKeys,
+    #inListsFindAValueWithNullElements, #simpleCaseAndNullifFindAValueWithNullElements,
+    #comparisonsOfAViewAndOfTheDefaultDialect.
+P31-110 (FE, batch 33) IN lists of ARRAY and STRUCT values (SparkComplexComparisons#rewriteIn). off: the native IN. Red:
+    SparkB33Fix2Test#inListsFindAValueWithNullElements.
+P31-111 (FE, batch 33) CASE x WHEN of an ARRAY or STRUCT value (SparkFloatingComparisons#rewriteSimpleCase). off: the
+    native CASE. Red: SparkB33Fix2Test#simpleCaseAndNullifFindAValueWithNullElements.
+P31-112 (FE, batch 33) the equality of ARRAY or STRUCT values of two relations compares their keys, one expression per
+    side (SparkComplexComparisons#mayBeJoinKey). off: spark_complex_compare(a, b) = 0, a nested loop join. Red:
+    SparkB33Fix2Test#joinKeysStayHashJoinKeys, #comparisonsOfAViewAndOfTheDefaultDialect.
+P31-113 (BE, batch 33) spark_complex_compare puts a NULL element before every value (spark_complex_comparison.cpp). off:
+    after every value, as the native comparison of arrays. Red (gtest_filter SparkComplexComparisonTest.*):
+    nullElementsAreEqualAndLeast, stringsOfOneKeyDoNotRunTogether, nestedArrays, structFieldsInOrder, floatingElements,
+    wholeNullAndConstantArguments, decimalAndDateElements.
+P31-114 (BE, batch 33) spark_complex_key writes one value for -0.0 and 0.0 and one for every NaN
+    (spark_complex_comparison.cpp). off: the bits of the DOUBLE element. Red: SparkComplexComparisonTest.floatingElements.
+P31-115 (FE, native file, batch 33) the predicate that is left when the analyzer removes a NOT in WHERE or HAVING keeps the
+    dialect context (ExprNegateFunction#negate): NOT (d <> NaN) lost the row. off: no context. Red:
+    SparkB33Fix2Test#negatedPredicatesKeepTheSparkComparison.
 """
 import os
 import sys
@@ -298,6 +334,10 @@ QUERYTRANSFORMER = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/
 
 CASTNESTED = os.path.join(WT, "be/src/exprs/cast_nested.cpp")
 REDUCECAST = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/optimizer/rewrite/scalar/ReduceCastRule.java")
+FLOATING = os.path.join(WT, SPARK + "function/SparkFloatingComparisons.java")
+COMPLEX = os.path.join(WT, SPARK + "function/SparkComplexComparisons.java")
+NEGATE = os.path.join(WT, "fe/fe-core/src/main/java/com/starrocks/sql/ast/expression/ExprNegateFunction.java")
+COMPLEXBE = os.path.join(WT, "be/src/exprs/spark_complex_comparison.cpp")
 
 EDITS = {
     "P31-1": [
@@ -341,7 +381,7 @@ EDITS = {
          "                Expr earlier = null; // REVERTED P31-10\n"),
     ],
     "P31-11": [
-        (GROUPING, "        if (!EMPTY_GROUPING_SETS.contains(relation) || relation.getOutputExpression() == null) {\n",
+        (GROUPING, "        if (v42 == null) {\n",
          "        if (true) { // REVERTED P31-11\n"),
         (BUILDER, "                if (inHavingOrOrderBy(ctx) && !SparkGroupingClauses.isSingleEmptyGroupingSet(scope.clause())) {\n",
          "                if (false && inHavingOrOrderBy(ctx)) { // REVERTED P31-11\n"),
@@ -764,6 +804,54 @@ EDITS = {
     "P31-104": [
         (HOOKS, "            SparkLateralAliases.resolve(select, sourceScope);\n",
          "            // REVERTED P31-104\n"),
+    ],
+    "P31-105": [
+        (RELATION,
+         "        if ((isGlobalAggregate(ctx.aggregationClause()) || SparkGroupingClauses.hasOnlyEmptySets(groupBy))\n",
+         "        if (false && SparkGroupingClauses.hasOnlyEmptySets(groupBy) // REVERTED P31-105\n"),
+    ],
+    "P31-106": [
+        (HOOKS, "                || (select.getHaving() != null && !SparkGroupingClauses.isOneRow(select))) {\n",
+         "                || select.getHaving() != null) { // REVERTED P31-106\n"),
+    ],
+    "P31-107": [
+        (GROUPING, "            both.setDialectContext(having.getDialectContext());\n",
+         "            // REVERTED P31-107\n"),
+    ],
+    "P31-108": [
+        (GROUPING, "        if (expr instanceof Subquery || expr instanceof LambdaFunctionExpr) {\n",
+         "        if (expr instanceof Subquery || false && expr instanceof LambdaFunctionExpr) { // REVERTED P31-108\n"),
+    ],
+    "P31-109": [
+        (FLOATING,
+         "        if (node.getChildren().size() == 2 && SparkComplexComparisons.isComparable(node.getChild(0).getType())) {\n",
+         "        if (false && SparkComplexComparisons.isComparable(node.getChild(0).getType())) { // REVERTED P31-109\n"),
+    ],
+    "P31-110": [
+        (HOOKS, "                if (complex != null) {\n",
+         "                if (false && complex != null) { // REVERTED P31-110\n"),
+    ],
+    "P31-111": [
+        (FLOATING, "        boolean complex = SparkComplexComparisons.isComparable(value.getType());\n",
+         "        boolean complex = false; // REVERTED P31-111\n"),
+    ],
+    "P31-112": [
+        (COMPLEX, "        boolean joinKey = op.isEquivalence() && mayBeJoinKey(left, right);\n",
+         "        boolean joinKey = false && mayBeJoinKey(left, right); // REVERTED P31-112\n"),
+    ],
+    "P31-113": [
+        (COMPLEXBE, "constexpr int kNullsFirst = -1;\n",
+         "constexpr int kNullsFirst = 1; // REVERTED P31-113\n"),
+        (COMPLEXBE, "        return static_cast<int>(right_null) - static_cast<int>(left_null);\n",
+         "        return static_cast<int>(left_null) - static_cast<int>(right_null); // REVERTED P31-113\n"),
+    ],
+    "P31-114": [
+        (COMPLEXBE, "        append_bytes(spark_kernels::normalize_floating(static_cast<double>(values[row])), key);\n",
+         "        append_bytes(static_cast<double>(values[row]), key); // REVERTED P31-114\n"),
+    ],
+    "P31-115": [
+        (NEGATE, "            negated.setDialectContext(expr.getDialectContext());\n",
+         "            negated.setDialectContext(null); // REVERTED P31-115\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""

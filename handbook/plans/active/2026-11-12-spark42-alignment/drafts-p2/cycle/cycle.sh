@@ -235,6 +235,7 @@ case "$cmd" in
     ;;
   revert)
     classes=${1:?类列表}; items=${2:-}
+    busy_check; hp "rm -f $CY/fe-ut-revert.log"   # 先查忙、删旧日志:测试没跑起来时不能拿上一次的日志当证据
     [[ $items =~ ^((DT|P31-|[BEFGHJLMNPQRTUVWYZ])[0-9]+[a-d]?( (DT|P31-|[BEFGHJLMNPQRTUVWYZ])[0-9]+[a-d]?)*)?$ ]] || stop "项只能是 B0a B1 DT1 E1 F2 G3 H4 J5 L1 M1 N1 P1 P31-1 Q1 R1 T6 U1 V4 W1 Y1 Z1 这样的名字,多项用空格分开"
     eitems=$(tr ' ' '\n' <<< "$items" | grep '^E' | tr '\n' ' ' | sed 's/ $//')
     fitems=$(tr ' ' '\n' <<< "$items" | grep '^F' | tr '\n' ' ' | sed 's/ $//')
@@ -318,6 +319,7 @@ case "$cmd" in
     ;;
   revert-be)
     filter=${1:?gtest_filter}; beitems=${2:?F、H、I、L、N、P、Q、R、S、T 或 V 项}
+    busy_check; hp "rm -f $CY/be-ut-revert-be.log"   # 先查忙、删旧日志:测试没跑起来时不能拿上一次的日志当证据
     [[ $beitems =~ ^(DT|P31-|[FHILNPQRSTV])[0-9]+( (DT|P31-|[FHILNPQRSTV])[0-9]+)*$ ]] || stop "只能是 DT2、F6、H8、I1、L1、N7、P3、P31-1、Q1、R1、S1、T1、V1 这样的 DT、F、H、I、L、N、P、P31-、Q、R、S、T 或 V 项,多项用空格分开"
     dtbeitems=$(tr ' ' '\n' <<< "$beitems" | grep '^DT' | tr '\n' ' ' | sed 's/ $//')
     fitems=$(tr ' ' '\n' <<< "$beitems" | grep '^F' | tr '\n' ' ' | sed 's/ $//')
