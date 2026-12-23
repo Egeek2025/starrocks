@@ -1148,6 +1148,11 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
         // There are two cases where join on predicate is null
         // case 1: no join on predicate
         // case 2: one join on predicate containing existential/quantified subquery which will be removed after subquery rewrite procedure
+        // The subquery filters an input of the join then, and the join is one ON TRUE: a cross join only when it is an
+        // inner join. An outer join keeps the rows of the other input, a semi or anti join does not multiply them.
+        if (onPredicate == null && !node.getJoinOp().isAnyInnerJoin() && !node.getJoinOp().isCrossJoin()) {
+            onPredicate = ConstantOperator.TRUE;
+        }
         if (onPredicate == null) {
             OptExprBuilder joinOptExprBuilder = new OptExprBuilder(new LogicalJoinOperator.Builder()
                     .setJoinType(JoinOperator.CROSS_JOIN)

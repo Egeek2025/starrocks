@@ -108,4 +108,32 @@ public class SubqueryInSemiAntiJoinOnTest extends PlanTestBase {
         assertAppliedTo("select * from t0 join t1 on v1 = v4 and v2 in (select v7 from t2 where v8 = v3)",
                 "v8", "v3", T0, T1);
     }
+
+    /**
+     * The subquery is the whole ON condition and filters the input whose rows the join does not keep: no predicate is
+     * left, and the join is one ON TRUE of its own type and not a cross join (which lost the rows that an outer join
+     * keeps, repeated those of a semi join and gave the opposite of an anti join).
+     */
+    @Test
+    public void subqueryThatIsTheWholeOnCondition() throws Exception {
+        String[][] joins = {
+                {"left join", "v4", "OUTER JOIN"}, {"right join", "v1", "OUTER JOIN"},
+                {"left semi join", "v4", "SEMI JOIN"}, {"left semi join", "v1", "SEMI JOIN"},
+                {"right semi join", "v4", "SEMI JOIN"}, {"right semi join", "v1", "SEMI JOIN"},
+                {"left anti join", "v4", "ANTI JOIN"}, {"right anti join", "v1", "ANTI JOIN"}};
+        // the optimizer may swap the inputs: test_spark_b33_native_join_on_subquery checks which rows are kept
+        for (String[] join : joins) {
+            for (String on : new String[] {"%s in (select v7 from t2)", "%s not in (select v7 from t2)",
+                    "exists (select 1 from t2 where v7 = %s)", "not exists (select 1 from t2 where v7 = %s)",
+                    "%1$s in (select v7 from t2) and %1$s not in (select v10 from t3)",
+                    "%s in (select v7 from t2) and true"}) {
+                String sql = "select * from t0 " + join[0] + " t1 on " + String.format(on, join[1]);
+                String plan = getFragmentPlan(sql);
+                Pattern joinOp = Pattern.compile("NESTLOOP JOIN\\s+\\|  join op: (LEFT|RIGHT) " + join[2] + "\\b");
+                Assertions.assertTrue(joinOp.matcher(plan).find(), sql + "\n" + plan);
+                Assertions.assertFalse(plan.contains("CROSS JOIN"), sql + "\n" + plan);
+            }
+        }
+        assertContains(getFragmentPlan("select * from t0 join t1 on v4 in (select v7 from t2)"), "CROSS JOIN");
+    }
 }

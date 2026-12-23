@@ -1,0 +1,698 @@
+-- name: test_spark_b33_native_join_on_subquery
+CREATE TABLE jsl (i int, v int) DUPLICATE KEY(i) DISTRIBUTED BY HASH(i) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+CREATE TABLE jsr (j int, x int) DUPLICATE KEY(j) DISTRIBUTED BY HASH(j) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+CREATE TABLE jsu (w int) DUPLICATE KEY(w) DISTRIBUTED BY HASH(w) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+INSERT INTO jsl VALUES (1, 10), (2, 20), (3, NULL);
+-- result:
+-- !result
+INSERT INTO jsr VALUES (1, 10), (2, 20), (3, NULL);
+-- result:
+-- !result
+INSERT INTO jsu VALUES (10), (30), (NULL);
+-- result:
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	1
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1, 2;
+-- result:
+1	2
+2	2
+3	2
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+1	3
+2	1
+2	2
+2	3
+3	1
+3	2
+3	3
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	1
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	1
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON NOT EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1, 2;
+-- result:
+1	2
+1	3
+2	2
+2	3
+3	2
+3	3
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+1	3
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1, 2;
+-- result:
+2	1
+2	2
+2	3
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+1	3
+2	1
+2	2
+2	3
+3	1
+3	2
+3	3
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+1	3
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON EXISTS (SELECT 1 FROM jsu WHERE jsu.w = v) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+1	3
+-- !result
+SELECT i, j FROM jsl JOIN jsr ON NOT EXISTS (SELECT 1 FROM jsu WHERE jsu.w = v) ORDER BY 1, 2;
+-- result:
+2	1
+2	2
+2	3
+3	1
+3	2
+3	3
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	1
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1, 2;
+-- result:
+1	2
+2	2
+3	2
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+1	3
+2	1
+2	2
+2	3
+3	1
+3	2
+3	3
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	1
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	1
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON NOT EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1, 2;
+-- result:
+1	2
+1	3
+2	2
+2	3
+3	2
+3	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+1	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1, 2;
+-- result:
+2	1
+2	2
+2	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+None	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+1	3
+2	1
+2	2
+2	3
+3	1
+3	2
+3	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+1	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+None	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON EXISTS (SELECT 1 FROM jsu WHERE jsu.w = v) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+1	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON NOT EXISTS (SELECT 1 FROM jsu WHERE jsu.w = v) ORDER BY 1, 2;
+-- result:
+2	1
+2	2
+2	3
+3	1
+3	2
+3	3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON NOT EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+1
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+2
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+1
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON EXISTS (SELECT 1 FROM jsu WHERE jsu.w = v) ORDER BY 1;
+-- result:
+1
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON NOT EXISTS (SELECT 1 FROM jsu WHERE jsu.w = v) ORDER BY 1;
+-- result:
+2
+3
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+1
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+2
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+1
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1;
+-- result:
+1
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON NOT EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1;
+-- result:
+2
+3
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON EXISTS (SELECT 1 FROM jsu WHERE jsu.w = v) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT j FROM jsl RIGHT SEMI JOIN jsr ON NOT EXISTS (SELECT 1 FROM jsu WHERE jsu.w = v) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON NOT EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1;
+-- result:
+-- !result
+SELECT j FROM jsl RIGHT ANTI JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+-- !result
+SELECT j FROM jsl RIGHT ANTI JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+-- !result
+SELECT j FROM jsl RIGHT ANTI JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT j FROM jsl RIGHT ANTI JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+-- !result
+SELECT j FROM jsl RIGHT ANTI JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+-- !result
+SELECT j FROM jsl RIGHT ANTI JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT j FROM jsl RIGHT ANTI JOIN jsr ON EXISTS (SELECT 1 FROM jsu WHERE jsu.w = v) ORDER BY 1;
+-- result:
+-- !result
+SELECT j FROM jsl RIGHT ANTI JOIN jsr ON NOT EXISTS (SELECT 1 FROM jsu WHERE jsu.w = v) ORDER BY 1;
+-- result:
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10) AND x NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 99) AND true ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+-- !result
+SELECT count(*) FROM jsl LEFT JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 99);
+-- result:
+3
+-- !result
+SELECT a.i, b.j, c.j FROM jsl a JOIN jsr b ON a.i = b.j LEFT JOIN jsr c ON c.x IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1, 2, 3;
+-- result:
+1	1	None
+2	2	None
+3	3	None
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	1
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1, 2;
+-- result:
+1	2
+2	2
+3	2
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+1	3
+2	1
+2	2
+2	3
+3	1
+3	2
+3	3
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	1
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	1
+-- !result
+SELECT i, j FROM jsl LEFT JOIN jsr ON NOT EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1, 2;
+-- result:
+1	2
+1	3
+2	2
+2	3
+3	2
+3	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+1	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1, 2;
+-- result:
+2	1
+2	2
+2	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+None	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+1	3
+2	1
+2	2
+2	3
+3	1
+3	2
+3	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+1	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+None	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON EXISTS (SELECT 1 FROM jsu WHERE jsu.w = v) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+1	3
+-- !result
+SELECT i, j FROM jsl RIGHT JOIN jsr ON NOT EXISTS (SELECT 1 FROM jsu WHERE jsu.w = v) ORDER BY 1, 2;
+-- result:
+2	1
+2	2
+2	3
+3	1
+3	2
+3	3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON NOT EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+1
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+2
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON v IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+1
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON v NOT IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON EXISTS (SELECT 1 FROM jsu WHERE jsu.w = v) ORDER BY 1;
+-- result:
+1
+-- !result
+SELECT i FROM jsl LEFT SEMI JOIN jsr ON NOT EXISTS (SELECT 1 FROM jsu WHERE jsu.w = v) ORDER BY 1;
+-- result:
+2
+3
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 99) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON x IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON x NOT IN (SELECT w FROM jsu WHERE w = 10 OR w IS NULL) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1;
+-- result:
+-- !result
+SELECT i FROM jsl LEFT ANTI JOIN jsr ON NOT EXISTS (SELECT 1 FROM jsu WHERE jsu.w = x) ORDER BY 1;
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
