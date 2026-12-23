@@ -469,4 +469,10 @@ vectorized_functions = [
      'SparkDateFunctions::unix_timestamp'],
     [400217, 'spark_from_unixtime', True, False, 'VARCHAR', ['BIGINT', 'VARCHAR', 'TINYINT'],
      'SparkDateFunctions::from_unixtime'],
+    # Batch 33 (audit-b33-fix2.md P31-109): Spark's order of two ARRAY or STRUCT values with NULL elements (-1, 0, 1),
+    # and the key of such a value whose bytes are equal exactly when the values are. The FE casts both arguments to one
+    # type first and never passes another type.
+    [400218, 'spark_complex_compare', True, False, 'TINYINT', ['ANY_ELEMENT', 'ANY_ELEMENT'],
+     'SparkMathFunctions::spark_complex_compare'],
+    [400219, 'spark_complex_key', True, True, 'VARCHAR', ['ANY_ELEMENT'], 'SparkMathFunctions::spark_complex_key'],
 ]

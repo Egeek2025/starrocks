@@ -91,11 +91,15 @@ public final class SparkFloatingComparisons {
 
     /**
      * The Spark comparison of an analyzed {@code BinaryPredicate} whose operands are FLOAT or DOUBLE (the Spark
-     * comparison coercion already gave them the common type).
+     * comparison coercion already gave them the common type), or ARRAY or STRUCT ({@link SparkComplexComparisons}).
      *
      * @return the replacement, or null when the native predicate already has Spark's result
      */
     public static Expr rewriteComparison(BinaryPredicate node, SparkFunctionRewriter.Context ctx) {
+        if (node.getChildren().size() == 2 && SparkComplexComparisons.isComparable(node.getChild(0).getType())) {
+            // batch 33 P31-109: ARRAY and STRUCT values, whose NULL elements Spark orders
+            return SparkComplexComparisons.rewriteComparison(node, ctx);
+        }
         if (node.getChildren().size() != 2 || !isFloating(node.getChild(0)) || !isFloating(node.getChild(1))) {
             return null;
         }
@@ -215,7 +219,8 @@ public final class SparkFloatingComparisons {
     /**
      * Spark's simple CASE ({@code CASE x WHEN v1 THEN r1 ...}) of a FLOAT/DOUBLE operand, which Spark's parser turns
      * into {@code CASE WHEN x = v1 THEN r1 ...} (b18_nan_case_simple: {@code CASE NaN WHEN NaN} takes the branch); the
-     * native CaseExpr compares the operand with the IEEE equality in the backend.
+     * native CaseExpr compares the operand with the IEEE equality in the backend. Batch 33 P31-111: the same for an
+     * ARRAY or STRUCT operand, where the native CaseExpr never matches a value with a NULL element.
      *
      * @return the searched CASE, or null to keep the expression
      */
@@ -224,12 +229,13 @@ public final class SparkFloatingComparisons {
             return null;
         }
         Expr value = node.getChild(0);
-        if (!isFloating(value) || SparkFunctionRewriter.hasNondeterministicFunction(value)) {
+        boolean complex = SparkComplexComparisons.isComparable(value.getType());
+        if ((!isFloating(value) && !complex) || SparkFunctionRewriter.hasNondeterministicFunction(value)) {
             return null;
         }
         int end = node.hasElseExpr() ? node.getChildren().size() - 1 : node.getChildren().size();
-        boolean anyNeeded = false;
-        for (int i = 1; i < end; i += 2) {
+        boolean anyNeeded = complex;
+        for (int i = 1; i < end && !anyNeeded; i += 2) {
             Known known = known(node.getChild(i), ctx);
             anyNeeded |= known != Known.NUMBER && known != Known.NULL;
         }

@@ -128,6 +128,16 @@ public:
     DEFINE_VECTORIZED_FN_TEMPLATE(spark_normalize_floating);
     DEFINE_VECTORIZED_FN_TEMPLATE(spark_float_key);
     DEFINE_VECTORIZED_FN_TEMPLATE(spark_float_naaj_key);
+    // Batch 33 (audit-b33-fix2.md P31-109, exprs/spark_complex_comparison.cpp): Spark's comparison of two ARRAY or two
+    // STRUCT values of the same type (TypeUtils.getInterpretedOrdering). spark_complex_compare(a, b) -> TINYINT is -1,
+    // 0 or 1: elements and fields are compared in order, two NULL elements are equal and a NULL element is less than
+    // any value, NaN equals NaN and is greater than any other value, -0.0 equals 0.0, and an array that is a prefix of
+    // the other one is less; the result is NULL only for a NULL argument. The native = gives NULL when two elements
+    // are NULL, and the native < <= > >= of arrays take a NULL element for the greatest value.
+    // spark_complex_key(a) -> VARCHAR: bytes that are equal exactly when spark_complex_compare is 0, NULL for NULL,
+    // the key of an equality of two relations (a hash join key). The FE does not call them for a type with a MAP.
+    DEFINE_VECTORIZED_FN(spark_complex_compare);
+    DEFINE_VECTORIZED_FN(spark_complex_key);
 };
 
 } // namespace starrocks

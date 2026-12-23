@@ -591,7 +591,7 @@ public class QueryAnalyzer {
                         selectRelation.getLimit());
 
                 selectRelation.fillResolvedAST(analyzeState);
-                // Spark; after fillResolvedAST: batch 31 P31-11 reads the analyzed output expressions of the block
+                // Spark
                 SparkDialectHooks.analyzeDroppedClauses(selectRelation, analyzeState.getOrderScope(), session);
                 GeneratedColumnExprMappingCollector collector = new GeneratedColumnExprMappingCollector();
                 collector.process(selectRelation, sourceScope);

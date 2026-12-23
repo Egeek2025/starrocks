@@ -45,6 +45,7 @@ import com.starrocks.sql.ast.TableFunctionRelation;
 import com.starrocks.sql.ast.TableRelation;
 import com.starrocks.sql.ast.UnionRelation;
 import com.starrocks.sql.ast.ValuesRelation;
+import com.starrocks.sql.ast.expression.AnalyticExpr;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.ArrayExpr;
 import com.starrocks.sql.ast.expression.BinaryPredicate;
@@ -530,11 +531,7 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
         SparkSqlBaseParser.AggregationClauseContext aggregation = ctx.aggregationClause();
         root.pushAggregationScope(aggregation, isGlobalAggregate(aggregation));
         try {
-            ParseNode relation = buildRegularQuerySpecification(ctx);
-            if (relation instanceof SelectRelation && SparkGroupingClauses.isOnlyEmptyGroupingSets(aggregation)) {
-                SparkGroupingClauses.markEmptyGroupingSets((SelectRelation) relation);
-            }
-            return relation;
+            return buildRegularQuerySpecification(ctx);
         } finally {
             root.popAggregationScope();
         }
@@ -613,8 +610,34 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
             // one row at most, and StarRocks takes no DISTINCT next to an aggregate without GROUP BY
             distinct = false;
         }
+        // batch 33 P31-105: empty grouping sets are an aggregate as well, also without an aggregate function
+        boolean oneRow = false;
+        if ((isGlobalAggregate(ctx.aggregationClause()) || SparkGroupingClauses.hasOnlyEmptySets(groupBy))
+                && !SparkGroupingClauses.hasAggregate(having)
+                && items.stream().noneMatch(i -> SparkGroupingClauses.hasAggregate(i.getExpr()))) {
+            if (hasGenerator) {
+                throw unsupported("GROUPING SETS (()) together with a generator in the SELECT list");
+            }
+            if (distinct && groupBy != null && groupBy.getGroupingSetList().size() > 1) {
+                if (items.stream().anyMatch(i -> i.getExpr() != null && i.getExpr().contains(AnalyticExpr.class))) {
+                    throw unsupported("SELECT DISTINCT of a window function with GROUPING SETS ((), ())");
+                }
+                // every empty set gives the same row, DISTINCT leaves one of them
+                groupBy = new GroupByClause(List.of(new ArrayList<Expr>()), GroupByClause.GroupingType.GROUPING_SETS,
+                        groupBy.getPos());
+            }
+            distinct = false;
+            oneRow = having == null && groupBy == null;
+            having = SparkGroupingClauses.havingOfGlobalAggregate(having);
+        }
+        if (having != null && SparkGroupingClauses.isOnlyEmptyGroupingSets(ctx.aggregationClause())) {
+            SparkGroupingClauses.markHavingOfEmptySets(having, SparkSemantics.current().isV42());
+        }
         SelectRelation relation =
                 new SelectRelation(new SelectList(items, distinct), from, where, groupBy, having, pos(ctx));
+        if (oneRow) {
+            SparkGroupingClauses.markOneRow(relation);
+        }
         SparkDroppedClauses.attach(relation, hintColumns);
         return relation;
     }

@@ -121,7 +121,9 @@ public final class SparkStatisticsEquivalents {
                     // count and the null fraction are those of the value; without this the join of two keys had
                     // unknown statistics and the join reorder lost its estimate
                     FunctionSet.SPARK_FLOAT_KEY, FunctionSet.SPARK_FLOAT_NAAJ_KEY,
-                    FunctionSet.SPARK_NORMALIZE_FLOATING);
+                    FunctionSet.SPARK_NORMALIZE_FLOATING,
+                    // batch 33: the key of an ARRAY/STRUCT join, one key per value
+                    FunctionSet.SPARK_COMPLEX_KEY);
 
     /** spark_x(value, ...) that is a conversion of its first argument to the call type. */
     private static final Set<String> CAST_PREFIXES =

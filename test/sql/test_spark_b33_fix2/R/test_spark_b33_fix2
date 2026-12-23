@@ -1,0 +1,517 @@
+-- name: test_spark_b33_fix2
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+CREATE TABLE b33f2_c (id int, a array<int>, s struct<x int, y array<int>>) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+INSERT INTO b33f2_c VALUES (1, [1, NULL], row(1, [NULL]));
+-- result:
+-- !result
+INSERT INTO b33f2_c VALUES (2, [1, 2], row(1, [2]));
+-- result:
+-- !result
+INSERT INTO b33f2_c VALUES (3, [NULL], row(NULL, [1]));
+-- result:
+-- !result
+INSERT INTO b33f2_c VALUES (4, NULL, NULL);
+-- result:
+-- !result
+INSERT INTO b33f2_c VALUES (5, [], row(NULL, NULL));
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) GROUP BY GROUPING SETS (());
+-- result:
+1
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) GROUP BY GROUPING SETS ((), ());
+-- result:
+1
+1
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) GROUP BY a GROUPING SETS (());
+-- result:
+1
+-- !result
+SELECT grouping_id() AS g FROM VALUES (1), (2), (3) AS t(a) GROUP BY GROUPING SETS (());
+-- result:
+0
+-- !result
+SELECT DISTINCT 1 AS one FROM VALUES (1), (2), (3) AS t(a) GROUP BY GROUPING SETS (());
+-- result:
+1
+-- !result
+SELECT DISTINCT 1 AS one FROM VALUES (1), (2), (3) AS t(a) GROUP BY GROUPING SETS ((), ());
+-- result:
+1
+-- !result
+SELECT count(*) OVER () AS w FROM VALUES (1), (2), (3) AS t(a) GROUP BY GROUPING SETS (());
+-- result:
+1
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) WHERE a > 5 GROUP BY GROUPING SETS (());
+-- result:
+1
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) WHERE a > 5 GROUP BY GROUPING SETS ((), ());
+-- result:
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) WHERE a > 5 GROUP BY a GROUPING SETS (());
+-- result:
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) GROUP BY GROUPING SETS (()) HAVING 1 < 2;
+-- result:
+1
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) GROUP BY GROUPING SETS (()) HAVING 1 > 2;
+-- result:
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) GROUP BY GROUPING SETS ((), ()) HAVING one = 1;
+-- result:
+1
+1
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) GROUP BY GROUPING SETS (()) ORDER BY one LIMIT 5;
+-- result:
+1
+-- !result
+SELECT (SELECT 1 FROM VALUES (1), (2) AS t(a) GROUP BY GROUPING SETS (())) AS x;
+-- result:
+1
+-- !result
+SELECT count(*) FROM (SELECT 1 FROM VALUES (1), (2) AS t(a) GROUP BY GROUPING SETS (())) x;
+-- result:
+1
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y > 5 GROUP BY GROUPING SETS (())) ORDER BY x;
+-- result:
+1
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE NOT EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y > 5 GROUP BY GROUPING SETS (())) ORDER BY x;
+-- result:
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y > 5 GROUP BY GROUPING SETS ((), ())) ORDER BY x;
+-- result:
+-- !result
+SELECT named_struct('f', 1) AS s FROM VALUES (1), (2) AS t(a) HAVING s.f = 1;
+-- result:
+{"f":1}
+-- !result
+SELECT named_struct('f', 1) AS s FROM VALUES (1), (2) AS t(a) GROUP BY GROUPING SETS (()) HAVING s.f = 1;
+-- result:
+{"f":1}
+-- !result
+SELECT transform(array(1, 2), x -> x + 1) AS r FROM VALUES (1), (2) AS t(a) GROUP BY GROUPING SETS (());
+-- result:
+[2,3]
+-- !result
+SELECT c1 FROM (values (1,2), (3,2)) t(c1, c2) GROUP BY GROUPING SETS (());
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [MISSING_GROUP_BY] The query does not include a GROUP BY clause. Add GROUP BY or turn it into the window functions using OVER clauses. SQLSTATE: 42803.')
+-- !result
+SELECT * FROM VALUES (1), (2) AS t(a) GROUP BY GROUPING SETS ((), ());
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: column must appear in the GROUP BY clause or be used in an aggregate function.')
+-- !result
+SELECT 1 FROM VALUES (1), (2) AS t(a) GROUP BY ROLLUP();
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 47 to line 1, column 54. Detail message: [UNRESOLVED_ROUTINE] No matching function with signature: rollup().')
+-- !result
+SELECT 1 FROM VALUES (1), (2) AS t(a) GROUP BY CUBE();
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 47 to line 1, column 52. Detail message: [UNRESOLVED_ROUTINE] No matching function with signature: cube().')
+-- !result
+SELECT 1 FROM VALUES (1), (2) AS t(a) GROUP BY ();
+-- result:
+E: (1064, "Getting syntax error at line 1, column 48. Detail message: [PARSE_SYNTAX_ERROR] Syntax error at or near ')' (no viable alternative at input 'GROUP BY ()').")
+-- !result
+SELECT explode(array(1, 2)) AS e FROM VALUES (1), (2) AS t(a) GROUP BY GROUPING SETS (());
+-- result:
+E: (1064, 'Spark SQL syntax is not supported yet: GROUPING SETS (()) together with a generator in the SELECT list')
+-- !result
+SELECT DISTINCT count(*) OVER () AS w FROM VALUES (1), (2), (3) AS t(a) GROUP BY GROUPING SETS ((), ());
+-- result:
+E: (1064, 'Spark SQL syntax is not supported yet: SELECT DISTINCT of a window function with GROUPING SETS ((), ())')
+-- !result
+SELECT count(*) AS c FROM VALUES (1), (2), (3) AS t(k) WHERE k > 100 GROUP BY GROUPING SETS (());
+-- result:
+0
+-- !result
+SELECT count(*) AS c FROM VALUES (1), (2), (3) AS t(k) GROUP BY GROUPING SETS (());
+-- result:
+3
+-- !result
+SELECT count(*) AS c, grouping_id() AS g FROM VALUES (1), (2), (3) AS t(k) GROUP BY GROUPING SETS ((), ());
+-- result:
+3	0
+3	0
+-- !result
+SELECT count(*) AS c FROM VALUES (1), (2), (3) AS t(k) WHERE k > 100 GROUP BY GROUPING SETS ((), ());
+-- result:
+-- !result
+SELECT a FROM VALUES (1), (2) AS t(a) GROUP BY GROUPING SETS ((a), ()) ORDER BY a NULLS FIRST;
+-- result:
+None
+1
+2
+-- !result
+SELECT 1 FROM VALUES (1, 2, NULL, 4, 5) AS v1(c1, c2, c3, c4, c5) WHERE array(*) = array(1, 2, NULL, 4, 5);
+-- result:
+1
+-- !result
+SELECT array(1, NULL) = array(1, NULL), array(1, NULL) <> array(1, NULL), array(1, NULL) < array(1, NULL), array(1, NULL) <= array(1, 2), array(1, NULL) > array(1, 2), array(1, 2) >= array(1, NULL);
+-- result:
+1	0	0	1	0	1
+-- !result
+SELECT array(1) < array(1, NULL), array(NULL) = array(NULL), array(1, NULL) = CAST(NULL AS ARRAY<INT>);
+-- result:
+1	1	None
+-- !result
+SELECT array(array(1, NULL), NULL) = array(array(1, NULL), NULL), array(NULL, array(1)) < array(array(NULL), array(1)), named_struct('a', 1, 'b', NULL) = named_struct('a', 1, 'b', NULL), named_struct('a', 1, 'b', NULL) <> named_struct('a', 1, 'b', NULL), array(named_struct('a', CAST(NULL AS INT))) < array(named_struct('a', 0));
+-- result:
+1	1	1	0	1
+-- !result
+SELECT array(double('NaN'), NULL) = array(double('NaN'), NULL), array(double('-0.0')) = array(0.0D), array(double('NaN')) > array(double('Infinity')), array(double('-0.0'), NULL) >= array(0.0D, NULL);
+-- result:
+1	1	1	1
+-- !result
+SELECT id FROM b33f2_c WHERE a = array(1, NULL) ORDER BY id;
+-- result:
+1
+-- !result
+SELECT id FROM b33f2_c WHERE a <> array(1, NULL) ORDER BY id;
+-- result:
+2
+3
+5
+-- !result
+SELECT id FROM b33f2_c WHERE a < array(1, NULL) ORDER BY id;
+-- result:
+3
+5
+-- !result
+SELECT id FROM b33f2_c WHERE a <= array(1, NULL) ORDER BY id;
+-- result:
+1
+3
+5
+-- !result
+SELECT id FROM b33f2_c WHERE a > array(1, NULL) ORDER BY id;
+-- result:
+2
+-- !result
+SELECT id FROM b33f2_c WHERE a >= array(1, NULL) ORDER BY id;
+-- result:
+1
+2
+-- !result
+SELECT id FROM b33f2_c WHERE NOT (a <> array(1, NULL)) ORDER BY id;
+-- result:
+1
+-- !result
+SELECT id FROM b33f2_c WHERE s = named_struct('x', 1, 'y', array(CAST(NULL AS INT))) ORDER BY id;
+-- result:
+1
+-- !result
+SELECT id FROM b33f2_c WHERE s <> named_struct('x', 1, 'y', array(CAST(NULL AS INT))) ORDER BY id;
+-- result:
+2
+3
+5
+-- !result
+SELECT id FROM b33f2_c WHERE s = named_struct('x', CAST(NULL AS INT), 'y', CAST(NULL AS ARRAY<INT>)) ORDER BY id;
+-- result:
+5
+-- !result
+SELECT id FROM b33f2_c WHERE s.y <> array(1) OR s.y IS NULL AND s IS NOT NULL ORDER BY id;
+-- result:
+1
+2
+5
+-- !result
+SELECT id, a <=> array(1, NULL) FROM b33f2_c ORDER BY id;
+-- result:
+1	1
+2	0
+3	0
+4	0
+5	0
+-- !result
+SELECT id FROM b33f2_c WHERE a IN (array(1, NULL), array(NULL)) ORDER BY id;
+-- result:
+1
+3
+-- !result
+SELECT id FROM b33f2_c WHERE a NOT IN (array(1, NULL), array(NULL)) ORDER BY id;
+-- result:
+2
+5
+-- !result
+SELECT id FROM b33f2_c WHERE a NOT IN (array(1, NULL), NULL) ORDER BY id;
+-- result:
+-- !result
+SELECT id, a IN (array(1, NULL), NULL) FROM b33f2_c ORDER BY id;
+-- result:
+1	1
+2	None
+3	None
+4	None
+5	None
+-- !result
+SELECT id FROM b33f2_c WHERE s IN (named_struct('x', 1, 'y', array(CAST(NULL AS INT))), named_struct('x', CAST(NULL AS INT), 'y', CAST(NULL AS ARRAY<INT>))) ORDER BY id;
+-- result:
+1
+5
+-- !result
+SELECT id, CASE a WHEN array(1, NULL) THEN 'x' WHEN array(NULL) THEN 'y' ELSE 'z' END AS c FROM b33f2_c ORDER BY id;
+-- result:
+1	x
+2	z
+3	y
+4	z
+5	z
+-- !result
+SELECT id FROM b33f2_c WHERE nullif(a, array(1, NULL)) IS NULL ORDER BY id;
+-- result:
+1
+4
+-- !result
+SELECT filter(array(a, array(2)), x -> x = array(1, NULL)) AS f FROM b33f2_c WHERE id = 1;
+-- result:
+[[1,null]]
+-- !result
+SELECT l.id, r.id FROM b33f2_c l JOIN b33f2_c r ON l.a = r.a ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	3
+5	5
+-- !result
+SELECT l.id, r.id FROM b33f2_c l JOIN b33f2_c r ON l.s = r.s ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	3
+5	5
+-- !result
+SELECT l.id, r.id FROM b33f2_c l LEFT JOIN b33f2_c r ON l.a = r.a AND r.id > 1 ORDER BY 1, 2;
+-- result:
+1	None
+2	2
+3	3
+4	None
+5	5
+-- !result
+SELECT l.id FROM b33f2_c l LEFT ANTI JOIN b33f2_c r ON l.a = r.a ORDER BY 1;
+-- result:
+4
+-- !result
+SELECT l.id, r.id FROM b33f2_c l JOIN b33f2_c r ON l.a < r.a ORDER BY 1, 2;
+-- result:
+1	2
+3	1
+3	2
+5	1
+5	2
+5	3
+-- !result
+SELECT l.id, r.id FROM b33f2_c l JOIN b33f2_c r ON l.a = r.a OR l.id = r.id + 3 ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	3
+4	1
+5	2
+5	5
+-- !result
+SELECT r.id, l.a = r.a FROM b33f2_c l CROSS JOIN b33f2_c r WHERE l.id = 1 AND r.id IN (1, 2, 4) ORDER BY r.id;
+-- result:
+1	1
+2	0
+4	None
+-- !result
+SELECT l.id FROM b33f2_c l WHERE EXISTS (SELECT 1 FROM b33f2_c r WHERE r.a = l.a AND r.id > 2) ORDER BY 1;
+-- result:
+3
+5
+-- !result
+SELECT l.id, (SELECT max(r.id) FROM b33f2_c r WHERE r.a = l.a) AS m FROM b33f2_c l ORDER BY 1;
+-- result:
+1	1
+2	2
+3	3
+4	None
+5	5
+-- !result
+SELECT l.i, r.i FROM (VALUES (1, array(0.0D)), (2, array(double('NaN'))), (3, array(CAST(NULL AS DOUBLE)))) AS l(i, v) JOIN (VALUES (10, array(double('-0.0'))), (20, array(double('NaN'))), (30, array(CAST(NULL AS DOUBLE)))) AS r(i, v) ON l.v = r.v ORDER BY 1, 2;
+-- result:
+1	10
+2	20
+3	30
+-- !result
+SELECT l.i, r.i FROM (VALUES (1, array(0.0D)), (2, array(double('NaN'))), (3, array(CAST(NULL AS DOUBLE)))) AS l(i, v) JOIN (VALUES (10, array(double('-0.0'))), (20, array(double('NaN'))), (30, array(CAST(NULL AS DOUBLE)))) AS r(i, v) ON l.v <=> r.v ORDER BY 1, 2;
+-- result:
+1	10
+2	20
+3	30
+-- !result
+SELECT id FROM (VALUES (1, double('NaN')), (2, 1.0D), (3, CAST(NULL AS DOUBLE))) AS t(id, d) WHERE NOT (d <> double('NaN')) ORDER BY id;
+-- result:
+1
+-- !result
+SELECT id FROM (VALUES (1, double('NaN')), (2, 1.0D), (3, CAST(NULL AS DOUBLE))) AS t(id, d) WHERE !(d != double('NaN') OR id > 5) ORDER BY id;
+-- result:
+1
+-- !result
+SELECT id FROM (VALUES (1, double('NaN')), (2, 1.0D), (3, CAST(NULL AS DOUBLE))) AS t(id, d) WHERE NOT (d NOT IN (double('NaN'), 7.0D)) ORDER BY id;
+-- result:
+1
+-- !result
+SELECT id FROM (VALUES (1, double('NaN')), (2, 1.0D), (3, CAST(NULL AS DOUBLE))) AS t(id, d) GROUP BY id, d HAVING NOT (d <> double('NaN')) ORDER BY id;
+-- result:
+1
+-- !result
+SELECT id FROM (VALUES (1, double('NaN')), (2, 1.0D), (3, CAST(NULL AS DOUBLE))) AS t(id, d) WHERE NOT (d <= 5.0D) ORDER BY id;
+-- result:
+-- !result
+SELECT id FROM b33f2_c WHERE NOT (a <= array(1, NULL)) ORDER BY id;
+-- result:
+2
+-- !result
+SELECT id FROM b33f2_c WHERE NOT (a <> array(1, NULL) OR id > 5) ORDER BY id;
+-- result:
+1
+-- !result
+SELECT id FROM b33f2_c WHERE NOT (a NOT IN (array(1, NULL), array(7))) ORDER BY id;
+-- result:
+1
+-- !result
+SELECT l.i FROM (VALUES (1, array('a', 'bc'))) AS l(i, v) JOIN (VALUES (1, array('ab', 'c'))) AS r(i, v) ON l.v = r.v;
+-- result:
+-- !result
+SELECT named_struct('a', 1) < named_struct('a', 2);
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 49. Detail message: Column type struct<`a` int(11)> does not support binary predicate operation with type struct<`a` int(11)>.')
+-- !result
+create view b33f2_sets as SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) GROUP BY GROUPING SETS (());
+-- result:
+-- !result
+create view b33f2_equal as SELECT id FROM b33f2_c WHERE a = array(1, NULL);
+-- result:
+-- !result
+create view b33f2_join as SELECT l.id AS x, r.id AS y FROM b33f2_c l JOIN b33f2_c r ON l.a = r.a;
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select * from b33f2_sets;
+-- result:
+1
+-- !result
+select * from b33f2_equal;
+-- result:
+1
+-- !result
+select * from b33f2_join order by x, y;
+-- result:
+1	1
+2	2
+3	3
+5	5
+-- !result
+select [1, null] = [1, null];
+-- result:
+None
+-- !result
+select 1 from (select 1 as a union all select 2 union all select 3) t group by grouping sets (());
+-- result:
+1
+1
+1
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) GROUP BY GROUPING SETS (());
+-- result:
+1
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) WHERE a > 5 GROUP BY GROUPING SETS (());
+-- result:
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) GROUP BY GROUPING SETS ((), ());
+-- result:
+1
+1
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y > 5 GROUP BY GROUPING SETS (())) ORDER BY x;
+-- result:
+-- !result
+SELECT c1 FROM (values (1,2), (3,2)) t(c1, c2) GROUP BY GROUPING SETS (());
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: [MISSING_AGGREGATION] The non-aggregating expression "`t`.`c1`" is based on columns which are not participating in the GROUP BY clause..')
+-- !result
+SELECT array(1, NULL) = array(1, NULL), array(1, NULL) < array(1, 2);
+-- result:
+1	1
+-- !result
+SELECT id FROM b33f2_c WHERE a = array(1, NULL) ORDER BY id;
+-- result:
+1
+-- !result
+SELECT id FROM b33f2_c WHERE a < array(1, NULL) ORDER BY id;
+-- result:
+3
+5
+-- !result
+SELECT id FROM b33f2_c WHERE a IN (array(1, NULL), array(NULL)) ORDER BY id;
+-- result:
+1
+3
+-- !result
+SELECT l.id, r.id FROM b33f2_c l JOIN b33f2_c r ON l.a = r.a ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	3
+5	5
+-- !result
+SELECT l.id, r.id FROM b33f2_c l JOIN b33f2_c r ON l.s = r.s ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	3
+5	5
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+drop view b33f2_sets;
+-- result:
+-- !result
+drop view b33f2_equal;
+-- result:
+-- !result
+drop view b33f2_join;
+-- result:
+-- !result
+drop table b33f2_c;
+-- result:
+-- !result

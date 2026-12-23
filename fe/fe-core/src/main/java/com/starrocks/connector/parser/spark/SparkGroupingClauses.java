@@ -15,8 +15,10 @@
 
 package com.starrocks.connector.parser.spark;
 
+import com.google.common.collect.MapMaker;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.sql.analyzer.SemanticException;
+import com.starrocks.sql.ast.GroupByClause;
 import com.starrocks.sql.ast.SelectRelation;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.BinaryPredicate;
@@ -28,6 +30,7 @@ import com.starrocks.sql.ast.expression.ExprUtils;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
 import com.starrocks.sql.ast.expression.FunctionParams;
 import com.starrocks.sql.ast.expression.IntLiteral;
+import com.starrocks.sql.ast.expression.LambdaFunctionExpr;
 import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.sql.ast.expression.Predicate;
 import com.starrocks.sql.ast.expression.SlotRef;
@@ -217,8 +220,12 @@ final class SparkGroupingClauses {
         return kind + ":" + label + "(" + String.join(",", children) + ")";
     }
 
-    // batch 31 P31-11: the query blocks whose GROUP BY is GROUPING SETS of empty sets only, see #checkEmptyGroupingSets
-    private static final Set<SelectRelation> EMPTY_GROUPING_SETS =
+    // batch 31 P31-11: the HAVING conditions of the query blocks whose GROUP BY is GROUPING SETS of empty sets only, by
+    // identity, with whether the block is of Spark 4.2, see #checkEmptyGroupingSets
+    private static final Map<Expr, Boolean> HAVING_OF_EMPTY_SETS = new MapMaker().weakKeys().makeMap();
+
+    // batch 33 P31-105: the query blocks that give one row whatever the input, though they have a HAVING condition
+    private static final Set<SelectRelation> ONE_ROW =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
     /**
@@ -242,21 +249,38 @@ final class SparkGroupingClauses {
         return true;
     }
 
-    static void markEmptyGroupingSets(SelectRelation relation) {
-        EMPTY_GROUPING_SETS.add(relation);
+    /** Whether a GROUP BY the parser built is GROUPING SETS of empty sets only, GROUP BY a GROUPING SETS (()) too. */
+    static boolean hasOnlyEmptySets(GroupByClause groupBy) {
+        return groupBy != null && groupBy.getGroupingType() == GroupByClause.GroupingType.GROUPING_SETS
+                && groupBy.getGroupingSetList().stream().allMatch(List::isEmpty);
+    }
+
+    static void markHavingOfEmptySets(Expr having, boolean v42) {
+        HAVING_OF_EMPTY_SETS.put(having, v42);
+    }
+
+    static void markOneRow(SelectRelation relation) {
+        ONE_ROW.add(relation);
+    }
+
+    /** Whether the HAVING condition of a block is only the one that makes it a global aggregate, one row always. */
+    static boolean isOneRow(SelectRelation relation) {
+        return ONE_ROW.contains(relation);
     }
 
     /**
      * Batch 31 (audit-b31-fix3.md, P31-11, R1 cluster J): a column of the select list that is not inside an
      * aggregate is an error when every grouping set is empty: MISSING_AGGREGATION in Spark 3.5.2, MISSING_GROUP_BY
-     * in 4.2.0 (grouping_set.sql, {@code SELECT c1 FROM ... GROUP BY GROUPING SETS (())}); StarRocks returned the
-     * rows. Called after the analysis of the block (SparkDialectHooks#analyzeDroppedClauses).
+     * in 4.2.0 (grouping_set.sql, {@code SELECT c1 FROM ... GROUP BY GROUPING SETS (())}). Batch 33 P31-105 made the
+     * block an aggregate, so the AggregationAnalyzer rejects the column too; this check comes first and names the
+     * error class of Spark. Called with the analyzed select list (SparkClauseNames#resolve).
      */
-    static void checkEmptyGroupingSets(SelectRelation relation, boolean v42) {
-        if (!EMPTY_GROUPING_SETS.contains(relation) || relation.getOutputExpression() == null) {
+    static void checkEmptyGroupingSets(Expr having, List<Expr> outputExpressions) {
+        Boolean v42 = having == null ? null : HAVING_OF_EMPTY_SETS.get(having);
+        if (v42 == null) {
             return;
         }
-        for (Expr output : relation.getOutputExpression()) {
+        for (Expr output : outputExpressions) {
             SlotRef column = columnOutsideAggregate(output);
             if (column != null) {
                 throw new SemanticException(v42
@@ -288,13 +312,24 @@ final class SparkGroupingClauses {
      * is always true, {@code count(*) >= 0}, makes the block the global aggregate the clause asks for.
      *
      * <p>A condition that is not a predicate goes into an {@code if}, which keeps its type: HAVING 1 stays an error.
+     *
+     * <p>Batch 33 (audit-b33-fix2.md, P31-105): {@code GROUP BY GROUPING SETS (())} without an aggregate function has
+     * the same problem and no HAVING (null): Spark 4.2.0 plans a global aggregate (GroupingAnalyticsTransformer.scala
+     * constructGrandTotalAggregate), 3.5.2 and {@code GROUPING SETS ((), ())} group by the grouping id, one row for each
+     * set and none for an empty input. StarRocks aggregates only for a grouping key or an aggregate function.
      */
     static Expr havingOfGlobalAggregate(Expr having) {
-        NodePosition pos = having.getPos();
+        NodePosition pos = having == null ? NodePosition.ZERO : having.getPos();
         Expr count = new FunctionCallExpr(FunctionSet.COUNT, FunctionParams.createStarParam(), pos);
         Expr always = new BinaryPredicate(BinaryType.GE, count, new IntLiteral(0, pos), pos);
+        if (having == null) {
+            return always;
+        }
         if (having instanceof Predicate || having.contains(Subquery.class)) {
-            return new CompoundPredicate(CompoundPredicate.Operator.AND, having, always, pos);
+            Expr both = new CompoundPredicate(CompoundPredicate.Operator.AND, having, always, pos);
+            // SparkClauseNames resolves s.f of an alias s in the HAVING clauses of the Spark parser only
+            both.setDialectContext(having.getDialectContext());
+            return both;
         }
         List<Expr> args = new ArrayList<>(List.of(always, having, new NullLiteral(pos)));
         return new FunctionCallExpr(FunctionSet.IF, args, pos);
@@ -307,7 +342,8 @@ final class SparkGroupingClauses {
         if (expr instanceof FunctionCallExpr && ((FunctionCallExpr) expr).isAggregateFunction()) {
             return null;
         }
-        if (expr instanceof Subquery) {
+        // the arguments of a lambda function are no columns; the AggregationAnalyzer finds a column in its body
+        if (expr instanceof Subquery || expr instanceof LambdaFunctionExpr) {
             return null;
         }
         for (Expr child : expr.getChildren()) {

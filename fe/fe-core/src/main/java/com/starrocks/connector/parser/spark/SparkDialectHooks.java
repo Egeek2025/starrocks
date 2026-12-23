@@ -19,6 +19,7 @@ import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.common.AnalysisException;
 import com.starrocks.connector.parser.spark.function.SparkAggregatePushDownGuard;
+import com.starrocks.connector.parser.spark.function.SparkComplexComparisons;
 import com.starrocks.connector.parser.spark.function.SparkConstructorSize;
 import com.starrocks.connector.parser.spark.function.SparkExprs;
 import com.starrocks.connector.parser.spark.function.SparkFloatingComparisons;
@@ -381,11 +382,17 @@ public final class SparkDialectHooks {
                 if (floating != null) {
                     return floating;
                 }
+                // batch 33 P31-110: an ARRAY or STRUCT with a NULL element finds itself in the list
+                Expr complex = SparkComplexComparisons.rewriteIn(in, bridge.rewriteContext(semantics));
+                if (complex != null) {
+                    return complex;
+                }
             }
             return expr;
         }
         if (expr instanceof BinaryPredicate comparison && SparkSemantics.of(comparison) != null) {
-            // batch 18 (M1): NaN equals NaN and is the greatest FLOAT/DOUBLE value (SparkFloatingComparisons)
+            // batch 18 (M1): NaN equals NaN and is the greatest FLOAT/DOUBLE value (SparkFloatingComparisons); batch 33
+            // P31-109: NULL elements of ARRAY and STRUCT values are equal and the least value (SparkComplexComparisons)
             Expr floating = SparkFloatingComparisons.rewriteComparison(comparison,
                     bridge.rewriteContext(SparkSemantics.of(comparison)));
             return floating != null ? floating : expr;
@@ -943,7 +950,8 @@ public final class SparkDialectHooks {
             return null;
         }
         if (select.getAggregate() == null || select.getAggregate().isEmpty() || select.getGroupByClause() != null
-                || (select.getGroupBy() != null && !select.getGroupBy().isEmpty()) || select.getHaving() != null) {
+                || (select.getGroupBy() != null && !select.getGroupBy().isEmpty())
+                || (select.getHaving() != null && !SparkGroupingClauses.isOneRow(select))) {
             return null;
         }
         if (select.hasLimit() && (select.getLimit().getLimit() == 0 || select.getLimit().getOffset() > 0)) {
@@ -961,9 +969,6 @@ public final class SparkDialectHooks {
                                              ConnectContext session) {
         if (relation.getDialectContext() instanceof SparkSemantics) {
             SparkDroppedClauses.analyze(relation, orderScope, session);
-            // batch 31 P31-11: GROUPING SETS of empty sets only
-            SparkGroupingClauses.checkEmptyGroupingSets(relation,
-                    ((SparkSemantics) relation.getDialectContext()).isV42());
         }
     }
 

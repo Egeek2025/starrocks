@@ -44,6 +44,15 @@ public final class ExprNegateFunction {
 
     public static Expr negate(Expr expr) {
         Preconditions.checkNotNull(expr, "expression cannot be null");
+        Expr negated = negatePredicate(expr);
+        if (!(expr instanceof CompoundPredicate) && negated.getDialectContext() == null) {
+            // Spark: the opposite of a Spark predicate is a Spark predicate, null in the default dialect
+            negated.setDialectContext(expr.getDialectContext());
+        }
+        return negated;
+    }
+
+    private static Expr negatePredicate(Expr expr) {
         if (expr instanceof BinaryPredicate) {
             // A compound predicate negates its operands without asking isSupportNegate first, so an
             // operator with no opposite (EQ_FOR_NULL) must fall back to NOT here instead of throwing.

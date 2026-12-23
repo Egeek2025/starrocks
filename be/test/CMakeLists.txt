@@ -231,6 +231,7 @@ set(EXEC_FILES
         ./exprs/spark_ansi_functions_test.cpp
         ./exprs/spark_array_access_test.cpp
         ./exprs/spark_ceil_floor_test.cpp
+        ./exprs/spark_complex_comparison_test.cpp
         ./exprs/spark_conditional_gate_test.cpp
         ./exprs/spark_date_functions_test.cpp
         ./exprs/spark_encode_test.cpp

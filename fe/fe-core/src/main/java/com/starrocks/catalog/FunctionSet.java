@@ -522,6 +522,10 @@ public class FunctionSet {
     public static final String SPARK_ARRAY_CONTAINS = "spark_array_contains";
     public static final String SPARK_ARRAY_POSITION = "spark_array_position";
     public static final String SPARK_ARRAY_REMOVE = "spark_array_remove";
+    // batch 33 (audit-b33-fix2.md P31-109): the order of two ARRAY or STRUCT values with NULL elements, and the join key
+    // of such a value
+    public static final String SPARK_COMPLEX_COMPARE = "spark_complex_compare";
+    public static final String SPARK_COMPLEX_KEY = "spark_complex_key";
     public static final String ARRAY_CONCAT = "array_concat";
     public static final String ARRAY_DIFFERENCE = "array_difference";
     public static final String ARRAY_INTERSECT = "array_intersect";

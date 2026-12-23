@@ -93,6 +93,7 @@ set(EXPR_FILES
   split.cpp
   regexp_split.cpp
   spark_array_access.cpp
+  spark_complex_comparison.cpp
   spark_date_functions.cpp
   spark_datetime_formatter.cpp
   spark_dialect_hooks.cpp

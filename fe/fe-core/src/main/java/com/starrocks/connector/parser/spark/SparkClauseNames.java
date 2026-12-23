@@ -70,6 +70,7 @@ public final class SparkClauseNames {
     /** Rewrites ORDER BY in place and returns the HAVING condition to analyze. */
     public static Expr resolve(Expr having, List<OrderByElement> orderBy, GroupByClause groupBy,
                                List<Expr> outputExpressions, Scope outputScope, Scope sourceScope) {
+        SparkGroupingClauses.checkEmptyGroupingSets(having, outputExpressions);
         boolean spark = SparkSemantics.of(having) != null
                 || orderBy != null && orderBy.stream().anyMatch(e -> SparkSemantics.of(e.getExpr()) != null);
         if (!spark) {
