@@ -173,3 +173,13 @@
 **耗时**(b33e,SF100,3 遍,秒):数组键 GROUP BY 原生 0.37、Spark 方言 0.40;DOUBLE 的 USING 原生 0.27、Spark 方言 0.30(与 ON 相同);DOUBLE 的 ROLLUP 0.71–0.81 对 0.80–0.84;EXISTS … HAVING count(*) = 0(改写)1.09–1.15,HAVING count(*) > 0(不改写)1.12–1.16。
 
 **没有验证**:clang-format;长数组、深嵌套的耗时;其余 FE/BE 单测。
+
+**TPC-DS SF100 run13**(2026-12-23 19:26–21:11,v3 = 6d19bf9f8a7,stage/b33e;真 Spark 结果复用 run12 的)
+
+| 模式 | 版本间 DIFF | 总耗时比 | 与真 Spark 不一致 |
+|---|---|---|---|
+| native | 0 | v3/v0 0.9839,v3/merge1 0.9998 | — |
+| legacy | 0 | v3/merge1 0.9885 | 0 |
+| ansi | 0 | v3/merge1 0.9967(不含 q84) | 0(q84 两侧都报错,run12 相同) |
+
+GATE: PASS;没有"较慢且超出噪声"的语句;5 种计划变体 × 3 种模式 DIFF 0;结束后集群制品 IDENTICAL(b33e)。报告在 hpdev:/usr/local/devstack/tpcds-ab/run13/report.md。
