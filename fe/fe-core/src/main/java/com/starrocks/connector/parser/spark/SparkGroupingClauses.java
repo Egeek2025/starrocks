@@ -15,6 +15,7 @@
 
 package com.starrocks.connector.parser.spark;
 
+import com.starrocks.catalog.FunctionSet;
 import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.SelectRelation;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
@@ -23,8 +24,15 @@ import com.starrocks.sql.ast.expression.BinaryType;
 import com.starrocks.sql.ast.expression.CompoundPredicate;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.ExprToSql;
+import com.starrocks.sql.ast.expression.ExprUtils;
 import com.starrocks.sql.ast.expression.FunctionCallExpr;
+import com.starrocks.sql.ast.expression.FunctionParams;
+import com.starrocks.sql.ast.expression.IntLiteral;
+import com.starrocks.sql.ast.expression.NullLiteral;
+import com.starrocks.sql.ast.expression.Predicate;
 import com.starrocks.sql.ast.expression.SlotRef;
+import com.starrocks.sql.ast.expression.Subquery;
+import com.starrocks.sql.parser.NodePosition;
 import com.starrocks.sql.parser.spark.gen.SparkSqlBaseParser;
 
 import java.util.ArrayList;
@@ -260,6 +268,38 @@ final class SparkGroupingClauses {
         }
     }
 
+    /** Whether an expression the parser built calls an aggregate function of its own query block. */
+    static boolean hasAggregate(Expr expr) {
+        if (expr == null || expr instanceof Subquery) {
+            return false;
+        }
+        if (expr instanceof FunctionCallExpr call && ExprUtils.isAggregateFunction(call.getFunctionName())) {
+            return true;
+        }
+        // the function of a window is not a child of the AnalyticExpr, its arguments are
+        return expr.getChildren().stream().anyMatch(SparkGroupingClauses::hasAggregate);
+    }
+
+    /**
+     * Batch 33 (audit-b33-fix1.md, P31-102): the condition of a HAVING clause in a block without GROUP BY and without
+     * an aggregate function. Spark plans HAVING without GROUP BY as a global aggregate (3.5.2 and 4.2.0 AstBuilder
+     * withSelectQuerySpecification; spark.sql.legacy.parser.havingWithoutGroupByAsWhere is false), one row or none
+     * whatever the input, and a column outside an aggregate is an error. StarRocks filtered the rows. An aggregate that
+     * is always true, {@code count(*) >= 0}, makes the block the global aggregate the clause asks for.
+     *
+     * <p>A condition that is not a predicate goes into an {@code if}, which keeps its type: HAVING 1 stays an error.
+     */
+    static Expr havingOfGlobalAggregate(Expr having) {
+        NodePosition pos = having.getPos();
+        Expr count = new FunctionCallExpr(FunctionSet.COUNT, FunctionParams.createStarParam(), pos);
+        Expr always = new BinaryPredicate(BinaryType.GE, count, new IntLiteral(0, pos), pos);
+        if (having instanceof Predicate || having.contains(Subquery.class)) {
+            return new CompoundPredicate(CompoundPredicate.Operator.AND, having, always, pos);
+        }
+        List<Expr> args = new ArrayList<>(List.of(always, having, new NullLiteral(pos)));
+        return new FunctionCallExpr(FunctionSet.IF, args, pos);
+    }
+
     private static SlotRef columnOutsideAggregate(Expr expr) {
         if (expr instanceof SlotRef) {
             return (SlotRef) expr;
@@ -267,7 +307,7 @@ final class SparkGroupingClauses {
         if (expr instanceof FunctionCallExpr && ((FunctionCallExpr) expr).isAggregateFunction()) {
             return null;
         }
-        if (expr instanceof com.starrocks.sql.ast.expression.Subquery) {
+        if (expr instanceof Subquery) {
             return null;
         }
         for (Expr child : expr.getChildren()) {

@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Computes the result-set column name Spark 3.5 gives to an unaliased select item.
@@ -48,6 +49,15 @@ public final class SparkOutputNaming {
     // batch 31 P31-1: the cast aliases of Spark's FunctionRegistry (castAlias), named like their argument
     private static final Set<String> CAST_ALIASES = Set.of("boolean", "tinyint", "smallint", "int", "bigint", "float",
             "double", "decimal", "date", "timestamp", "binary", "string");
+    // batch 33 P31-103: the mark of a star among the arguments in a name, STAR_OPEN, the parts of its table name with
+    // STAR_DOT between them, STAR_CLOSE; the analysis puts the names of the columns there (expandStars). Private use
+    // characters, so that no text of a statement looks like one.
+    private static final char STAR_OPEN = (char) 0xE000;
+    private static final char STAR_DOT = (char) 0xE001;
+    private static final char STAR_CLOSE = (char) 0xE002;
+    // the functions whose name shows more arguments than were written, which the number of columns decides
+    private static final Set<String> DEFAULTED_ARGUMENT_FUNCTIONS = Set.of("round", "bround", "ceil", "floor", "substr",
+            "substring", "log", "percentile_approx", "percentile", "lag", "lead");
     // Spark names these functions with an upper case pretty name in their sql representation.
     private static final Set<String> UPPER_CASE_FUNCTIONS = Set.of(
             "atan2", "cbrt", "ceil", "cos", "degrees", "exp", "floor", "hypot", "log10", "log2",
@@ -675,12 +685,16 @@ public final class SparkOutputNaming {
                 return null;
             }
             ParseTree inner = skipWrappers(argument.expression());
-            if (inner instanceof SparkSqlBaseParser.StarContext) {
-                if (((SparkSqlBaseParser.StarContext) inner).qualifiedName() != null || ctx.argument.size() != 1) {
+            if (inner instanceof SparkSqlBaseParser.StarContext star) {
+                if (rawName.equals("count") && !distinct && star.qualifiedName() == null && ctx.argument.size() == 1) {
+                    // Spark rewrites count(*) to count(1)
+                    args.add("1");
+                    continue;
+                }
+                if (DEFAULTED_ARGUMENT_FUNCTIONS.contains(rawName)) {
                     return null;
                 }
-                // Spark rewrites count(*) to count(1)
-                args.add("1");
+                args.add(starMark(star));
                 continue;
             }
             String rendered = render(argument.expression());
@@ -741,6 +755,36 @@ public final class SparkOutputNaming {
         }
         String window = renderWindowSpec(ctx.windowSpec(), rawName, args);
         return window == null ? null : call + " OVER " + window;
+    }
+
+    private static String starMark(SparkSqlBaseParser.StarContext star) {
+        List<String> parts = new ArrayList<>();
+        if (star.qualifiedName() != null) {
+            for (SparkSqlBaseParser.IdentifierContext part : star.qualifiedName().identifier()) {
+                parts.add(SparkParserUtils.identifier(part));
+            }
+        }
+        return STAR_OPEN + String.join(String.valueOf(STAR_DOT), parts) + STAR_CLOSE;
+    }
+
+    /**
+     * Batch 33 P31-103: the name with the columns in place of every star argument, {@code array(c1, c2)} for
+     * {@code array(*)}. The function gives the text for the parts of a star's table name, none for a bare star.
+     */
+    static String expandStars(String name, Function<List<String>, String> columns) {
+        if (name == null || name.indexOf(STAR_OPEN) < 0) {
+            return name;
+        }
+        StringBuilder result = new StringBuilder();
+        int from = 0;
+        for (int open = name.indexOf(STAR_OPEN); open >= 0; open = name.indexOf(STAR_OPEN, from)) {
+            int close = name.indexOf(STAR_CLOSE, open);
+            String table = name.substring(open + 1, close);
+            result.append(name, from, open)
+                    .append(columns.apply(table.isEmpty() ? List.of() : List.of(table.split(String.valueOf(STAR_DOT)))));
+            from = close + 1;
+        }
+        return result.append(name.substring(from)).toString();
     }
 
     /**

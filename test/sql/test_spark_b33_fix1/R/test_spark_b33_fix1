@@ -1,0 +1,279 @@
+-- name: test_spark_b33_fix1
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+SELECT * FROM (SELECT course, year, earnings, s FROM VALUES ('dotNET', 2012, 10000), ('Java', 2012, 20000), ('dotNET', 2012, 5000), ('dotNET', 2013, 48000), ('Java', 2013, 30000) AS courseSales(course, year, earnings) JOIN VALUES (2012, 1), (2013, 2) AS years(y, s) ON year = y) PIVOT (sum(earnings * s) FOR course IN ('dotNET', 'Java')) ORDER BY year;
+-- result:
+2012	15000	20000
+2013	96000	60000
+-- !result
+SELECT * FROM (SELECT y, c, e, s FROM (VALUES (2012, 'a', 10, 1), (2012, 'a', 20, 2)) AS t(y, c, e, s)) PIVOT (sum(E * S) FOR c IN ('a'));
+-- result:
+2012	50
+-- !result
+SELECT * FROM VALUES (1, 'a', 10, 3), (1, 'a', 20, 1), (1, 'a', 30, 2) AS t(y, c, e, s) PIVOT (sum(e) FILTER (WHERE s > 1) FOR c IN ('a'));
+-- result:
+1	40
+-- !result
+SELECT * FROM VALUES (1, 'a', 10, 3), (1, 'a', 11, 2), (1, 'a', 20, 1) AS t(y, c, e, s) PIVOT (sum(DISTINCT e + s) AS d, count(*) AS n FOR c IN ('a'));
+-- result:
+1	34	3
+-- !result
+SELECT * FROM (SELECT 1 AS y, 'a' AS c, named_struct('x', e, 'y', s) AS st FROM VALUES (10, 1), (20, 2) AS t(e, s)) PIVOT (sum(st.x * st.y) FOR c IN ('a'));
+-- result:
+1	50
+-- !result
+SELECT * FROM (VALUES (1, 'a', 10), (1, 'a', 20)) AS a(y, c, e) JOIN (VALUES (1, 5)) AS b(z, e) ON a.y = b.z PIVOT (sum(a.e + 1) FOR c IN ('a'));
+-- result:
+1	1	5	32
+-- !result
+SELECT * FROM VALUES (1, 'a', 10, 3), (1, 'a', 20, 2) AS t(y, c, e, s) PIVOT (sum(e) FOR c IN ('a')) ORDER BY s;
+-- result:
+1	2	20
+1	3	10
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) HAVING 1 > 2;
+-- result:
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) HAVING 1 < 2;
+-- result:
+1
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) WHERE a > 5 HAVING 1 < 2;
+-- result:
+1
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) HAVING CAST(NULL AS BOOLEAN);
+-- result:
+-- !result
+SELECT DISTINCT 1 AS one FROM VALUES (1), (2), (3) AS t(a) HAVING one = 1;
+-- result:
+1
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) HAVING true ORDER BY one LIMIT 5;
+-- result:
+1
+-- !result
+SELECT count(1) OVER () AS w FROM VALUES (1), (2), (3) AS t(a) HAVING 1 < 2;
+-- result:
+1
+-- !result
+SELECT (SELECT 1 FROM VALUES (1), (2) AS t(a) HAVING 1 < 2) AS x;
+-- result:
+1
+-- !result
+SELECT count(*) FROM (SELECT 1 FROM VALUES (1), (2) AS t(a) HAVING 1 < 2) x;
+-- result:
+1
+-- !result
+SELECT a FROM VALUES (1), (2) AS t(a) HAVING 1 < 2;
+-- result:
+E: (1064, "Getting analyzing error at line 1, column 7. Detail message: '`t`.`a`' must be an aggregate expression or appear in GROUP BY clause.")
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2) AS t(a) HAVING a > 1;
+-- result:
+E: (1064, "Getting analyzing error. Detail message: '(`t`.`a` > 1) AND (count(*) >= 0)' must be an aggregate expression or appear in GROUP BY clause.")
+-- !result
+SELECT count(*) FROM VALUES (1), (2) AS t(a) HAVING 1 < 2;
+-- result:
+2
+-- !result
+SELECT a FROM VALUES (1), (2) AS t(a) GROUP BY a HAVING a > 1;
+-- result:
+2
+-- !result
+SELECT 1 AS one HAVING 1 < 2;
+-- result:
+1
+-- !result
+SELECT coalesce(*) FROM VALUES (1, 2, NULL, 4, 5) AS v1(c1, c2, c3, c4, c5);
+-- result:
+1
+-- !result
+SELECT array(*) FROM VALUES (1, 2, NULL, 4, 5) AS v1(c1, c2, c3, c4, c5);
+-- result:
+[1,2,null,4,5]
+-- !result
+SELECT array(v1.*) FROM VALUES (1, 2, NULL, 4, 5) AS v1(c1, c2, c3, c4, c5);
+-- result:
+[1,2,null,4,5]
+-- !result
+SELECT concat_ws(',', *) FROM VALUES (1, 2, NULL, 4, 5) AS v1(c1, c2, c3, c4, c5);
+-- result:
+1,2,4,5
+-- !result
+SELECT greatest(*) FROM VALUES (1, 2, NULL, 4, 5) AS v1(c1, c2, c3, c4, c5);
+-- result:
+5
+-- !result
+SELECT 1 FROM VALUES (1, 2, NULL, 4, 5) AS v1(c1, c2, c3, c4, c5) WHERE coalesce(*) = 1;
+-- result:
+1
+-- !result
+SELECT 1 FROM VALUES (1, 2) AS t(a, b) WHERE array(*) = array(1, 2);
+-- result:
+1
+-- !result
+SELECT array(0, *, 9) FROM VALUES (1, 2) AS t(a, b);
+-- result:
+[0,1,2,9]
+-- !result
+SELECT size(array(*)) FROM VALUES (1, 2) AS t(a, b);
+-- result:
+2
+-- !result
+SELECT map(*) FROM VALUES ('k', 1) AS t(a, b);
+-- result:
+{"k":1}
+-- !result
+SELECT array(*) FROM VALUES (1, 2) AS x(a, b) JOIN VALUES (1, 3) AS y(a, c) USING (a);
+-- result:
+[1,2,3]
+-- !result
+SELECT array(*);
+-- result:
+[]
+-- !result
+SELECT count(DISTINCT *), count(*) FROM VALUES (1, 2, NULL), (1, 2, 3), (1, 2, 3), (4, 5, 6) AS v(a, b, c);
+-- result:
+2	4
+-- !result
+SELECT count(x.*, y.*) FROM VALUES (1, 2), (3, NULL) AS x(a, b) JOIN VALUES (1), (3) AS y(c) ON a = c;
+-- result:
+1
+-- !result
+SELECT count(x.*) FROM VALUES (1, 2) AS x(a, b);
+-- result:
+E: (1064, 'Getting analyzing error from line 1, column 7 to line 1, column 16. Detail message: [INVALID_USAGE_OF_STAR_WITH_TABLE_IDENTIFIER_IN_COUNT] count(`x`.*) is not allowed. Please use count(*) or expand the columns manually, e.g. count(col1, col2). SQLSTATE: 42000.')
+-- !result
+SELECT count(*) FROM VALUES (1, 2) AS x(a, b) HAVING coalesce(*) = 1;
+-- result:
+E: (1064, "Getting analyzing error from line 1, column 53 to line 1, column 63. Detail message: [INVALID_USAGE_OF_STAR_OR_REGEX] Invalid usage of '*' in the arguments of coalesce: it is expanded in the SELECT list and in WHERE. SQLSTATE: 42000.")
+-- !result
+SELECT struct(*) FROM VALUES (1, 2) AS t(a, b);
+-- result:
+E: (1064, 'Spark SQL syntax is not supported yet: Star [*]')
+-- !result
+SELECT 1 IN (*) FROM VALUES (1, 2) AS t(a, b);
+-- result:
+E: (1064, 'Spark SQL syntax is not supported yet: Star [*]')
+-- !result
+SELECT 1 AS pos, posexplode(array('x', 'y')) AS (pos, val), pos * 10 ORDER BY val;
+-- result:
+1	0	x	10
+1	1	y	10
+-- !result
+SELECT 1 AS a, explode(array(1, 2, 3)) AS a, a * 10;
+-- result:
+E: (1064, 'Getting analyzing error at line 1, column 45. Detail message: [AMBIGUOUS_LATERAL_COLUMN_ALIAS] Lateral column alias `a` is ambiguous and has 2 matches. SQLSTATE: 42702.')
+-- !result
+SELECT explode(array(1, 2, 3)) AS a, 1 AS a, a * 10;
+-- result:
+E: (1064, 'Getting analyzing error at line 1, column 45. Detail message: [AMBIGUOUS_LATERAL_COLUMN_ALIAS] Lateral column alias `a` is ambiguous and has 2 matches. SQLSTATE: 42702.')
+-- !result
+SELECT named_struct('f', 7) AS pos, posexplode(array('x')) AS (pos, val), pos.f;
+-- result:
+{"f":7}	0	x	7
+-- !result
+SELECT pos * 10, posexplode(array('x', 'y')) AS (pos, val), 5 AS pos ORDER BY val;
+-- result:
+0	0	x	5
+10	1	y	5
+-- !result
+SELECT explode(array(1, 2)) AS x, x + 1 ORDER BY x;
+-- result:
+1	2
+2	3
+-- !result
+SELECT 5 AS pos, pos * 10 FROM VALUES (array('x', 'y')) AS t(c) LATERAL VIEW posexplode(c) v AS pos, val ORDER BY 2;
+-- result:
+5	0
+5	10
+-- !result
+create view b33f1_pivot as SELECT * FROM (SELECT y, c, e, s FROM (VALUES (2012, 'a', 10, 1), (2012, 'a', 20, 2)) AS t(y, c, e, s)) PIVOT (sum(e * s) FOR c IN ('a'));
+-- result:
+-- !result
+create view b33f1_having as SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) HAVING 1 < 2;
+-- result:
+-- !result
+create view b33f1_star as SELECT array(*) AS x FROM VALUES (1, 2) AS t(a, b);
+-- result:
+-- !result
+create view b33f1_alias as SELECT val, d FROM (SELECT 5 AS pos, posexplode(array('x', 'y')) AS (pos, val), pos * 10 AS d) t;
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select * from b33f1_pivot;
+-- result:
+2012	50
+-- !result
+select * from b33f1_having;
+-- result:
+1
+-- !result
+select * from b33f1_star;
+-- result:
+[1,2]
+-- !result
+select * from b33f1_alias order by val;
+-- result:
+x	50
+y	50
+-- !result
+drop view b33f1_pivot;
+-- result:
+-- !result
+drop view b33f1_having;
+-- result:
+-- !result
+drop view b33f1_star;
+-- result:
+-- !result
+drop view b33f1_alias;
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+SELECT * FROM (SELECT y, c, e, s FROM (VALUES (2012, 'a', 10, 1), (2012, 'a', 20, 2)) AS t(y, c, e, s)) PIVOT (sum(e * s) FOR c IN ('a'));
+-- result:
+2012	50
+-- !result
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) HAVING 1 < 2;
+-- result:
+1
+-- !result
+SELECT array(*) FROM VALUES (1, 2, NULL, 4, 5) AS v1(c1, c2, c3, c4, c5);
+-- result:
+[1,2,null,4,5]
+-- !result
+SELECT count(DISTINCT *) FROM VALUES (1, 2, NULL), (1, 2, 3), (1, 2, 3), (4, 5, 6) AS v(a, b, c);
+-- result:
+2
+-- !result
+SELECT 5 AS pos, posexplode(array('x', 'y')) AS (pos, val), pos * 10 ORDER BY val;
+-- result:
+5	0	x	50
+5	1	y	50
+-- !result
+SELECT 1 FROM VALUES (1, 2) AS t(a, b) WHERE coalesce(*) = 1;
+-- result:
+E: (1064, "Getting analyzing error from line 1, column 45 to line 1, column 55. Detail message: [INVALID_USAGE_OF_STAR_OR_REGEX] Invalid usage of '*' in the arguments of coalesce: it is expanded in the SELECT list..")
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result

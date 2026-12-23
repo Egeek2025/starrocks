@@ -582,7 +582,8 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
             // the generator becomes a lateral view, and its columns are selected where the generator was
             String alias = nextGeneratedAlias("__spark_generator_");
             from = buildSelectGenerator(from, generator, named, alias);
-            items.add(new SelectListItem(new TableName(null, alias), pos(named), new ArrayList<>()));
+            items.add(new SparkLateralAliases.GeneratorItem(new TableName(null, alias),
+                    named.name == null ? null : SparkParserUtils.identifier(named.name), pos(named)));
         }
         if (hasGenerator && hasStar) {
             throw unsupported("* together with a generator in the SELECT list");
@@ -596,6 +597,22 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
                 : buildGroupBy(ctx.aggregationClause(), items);
         Expr having = ctx.havingClause() == null ? null
                 : havingCondition(root.visit(ctx.havingClause().booleanExpression(), Expr.class));
+        if (hasGenerator && (SparkStarCall.isIn(where) || items.stream().anyMatch(i -> SparkStarCall.isIn(i.getExpr())))) {
+            // batch 33 P31-103: the columns of the generator would be among those of the star
+            throw unsupported("* as a function argument together with a generator in the SELECT list");
+        }
+        // batch 33 P31-102: HAVING without GROUP BY is a global aggregate; without FROM and WHERE there is one row to
+        // begin with, and with an aggregate function the block is one already
+        if (having != null && groupBy == null && (ctx.fromClause() != null || where != null)
+                && !SparkGroupingClauses.hasAggregate(having)
+                && items.stream().noneMatch(i -> SparkGroupingClauses.hasAggregate(i.getExpr()))) {
+            if (hasGenerator) {
+                throw unsupported("HAVING without GROUP BY together with a generator in the SELECT list");
+            }
+            having = SparkGroupingClauses.havingOfGlobalAggregate(having);
+            // one row at most, and StarRocks takes no DISTINCT next to an aggregate without GROUP BY
+            distinct = false;
+        }
         SelectRelation relation =
                 new SelectRelation(new SelectList(items, distinct), from, where, groupBy, having, pos(ctx));
         SparkDroppedClauses.attach(relation, hintColumns);
@@ -685,6 +702,10 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
                 throw unsupported("named argument of a generator");
             }
             args.add(root.visit(arg.expression(), Expr.class));
+        }
+        if (args.stream().anyMatch(SparkStarCall::isIn)) {
+            // the generator is part of the FROM clause here, whose expressions take no star
+            throw unsupported("* in an argument of a generator in the SELECT list");
         }
         List<String> columns = null;
         if (named.name != null) {
@@ -1243,7 +1264,10 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
             }
             values.add(new PivotValue(literals, alias, pos(value)));
         }
-        return new PivotRelation(input, aggregations, columns, values, pos(ctx));
+        PivotRelation pivot = new PivotRelation(input, aggregations, columns, values, pos(ctx));
+        // the PIVOT of a FROM clause and an inner one of a relation are not returned by a visit, which would mark them
+        pivot.setDialectContext(SparkSemantics.current());
+        return pivot;
     }
 
     @Override

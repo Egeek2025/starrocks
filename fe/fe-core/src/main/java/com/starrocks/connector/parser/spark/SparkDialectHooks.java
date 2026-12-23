@@ -30,9 +30,14 @@ import com.starrocks.connector.parser.spark.function.SparkResultTypes;
 import com.starrocks.connector.parser.spark.plan.SparkConjunctGrouping;
 import com.starrocks.connector.parser.spark.plan.SparkStatisticsEquivalents;
 import com.starrocks.qe.ConnectContext;
+import com.starrocks.sql.analyzer.AnalyzeState;
+import com.starrocks.sql.analyzer.Field;
+import com.starrocks.sql.analyzer.FieldId;
 import com.starrocks.sql.analyzer.Scope;
 import com.starrocks.sql.analyzer.SemanticException;
 import com.starrocks.sql.ast.CreateMaterializedViewStatement;
+import com.starrocks.sql.ast.PivotRelation;
+import com.starrocks.sql.ast.SelectRelation;
 import com.starrocks.sql.ast.expression.AnalyticExpr;
 import com.starrocks.sql.ast.expression.ArithmeticExpr;
 import com.starrocks.sql.ast.expression.BetweenPredicate;
@@ -69,6 +74,8 @@ import com.starrocks.type.StructField;
 import com.starrocks.type.StructType;
 import com.starrocks.type.Type;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -205,6 +212,10 @@ public final class SparkDialectHooks {
      * @return the analyzed replacement of {@code expr}, or null when the native visit runs as usual
      */
     public static Expr beforeVisit(Expr expr, Scope scope, Bridge bridge) {
+        if (expr instanceof SparkStarCall call) {
+            // batch 33 P31-103: a star in a clause where Spark does not expand it either
+            throw call.notExpanded();
+        }
         if (expr instanceof SlotRef slot && slot.getSparkFallback() != null
                 && scope.getRelationFields().resolveFields(slot).isEmpty()) {
             // Spark resolves an unparenthesized current_user, current_date, ... as a column first and as the
@@ -994,6 +1005,43 @@ public final class SparkDialectHooks {
         if (measure.isSparkDialect() && rewritten.isDistinct()) {
             rewritten.setSparkSemantics(measure.getSparkSemantics());
         }
+    }
+
+    /**
+     * Batch 33 (audit-b33-fix1.md): the names of a Spark query block that need the columns of its FROM clause, the
+     * stars among the arguments of a function (P31-103) and the references to an alias that a generator of the SELECT
+     * list has as a column too (P31-104). Called by QueryAnalyzer before it rewrites the aliases.
+     */
+    public static void resolveSelectNames(SelectRelation select, Scope sourceScope) {
+        if (select.getDialectContext() instanceof SparkSemantics) {
+            SparkStarCall.expandAll(select, sourceScope);
+            SparkLateralAliases.resolve(select, sourceScope);
+        }
+    }
+
+    /**
+     * The input columns a Spark PIVOT does not group by; null for another dialect, where QueryAnalyzer goes by the
+     * names of {@code PivotRelation#getUsedColumns}. Batch 33 (audit-b33-fix1.md, P31-101): Spark groups by the output
+     * of the input without the references of the pivot columns and of the aggregates (3.5.2 Analyzer.scala ResolvePivot,
+     * 4.2.0 PivotTransformer.scala), so a column read at any depth counts, as e and s do in {@code sum(e * s)}, where
+     * getUsedColumns sees the direct arguments only and split the rows by e and s. The columns are compared by
+     * identity: of the columns c of both sides of a join only the one that is read is left out.
+     *
+     * <p>Called before the group by columns are analyzed: the references of {@code state} are then those of the
+     * aggregates, the pivot columns and the pivot values, which are literals.
+     */
+    public static Set<Field> pivotUsedFields(PivotRelation node, AnalyzeState state, Scope queryScope) {
+        if (!(node.getDialectContext() instanceof SparkSemantics)) {
+            return null;
+        }
+        Set<Field> used = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (FieldId id : state.getColumnReferences().values()) {
+            // a lambda argument and a column of an outer query are fields of another scope
+            if (id.getRelationId().equals(queryScope.getRelationId())) {
+                used.add(queryScope.getRelationFields().getFieldByIndex(id.getFieldIndex()));
+            }
+        }
+        return used;
     }
 
     // ======================================================= PlanFragmentBuilder.createPhysicalPlan (F45, solution A)

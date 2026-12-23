@@ -16,6 +16,7 @@ package com.starrocks.connector.parser.spark;
 
 import com.google.common.collect.Lists;
 import com.starrocks.catalog.FunctionSet;
+import com.starrocks.catalog.TableName;
 import com.starrocks.common.util.DateUtils;
 import com.starrocks.common.util.TimeUtils;
 import com.starrocks.connector.parser.spark.function.SparkExprs;
@@ -1459,7 +1460,7 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
         boolean distinct = ctx.setQuantifier() != null && ctx.setQuantifier().DISTINCT() != null;
 
         List<Expr> args = new ArrayList<>();
-        boolean star = false;
+        List<SparkStarCall.Star> stars = new ArrayList<>();
         for (SparkSqlBaseParser.FunctionArgumentContext arg : ctx.argument) {
             if (arg.namedArgumentExpression() != null) {
                 SparkSqlBaseParser.NamedArgumentExpressionContext named = arg.namedArgumentExpression();
@@ -1469,34 +1470,25 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             ParseTree inner = SparkParserUtils.unwrapSingleChild(arg.expression());
             if (inner instanceof SparkSqlBaseParser.StarContext) {
                 SparkSqlBaseParser.StarContext starCtx = (SparkSqlBaseParser.StarContext) inner;
-                if (starCtx.qualifiedName() != null || ctx.argument.size() != 1) {
-                    throw unsupported(ctx);
-                }
-                star = true;
+                TableName table = starCtx.qualifiedName() == null ? null : SparkRelationBuilder.toTableName(
+                        starCtx.qualifiedName().identifier().stream().map(SparkParserUtils::identifier)
+                                .collect(Collectors.toList()), pos(starCtx));
+                stars.add(new SparkStarCall.Star(args.size() + stars.size(), table));
             } else {
                 args.add(expr(arg.expression()));
             }
         }
-
-        if (ctx.windowSpec() == null && ctx.where == null && !distinct && !star && ctx.nullsOption == null
-                && args.size() == 1 && !(args.get(0) instanceof NamedArgument)) {
-            Type aliasType = castAliasType(name);
-            if (aliasType != null) {
-                // batch 31 P31-1: the cast aliases of Spark's FunctionRegistry are CAST in the function form
-                return castOf(ctx, aliasType, args.get(0), false);
-            }
+        // count(*) counts the rows; any other star stands for its columns
+        boolean star = !stars.isEmpty() && name.equals(FunctionSet.COUNT) && !distinct && ctx.argument.size() == 1
+                && stars.get(0).table() == null;
+        if (!stars.isEmpty() && !star) {
+            return starCall(ctx, name, distinct, args, stars);
         }
 
         if (ctx.windowSpec() == null && ctx.where == null && !distinct && !star) {
-            if (name.equals("array")) {
-                return new ArrayExpr(null, args, pos);
-            }
-            if (name.equals("map")) {
-                if (args.size() % 2 != 0) {
-                    throw new ParsingException("map expects an even number of arguments (key/value pairs), got "
-                            + args.size(), pos);
-                }
-                return new MapExpr(AnyMapType.ANY_MAP, args, pos);
+            Expr built = castOrConstructor(ctx, name, args);
+            if (built != null) {
+                return built;
             }
         }
 
@@ -1601,6 +1593,53 @@ public class SparkExprBuilder extends SparkSqlBaseParserBaseVisitor<ParseNode> {
             throw unsupported("window function " + name);
         }
         return buildOver((FunctionCallExpr) translated, ctx.windowSpec(), pos);
+    }
+
+    /** A cast alias (float(x)), array(...) or map(...) without FILTER, OVER or DISTINCT; null for another function. */
+    private Expr castOrConstructor(SparkSqlBaseParser.FunctionCallContext ctx, String name, List<Expr> args) {
+        if (ctx.nullsOption == null && args.size() == 1 && !(args.get(0) instanceof NamedArgument)) {
+            Type aliasType = castAliasType(name);
+            if (aliasType != null) {
+                // batch 31 P31-1: the cast aliases of Spark's FunctionRegistry are CAST in the function form
+                return (Expr) castOf(ctx, aliasType, args.get(0), false);
+            }
+        }
+        if (name.equals("array")) {
+            return new ArrayExpr(null, args, pos(ctx));
+        }
+        if (name.equals("map")) {
+            if (args.size() % 2 != 0) {
+                throw new ParsingException("map expects an even number of arguments (key/value pairs), got "
+                        + args.size(), pos(ctx));
+            }
+            return new MapExpr(AnyMapType.ANY_MAP, args, pos(ctx));
+        }
+        return null;
+    }
+
+    /**
+     * Batch 33 (audit-b33-fix1.md, P31-103): a call with a star among its arguments, other than {@code count(*)}. The
+     * analysis builds the call once the columns are known ({@link SparkStarCall}). The forms whose clauses this
+     * builder reads together with the arguments are not covered.
+     */
+    private Expr starCall(SparkSqlBaseParser.FunctionCallContext ctx, String name, boolean distinct, List<Expr> args,
+                          List<SparkStarCall.Star> stars) {
+        if (ctx.windowSpec() != null || ctx.where != null || ctx.nullsOption != null || !ctx.withinGroup.isEmpty()
+                || LISTAGG_NAMES.contains(name) || name.equals("grouping") || name.equals("grouping_id")
+                || args.stream().anyMatch(arg -> arg instanceof NamedArgument)) {
+            throw unsupported(ctx);
+        }
+        return new SparkStarCall(name, distinct, args, stars, columns -> {
+            Expr built = distinct ? null : castOrConstructor(ctx, name, columns);
+            if (built != null) {
+                return built;
+            }
+            if (name.equals(FunctionSet.COUNT) && columns.isEmpty()) {
+                throw new SemanticException(COUNT_WITHOUT_ARGUMENTS, pos(ctx));
+            }
+            return functionTranslator.translate(
+                    new FunctionCallExpr(name, new FunctionParams(distinct, columns), pos(ctx)));
+        }, pos(ctx));
     }
 
     /**

@@ -555,6 +555,7 @@ public class QueryAnalyzer {
             Scope sourceScope = process(resolvedRelation, scope);
             sourceScope.setParent(scope);
 
+            SparkDialectHooks.resolveSelectNames(selectRelation, sourceScope);
             selectRelation.accept(new RewriteAliasVisitor(sourceScope, session), null);
 
             // Tableau issues queries on `information_schema.tables` that reference SELECT aliases
@@ -2017,6 +2018,8 @@ public class QueryAnalyzer {
 
             List<Field> queryFields = queryScope.getRelationFields().getAllFields();
             Set<String> usedColumns = node.getUsedColumns().keySet();
+            // Spark dialect: every column an aggregate reads, null for another dialect (SparkDialectHooks)
+            Set<Field> sparkUsedFields = SparkDialectHooks.pivotUsedFields(node, analyzeState, queryScope);
             ImmutableList.Builder<Field> outputFields = ImmutableList.builder();
             for (Field field : queryFields) {
                 // Only the columns SELECT * expands to are the input's columns. Hidden ones, such as the virtual
@@ -2024,7 +2027,8 @@ public class QueryAnalyzer {
                 // split the rows into extra groups, and an MV column does not exist in the base index the scan reads
                 // (RB-1425).
                 if (field.isVisible() && !field.getName().startsWith(FeConstants.GENERATED_PARTITION_COLUMN_PREFIX) &&
-                        !usedColumns.contains(field.getName())) {
+                        !(sparkUsedFields == null ? usedColumns.contains(field.getName())
+                                : sparkUsedFields.contains(field))) {
                     outputFields.add(field);
                     Expr expr = new SlotRef(field.getRelationAlias(), field.getName());
                     analyzeExpression(expr, analyzeState, queryScope);

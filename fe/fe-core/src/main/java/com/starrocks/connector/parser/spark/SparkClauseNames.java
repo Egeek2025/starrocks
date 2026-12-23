@@ -226,7 +226,7 @@ public final class SparkClauseNames {
         }
     }
 
-    private static Expr subfield(Expr base, List<String> fields, SlotRef original) {
+    static Expr subfield(Expr base, List<String> fields, SlotRef original) {
         base.setDialectContext(original.getDialectContext());
         SubfieldExpr subfield = new SubfieldExpr(base, new ArrayList<>(fields), original.getPos());
         subfield.setDialectContext(original.getDialectContext());

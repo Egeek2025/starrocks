@@ -1,0 +1,97 @@
+-- name: test_spark_b33_fix1
+-- Phase 2 batch 33, audit-b33-fix1.md: P31-101 .. P31-104. The expected value in a comment is the Spark output: "golden"
+-- names the statement of the 4.2.0 golden files it was read from, the others follow from the Spark sources (3.5.2 and
+-- 4.2.0) and were not run on Spark; none was run with the new code; "error X" is the error class of Spark.
+set sql_dialect = 'spark';
+set spark_version = '4.2';
+set spark_ansi_enabled = true;
+-- P31-101, golden pivot:10: 2012 15000 20000 / 2013 96000 60000
+SELECT * FROM (SELECT course, year, earnings, s FROM VALUES ('dotNET', 2012, 10000), ('Java', 2012, 20000), ('dotNET', 2012, 5000), ('dotNET', 2013, 48000), ('Java', 2013, 30000) AS courseSales(course, year, earnings) JOIN VALUES (2012, 1), (2013, 2) AS years(y, s) ON year = y) PIVOT (sum(earnings * s) FOR course IN ('dotNET', 'Java')) ORDER BY year;
+-- 2012 50 / 1 40 / 1 34 3 / 1 50
+SELECT * FROM (SELECT y, c, e, s FROM (VALUES (2012, 'a', 10, 1), (2012, 'a', 20, 2)) AS t(y, c, e, s)) PIVOT (sum(E * S) FOR c IN ('a'));
+SELECT * FROM VALUES (1, 'a', 10, 3), (1, 'a', 20, 1), (1, 'a', 30, 2) AS t(y, c, e, s) PIVOT (sum(e) FILTER (WHERE s > 1) FOR c IN ('a'));
+SELECT * FROM VALUES (1, 'a', 10, 3), (1, 'a', 11, 2), (1, 'a', 20, 1) AS t(y, c, e, s) PIVOT (sum(DISTINCT e + s) AS d, count(*) AS n FOR c IN ('a'));
+SELECT * FROM (SELECT 1 AS y, 'a' AS c, named_struct('x', e, 'y', s) AS st FROM VALUES (10, 1), (20, 2) AS t(e, s)) PIVOT (sum(st.x * st.y) FOR c IN ('a'));
+-- the column e of the other side of the join is a grouping column: 1 1 5 32
+SELECT * FROM (VALUES (1, 'a', 10), (1, 'a', 20)) AS a(y, c, e) JOIN (VALUES (1, 5)) AS b(z, e) ON a.y = b.z PIVOT (sum(a.e + 1) FOR c IN ('a'));
+-- no aggregate reads s: 1 2 20 / 1 3 10
+SELECT * FROM VALUES (1, 'a', 10, 3), (1, 'a', 20, 2) AS t(y, c, e, s) PIVOT (sum(e) FOR c IN ('a')) ORDER BY s;
+-- P31-102, golden postgreSQL/select_having:18, 19: no row / 1
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) HAVING 1 > 2;
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) HAVING 1 < 2;
+-- an empty input: 1; a NULL condition: no row; 1 / 1 / 1
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) WHERE a > 5 HAVING 1 < 2;
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) HAVING CAST(NULL AS BOOLEAN);
+SELECT DISTINCT 1 AS one FROM VALUES (1), (2), (3) AS t(a) HAVING one = 1;
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) HAVING true ORDER BY one LIMIT 5;
+SELECT count(1) OVER () AS w FROM VALUES (1), (2), (3) AS t(a) HAVING 1 < 2;
+-- in a scalar subquery and in a derived table: 1 / 1
+SELECT (SELECT 1 FROM VALUES (1), (2) AS t(a) HAVING 1 < 2) AS x;
+SELECT count(*) FROM (SELECT 1 FROM VALUES (1), (2) AS t(a) HAVING 1 < 2) x;
+-- error MISSING_GROUP_BY / golden select_having:17: error UNRESOLVED_COLUMN.WITH_SUGGESTION
+SELECT a FROM VALUES (1), (2) AS t(a) HAVING 1 < 2;
+SELECT 1 AS one FROM VALUES (1), (2) AS t(a) HAVING a > 1;
+-- as before: 2 / 2 / 1
+SELECT count(*) FROM VALUES (1), (2) AS t(a) HAVING 1 < 2;
+SELECT a FROM VALUES (1), (2) AS t(a) GROUP BY a HAVING a > 1;
+SELECT 1 AS one HAVING 1 < 2;
+-- P31-103, golden selectExcept:27, 29, 30, 31, 34, 37: 1 / [1,2,null,4,5] / [1,2,null,4,5] / 1,2,4,5 / 5 / 1
+SELECT coalesce(*) FROM VALUES (1, 2, NULL, 4, 5) AS v1(c1, c2, c3, c4, c5);
+SELECT array(*) FROM VALUES (1, 2, NULL, 4, 5) AS v1(c1, c2, c3, c4, c5);
+SELECT array(v1.*) FROM VALUES (1, 2, NULL, 4, 5) AS v1(c1, c2, c3, c4, c5);
+SELECT concat_ws(',', *) FROM VALUES (1, 2, NULL, 4, 5) AS v1(c1, c2, c3, c4, c5);
+SELECT greatest(*) FROM VALUES (1, 2, NULL, 4, 5) AS v1(c1, c2, c3, c4, c5);
+SELECT 1 FROM VALUES (1, 2, NULL, 4, 5) AS v1(c1, c2, c3, c4, c5) WHERE coalesce(*) = 1;
+-- 1 / [0,1,2,9] / 2 / {"k":1} / [1,2,3] / []
+SELECT 1 FROM VALUES (1, 2) AS t(a, b) WHERE array(*) = array(1, 2);
+SELECT array(0, *, 9) FROM VALUES (1, 2) AS t(a, b);
+SELECT size(array(*)) FROM VALUES (1, 2) AS t(a, b);
+SELECT map(*) FROM VALUES ('k', 1) AS t(a, b);
+SELECT array(*) FROM VALUES (1, 2) AS x(a, b) JOIN VALUES (1, 3) AS y(a, c) USING (a);
+SELECT array(*);
+-- count(DISTINCT *) counts the distinct rows without a NULL, count(*) the rows: 2 4; count of two stars: 1
+SELECT count(DISTINCT *), count(*) FROM VALUES (1, 2, NULL), (1, 2, 3), (1, 2, 3), (4, 5, 6) AS v(a, b, c);
+SELECT count(x.*, y.*) FROM VALUES (1, 2), (3, NULL) AS x(a, b) JOIN VALUES (1), (3) AS y(c) ON a = c;
+-- error INVALID_USAGE_OF_STAR_WITH_TABLE_IDENTIFIER_IN_COUNT / error INVALID_USAGE_OF_STAR_OR_REGEX
+SELECT count(x.*) FROM VALUES (1, 2) AS x(a, b);
+SELECT count(*) FROM VALUES (1, 2) AS x(a, b) HAVING coalesce(*) = 1;
+-- known difference, rejected here: {"a":1,"b":2} / true
+SELECT struct(*) FROM VALUES (1, 2) AS t(a, b);
+SELECT 1 IN (*) FROM VALUES (1, 2) AS t(a, b);
+-- P31-104, golden generators-resolution-edge-cases:48: 1 0 x 10 / 1 1 y 10
+SELECT 1 AS pos, posexplode(array('x', 'y')) AS (pos, val), pos * 10 ORDER BY val;
+-- golden 44, 46: error AMBIGUOUS_LATERAL_COLUMN_ALIAS (each)
+SELECT 1 AS a, explode(array(1, 2, 3)) AS a, a * 10;
+SELECT explode(array(1, 2, 3)) AS a, 1 AS a, a * 10;
+-- a struct alias: {"f":7} 0 x 7
+SELECT named_struct('f', 7) AS pos, posexplode(array('x')) AS (pos, val), pos.f;
+-- the column of the generator: 0 0 x 5, 10 1 y 5 / 1 2, 2 3 / 5 0, 5 10
+SELECT pos * 10, posexplode(array('x', 'y')) AS (pos, val), 5 AS pos ORDER BY val;
+SELECT explode(array(1, 2)) AS x, x + 1 ORDER BY x;
+SELECT 5 AS pos, pos * 10 FROM VALUES (array('x', 'y')) AS t(c) LATERAL VIEW posexplode(c) v AS pos, val ORDER BY 2;
+-- views read back in the default dialect: 2012 50 / 1 / [1,2] / x 50, y 50
+create view b33f1_pivot as SELECT * FROM (SELECT y, c, e, s FROM (VALUES (2012, 'a', 10, 1), (2012, 'a', 20, 2)) AS t(y, c, e, s)) PIVOT (sum(e * s) FOR c IN ('a'));
+create view b33f1_having as SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) HAVING 1 < 2;
+create view b33f1_star as SELECT array(*) AS x FROM VALUES (1, 2) AS t(a, b);
+create view b33f1_alias as SELECT val, d FROM (SELECT 5 AS pos, posexplode(array('x', 'y')) AS (pos, val), pos * 10 AS d) t;
+set sql_dialect = 'starrocks';
+select * from b33f1_pivot;
+select * from b33f1_having;
+select * from b33f1_star;
+select * from b33f1_alias order by val;
+drop view b33f1_pivot;
+drop view b33f1_having;
+drop view b33f1_star;
+drop view b33f1_alias;
+-- 3.5 without ANSI, the same results: 2012 50 / 1 / [1,2,null,4,5] / 2 / 5 0 x 50, 5 1 y 50
+set sql_dialect = 'spark';
+set spark_version = '3.5';
+set spark_ansi_enabled = false;
+SELECT * FROM (SELECT y, c, e, s FROM (VALUES (2012, 'a', 10, 1), (2012, 'a', 20, 2)) AS t(y, c, e, s)) PIVOT (sum(e * s) FOR c IN ('a'));
+SELECT 1 AS one FROM VALUES (1), (2), (3) AS t(a) HAVING 1 < 2;
+SELECT array(*) FROM VALUES (1, 2, NULL, 4, 5) AS v1(c1, c2, c3, c4, c5);
+SELECT count(DISTINCT *) FROM VALUES (1, 2, NULL), (1, 2, 3), (1, 2, 3), (4, 5, 6) AS v(a, b, c);
+SELECT 5 AS pos, posexplode(array('x', 'y')) AS (pos, val), pos * 10 ORDER BY val;
+-- 3.5 expands no star in WHERE: error INVALID_USAGE_OF_STAR_OR_REGEX
+SELECT 1 FROM VALUES (1, 2) AS t(a, b) WHERE coalesce(*) = 1;
+set sql_dialect = 'starrocks';

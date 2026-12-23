@@ -247,6 +247,21 @@ P31-100 (FE, batch 32, backport of #78238) ReduceCastRule keeps a middle cast th
     off: CAST(CAST(x AS BIGINT) AS DOUBLE) of a DOUBLE is x. Red: ReduceCastRuleTest#testFloatToIntegralCastIsNotReduced,
     #testFloatToIntegralCastFoldsToTruncatedValue, #testIntegralToFloatCastIsNotReducedWhenItRounds,
     ExpressionTest#testReduceNumberCast, SparkB29StringDivideAndFloatConstantTest#testFloatConstantWidensWithTheFloatValue.
+P31-101 (FE, batch 33, audit-b33-fix1.md) PIVOT of the Spark dialect does not group by a column an aggregate reads at any
+    depth (SparkDialectHooks#pivotUsedFields, from QueryAnalyzer#visitPivotRelation). off: only a direct argument of the
+    aggregate is left out, so sum(e * s) groups by e and s. Red: SparkB33Fix1Test
+    #pivotDoesNotGroupByAColumnAnAggregateReads, #pivotGroupsByTheOtherColumns, #pivotOfAViewAndOfTheDefaultDialect.
+P31-102 (FE, batch 33) HAVING without GROUP BY and without an aggregate function is the condition of a global aggregate
+    (SparkRelationBuilder#buildRegularQuerySpecification, SparkGroupingClauses#havingOfGlobalAggregate). off: a filter of
+    the rows. Red: SparkB33Fix1Test#havingWithoutGroupByIsAGlobalAggregate,
+    #havingWithoutGroupByRejectsAColumnOutsideAnAggregate, #havingOfAViewAndOfTheDefaultDialect.
+P31-103 (FE, batch 33) a star among the arguments of a function stands for the columns (SparkStarCall, built by
+    SparkExprBuilder#starCall, expanded by SparkDialectHooks#resolveSelectNames). off: the star is dropped, array(*) is
+    the empty array. Red: SparkB33Fix1Test#starArgumentStandsForTheColumns, #starArgumentOfAJoin, #countOfAStar,
+    #starArgumentOutsideTheSelectList, #starArgumentThatIsNotExpandedIsAnError, #starArgumentOfAView.
+P31-104 (FE, batch 33) an alias to the left wins over the column of the generator of the SELECT list
+    (SparkLateralAliases, from SparkDialectHooks#resolveSelectNames). off: the generator column wins. Red:
+    SparkB33Fix1Test#anAliasToTheLeftWinsOverTheGeneratorColumn, #twoAliasesToTheLeftAreAmbiguous, #lateralAliasOfAView.
 """
 import os
 import sys
@@ -733,6 +748,22 @@ EDITS = {
     "P31-100": [
         (REDUCECAST, "        if (isValueChangingCast(grandChild, child)) {\n",
          "        if (false && isValueChangingCast(grandChild, child)) { // REVERTED P31-100\n"),
+    ],
+    "P31-101": [
+        (SETOPS, "            Set<Field> sparkUsedFields = SparkDialectHooks.pivotUsedFields(node, analyzeState, queryScope);\n",
+         "            Set<Field> sparkUsedFields = null; // REVERTED P31-101\n"),
+    ],
+    "P31-102": [
+        (RELATION, "        if (having != null && groupBy == null && (ctx.fromClause() != null || where != null)\n",
+         "        if (false && having != null && groupBy == null // REVERTED P31-102\n"),
+    ],
+    "P31-103": [
+        (BUILDER, "        if (!stars.isEmpty() && !star) {\n",
+         "        if (false) { // REVERTED P31-103\n"),
+    ],
+    "P31-104": [
+        (HOOKS, "            SparkLateralAliases.resolve(select, sourceScope);\n",
+         "            // REVERTED P31-104\n"),
     ],
 }
 mode = sys.argv[1] if len(sys.argv) > 1 else ""
