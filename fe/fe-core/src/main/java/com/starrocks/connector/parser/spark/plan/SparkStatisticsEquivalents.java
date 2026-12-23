@@ -122,8 +122,8 @@ public final class SparkStatisticsEquivalents {
                     // unknown statistics and the join reorder lost its estimate
                     FunctionSet.SPARK_FLOAT_KEY, FunctionSet.SPARK_FLOAT_NAAJ_KEY,
                     FunctionSet.SPARK_NORMALIZE_FLOATING,
-                    // batch 33: the key of an ARRAY/STRUCT join, one key per value
-                    FunctionSet.SPARK_COMPLEX_KEY);
+                    // batch 33: the keys of an ARRAY/STRUCT value, one key per value
+                    FunctionSet.SPARK_COMPLEX_KEY, FunctionSet.SPARK_COMPLEX_NORMALIZE);
 
     /** spark_x(value, ...) that is a conversion of its first argument to the call type. */
     private static final Set<String> CAST_PREFIXES =

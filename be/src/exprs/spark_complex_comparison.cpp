@@ -13,11 +13,13 @@
 // limitations under the License.
 
 // Spark's order of ARRAY and STRUCT values (batch 33 P31-109, audit-b33-fix2.md): the functions behind the = <> <
-// <= > >= of the Spark dialect. See spark_math_functions.h for the contract.
+// <= > >= of the Spark dialect, and the keys of its joins, aggregates and window partitions over such values
+// (P31-116, audit-b33-fix3.md). See spark_math_functions.h for the contract.
 
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "column/array_column.h"
@@ -180,6 +182,37 @@ void append_key(const KeyNode& node, size_t row, std::string* key) {
     }
 }
 
+template <typename ColumnType>
+bool normalize_floating_values(Column* values) {
+    auto* column = dynamic_cast<ColumnType*>(values);
+    if (column == nullptr) {
+        return false;
+    }
+    for (auto& value : column->get_data()) {
+        value = spark_kernels::normalize_floating(value);
+    }
+    return true;
+}
+
+// Normalizes every FLOAT/DOUBLE value of a column that nobody else holds, at any depth. The values below a NULL are
+// normalized as well: they are not read.
+void normalize_in_place(Column* column) {
+    if (column->is_constant()) {
+        normalize_in_place(down_cast<ConstColumn*>(column)->data_column_raw_ptr());
+    } else if (column->is_nullable()) {
+        normalize_in_place(down_cast<NullableColumn*>(column)->data_column_raw_ptr());
+    } else if (column->is_array()) {
+        normalize_in_place(down_cast<ArrayColumn*>(column)->elements_column_raw_ptr());
+    } else if (column->is_struct()) {
+        auto* fields = down_cast<StructColumn*>(column);
+        for (size_t i = 0; i < fields->fields_size(); ++i) {
+            normalize_in_place(fields->field_column_raw_ptr(i));
+        }
+    } else if (!normalize_floating_values<DoubleColumn>(column)) {
+        normalize_floating_values<FloatColumn>(column);
+    }
+}
+
 } // namespace
 
 StatusOr<ColumnPtr> SparkMathFunctions::spark_complex_compare(FunctionContext* context, const Columns& columns) {
@@ -238,6 +271,20 @@ StatusOr<ColumnPtr> SparkMathFunctions::spark_complex_key(FunctionContext* conte
         return ConstColumn::create(builder.build(false), num_rows);
     }
     return builder.build(false);
+}
+
+StatusOr<ColumnPtr> SparkMathFunctions::spark_complex_normalize(FunctionContext* context, const Columns& columns) {
+    if (columns.size() != 1) {
+        return Status::InvalidArgument("spark_complex_normalize requires 1 argument");
+    }
+    const ColumnPtr& input = columns[0];
+    if (input->only_null()) {
+        return ColumnHelper::create_const_null_column(input->size());
+    }
+    // the input may be a column of the chunk that other expressions read, clone() copies it at every level
+    MutableColumnPtr result = input->clone();
+    normalize_in_place(result.get());
+    return ColumnPtr(std::move(result));
 }
 
 } // namespace starrocks

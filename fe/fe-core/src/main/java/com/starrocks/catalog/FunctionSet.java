@@ -526,6 +526,8 @@ public class FunctionSet {
     // of such a value
     public static final String SPARK_COMPLEX_COMPARE = "spark_complex_compare";
     public static final String SPARK_COMPLEX_KEY = "spark_complex_key";
+    // batch 33 (audit-b33-fix3.md P31-116): the value with every FLOAT/DOUBLE inside it normalized, a group by key
+    public static final String SPARK_COMPLEX_NORMALIZE = "spark_complex_normalize";
     public static final String ARRAY_CONCAT = "array_concat";
     public static final String ARRAY_DIFFERENCE = "array_difference";
     public static final String ARRAY_INTERSECT = "array_intersect";

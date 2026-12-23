@@ -22,6 +22,7 @@ import com.starrocks.catalog.FunctionSet;
 import com.starrocks.catalog.SqlFunction;
 import com.starrocks.catalog.TableName;
 import com.starrocks.connector.parser.spark.SparkSemantics;
+import com.starrocks.connector.parser.spark.plan.SparkExistsHaving;
 import com.starrocks.connector.parser.spark.plan.SparkFloatingKeys;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.server.GlobalStateMgr;
@@ -520,6 +521,11 @@ public final class SqlToScalarOperatorTranslator {
             QueryRelation relation = queryStatement.getQueryRelation();
             LogicalPlan subqueryPlan = SubqueryUtils.getLogicalPlan(session, cteContext, columnRefFactory,
                     relation, builder.getExpressionMapping());
+            ScalarOperator sparkHaving = SparkExistsHaving.translate(node, subqueryPlan.getCorrelation(),
+                    columnRefFactory, having -> visitSubqueryExpr(having, context.clone(node)));
+            if (sparkHaving != null) {
+                return sparkHaving;
+            }
 
             List<ColumnRefOperator> rightColRefs = subqueryPlan.getOutputColumn();
             ColumnRefOperator rightColRef = rightColRefs.get(0);
@@ -757,16 +763,17 @@ public final class SqlToScalarOperatorTranslator {
             }
             ColumnRefOperator rightColRef = rightColRefs.get(0);
             OptExprBuilder subqueryRoot = subqueryPlan.getRootBuilder();
-            if (SparkSemantics.of(node) != null && SparkFloatingKeys.isFloating(leftColRef.getType())
-                    && SparkFloatingKeys.isFloating(rightColRef.getType())) {
+            Type sparkKeyType = SparkSemantics.of(node) == null ? null : SparkFloatingKeys.inSubqueryKeyType(
+                    leftColRef.getType(), rightColRef.getType(), node.isNotIn());
+            if (sparkKeyType != null) {
                 // batch 21 (audit-b21.md S3): Spark's IN subquery matches -0.0 with 0.0 and NaN with NaN (the semi join
                 // on normalized keys); its single column NOT IN subquery is a null aware anti join that compares the
                 // bytes with only NaN canonical, so 0.0 NOT IN (SELECT -0.0) is true and NaN NOT IN (SELECT NaN) false
                 // (measured on Spark 3.5.2 and 4.2.0). Both sides become the BIGINT key, the subquery side through a
-                // projection on top of the subquery plan.
-                boolean nullAwareAntiJoin = node.isNotIn();
-                leftColRef = SparkFloatingKeys.key(leftColRef, nullAwareAntiJoin);
-                CallOperator rightKey = SparkFloatingKeys.key(rightColRef, nullAwareAntiJoin);
+                // projection on top of the subquery plan. batch 33 (audit-b33-fix3.md P31-121): the IN of an ARRAY or
+                // STRUCT with a FLOAT/DOUBLE in it and of a number of another type as well.
+                leftColRef = SparkFloatingKeys.key(leftColRef, sparkKeyType, node.isNotIn());
+                CallOperator rightKey = SparkFloatingKeys.key(rightColRef, sparkKeyType, node.isNotIn());
                 ColumnRefOperator rightKeyRef = columnRefFactory.create(rightKey.getFnName(), rightKey.getType(),
                         rightColRef.isNullable());
                 Map<ColumnRefOperator, ScalarOperator> keyProjection = Maps.newHashMap();

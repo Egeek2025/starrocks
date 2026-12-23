@@ -51,6 +51,7 @@ import com.starrocks.connector.parser.spark.SparkGenerators;
 import com.starrocks.connector.parser.spark.SparkNaturalJoin;
 import com.starrocks.connector.parser.spark.SparkSetOperations;
 import com.starrocks.connector.parser.spark.SparkTemporalClause;
+import com.starrocks.connector.parser.spark.SparkUsingEquality;
 import com.starrocks.connector.parser.spark.SparkViewDefinition;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.server.CatalogMgr;
@@ -1196,7 +1197,8 @@ public class QueryAnalyzer {
                         }
                     }
                 } else {
-                    Expr resolvedUsing = analyzeJoinUsing(join.getUsingColNames(), leftScope, rightScope);
+                    Expr resolvedUsing = SparkUsingEquality.mark(join,   // Spark dialect, see SparkUsingEquality
+                            analyzeJoinUsing(join.getUsingColNames(), leftScope, rightScope), leftScope, rightScope);
                     if (joinEqual == null) {
                         joinEqual = resolvedUsing;
                     } else {

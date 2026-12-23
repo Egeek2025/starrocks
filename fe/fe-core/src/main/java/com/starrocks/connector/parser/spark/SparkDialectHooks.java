@@ -466,7 +466,8 @@ public final class SparkDialectHooks {
      * batch 21) and finds the partition ends by comparing them, after a local shuffle by the bytes of the key, so
      * -0.0, 0.0 and NaN were apart or together depending on the degree of parallelism. A partition key of FLOAT/DOUBLE
      * becomes {@code spark_normalize_floating(key)}; the key is not an output, so the select list keeps the value.
-     * The replacement is a native call and a view stores it.
+     * Batch 33 P31-120 (audit-b33-fix3.md): a partition key of an ARRAY with a FLOAT/DOUBLE in it becomes
+     * {@code spark_complex_key(key)}, whose bytes are equal exactly when Spark's normalized values are.
      */
     private static void normalizeFloatingPartitions(AnalyticExpr analytic, SparkFunctionRewriter.Context ctx) {
         List<Expr> partitions = analytic.getPartitionExprs();
@@ -474,12 +475,14 @@ public final class SparkDialectHooks {
         for (int i = 0; i < partitions.size(); i++) {
             Expr partition = partitions.get(i);
             Type type = partition.getType();
-            if (type == null || !type.isFloatingPointType() || partition.isConstant()
+            boolean nested = SparkComplexComparisons.hasFloatingKey(type);
+            if (type == null || !type.isFloatingPointType() && !nested || partition.isConstant()
                     || (partition instanceof FunctionCallExpr call
                             && FunctionSet.SPARK_NORMALIZE_FLOATING.equals(call.getFunctionName()))) {
                 continue;
             }
-            FunctionCallExpr normalized = new FunctionCallExpr(FunctionSet.SPARK_NORMALIZE_FLOATING,
+            FunctionCallExpr normalized = new FunctionCallExpr(
+                    nested ? FunctionSet.SPARK_COMPLEX_KEY : FunctionSet.SPARK_NORMALIZE_FLOATING,
                     Lists.newArrayList(partition));
             ctx.analyze(normalized);
             partitions.set(i, normalized);

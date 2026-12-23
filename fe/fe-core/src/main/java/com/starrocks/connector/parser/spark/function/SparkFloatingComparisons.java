@@ -17,6 +17,7 @@ package com.starrocks.connector.parser.spark.function;
 import com.google.common.collect.Lists;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.catalog.TableName;
+import com.starrocks.connector.parser.spark.SparkUsingEquality;
 import com.starrocks.sql.ast.expression.BetweenPredicate;
 import com.starrocks.sql.ast.expression.BinaryPredicate;
 import com.starrocks.sql.ast.expression.BinaryType;
@@ -31,6 +32,7 @@ import com.starrocks.sql.ast.expression.IsNullPredicate;
 import com.starrocks.sql.ast.expression.NullLiteral;
 import com.starrocks.sql.ast.expression.SlotRef;
 import com.starrocks.sql.ast.expression.Subquery;
+import com.starrocks.sql.common.TypeManager;
 import com.starrocks.type.Type;
 
 import java.util.ArrayList;
@@ -96,6 +98,9 @@ public final class SparkFloatingComparisons {
      * @return the replacement, or null when the native predicate already has Spark's result
      */
     public static Expr rewriteComparison(BinaryPredicate node, SparkFunctionRewriter.Context ctx) {
+        if (node instanceof SparkUsingEquality) {
+            return usingEquality(node.getChild(0), node.getChild(1), ctx);
+        }
         if (node.getChildren().size() == 2 && SparkComplexComparisons.isComparable(node.getChild(0).getType())) {
             // batch 33 P31-109: ARRAY and STRUCT values, whose NULL elements Spark orders
             return SparkComplexComparisons.rewriteComparison(node, ctx);
@@ -316,6 +321,24 @@ public final class SparkFloatingComparisons {
      */
     private static Expr keyEquality(BinaryType op, Expr left, Expr right, SparkFunctionRewriter.Context ctx) {
         return binary(op, floatKey(left, ctx), floatKey(right, ctx), ctx);
+    }
+
+    /**
+     * Batch 33 P31-122 (audit-b33-fix3.md): the equality of a USING column with a FLOAT/DOUBLE or a STRUCT on one side:
+     * always the equality of the keys, at the type the native predicate compares at.
+     */
+    private static Expr usingEquality(Expr left, Expr right, SparkFunctionRewriter.Context ctx) {
+        Type type = TypeManager.getCompatibleTypeForBinary(false, left.getType(), right.getType());
+        if (SparkComplexComparisons.isComparable(left.getType()) && SparkComplexComparisons.isComparable(right.getType())
+                && SparkComplexComparisons.isComparable(type)) {
+            return SparkComplexComparisons.keyEquality(BinaryType.EQ, SparkComplexComparisons.castTo(type, left, ctx),
+                    SparkComplexComparisons.castTo(type, right, ctx), ctx);
+        }
+        if (!type.isFloatingPointType()) {
+            return null;
+        }
+        return keyEquality(BinaryType.EQ, SparkComplexComparisons.castTo(type, left, ctx),
+                SparkComplexComparisons.castTo(type, right, ctx), ctx);
     }
 
     private static Expr floatKey(Expr value, SparkFunctionRewriter.Context ctx) {

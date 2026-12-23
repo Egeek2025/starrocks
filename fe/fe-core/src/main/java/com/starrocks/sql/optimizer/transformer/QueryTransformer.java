@@ -597,11 +597,12 @@ public class QueryTransformer {
             subOpt = project(subOpt, inputs);
         }
         // batch 21: a Spark FLOAT/DOUBLE group key groups by its normalized value (the aggregate arguments keep the
-        // value itself); not for grouping sets, whose repeat operator reads the projected key columns
-        Map<Expr, ColumnRefOperator> normalizedKeys = groupingSetsList == null
-                ? normalizeFloatingKeys(subOpt, groupByExpressions) : Map.of();
+        // value itself). batch 33 (audit-b33-fix3.md): so do the keys of grouping sets, which the repeat operator reads,
+        // and ARRAY and STRUCT keys with a FLOAT/DOUBLE in them; the fields of the FROM clause map to the normalized
+        // columns above the aggregation, where a field s.x of a STRUCT key s is read from the column of s
+        Map<ColumnRefOperator, ColumnRefOperator> normalizedKeys = normalizeFloatingKeys(subOpt, groupByExpressions);
         ExpressionMapping groupingTranslations =
-                new ExpressionMapping(subOpt.getScope(), subOpt.getFieldMappings(),
+                new ExpressionMapping(subOpt.getScope(), normalizedColumns(subOpt.getFieldMappings(), normalizedKeys),
                         subOpt.getColumnRefToConstOperators());
         keepOuterScope(subOpt, groupingTranslations);
 
@@ -620,7 +621,8 @@ public class QueryTransformer {
             ScalarOperator groupingKey =
                     SqlToScalarOperatorTranslator.translate(groupingItem, subOpt.getExpressionMapping(),
                             columnRefFactory);
-            ColumnRefOperator colRef = normalizedKeys.getOrDefault(groupingItem, (ColumnRefOperator) groupingKey);
+            ColumnRefOperator colRef = (ColumnRefOperator) groupingKey;
+            colRef = normalizedKeys.getOrDefault(colRef, colRef);
 
             //remove repeated grouping expr, such as group by v1, v1
             if (!groupByColumnRefs.contains(colRef)) {
@@ -677,6 +679,7 @@ public class QueryTransformer {
                 for (Expr groupingField : grouping) {
                     ColumnRefOperator groupingKey = (ColumnRefOperator) SqlToScalarOperatorTranslator.translate(
                             groupingField, subOpt.getExpressionMapping(), columnRefFactory);
+                    groupingKey = normalizedKeys.getOrDefault(groupingKey, groupingKey);
                     // A grouping set may name the same column more than once, e.g. ROLLUP(a, b, a) expands
                     // to the set (a, b, a), which groups exactly like (a, b). Record each key once: the
                     // grouping-sets-to-union-all rewrite turns this list into an aggregation's group-by keys,
@@ -730,6 +733,7 @@ public class QueryTransformer {
 
                     ColumnRefOperator groupingKey = (ColumnRefOperator) SqlToScalarOperatorTranslator
                             .translate(expr, subOpt.getExpressionMapping(), columnRefFactory);
+                    groupingKey = normalizedKeys.getOrDefault(groupingKey, groupingKey);
                     fnArgs.add(groupingKey);
                     for (List<ColumnRefOperator> repeatColumns : repeatColumnRefList) {
                         if (repeatColumns.contains(groupingKey)) {
@@ -821,8 +825,12 @@ public class QueryTransformer {
             if (sparkFloatingKeys) {
                 // batch 21: SELECT DISTINCT of a Spark FLOAT/DOUBLE value outputs the normalized value, like Spark's
                 // aggregate over the select list
-                Map<Expr, ColumnRefOperator> normalized = normalizeFloatingKeys(subOpt, outputExpressions);
-                normalized.forEach(subOpt.getExpressionMapping()::put);
+                Map<ColumnRefOperator, ColumnRefOperator> normalized = normalizeFloatingKeys(subOpt, outputExpressions);
+                ExpressionMapping mapping = subOpt.getExpressionMapping();
+                // every name of the value reads the normalized column: the select item, its alias in ORDER BY x + 1
+                // (P31-131), and the field, which ORDER BY s.x of a STRUCT column reads
+                mapping.getExpressionToColumns().replaceAll((expr, column) -> normalized.getOrDefault(column, column));
+                mapping.getFieldMappings().replaceAll(column -> normalized.getOrDefault(column, column));
             }
 
             // For duplicated output expressions under DISTINCT, bind their aliases to a single canonical column
@@ -865,33 +873,46 @@ public class QueryTransformer {
         }
     }
 
+    /** The aggregation of a PIVOT, a relation without a query block, has Spark keys when the Spark parser built it. */
+    void useFloatingKeysOf(Relation relation) {
+        sparkFloatingKeys = SparkFloatingKeys.isSpark(relation);
+    }
+
     /**
-     * Batch 21 (audit-b21.md S2): for a Spark dialect query block, adds {@code spark_normalize_floating(key)} of every
-     * FLOAT/DOUBLE key to the projection that {@link #project} just put on top of subOpt, and returns the column of
-     * each normalized key. The aggregation hash tables compare the bytes of a key, so the normalized value groups -0.0
-     * with 0.0 and every NaN together, as Spark's NormalizeFloatingNumbers does. The expression mapping of subOpt is not
-     * changed: the caller decides which uses read the normalized column.
+     * Batch 21 (audit-b21.md S2): for a Spark dialect query block, adds the normalized value of every key that holds a
+     * FLOAT/DOUBLE ({@link SparkFloatingKeys#normalize}) to the projection that {@link #project} just put on top of
+     * subOpt, and returns the normalized column of each key column. The aggregation hash tables compare the bytes of a
+     * key, so the normalized value groups -0.0 with 0.0 and every NaN together, as Spark's NormalizeFloatingNumbers
+     * does. The expression mapping of subOpt is not changed: the caller decides which uses read the normalized column.
      */
-    private Map<Expr, ColumnRefOperator> normalizeFloatingKeys(OptExprBuilder subOpt, List<Expr> keys) {
+    private Map<ColumnRefOperator, ColumnRefOperator> normalizeFloatingKeys(OptExprBuilder subOpt, List<Expr> keys) {
+        // a HashMap also when it is empty: a field mapping may be null
+        Map<ColumnRefOperator, ColumnRefOperator> normalized = new HashMap<>();
         if (!sparkFloatingKeys || !(subOpt.getRoot().getOp() instanceof LogicalProjectOperator project)) {
-            return Map.of();
+            return normalized;
         }
         Map<ColumnRefOperator, ScalarOperator> projections = project.getColumnRefMap();
-        Map<Expr, ColumnRefOperator> normalized = new HashMap<>();
         for (Expr key : keys) {
-            if (key.isConstant() || !SparkFloatingKeys.isFloating(key.getType()) || normalized.containsKey(key)) {
+            if (key.isConstant() || !SparkFloatingKeys.isFloatingKey(key.getType())) {
                 continue;
             }
-            ScalarOperator column = SqlToScalarOperatorTranslator.translate(key, subOpt.getExpressionMapping(),
+            ScalarOperator translated = SqlToScalarOperatorTranslator.translate(key, subOpt.getExpressionMapping(),
                     columnRefFactory);
-            if (!(column instanceof ColumnRefOperator) || !projections.containsKey(column)) {
+            if (!(translated instanceof ColumnRefOperator column) || !projections.containsKey(column)
+                    || normalized.containsKey(column)) {
                 continue;
             }
             ColumnRefOperator normalizedKey = columnRefFactory.create(key, key.getType(), column.isNullable());
             projections.put(normalizedKey, SparkFloatingKeys.normalize(projections.get(column)));
-            normalized.put(key, normalizedKey);
+            normalized.put(column, normalizedKey);
         }
         return normalized;
+    }
+
+    private static List<ColumnRefOperator> normalizedColumns(List<ColumnRefOperator> columns,
+                                                             Map<ColumnRefOperator, ColumnRefOperator> normalized) {
+        return normalized.isEmpty() ? columns : columns.stream()
+                .map(column -> normalized.getOrDefault(column, column)).collect(Collectors.toList());
     }
 
     private ColumnRefOperator getOrCreateColumnRefOperator(Expr expression, ScalarOperator scalarOperator,

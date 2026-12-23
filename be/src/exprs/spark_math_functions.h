@@ -136,8 +136,13 @@ public:
     // are NULL, and the native < <= > >= of arrays take a NULL element for the greatest value.
     // spark_complex_key(a) -> VARCHAR: bytes that are equal exactly when spark_complex_compare is 0, NULL for NULL,
     // the key of an equality of two relations (a hash join key). The FE does not call them for a type with a MAP.
+    // Batch 33 (audit-b33-fix3.md P31-116): spark_complex_normalize(a) -> the type of a: the value with every
+    // FLOAT/DOUBLE inside it normalized (NormalizeFloatingNumbers.normalize: -0.0 becomes 0.0, every NaN the canonical
+    // NaN), the rest unchanged, NULL for NULL. A group by, DISTINCT or set operation key, which is also an output; its
+    // native hash table compares the bytes of the value, so -0.0 and 0.0 in it were two groups.
     DEFINE_VECTORIZED_FN(spark_complex_compare);
     DEFINE_VECTORIZED_FN(spark_complex_key);
+    DEFINE_VECTORIZED_FN(spark_complex_normalize);
 };
 
 } // namespace starrocks

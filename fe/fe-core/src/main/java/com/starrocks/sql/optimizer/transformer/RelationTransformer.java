@@ -332,7 +332,7 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
     private LogicalPlan processSetOperation(SetOperationRelation setOperationRelation) {
         // batch 21 (audit-b21.md S2): UNION DISTINCT, INTERSECT and EXCEPT of the Spark dialect compare the normalized
         // FLOAT/DOUBLE values (-0.0 is 0.0, every NaN one value) and output them, as Spark's aggregate and semi/anti
-        // join do; the native set operations compare the bytes of the value
+        // join do; the native set operations compare the bytes of the value. batch 33: also inside ARRAY and STRUCT
         boolean normalizeFloatingKeys = SparkFloatingKeys.isSpark(setOperationRelation)
                 && !(setOperationRelation instanceof UnionRelation
                 && !SetQualifier.DISTINCT.equals(setOperationRelation.getQualifier()));
@@ -456,20 +456,20 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
     }
 
     /**
-     * Batch 21: puts {@code spark_normalize_floating(column)} on every FLOAT/DOUBLE output column of a set operation
-     * child (the last entry of childOutputColumnList) and replaces the entry with the normalized columns.
+     * Batch 21: normalizes every output column with a FLOAT/DOUBLE of a set operation child (the last entry of
+     * childOutputColumnList) and replaces the entry with the normalized columns.
      */
     private OptExprBuilder normalizeFloatingSetKeys(OptExprBuilder child,
                                                    List<List<ColumnRefOperator>> childOutputColumnList) {
         int last = childOutputColumnList.size() - 1;
         List<ColumnRefOperator> outputs = childOutputColumnList.get(last);
-        if (outputs.stream().noneMatch(c -> SparkFloatingKeys.isFloating(c.getType()))) {
+        if (outputs.stream().noneMatch(c -> SparkFloatingKeys.isFloatingKey(c.getType()))) {
             return child;
         }
         Map<ColumnRefOperator, ScalarOperator> projections = Maps.newHashMap();
         List<ColumnRefOperator> normalized = new ArrayList<>();
         for (ColumnRefOperator column : outputs) {
-            if (SparkFloatingKeys.isFloating(column.getType())) {
+            if (SparkFloatingKeys.isFloatingKey(column.getType())) {
                 ColumnRefOperator key = columnRefFactory.create(FunctionSet.SPARK_NORMALIZE_FLOATING, column.getType(),
                         column.isNullable());
                 projections.put(key, SparkFloatingKeys.normalize(column));
@@ -1283,6 +1283,7 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
         List<FunctionCallExpr> aggFunctions = node.getRewrittenAggFunctions();
         QueryTransformer queryTransformer = new QueryTransformer(columnRefFactory, session, cteContext,
                 mvTransformerContext);
+        queryTransformer.useFloatingKeysOf(node);   // Spark dialect, see SparkFloatingKeys
         OptExprBuilder input = queryPlan.getRootBuilder();
 
         // Every pivot value gets agg(CASE WHEN <pivot columns> = <value> THEN <argument> END) with the same argument of
@@ -1334,7 +1335,7 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
             ColumnRefOperator rightCol = findColumnByName(rightFields, rightOutputColumns, usingColName);
 
             if (leftCol != null && rightCol != null) {
-                predicates.add(new BinaryPredicateOperator(BinaryType.EQ, leftCol, rightCol));
+                predicates.add(SparkFloatingKeys.usingEquality(node, leftCol, rightCol));
             }
         }
 

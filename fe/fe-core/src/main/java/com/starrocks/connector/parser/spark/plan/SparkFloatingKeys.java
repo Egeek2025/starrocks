@@ -19,19 +19,28 @@ import com.google.common.collect.Lists;
 import com.starrocks.catalog.Function;
 import com.starrocks.catalog.FunctionSet;
 import com.starrocks.connector.parser.spark.SparkSemantics;
+import com.starrocks.connector.parser.spark.function.SparkComplexComparisons;
+import com.starrocks.sql.analyzer.AnalyzerUtils;
+import com.starrocks.sql.ast.JoinRelation;
 import com.starrocks.sql.ast.Relation;
+import com.starrocks.sql.ast.expression.BinaryType;
 import com.starrocks.sql.ast.expression.Expr;
 import com.starrocks.sql.ast.expression.ExprUtils;
+import com.starrocks.sql.common.TypeManager;
+import com.starrocks.sql.optimizer.operator.scalar.BinaryPredicateOperator;
 import com.starrocks.sql.optimizer.operator.scalar.CallOperator;
+import com.starrocks.sql.optimizer.operator.scalar.CastOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ScalarOperator;
 import com.starrocks.type.IntegerType;
 import com.starrocks.type.Type;
+import com.starrocks.type.VarcharType;
 
 import java.util.List;
 
 /**
  * Batch 21 (handbook/plans/active/2026-11-12-spark42-alignment/drafts-p2/batch21-float-hash-group.md, audit-b21.md
- * S2, S3): the FLOAT/DOUBLE keys of Spark's NormalizeFloatingNumbers in the plan of a Spark dialect statement.
+ * S2, S3) and batch 33 (audit-b33-fix3.md): the FLOAT/DOUBLE keys of Spark's NormalizeFloatingNumbers in the plan of a
+ * Spark dialect statement.
  *
  * <p>Spark normalizes the key of a join, an aggregate (GROUP BY, DISTINCT, the set operations, which Spark plans as
  * aggregates and semi/anti joins) and a window partition before it hashes or compares it: -0.0 becomes 0.0 and every
@@ -45,10 +54,18 @@ import java.util.List;
  * bytes of the value with only NaN canonical, so 0.0 NOT IN (-0.0) is true there (measured on Spark 3.5.2 and 4.2.0,
  * audit-b21.md section 3).
  *
- * <p>A query block or set operation is Spark when the Spark parser built it ({@link Relation#getDialectContext()});
- * the body of a view is read back by the StarRocks parser and keeps the native keys (audit-b21.md, open question).
- * The join keys and the window partition keys are rewritten at analysis time instead, where the expression carries
- * its dialect (SparkFloatingComparisons, SparkDialectHooks#afterVisit), so a view keeps them.
+ * <p>NormalizeFloatingNumbers looks into ARRAY and STRUCT values, whose native keys are their bytes as well. Such a key
+ * is {@code spark_complex_normalize(x)}, the value with the numbers inside it normalized, where it is also the output,
+ * and {@code spark_complex_key(x)} (batch 33 P31-109) where only the equality matters. The NOT IN subquery keeps the
+ * native comparison of such values, which has the result of Spark. A value without a FLOAT/DOUBLE in it, and one with a
+ * MAP, which Spark cannot compare, keep the native key and plan.
+ *
+ * <p>A query block, a set operation or a join is Spark when the Spark parser built it
+ * ({@link Relation#getDialectContext()}); a view of the Spark dialect is read back from its Spark text and is Spark in
+ * every session (batch 23). The keys of an ON condition, of USING and of a window partition are rewritten at analysis
+ * time instead, where the expression carries its dialect (SparkFloatingComparisons, SparkUsingEquality,
+ * SparkDialectHooks#afterVisit); only the keys of FULL JOIN USING, which the analyzer has no predicate for, are built
+ * here ({@link #usingEquality}).
  */
 public final class SparkFloatingKeys {
     private SparkFloatingKeys() {
@@ -73,23 +90,72 @@ public final class SparkFloatingKeys {
         return type != null && type.isFloatingPointType();
     }
 
-    /** {@code spark_normalize_floating(value)}: -0.0 is 0.0, every NaN the canonical NaN, the type of the value. */
-    public static CallOperator normalize(ScalarOperator value) {
-        return call(FunctionSet.SPARK_NORMALIZE_FLOATING, value.getType(), value);
+    /** Whether a key of the type is normalized: a FLOAT/DOUBLE, or an ARRAY or STRUCT that Spark orders with one in it. */
+    public static boolean isFloatingKey(Type type) {
+        return isFloating(type) || SparkComplexComparisons.hasFloatingKey(type);
     }
 
     /**
-     * The BIGINT key of a value: {@code spark_float_key} (-0.0 is 0.0, NaN one value) or, for the NOT IN subquery,
-     * {@code spark_float_naaj_key} (NaN one value, -0.0 apart from 0.0).
+     * The value with -0.0 as 0.0 and every NaN as the canonical NaN, of the type of the value:
+     * {@code spark_normalize_floating(value)}, or {@code spark_complex_normalize(value)} for an ARRAY or STRUCT.
      */
-    public static CallOperator key(ScalarOperator value, boolean nullAwareAntiJoin) {
+    public static CallOperator normalize(ScalarOperator value) {
+        return call(isFloating(value.getType()) ? FunctionSet.SPARK_NORMALIZE_FLOATING
+                : FunctionSet.SPARK_COMPLEX_NORMALIZE, value.getType(), value);
+    }
+
+    /**
+     * The type at which the values of an IN subquery need a key, or null when the native comparison is right already.
+     *
+     * <p>IN is a semi join, whose keys Spark normalizes at their common type, also when only one side is a FLOAT/DOUBLE
+     * (-0.0 IN (0) is true). NOT IN is the null aware anti join, which compares the values: only two FLOAT/DOUBLE sides
+     * need a key there, for NaN.
+     */
+    public static Type inSubqueryKeyType(Type value, Type list, boolean nullAwareAntiJoin) {
+        if (nullAwareAntiJoin && !(isFloating(value) && isFloating(list))) {
+            return null;
+        }
+        return keyType(value, list, TypeManager.getCompatibleTypeForBetweenAndIn(List.of(value, list), false));
+    }
+
+    /**
+     * The equality of a column of FULL JOIN USING, which {@code RelationTransformer} builds: of the keys when the Spark
+     * parser built the join and a FLOAT/DOUBLE is compared, else of the columns. The output is the coalesce of the
+     * columns, not of the keys, as in Spark.
+     */
+    public static ScalarOperator usingEquality(JoinRelation join, ScalarOperator left, ScalarOperator right) {
+        Type type = !isSpark(join) ? null : keyType(left.getType(), right.getType(),
+                TypeManager.getCompatibleTypeForBinary(false, left.getType(), right.getType()));
+        return type == null ? new BinaryPredicateOperator(BinaryType.EQ, left, right)
+                : new BinaryPredicateOperator(BinaryType.EQ, key(left, type, false), key(right, type, false));
+    }
+
+    /** The common type the native comparison has when a FLOAT/DOUBLE is compared at it, else null. */
+    private static Type keyType(Type left, Type right, Type common) {
+        return left.isComplexType() == right.isComplexType() && (isFloatingKey(left) || isFloatingKey(right))
+                && isFloatingKey(common) ? common : null;
+    }
+
+    /**
+     * The key of a value compared at the type: two keys are equal exactly when Spark's keys are. The BIGINT
+     * {@code spark_float_key} (-0.0 is 0.0, NaN one value), for the NOT IN subquery {@code spark_float_naaj_key} (NaN
+     * one value, -0.0 apart from 0.0), and the VARCHAR {@code spark_complex_key} of an ARRAY or STRUCT.
+     */
+    public static CallOperator key(ScalarOperator value, Type type, boolean nullAwareAntiJoin) {
+        // the key of a FLOAT is the one of its DOUBLE value
+        boolean hasType = type.matchesType(value.getType()) || isFloating(type) && isFloating(value.getType());
+        ScalarOperator operand = hasType ? value : new CastOperator(type, value, true);
+        if (!isFloating(type)) {
+            return call(FunctionSet.SPARK_COMPLEX_KEY, VarcharType.VARCHAR, operand);
+        }
         return call(nullAwareAntiJoin ? FunctionSet.SPARK_FLOAT_NAAJ_KEY : FunctionSet.SPARK_FLOAT_KEY,
-                IntegerType.BIGINT, value);
+                IntegerType.BIGINT, operand);
     }
 
     private static CallOperator call(String name, Type returnType, ScalarOperator value) {
-        Function fn = ExprUtils.getBuiltinFunction(name, new Type[] {value.getType()},
-                Function.CompareMode.IS_IDENTICAL);
+        // a field of an untyped NULL has the type of the function argument that the analyzer resolves for it
+        Type[] argument = AnalyzerUtils.replaceNullTypes2Booleans(new Type[] {value.getType()});
+        Function fn = ExprUtils.getBuiltinFunction(name, argument, Function.CompareMode.IS_IDENTICAL);
         Preconditions.checkState(fn != null, "%s(%s) is not registered", name, value.getType());
         return new CallOperator(name, returnType, Lists.newArrayList(value), fn);
     }

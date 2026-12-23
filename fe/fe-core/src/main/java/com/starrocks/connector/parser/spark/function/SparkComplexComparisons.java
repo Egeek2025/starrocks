@@ -66,8 +66,13 @@ public final class SparkComplexComparisons {
     }
 
     /** Whether the type is an ARRAY or a STRUCT that Spark can order. */
-    static boolean isComparable(Type type) {
+    public static boolean isComparable(Type type) {
         return type != null && (type.isArrayType() || type.isStructType()) && isOrderable(type);
+    }
+
+    /** Whether the bytes of a value of the type are no key of it: an ARRAY or STRUCT with a FLOAT/DOUBLE in it. */
+    public static boolean hasFloatingKey(Type type) {
+        return isComparable(type) && hasFloating(type);
     }
 
     private static boolean isOrderable(Type type) {
@@ -126,11 +131,16 @@ public final class SparkComplexComparisons {
         Expr first = castTo(type, left, ctx);
         Expr second = castTo(type, right, ctx);
         if (joinKey) {
-            return analyzed(new BinaryPredicate(op, call(FunctionSet.SPARK_COMPLEX_KEY, ctx, first),
-                    call(FunctionSet.SPARK_COMPLEX_KEY, ctx, second)), ctx);
+            return keyEquality(op, first, second, ctx);
         }
         return analyzed(new BinaryPredicate(op, call(FunctionSet.SPARK_COMPLEX_COMPARE, ctx, first, second),
                 new IntLiteral(0, IntegerType.TINYINT)), ctx);
+    }
+
+    /** The equality of the keys of two values of one type, the form of a join key. */
+    static Expr keyEquality(BinaryType op, Expr left, Expr right, SparkFunctionRewriter.Context ctx) {
+        return analyzed(new BinaryPredicate(op, call(FunctionSet.SPARK_COMPLEX_KEY, ctx, left),
+                call(FunctionSet.SPARK_COMPLEX_KEY, ctx, right)), ctx);
     }
 
     /**
@@ -198,7 +208,7 @@ public final class SparkComplexComparisons {
         return relations;
     }
 
-    private static Expr castTo(Type type, Expr value, SparkFunctionRewriter.Context ctx) {
+    static Expr castTo(Type type, Expr value, SparkFunctionRewriter.Context ctx) {
         if (type.matchesType(value.getType())) {
             return value;
         }

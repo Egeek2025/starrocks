@@ -1,0 +1,1028 @@
+-- name: test_spark_b33_fix3
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+CREATE TABLE b33f3_ls (i int, ds varchar(16)) DUPLICATE KEY(i) DISTRIBUTED BY HASH(i) BUCKETS 3 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+CREATE TABLE b33f3_rs (j int, ds varchar(16)) DUPLICATE KEY(j) DISTRIBUTED BY HASH(j) BUCKETS 3 PROPERTIES ("replication_num" = "1");
+-- result:
+-- !result
+INSERT INTO b33f3_ls VALUES (1, '0.0'), (2, '-0.0'), (3, 'NaN'), (4, NULL), (5, '1.5');
+-- result:
+-- !result
+INSERT INTO b33f3_rs VALUES (1, '-0.0'), (3, 'NaN'), (4, NULL), (6, '2.5');
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+create view b33f3_l as SELECT i, CAST(ds AS DOUBLE) AS d, array(CAST(ds AS DOUBLE)) AS a, named_struct('x', 1, 'y', CAST(ds AS DOUBLE)) AS s FROM b33f3_ls;
+-- result:
+-- !result
+create view b33f3_r as SELECT j, CAST(ds AS DOUBLE) AS d, array(CAST(ds AS DOUBLE)) AS a, named_struct('x', 1, 'y', CAST(ds AS DOUBLE)) AS s FROM b33f3_rs;
+-- result:
+-- !result
+SELECT count(*) AS n FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) GROUP BY v ORDER BY 1;
+-- result:
+1
+1
+2
+-- !result
+SELECT count(*) AS n FROM (VALUES (1, named_struct('x', 0.0D)), (2, named_struct('x', double('-0.0')))) AS t(i, v) GROUP BY v ORDER BY 1;
+-- result:
+2
+-- !result
+SELECT count(*) AS n FROM (SELECT array(v) AS w FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v)) x GROUP BY w ORDER BY 1;
+-- result:
+1
+1
+2
+-- !result
+SELECT count(*) FROM (SELECT DISTINCT v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v)) x;
+-- result:
+3
+-- !result
+SELECT v, count(*) FROM (VALUES (array(double('-0.0')))) AS t(v) GROUP BY v;
+-- result:
+[0]	1
+-- !result
+SELECT v, min(v[0] = 0), array_join(sort_array(collect_list(string(v[0]))), ',') AS s FROM VALUES (array(0.0D)), (array(double('-0.0'))) AS t(v) GROUP BY v;
+-- result:
+[0]	1	-0.0,0.0
+-- !result
+SELECT v, count(*) AS n FROM VALUES (array(0.0D)), (array(double('-0.0'))) AS t(v) GROUP BY v HAVING v = array(0.0D);
+-- result:
+[0]	2
+-- !result
+SELECT v, count(*) AS n FROM VALUES (array(0.0D)), (CAST(NULL AS ARRAY<DOUBLE>)), (CAST(NULL AS ARRAY<DOUBLE>)), (array()), (array(double('-0.0'), NULL)), (array(0.0D, NULL)) AS t(v) GROUP BY v ORDER BY v;
+-- result:
+None	2
+[]	1
+[0]	1
+[0,null]	2
+-- !result
+SELECT v, count(*) AS n FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) GROUP BY v ORDER BY v;
+-- result:
+[null]	1
+[0]	2
+[nan]	1
+-- !result
+SELECT DISTINCT v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) ORDER BY v;
+-- result:
+[null]
+[0]
+[nan]
+-- !result
+SELECT v, count(*) FROM VALUES (array(named_struct('a', array(0.0D), 'b', 'x'))), (array(named_struct('a', array(double('-0.0')), 'b', 'x'))) AS t(v) GROUP BY v;
+-- result:
+[{"a":[0],"b":"x"}]	2
+-- !result
+SELECT CAST(v AS ARRAY<FLOAT>) AS f, count(*) FROM VALUES (array(0.0D)), (array(double('-0.0'))) AS t(v) GROUP BY CAST(v AS ARRAY<FLOAT>);
+-- result:
+[0]	2
+-- !result
+SELECT v, count(*) FROM (SELECT named_struct('a', NULL, 'b', b) AS v FROM VALUES (0.0D), (double('-0.0')) AS x(b)) GROUP BY v;
+-- result:
+{"a":null,"b":0}	2
+-- !result
+SELECT v.b, count(*) FROM (SELECT named_struct('a', 1, 'b', x) AS v FROM VALUES (1.5D), (1.5D), (2.5D) AS o(x)) t GROUP BY v ORDER BY 1;
+-- result:
+1.5	2
+2.5	1
+-- !result
+SELECT v, count(*) FROM (SELECT named_struct('a', 1, 'b', x) AS v FROM VALUES (1.5D), (1.5D), (2.5D) AS o(x)) t GROUP BY v HAVING v.b < 2 ORDER BY 2;
+-- result:
+{"a":1,"b":1.5}	2
+-- !result
+SELECT v, count(*) FROM (SELECT named_struct('a', 1, 'b', x) AS v FROM VALUES (1.5D), (1.5D), (2.5D) AS o(x)) t GROUP BY v ORDER BY v.b;
+-- result:
+{"a":1,"b":1.5}	2
+{"a":1,"b":2.5}	1
+-- !result
+SELECT DISTINCT v FROM (SELECT named_struct('a', 1, 'b', x) AS v FROM VALUES (1.5D), (1.5D), (2.5D) AS o(x)) t ORDER BY v.b;
+-- result:
+{"a":1,"b":1.5}
+{"a":1,"b":2.5}
+-- !result
+SELECT DISTINCT v FROM (SELECT array(x) AS v FROM VALUES (1.5D), (1.5D), (2.5D) AS o(x)) t ORDER BY v[0];
+-- result:
+[1.5]
+[2.5]
+-- !result
+SELECT DISTINCT x FROM VALUES (0.0D), (double('-0.0')), (1.5D) AS o(x) ORDER BY x + 1;
+-- result:
+0.0
+1.5
+-- !result
+SELECT DISTINCT x AS k FROM VALUES (-1.5D), (double('-0.0')), (0.0D) AS o(x) ORDER BY abs(k);
+-- result:
+0.0
+-1.5
+-- !result
+SELECT DISTINCT v FROM VALUES (array(1.0D, 2.0D)), (array(double('-0.0'))), (array(0.0D)) AS o(v) ORDER BY size(v);
+-- result:
+[0]
+[1,2]
+-- !result
+SELECT v, w, count(*) FROM (SELECT named_struct('a', 1, 'b', x) AS v, x AS w FROM VALUES (1.5D), (1.5D), (2.5D) AS o(x)) t GROUP BY ROLLUP (v, w) ORDER BY 3, 2;
+-- result:
+{"a":1,"b":2.5}	None	1
+{"a":1,"b":2.5}	2.5	1
+{"a":1,"b":1.5}	None	2
+{"a":1,"b":1.5}	1.5	2
+None	None	3
+-- !result
+SELECT t.v.b, count(*) FROM (SELECT named_struct('a', 1, 'b', x) AS v FROM VALUES (1.5D), (1.5D), (2.5D) AS o(x)) t GROUP BY t.v ORDER BY 1;
+-- result:
+1.5	2
+2.5	1
+-- !result
+SELECT v.a, v.b, max(v.b), count(*) FROM (SELECT named_struct('a', 1, 'b', x) AS v FROM VALUES (1.5D), (1.5D), (2.5D) AS o(x)) t GROUP BY v ORDER BY 2;
+-- result:
+1	1.5	1.5	2
+1	2.5	2.5	1
+-- !result
+SELECT v, count(*) FROM (VALUES (0.0D), (double('-0.0'))) AS t(v) GROUP BY ROLLUP (v) ORDER BY 2, 1;
+-- result:
+None	2
+0.0	2
+-- !result
+SELECT v, count(*) FROM (VALUES (0.0D), (double('-0.0')), (double('NaN'))) AS t(v) GROUP BY v GROUPING SETS ((v)) ORDER BY 1;
+-- result:
+0.0	2
+nan	1
+-- !result
+SELECT v, grouping(v) AS g, count(*) AS n, min(string(v)) AS m, max(string(v)) AS mx FROM (VALUES (1, 0.0D), (2, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (5, 1.5D)) AS t(i, v) GROUP BY CUBE (v) ORDER BY g, v;
+-- result:
+None	0	1	None	None
+0.0	0	2	-0.0	0.0
+1.5	0	1	1.5	1.5
+nan	0	1	NaN	NaN
+None	1	5	-0.0	NaN
+-- !result
+SELECT v, k, grouping_id() AS g, count(*) AS n FROM VALUES (0.0D, 1), (double('-0.0'), 1), (0.0D, 2) AS t(v, k) GROUP BY GROUPING SETS ((v, k), (v), (k), ()) ORDER BY g, v, k;
+-- result:
+0.0	1	0	2
+0.0	2	0	1
+0.0	None	1	3
+None	1	2	2
+None	2	2	1
+None	None	3	3
+-- !result
+SELECT v, count(*) AS n FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) GROUP BY ROLLUP (v) ORDER BY n, v;
+-- result:
+[null]	1
+[nan]	1
+[0]	2
+None	4
+-- !result
+SELECT v, k, count(*) AS n FROM VALUES (0.0D, 1), (double('-0.0'), 1), (double('NaN'), 2), (double('NaN'), 2) AS t(v, k) GROUP BY v, k WITH ROLLUP ORDER BY n, v, k;
+-- result:
+0.0	None	2
+0.0	1	2
+nan	None	2
+nan	2	2
+None	None	4
+-- !result
+SELECT -v AS w, count(*) AS n FROM VALUES (0.0D), (double('-0.0')) AS t(v) GROUP BY ROLLUP (-v) ORDER BY n, w;
+-- result:
+None	2
+0.0	2
+-- !result
+SELECT t.v, grouping(v) AS g, count(*) AS n FROM VALUES (0.0D), (double('-0.0')) AS t(v) GROUP BY ROLLUP (t.v) ORDER BY n, g;
+-- result:
+0.0	0	2
+None	1	2
+-- !result
+SELECT v, count(*) AS n FROM VALUES (0.0D), (double('-0.0')) AS t(v) GROUP BY ROLLUP (v, v) ORDER BY n, v;
+-- result:
+None	2
+0.0	2
+0.0	2
+-- !result
+SELECT v, k, grouping(v) AS gv, grouping(k) AS gk, grouping_id(v, k) AS gid, count(*) AS n FROM VALUES (0.0D, 1), (double('-0.0'), 1) AS t(v, k) GROUP BY CUBE (v, k) ORDER BY gid, v, k;
+-- result:
+0.0	1	0	0	0	2
+0.0	None	0	1	1	2
+None	1	1	0	2	2
+None	None	1	1	3	2
+-- !result
+SELECT v, w, count(*) AS n FROM VALUES (0.0D, 0.0D), (double('-0.0'), 0.0D), (0.0D, double('-0.0')) AS t(v, w) GROUP BY GROUPING SETS ((v, w), (v), (w)) ORDER BY n, v, w;
+-- result:
+None	0.0	3
+0.0	None	3
+0.0	0.0	3
+-- !result
+SELECT v, sum(v) AS s, count(DISTINCT v) AS d, array_join(sort_array(collect_list(string(v))), ',') AS l FROM VALUES (0.0D), (double('-0.0')) AS t(v) GROUP BY ROLLUP (v) ORDER BY v DESC;
+-- result:
+0.0	0.0	1	-0.0,0.0
+None	0.0	1	-0.0,0.0
+-- !result
+SELECT v, count(*) AS n FROM VALUES (0.0D), (double('-0.0')) AS t(v) GROUP BY ROLLUP (v) HAVING v = 0.0D;
+-- result:
+0.0	2
+-- !result
+SELECT v, n, sum(n) OVER (PARTITION BY v) AS s FROM (SELECT v, count(*) AS n FROM VALUES (0.0D), (double('-0.0')) AS t(v) GROUP BY ROLLUP (v)) ORDER BY n, v;
+-- result:
+None	2	2
+0.0	2	2
+-- !result
+SELECT v, 1 AS c, count(*) AS n FROM VALUES (0.0D), (double('-0.0')) AS t(v) GROUP BY ROLLUP (v, 1) ORDER BY n, v, c;
+-- result:
+None	1	2
+0.0	1	2
+0.0	1	2
+-- !result
+SELECT * FROM (SELECT * FROM VALUES (0.0D, 'a', 1), (double('-0.0'), 'a', 2) AS t(k, c, v)) PIVOT (sum(v) FOR c IN ('a'));
+-- result:
+0.0	3
+-- !result
+SELECT * FROM (SELECT * FROM VALUES (array(0.0D), 'a', 1), (array(double('-0.0')), 'a', 2) AS t(k, c, v)) PIVOT (sum(v) FOR c IN ('a'));
+-- result:
+[0]	3
+-- !result
+SELECT count(*) FROM (SELECT v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) UNION SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v)) x;
+-- result:
+3
+-- !result
+SELECT count(*) FROM (SELECT v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) WHERE i = 1 INTERSECT SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v)) x;
+-- result:
+1
+-- !result
+SELECT count(*) FROM (SELECT v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) WHERE i = 1 EXCEPT SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v)) x;
+-- result:
+0
+-- !result
+SELECT v FROM (SELECT array(float('-0.0')) AS v) UNION SELECT array(0.0D);
+-- result:
+[0]
+-- !result
+SELECT named_struct('a', 1, 'b', 0.0D) AS v EXCEPT SELECT named_struct('a', 1, 'b', double('-0.0'));
+-- result:
+-- !result
+SELECT count(DISTINCT v) FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v);
+-- result:
+3
+-- !result
+SELECT i, count(*) OVER (PARTITION BY v) AS n FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) ORDER BY i;
+-- result:
+1	2
+2	2
+3	1
+4	1
+-- !result
+SELECT count(DISTINCT v, i > 0) AS a, count(DISTINCT v) AS b, count(DISTINCT i) AS c FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v);
+-- result:
+3	3	4
+-- !result
+SELECT count(DISTINCT v) FROM VALUES (named_struct('a', 1, 'b', 0.0D)), (named_struct('a', 1, 'b', double('-0.0'))), (NULL) AS t(v);
+-- result:
+1
+-- !result
+SELECT k, count(DISTINCT v) AS n FROM VALUES (1, array(0.0D)), (1, array(double('-0.0'))), (2, array(double('NaN'))), (2, array(double('NaN'))) AS t(k, v) GROUP BY k ORDER BY k;
+-- result:
+1	1
+2	1
+-- !result
+SELECT i FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) WHERE v IN (SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v)) ORDER BY i;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) WHERE v NOT IN (SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v)) ORDER BY i;
+-- result:
+1
+4
+-- !result
+SELECT i FROM VALUES (1, array(float('0.0'))), (2, array(float('1.0'))) AS t(i, v) WHERE v IN (SELECT array(double('-0.0'))) ORDER BY i;
+-- result:
+1
+-- !result
+SELECT i FROM VALUES (1, named_struct('a', 0.0D)), (2, named_struct('a', 1.0D)) AS t(i, v) WHERE v IN (SELECT named_struct('a', double('-0.0'))) ORDER BY i;
+-- result:
+1
+-- !result
+SELECT i FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) WHERE i = 4 OR v IN (SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v)) ORDER BY i;
+-- result:
+1
+2
+3
+4
+-- !result
+SELECT i, v IN (SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v)) AS e FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+-- !result
+SELECT i FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) WHERE v IN (SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v) WHERE j >= 1 AND j = i) ORDER BY i;
+-- result:
+1
+3
+-- !result
+SELECT i FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) WHERE NOT (v NOT IN (SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v))) ORDER BY i;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) WHERE NOT (v IN (SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v))) ORDER BY i;
+-- result:
+1
+4
+-- !result
+SELECT i FROM VALUES (1, array(0)), (2, array(1)) AS t(i, v) WHERE v IN (SELECT array(double('-0.0'))) ORDER BY i;
+-- result:
+1
+-- !result
+SELECT i, j FROM (VALUES (1, 0.0D), (3, double('NaN'))) AS t(i, v) JOIN (VALUES (1, double('-0.0')), (3, double('NaN'))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1
+3	3
+-- !result
+SELECT i, j, v FROM (VALUES (1, 0.0D), (2, 5.0D)) AS t(i, v) FULL JOIN (VALUES (1, double('-0.0')), (3, double('NaN'))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+None	3	nan
+1	1	0.0
+2	None	5.0
+-- !result
+SELECT i, j, v FROM (VALUES (1, 0.0D), (2, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (5, 1.5D)) AS t(i, v) JOIN (VALUES (1, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (6, 2.5D)) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1	0.0
+2	1	-0.0
+3	3	nan
+-- !result
+SELECT i, j, v FROM (VALUES (1, 0.0D), (2, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (5, 1.5D)) AS t(i, v) LEFT JOIN (VALUES (1, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (6, 2.5D)) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1	0.0
+2	1	-0.0
+3	3	nan
+4	None	None
+5	None	1.5
+-- !result
+SELECT i, j, v FROM (VALUES (1, 0.0D), (2, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (5, 1.5D)) AS t(i, v) RIGHT JOIN (VALUES (1, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (6, 2.5D)) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+None	4	None
+None	6	2.5
+1	1	-0.0
+2	1	-0.0
+3	3	nan
+-- !result
+SELECT i, j, v FROM (VALUES (1, 0.0D), (2, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (5, 1.5D)) AS t(i, v) FULL JOIN (VALUES (1, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (6, 2.5D)) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+None	4	None
+None	6	2.5
+1	1	0.0
+2	1	-0.0
+3	3	nan
+4	None	None
+5	None	1.5
+-- !result
+SELECT i, j, v FROM (VALUES (1, 0.0D), (2, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (5, 1.5D)) AS t(i, v) NATURAL FULL JOIN (VALUES (1, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (6, 2.5D)) AS u(j, v) ORDER BY 1, 2;
+-- result:
+None	4	None
+None	6	2.5
+1	1	0.0
+2	1	-0.0
+3	3	nan
+4	None	None
+5	None	1.5
+-- !result
+SELECT i FROM (VALUES (1, 0.0D), (2, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (5, 1.5D)) AS t(i, v) LEFT SEMI JOIN (VALUES (1, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (6, 2.5D)) AS u(j, v) USING (v) ORDER BY 1;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM (VALUES (1, 0.0D), (2, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (5, 1.5D)) AS t(i, v) LEFT ANTI JOIN (VALUES (1, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (6, 2.5D)) AS u(j, v) USING (v) ORDER BY 1;
+-- result:
+4
+5
+-- !result
+SELECT i, j, k FROM (VALUES (1, 0.0D), (2, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (5, 1.5D)) AS t(i, v) JOIN (VALUES (1, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (6, 2.5D)) AS u(j, v) USING (v) JOIN (VALUES (7, 0.0D), (8, double('NaN'))) AS w(k, v) USING (v) ORDER BY 1, 2, 3;
+-- result:
+1	1	7
+2	1	7
+3	3	8
+-- !result
+SELECT i, j, k, v FROM (VALUES (1, 0.0D), (2, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (5, 1.5D)) AS t(i, v) FULL JOIN (VALUES (1, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (6, 2.5D)) AS u(j, v) USING (v) JOIN (VALUES (7, 0.0D), (8, double('NaN')), (9, 2.5D)) AS w(k, v) USING (v) ORDER BY 1, 2, 3;
+-- result:
+None	6	9	2.5
+1	1	7	0.0
+2	1	7	-0.0
+3	3	8	nan
+-- !result
+SELECT i, j FROM (SELECT 1 AS i, double('NaN') AS v) JOIN (SELECT 2 AS j, double('NaN') AS v) USING (v);
+-- result:
+1	2
+-- !result
+SELECT i, j, v FROM (VALUES (1, float('0.0')), (3, float('NaN'))) AS t(i, v) JOIN (VALUES (1, double('-0.0')), (3, double('NaN'))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1	0.0
+3	3	nan
+-- !result
+SELECT i, j, v FROM (VALUES (1, array(float('0.0'))), (3, array(float('NaN')))) AS t(i, v) JOIN (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1	[0]
+3	3	[nan]
+-- !result
+SELECT i, j, v FROM (VALUES (1, 0), (2, 1)) AS t(i, v) JOIN (VALUES (1, double('-0.0')), (3, 1.0D)) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1	0
+2	3	1
+-- !result
+SELECT i, j, v FROM (VALUES (1, '0'), (2, 'NaN')) AS t(i, v) JOIN (VALUES (1, double('-0.0')), (3, double('NaN'))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1	0
+2	3	NaN
+-- !result
+SELECT i, j, v FROM (VALUES (1, 0.0BD), (2, 1.5BD)) AS t(i, v) JOIN (VALUES (1, double('-0.0')), (3, 1.5D)) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1	0.0
+2	3	1.5
+-- !result
+SELECT i, j, v FROM (VALUES (1, float('-0.0')), (2, float('NaN'))) AS t(i, v) FULL JOIN (VALUES (1, 0.0D), (2, double('NaN')), (3, 5D)) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+None	3	5.0
+1	1	-0.0
+2	2	nan
+-- !result
+SELECT i, j, v FROM (VALUES (1, 0), (2, 2)) AS t(i, v) FULL JOIN (VALUES (1, double('-0.0')), (3, 5D)) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+None	3	5.0
+1	1	0.0
+2	None	2.0
+-- !result
+SELECT i, j, v FROM (VALUES (1, array(float('-0.0')))) AS t(i, v) FULL JOIN (VALUES (1, array(0.0D)), (3, array(5D))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+None	3	[5]
+1	1	[-0]
+-- !result
+SELECT i, j FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) JOIN (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	3
+-- !result
+SELECT i, j FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) NATURAL JOIN (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v) ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	3
+-- !result
+SELECT i, j, v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) LEFT JOIN (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1	[0]
+2	1	[-0]
+3	3	[nan]
+4	None	[null]
+-- !result
+SELECT i, j FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) JOIN (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v) ON t.v = u.v ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	3
+-- !result
+SELECT i, j, v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) FULL JOIN (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1	[0]
+2	1	[-0]
+3	3	[nan]
+4	None	[null]
+-- !result
+SELECT i, j, v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) RIGHT JOIN (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1	[-0]
+2	1	[-0]
+3	3	[nan]
+-- !result
+SELECT i, j, v FROM (VALUES (1, named_struct('a', 1, 'b', 0.0D)), (2, named_struct('a', 1, 'b', double('-0.0')))) AS t(i, v) JOIN (VALUES (1, named_struct('a', 1, 'b', double('-0.0'))), (3, named_struct('a', 3, 'b', double('NaN')))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1	{"a":1,"b":0}
+2	1	{"a":1,"b":-0}
+-- !result
+SELECT i, j, v FROM (VALUES (1, named_struct('a', 1, 'b', 0.0D)), (2, named_struct('a', 1, 'b', double('-0.0')))) AS t(i, v) LEFT JOIN (VALUES (1, named_struct('a', 1, 'b', double('-0.0'))), (3, named_struct('a', 3, 'b', double('NaN')))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1	{"a":1,"b":0}
+2	1	{"a":1,"b":-0}
+-- !result
+SELECT i, j, v FROM (VALUES (1, named_struct('a', 1)), (2, named_struct('a', 2))) AS t(i, v) JOIN (VALUES (1, named_struct('a', 1)), (3, named_struct('a', 3))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1	{"a":1}
+-- !result
+SELECT i, j, v FROM (VALUES (1, named_struct('a', 1)), (2, named_struct('a', 2))) AS t(i, v) NATURAL JOIN (VALUES (1, named_struct('a', 1)), (3, named_struct('a', 3))) AS u(j, v) ORDER BY 1, 2;
+-- result:
+1	1	{"a":1}
+-- !result
+SELECT i, j FROM b33f3_l JOIN b33f3_r USING (d) ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	3
+-- !result
+SELECT i, j FROM b33f3_l JOIN b33f3_r USING (a) ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	3
+4	4
+-- !result
+SELECT i, j FROM b33f3_l JOIN b33f3_r USING (s) ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	3
+4	4
+-- !result
+SELECT i FROM b33f3_l WHERE a IN (SELECT a FROM b33f3_r) ORDER BY i;
+-- result:
+1
+2
+3
+4
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING 1 < 2) ORDER BY x;
+-- result:
+1
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING 1 > 2) ORDER BY x;
+-- result:
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE NOT EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING 1 < 2) ORDER BY x;
+-- result:
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) >= 0) ORDER BY x;
+-- result:
+1
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) ORDER BY x;
+-- result:
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE NOT EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) ORDER BY x;
+-- result:
+1
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT sum(y) FROM VALUES (1) AS i(y) WHERE y = x HAVING sum(y) IS NULL) ORDER BY x;
+-- result:
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x) ORDER BY x;
+-- result:
+1
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x GROUP BY GROUPING SETS (())) ORDER BY x;
+-- result:
+1
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x GROUP BY y HAVING count(*) >= 0) ORDER BY x;
+-- result:
+1
+-- !result
+SELECT x, (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) AS c FROM VALUES (1), (2) AS o(x) ORDER BY x;
+-- result:
+1	None
+2	0
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE 0 IN (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) >= 0) ORDER BY x;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: Unsupported correlated in predicate subquery with grouping or aggregation.')
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE x = 5 OR EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING 1 < 2) ORDER BY x;
+-- result:
+1
+2
+-- !result
+SELECT x, EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) AS e FROM VALUES (1), (2) AS o(x) ORDER BY x;
+-- result:
+1	0
+2	1
+-- !result
+SELECT x FROM VALUES (1), (CAST(NULL AS INT)) AS o(x) WHERE EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) ORDER BY x;
+-- result:
+None
+-- !result
+SELECT x FROM VALUES (1), (2), (3) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1), (1), (2) AS i(y) WHERE y = x HAVING count(*) <> 1) ORDER BY x;
+-- result:
+1
+3
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x GROUP BY GROUPING SETS (()) HAVING count(*) = 0) ORDER BY x;
+-- result:
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0 LIMIT 1) ORDER BY x;
+-- result:
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING 1 < 2) ORDER BY x;
+-- result:
+1
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count(DISTINCT y) = 0) ORDER BY x;
+-- result:
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING max(y) IS NULL OR count(*) > 5) ORDER BY x;
+-- result:
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING coalesce(sum(y), 0) = 0) ORDER BY x;
+-- result:
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING CASE WHEN count(y) = 0 THEN true ELSE false END) ORDER BY x;
+-- result:
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) + 1) ORDER BY x;
+-- result:
+1
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING NOT (count(*) > 0)) ORDER BY x;
+-- result:
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE NOT (EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0)) ORDER BY x;
+-- result:
+1
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE ! EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) ORDER BY x;
+-- result:
+1
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE NOT (x = 7 OR EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0)) ORDER BY x;
+-- result:
+1
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE NOT (NOT EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0)) ORDER BY x;
+-- result:
+2
+-- !result
+SELECT x, CASE WHEN EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) THEN 'none' ELSE 'some' END AS c FROM VALUES (1), (2) AS o(x) ORDER BY x;
+-- result:
+1	some
+2	none
+-- !result
+SELECT x, y FROM VALUES (1), (2) AS o(x) JOIN VALUES (1), (2) AS p(y) ON x = y AND EXISTS (SELECT 1 FROM VALUES (1) AS i(z) WHERE z = x HAVING count(*) = 0) ORDER BY x;
+-- result:
+2	2
+-- !result
+SELECT x, y FROM VALUES (1), (2) AS o(x) LEFT JOIN VALUES (1), (2) AS p(y) ON x = y AND EXISTS (SELECT 1 FROM VALUES (1) AS i(z) WHERE z = x HAVING count(*) = 0) ORDER BY x;
+-- result:
+1	None
+2	2
+-- !result
+SELECT x, sum(y) FROM VALUES (1, 2), (2, 3) AS o(x, y) GROUP BY x HAVING EXISTS (SELECT 1 FROM VALUES (1) AS i(z) WHERE z = x HAVING count(*) = 0) ORDER BY x;
+-- result:
+2	3
+-- !result
+SELECT a, b FROM VALUES (1, 1), (1, 2) AS o(a, b) WHERE EXISTS (SELECT 1 FROM VALUES (1, 1) AS i(c, d) WHERE c = a AND d = b HAVING count(*) = 0) ORDER BY a, b;
+-- result:
+1	2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1), (2) AS i(y) WHERE y = x AND y > 1 HAVING count(*) = 0) ORDER BY x;
+-- result:
+1
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (WITH c AS (SELECT * FROM VALUES (1) AS i(y)) SELECT 1 FROM c WHERE y = x HAVING count(*) = 0) ORDER BY x;
+-- result:
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT count(*) AS n FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0 ORDER BY n LIMIT 3) ORDER BY x;
+-- result:
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT row_number() OVER (ORDER BY count(*)) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) ORDER BY x;
+-- result:
+2
+-- !result
+SELECT x FROM VALUES (0.0D), (1.0D), (double('NaN')) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (double('-0.0')), (double('NaN')) AS i(y) WHERE y = x HAVING count(*) = 0) ORDER BY x;
+-- result:
+1.0
+-- !result
+SELECT x FROM VALUES (1), (2), (3) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1), (2) AS i(y) WHERE y = x AND EXISTS (SELECT 1 FROM VALUES (1) AS j(z) WHERE z = y) HAVING count(*) = 0) ORDER BY x;
+-- result:
+2
+3
+-- !result
+SELECT x FROM VALUES (1), (2), (3) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1), (2) AS i(y) JOIN VALUES (1), (5) AS j(z) ON y = z WHERE y = x HAVING count(*) = 0) ORDER BY x;
+-- result:
+2
+3
+-- !result
+SELECT x FROM VALUES (1), (2), (3) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1), (2) AS i(y) WHERE y = x AND EXISTS (SELECT 1 FROM VALUES (1) AS j(z) WHERE z = y HAVING count(*) = 0) HAVING count(*) = 0) ORDER BY x;
+-- result:
+1
+3
+-- !result
+SELECT x FROM VALUES (1), (2), (3) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1), (2) AS i(y) WHERE y = x HAVING count(*) = 0) AND NOT EXISTS (SELECT 1 FROM VALUES (3) AS i(y) WHERE y = x HAVING count(*) = 1) ORDER BY x;
+-- result:
+-- !result
+SELECT x FROM VALUES (1), (2), (3) AS o(x) WHERE x IN (SELECT y FROM VALUES (1), (3) AS i(y) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS j(z) WHERE z = y HAVING count(*) = 0)) ORDER BY x;
+-- result:
+3
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING sum(y) > 0) ORDER BY x;
+-- result:
+1
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE NOT EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING sum(y) > 0) ORDER BY x;
+-- result:
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING NOT (sum(y) = 1)) ORDER BY x;
+-- result:
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = 9 HAVING count(*) = 0) ORDER BY x;
+-- result:
+1
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = 9 HAVING count(*) > 0) ORDER BY x;
+-- result:
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count_if(y > 0) = 0) ORDER BY x;
+-- result:
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING approx_count_distinct(y) = 0) ORDER BY x;
+-- result:
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) < x) ORDER BY x;
+-- result:
+E: (1064, "Getting analyzing error from line 1, column 104 to line 1, column 115. Detail message: 'count(*) < CAST(`o`.`x` AS BIGINT)' must be an aggregate expression or appear in GROUP BY clause.")
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0 LIMIT 0) ORDER BY x;
+-- result:
+E: (1064, 'Not support the subquery!')
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0 LIMIT 1 OFFSET 1) ORDER BY x;
+-- result:
+E: (1064, 'Not support the subquery!')
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT DISTINCT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) ORDER BY x;
+-- result:
+E: (1064, 'Getting analyzing error. Detail message: cannot combine SELECT DISTINCT with aggregate functions without GROUP BY.')
+-- !result
+SELECT i, j, v FROM (VALUES (1, named_struct('a', 1, 'b', 0.0D)), (2, named_struct('a', 1, 'b', double('-0.0')))) AS t(i, v) FULL JOIN (VALUES (1, named_struct('a', 1, 'b', double('-0.0'))), (3, named_struct('a', 3, 'b', double('NaN')))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+E: (1064, "Getting analyzing error. Detail message: Column 'v' cannot be resolved.")
+-- !result
+create view b33f3_group as SELECT a, count(*) AS n FROM b33f3_l GROUP BY a;
+-- result:
+-- !result
+create view b33f3_rollup as SELECT d, grouping(d) AS g, count(*) AS n FROM b33f3_l GROUP BY ROLLUP (d);
+-- result:
+-- !result
+create view b33f3_using as SELECT i, j FROM b33f3_l JOIN b33f3_r USING (d);
+-- result:
+-- !result
+create view b33f3_struct as SELECT i, j FROM b33f3_l JOIN b33f3_r USING (s);
+-- result:
+-- !result
+create view b33f3_exists as SELECT i FROM b33f3_l WHERE i < 3 AND EXISTS (SELECT 1 FROM b33f3_r WHERE j = i HAVING count(*) = 0);
+-- result:
+-- !result
+create view b33f3_not_exists as SELECT i FROM b33f3_l WHERE i < 3 AND NOT EXISTS (SELECT 1 FROM b33f3_r WHERE j = i HAVING count(*) = 0);
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+select a, n from b33f3_group order by cast(a[1] as string);
+-- result:
+[null]	1
+[0]	2
+[1.5]	1
+[nan]	1
+-- !result
+select d, n from b33f3_rollup order by g desc, cast(d as string);
+-- result:
+None	5
+None	1
+0.0	2
+1.5	1
+nan	1
+-- !result
+select * from b33f3_using order by i, j;
+-- result:
+1	1
+2	1
+3	3
+-- !result
+select * from b33f3_struct order by i, j;
+-- result:
+1	1
+2	1
+3	3
+4	4
+-- !result
+select * from b33f3_exists order by i;
+-- result:
+2
+-- !result
+select * from b33f3_not_exists order by i;
+-- result:
+1
+-- !result
+select count(*) from (select a from b33f3_l group by a) t;
+-- result:
+5
+-- !result
+select count(*) from (select d from b33f3_l group by rollup (d)) t;
+-- result:
+6
+-- !result
+select count(*) from b33f3_l join b33f3_r using (d) where i = 3;
+-- result:
+0
+-- !result
+select i from b33f3_l where i < 3 and exists (select 1 from b33f3_r where j = i having count(*) = 0) order by i;
+-- result:
+-- !result
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+SELECT count(*) AS n FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) GROUP BY v ORDER BY 1;
+-- result:
+1
+1
+2
+-- !result
+SELECT count(*) FROM (SELECT DISTINCT v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v)) x;
+-- result:
+3
+-- !result
+SELECT count(DISTINCT v) FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v);
+-- result:
+3
+-- !result
+SELECT count(*) FROM (SELECT v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) UNION SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v)) x;
+-- result:
+3
+-- !result
+SELECT i, count(*) OVER (PARTITION BY v) AS n FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) ORDER BY i;
+-- result:
+1	2
+2	2
+3	1
+4	1
+-- !result
+SELECT i FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) WHERE v IN (SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v)) ORDER BY i;
+-- result:
+1
+2
+3
+-- !result
+SELECT i FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) WHERE v NOT IN (SELECT v FROM (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v)) ORDER BY i;
+-- result:
+1
+4
+-- !result
+SELECT i, j FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) JOIN (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1
+2	1
+3	3
+-- !result
+SELECT i, j FROM (VALUES (1, 0.0D), (3, double('NaN'))) AS t(i, v) JOIN (VALUES (1, double('-0.0')), (3, double('NaN'))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1
+3	3
+-- !result
+SELECT i, j, v FROM (VALUES (1, 0.0D), (2, 5.0D)) AS t(i, v) FULL JOIN (VALUES (1, double('-0.0')), (3, double('NaN'))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+None	3	nan
+1	1	0.0
+2	None	5.0
+-- !result
+SELECT i, j, v FROM (VALUES (1, array(0.0D)), (2, array(double('-0.0'))), (3, array(double('NaN'))), (4, array(CAST(NULL AS DOUBLE)))) AS t(i, v) LEFT JOIN (VALUES (1, array(double('-0.0'))), (3, array(double('NaN')))) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+1	1	[0]
+2	1	[-0]
+3	3	[nan]
+4	None	[null]
+-- !result
+SELECT v, count(*) FROM (VALUES (0.0D), (double('-0.0'))) AS t(v) GROUP BY ROLLUP (v) ORDER BY 2, 1;
+-- result:
+None	2
+0.0	2
+-- !result
+SELECT v, grouping(v) AS g, count(*) AS n, min(string(v)) AS m, max(string(v)) AS mx FROM (VALUES (1, 0.0D), (2, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (5, 1.5D)) AS t(i, v) GROUP BY CUBE (v) ORDER BY g, v;
+-- result:
+None	0	1	None	None
+0.0	0	2	-0.0	0.0
+1.5	0	1	1.5	1.5
+nan	0	1	NaN	NaN
+None	1	5	-0.0	NaN
+-- !result
+SELECT i, j, v FROM (VALUES (1, 0.0D), (2, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (5, 1.5D)) AS t(i, v) FULL JOIN (VALUES (1, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (6, 2.5D)) AS u(j, v) USING (v) ORDER BY 1, 2;
+-- result:
+None	4	None
+None	6	2.5
+1	1	0.0
+2	1	-0.0
+3	3	nan
+4	None	None
+5	None	1.5
+-- !result
+SELECT i, j, k FROM (VALUES (1, 0.0D), (2, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (5, 1.5D)) AS t(i, v) JOIN (VALUES (1, double('-0.0')), (3, double('NaN')), (4, CAST(NULL AS DOUBLE)), (6, 2.5D)) AS u(j, v) USING (v) JOIN (VALUES (7, 0.0D), (8, double('NaN'))) AS w(k, v) USING (v) ORDER BY 1, 2, 3;
+-- result:
+1	1	7
+2	1	7
+3	3	8
+-- !result
+SELECT * FROM (SELECT * FROM VALUES (0.0D, 'a', 1), (double('-0.0'), 'a', 2) AS t(k, c, v)) PIVOT (sum(v) FOR c IN ('a'));
+-- result:
+0.0	3
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING 1 < 2) ORDER BY x;
+-- result:
+1
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE NOT EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING 1 < 2) ORDER BY x;
+-- result:
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) >= 0) ORDER BY x;
+-- result:
+1
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) ORDER BY x;
+-- result:
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE NOT EXISTS (SELECT count(*) FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) ORDER BY x;
+-- result:
+1
+2
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE EXISTS (SELECT sum(y) FROM VALUES (1) AS i(y) WHERE y = x HAVING sum(y) IS NULL) ORDER BY x;
+-- result:
+-- !result
+SELECT x FROM VALUES (1), (2) AS o(x) WHERE x = 5 OR EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING 1 < 2) ORDER BY x;
+-- result:
+1
+-- !result
+SELECT x, EXISTS (SELECT 1 FROM VALUES (1) AS i(y) WHERE y = x HAVING count(*) = 0) AS e FROM VALUES (1), (2) AS o(x) ORDER BY x;
+-- result:
+1	0
+2	0
+-- !result
+SELECT x FROM VALUES (1), (2), (3) AS o(x) WHERE EXISTS (SELECT 1 FROM VALUES (1), (1), (2) AS i(y) WHERE y = x HAVING count(*) <> 1) ORDER BY x;
+-- result:
+1
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result
+drop view b33f3_group;
+-- result:
+-- !result
+drop view b33f3_rollup;
+-- result:
+-- !result
+drop view b33f3_using;
+-- result:
+-- !result
+drop view b33f3_struct;
+-- result:
+-- !result
+drop view b33f3_exists;
+-- result:
+-- !result
+drop view b33f3_not_exists;
+-- result:
+-- !result
+drop view b33f3_l;
+-- result:
+-- !result
+drop view b33f3_r;
+-- result:
+-- !result
+drop table b33f3_ls;
+-- result:
+-- !result
+drop table b33f3_rs;
+-- result:
+-- !result

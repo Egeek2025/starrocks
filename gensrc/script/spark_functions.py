@@ -475,4 +475,7 @@ vectorized_functions = [
     [400218, 'spark_complex_compare', True, False, 'TINYINT', ['ANY_ELEMENT', 'ANY_ELEMENT'],
      'SparkMathFunctions::spark_complex_compare'],
     [400219, 'spark_complex_key', True, True, 'VARCHAR', ['ANY_ELEMENT'], 'SparkMathFunctions::spark_complex_key'],
+    # Batch 33 (audit-b33-fix3.md P31-116): the value with every FLOAT/DOUBLE inside it normalized (-0.0 is 0.0, one NaN)
+    [400220, 'spark_complex_normalize', True, False, 'ANY_ELEMENT', ['ANY_ELEMENT'],
+     'SparkMathFunctions::spark_complex_normalize'],
 ]

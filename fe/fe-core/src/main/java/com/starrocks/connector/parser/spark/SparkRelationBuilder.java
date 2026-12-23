@@ -1374,6 +1374,9 @@ public class SparkRelationBuilder extends SparkSqlBaseParserBaseVisitor<ParseNod
         }
         JoinRelation join = new JoinRelation(op, left, right, predicate, false, pos(ctx));
         join.setUsingColNames(usingColumns);
+        // batch 33 P31-125: a visit marks only the relation it returns, the outermost join of a FROM clause; the USING
+        // keys and the names of a NATURAL join are Spark's in an inner join as well
+        join.setDialectContext(SparkSemantics.current());
         return join;
     }
 

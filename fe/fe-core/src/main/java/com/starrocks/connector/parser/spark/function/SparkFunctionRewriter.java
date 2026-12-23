@@ -485,7 +485,9 @@ public final class SparkFunctionRewriter {
      * compares with the IEEE == (every NaN a new value, -0.0 = 0.0), and with other DISTINCT calls it becomes a
      * group by, which compares the bytes (-0.0 != 0.0, one NaN pattern one value): the two plans counted 7 and 8 values
      * of diff_edges. The key spark_float_key(x) is the BIGINT of the normalized value, equal in both plans exactly when
-     * Spark's values are equal; NULL stays NULL, so a NULL argument still drops the row.
+     * Spark's values are equal; NULL stays NULL, so a NULL argument still drops the row. Batch 33 P31-120
+     * (audit-b33-fix3.md): the same for an ARRAY or STRUCT with a FLOAT/DOUBLE in it, whose key is
+     * spark_complex_key(x).
      */
     private static boolean rewriteCountDistinctFloating(FunctionCallExpr node, List<Expr> args, Context ctx) {
         if (!node.isDistinct() || args.isEmpty()) {
@@ -494,8 +496,10 @@ public final class SparkFunctionRewriter {
         boolean changed = false;
         List<Expr> keys = new ArrayList<>();
         for (Expr arg : args) {
-            if (isFloatingPoint(arg.getType())) {
-                FunctionCallExpr key = new FunctionCallExpr(FunctionSet.SPARK_FLOAT_KEY, Lists.newArrayList(arg));
+            String function = isFloatingPoint(arg.getType()) ? FunctionSet.SPARK_FLOAT_KEY
+                    : SparkComplexComparisons.hasFloatingKey(arg.getType()) ? FunctionSet.SPARK_COMPLEX_KEY : null;
+            if (function != null) {
+                FunctionCallExpr key = new FunctionCallExpr(function, Lists.newArrayList(arg));
                 ctx.analyze(key);
                 keys.add(key);
                 changed = true;
