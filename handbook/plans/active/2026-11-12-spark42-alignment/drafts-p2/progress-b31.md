@@ -4664,3 +4664,8 @@ RESULT: FAIL
 - 做了:`sql-par b32seq --seq-only`(新选项)23 个文件 2m55s:OK 11;FAILED 10(9 个因 BE 未编译故障注入,1 个是测试机 Python 环境);0 用例 2。详见 regression-b32/report.md 第 1 节
 - 下一步:等人同意后跑要改 FE 配置的用例
 - 需要决定:临时改 FE 配置;还原测试框架留下的 enable_mv_refresh_query_rewrite=true、task_runs_concurrency=16
+## 2026-12-23 11:13 完成(N90):单副本补测 compensate_olap 3/3 通过,配置已还原
+- 状态:完成
+- 做了:人同意后临时把 default_replication_num 改为 1,`test_mv_partition_compensate_olap` 3 遍各约 210 s 全过;还原 default_replication_num=3、enable_mv_refresh_query_rewrite=false、task_runs_concurrency=4,与补测前 FE 配置快照逐项一致。`test_mv_backup_restore_tpch_mvs` 要 OSS,没跑也没改配置
+- 下一步:等人定
+- 需要决定:是否 push;`test_variant_cast` 是否修;是否另编带故障注入的 BE
