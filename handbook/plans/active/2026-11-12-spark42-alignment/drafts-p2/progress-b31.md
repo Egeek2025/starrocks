@@ -4703,4 +4703,5 @@ RESULT: FAIL
 - 做了:P31-132..140、142、143 与原生缺陷 P31-141;单测、撤改、构建部署 b33i、录 R、集群用例、harness、回放全过。明细见 audit-b33-fix4.md、audit-b33-fix5.md
 - 共享集群现在运行 b33i
 - 下一步:等人定
-- 需要决定:是否 push;是否重跑 TPC-DS;fix5 是否向上游提 PR
+- TPC-DS run14 GATE: PASS;query95 被标较慢,重测 80 次对 80 次后差异在误差内(audit-b33-fix4.md 第 6 节)
+- 需要决定:是否 push;fix5 是否向上游提 PR

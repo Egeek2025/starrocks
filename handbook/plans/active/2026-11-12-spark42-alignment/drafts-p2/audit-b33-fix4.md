@@ -62,4 +62,6 @@ audit-b33-fix3.md 第 7 节第 1 条:NOT IN 写在 SELECT 列表或 OR 里,`-0.0
 - 新用例 `test_spark_b33_fix4` 576 条,期望值取自真 Spark,只有第 5 节第 1、2 条两种写法不同。
 - 集群用例 136 个文件(方言、NaN、子查询、连接、半连接、分析器目录):6 个失败与本次无关。`test_flat_json_consistency`、`test_flat_json_consistency2`、`test_lazy_materialize` 要 3 副本;`test_flat_json_config` 配置检查不符;`test_correlated_subquery_with_set_operation`、`test_constant_in_subquery_as_value` 在 b32 全量时已失败(后者用了 `GROUP BY ALL`,本分支语法不支持)。
 - harness 四组 PASS;回放四模式 PASS,`in-group-by:24`(4.2 ANSI)由 open:P0 变为一致,已更新 expected。
-- 没有验证:clang-format(没有 BE 改动);TPC-DS 没有重跑。
+- TPC-DS SF100 run14(2026-12-24 03:05–04:51,v3 = 0332c81e195,stage/b33i,含 fix5;真 Spark 结果复用 run13 的):GATE: PASS。版本间 DIFF 0,与真 Spark 不一致 0(q84 在 4.2 两侧都报错,与以前相同),5 种计划变体 × 3 种模式 DIFF 0。总耗时比:native v3/v0 0.9882、v3/merge1 0.9922,legacy v3/merge1 1.0003,ansi v3/merge1 0.9915(不含 q84)。
+- run14 把默认方言的 query95 标为较慢(1.01 s 对 0.75 s,各 4 次)。轮换 v3、merge1 各两轮重测,每版 80 次:中位数 869 ms 对 849 ms,比值的 95% 区间 0.97–1.08,没有可靠的变慢;同一版本单次在 640–1410 ms 之间。脚本 hpdev:/usr/local/devstack/tpcds-ab/cycle/q95.sh。
+- 没有验证:clang-format(没有 BE 改动)。
