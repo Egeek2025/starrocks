@@ -10820,7 +10820,7 @@ subquery/in-subquery/in-group-by	20	c73e43f2cd36	1	match		matches Spark	rows:5:s
 subquery/in-subquery/in-group-by	21	d088843fdba6	1	match		matches Spark	rows:1:sha1:4c6a443cee58:first:12 0	rows:1:sha1:4c6a443cee58:first:12 0
 subquery/in-subquery/in-group-by	22	50fbf47d0336	1	match		matches Spark	rows:3:sha1:2aa356b5c769:first:t1b 1	rows:3:sha1:2aa356b5c769:first:t1b 1
 subquery/in-subquery/in-group-by	23	33d13b164e80	1	match		matches Spark	rows:5:sha1:84f17eb9674a:first:t1a -10	rows:5:sha1:84f17eb9674a:first:t1a -10
-subquery/in-subquery/in-group-by	24	a4567ca885b6	1	open:P0	rows differ	P0: result rows differ from Spark	rows:4:sha1:92f30601a7ed:first:NULL -40 -20 false 0 4	rows:4:sha1:e2e67501c928:first:NULL -40 -20 NULL 0 4
+subquery/in-subquery/in-group-by	24	a4567ca885b6	1	match		matches Spark	rows:4:sha1:92f30601a7ed:first:NULL -40 -20 false 0 4	rows:4:sha1:92f30601a7ed:first:NULL -40 -20 false 0 4
 subquery/in-subquery/in-group-by	25	ba47e508ea93	1	match		matches Spark	rows:1:sha1:977d0be51c3f:first:0 8	rows:1:sha1:977d0be51c3f:first:0 8
 subquery/in-subquery/in-group-by	26	f60d187830b8	1	open:P2	raises where Spark returns rows	P2: raises where Spark returns rows: dialect error: ? must be an aggregate expression or appear in GROUP BY clause.	rows:2:sha1:a3016e8a5206:first:1 7 2	error:ERROR Getting analyzing error. Detail message: 'spark_add(CAST(coalesce(`sqltest_replay_s42a_subquery_in_subquery_in_group_by`.`t1`.`t1a` IN ((SELECT sqltest_replay_s42a_subquery_in_subquery_in_group_by.t2.t2a FROM `sqltest_replay_s42
 subquery/in-subquery/in-having	0	3ebacb340c69	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:

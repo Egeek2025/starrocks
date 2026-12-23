@@ -50,14 +50,15 @@ import java.util.List;
  * {@code spark_normalize_floating(x)}, whose bytes are equal exactly when Spark's keys are, where the value is also
  * the output (a group key, a DISTINCT or set operation column: Spark outputs the normalized 0.0 as well), and
  * {@code spark_float_key(x)}, the BIGINT bits of the normalized value, where only the equality matters (the IN
- * subquery). The NOT IN subquery uses {@code spark_float_naaj_key(x)}: Spark's null aware anti join compares the
- * bytes of the value with only NaN canonical, so 0.0 NOT IN (-0.0) is true there (measured on Spark 3.5.2 and 4.2.0,
- * audit-b21.md section 3).
+ * subquery). Spark's null aware anti join, which is the NOT IN subquery that is a conjunct of a WHERE, HAVING or ON,
+ * has no correlation and does not have a constant on the left, uses {@code spark_float_naaj_key(x)}: it compares the
+ * bytes of the value with only NaN canonical, so 0.0 NOT IN (-0.0) is true there. Every other NOT IN subquery compares
+ * with the = of Spark, as IN does (measured on Spark 3.5.2 and 4.2.0, audit-b21.md section 3, audit-b33-fix4.md).
  *
  * <p>NormalizeFloatingNumbers looks into ARRAY and STRUCT values, whose native keys are their bytes as well. Such a key
  * is {@code spark_complex_normalize(x)}, the value with the numbers inside it normalized, where it is also the output,
- * and {@code spark_complex_key(x)} (batch 33 P31-109) where only the equality matters. The NOT IN subquery keeps the
- * native comparison of such values, which has the result of Spark. A value without a FLOAT/DOUBLE in it, and one with a
+ * and {@code spark_complex_key(x)} (batch 33 P31-109) where only the equality matters. The null aware anti join keeps
+ * the native comparison of such values, which has the result of Spark. A value without a FLOAT/DOUBLE in it, and one with a
  * MAP, which Spark cannot compare, keep the native key and plan.
  *
  * <p>A query block, a set operation or a join is Spark when the Spark parser built it
@@ -108,8 +109,8 @@ public final class SparkFloatingKeys {
      * The type at which the values of an IN subquery need a key, or null when the native comparison is right already.
      *
      * <p>IN is a semi join, whose keys Spark normalizes at their common type, also when only one side is a FLOAT/DOUBLE
-     * (-0.0 IN (0) is true). NOT IN is the null aware anti join, which compares the values: only two FLOAT/DOUBLE sides
-     * need a key there, for NaN.
+     * (-0.0 IN (0) is true). The null aware anti join compares the values: only two FLOAT/DOUBLE sides need a key
+     * there, for NaN.
      */
     public static Type inSubqueryKeyType(Type value, Type list, boolean nullAwareAntiJoin) {
         if (nullAwareAntiJoin && !(isFloating(value) && isFloating(list))) {
@@ -138,7 +139,7 @@ public final class SparkFloatingKeys {
 
     /**
      * The key of a value compared at the type: two keys are equal exactly when Spark's keys are. The BIGINT
-     * {@code spark_float_key} (-0.0 is 0.0, NaN one value), for the NOT IN subquery {@code spark_float_naaj_key} (NaN
+     * {@code spark_float_key} (-0.0 is 0.0, NaN one value), for the null aware anti join {@code spark_float_naaj_key} (NaN
      * one value, -0.0 apart from 0.0), and the VARCHAR {@code spark_complex_key} of an ARRAY or STRUCT.
      */
     public static CallOperator key(ScalarOperator value, Type type, boolean nullAwareAntiJoin) {

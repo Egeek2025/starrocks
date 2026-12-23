@@ -24,6 +24,7 @@ import com.starrocks.catalog.TableName;
 import com.starrocks.connector.parser.spark.SparkSemantics;
 import com.starrocks.connector.parser.spark.plan.SparkExistsHaving;
 import com.starrocks.connector.parser.spark.plan.SparkFloatingKeys;
+import com.starrocks.connector.parser.spark.plan.SparkInSubqueries;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.analyzer.ExpressionAnalyzer;
@@ -179,9 +180,23 @@ public final class SqlToScalarOperatorTranslator {
                                            OptExprBuilder builder,
                                            Map<ScalarOperator, SubqueryOperator> subqueryPlaceholders,
                                            boolean useSemiAnti) {
+        return translate(expression, expressionMapping, columnRefFactory, session, cteContext, builder,
+                subqueryPlaceholders, useSemiAnti, false);
+    }
+
+    /**
+     * @param staysInJoin the expression is a conjunct of an ON condition that the join itself evaluates: it cannot be a
+     *                    filter of one input (see SparkInSubqueries)
+     */
+    public static ScalarOperator translate(Expr expression, ExpressionMapping expressionMapping,
+                                           ColumnRefFactory columnRefFactory,
+                                           ConnectContext session, CTETransformerContext cteContext,
+                                           OptExprBuilder builder,
+                                           Map<ScalarOperator, SubqueryOperator> subqueryPlaceholders,
+                                           boolean useSemiAnti, boolean staysInJoin) {
         List<ColumnRefOperator> correlation = Lists.newArrayList();
         ScalarOperator scalarOperator = translate(expression, expressionMapping, correlation, columnRefFactory,
-                session, cteContext, builder, subqueryPlaceholders, useSemiAnti);
+                session, cteContext, builder, subqueryPlaceholders, useSemiAnti, staysInJoin);
         if (!correlation.isEmpty()) {
             throw unsupportedException("Only support use correlated columns in the where clause of subqueries");
         }
@@ -194,6 +209,16 @@ public final class SqlToScalarOperatorTranslator {
                                            OptExprBuilder builder,
                                            Map<ScalarOperator, SubqueryOperator> subqueryPlaceholders,
                                            boolean useSemiAnti) {
+        return translate(expression, expressionMapping, correlation, columnRefFactory, session, cteContext, builder,
+                subqueryPlaceholders, useSemiAnti, false);
+    }
+
+    private static ScalarOperator translate(Expr expression, ExpressionMapping expressionMapping,
+                                            List<ColumnRefOperator> correlation, ColumnRefFactory columnRefFactory,
+                                            ConnectContext session, CTETransformerContext cteContext,
+                                            OptExprBuilder builder,
+                                            Map<ScalarOperator, SubqueryOperator> subqueryPlaceholders,
+                                            boolean useSemiAnti, boolean staysInJoin) {
         ColumnRefOperator columnRefOperator = expressionMapping.get(expression);
         if (columnRefOperator != null) {
             return columnRefOperator;
@@ -201,6 +226,7 @@ public final class SqlToScalarOperatorTranslator {
 
         Visitor visitor = new Visitor(expressionMapping, columnRefFactory, correlation,
                 session, cteContext, builder, subqueryPlaceholders);
+        visitor.staysInJoin = staysInJoin;
 
         List<Subquery> subqueries = Lists.newArrayList();
         expression.collect(Subquery.class, subqueries);
@@ -295,6 +321,7 @@ public final class SqlToScalarOperatorTranslator {
     }
 
     private static class Visitor implements AstVisitorExtendInterface<ScalarOperator, Context> {
+        private boolean staysInJoin = false;
         private ExpressionMapping expressionMapping;
         // protected so that nested subclasses (LoadExprVisitor) can reach the factory-scoped
         // lambda-arg cache. javac rejects inherited private access here even though both classes
@@ -475,6 +502,10 @@ public final class SqlToScalarOperatorTranslator {
         @Override
         public ScalarOperator visitCompoundPredicate(CompoundPredicate node,
                                                      Context context) {
+            Expr simplified = SparkInSubqueries.simplify(node);
+            if (simplified != null) {
+                return visit(simplified, context);
+            }
             switch (node.getOp()) {
                 case AND:
                     return new CompoundPredicateOperator(CompoundPredicateOperator.CompoundType.AND,
@@ -502,6 +533,10 @@ public final class SqlToScalarOperatorTranslator {
 
         @Override
         public ScalarOperator visitBinaryPredicate(BinaryPredicate node, Context context) {
+            Expr simplified = SparkInSubqueries.simplify(node);
+            if (simplified != null) {
+                return visit(simplified, context);
+            }
             return new BinaryPredicateOperator(node.getOp(),
                     visit(node.getChild(0), context.clone(node)),
                     visit(node.getChild(1), context.clone(node)));
@@ -763,17 +798,27 @@ public final class SqlToScalarOperatorTranslator {
             }
             ColumnRefOperator rightColRef = rightColRefs.get(0);
             OptExprBuilder subqueryRoot = subqueryPlan.getRootBuilder();
-            Type sparkKeyType = SparkSemantics.of(node) == null ? null : SparkFloatingKeys.inSubqueryKeyType(
-                    leftColRef.getType(), rightColRef.getType(), node.isNotIn());
+            boolean spark = SparkSemantics.of(node) != null;
+            boolean ofConstant = leftColRef.getUsedColumns().isEmpty();
+            // Spark folds the IN subquery of a NULL literal to NULL before it plans the join
+            boolean sparkExists = spark && !context.useSemiAnti
+                    && !leftColRef.isConstantNull();
+            // batch 33 (audit-b33-fix4.md): only the NOT IN conjunct without a correlation is Spark's null aware anti
+            // join; the others, and one of a constant, compare with the = of Spark
+            boolean nullAwareAntiJoin = node.isNotIn() && context.useSemiAnti
+                    && subqueryPlan.getCorrelation().isEmpty()
+                    && !leftColRef.getUsedColumns().isEmpty();
+            Type sparkKeyType = !spark ? null : SparkFloatingKeys.inSubqueryKeyType(
+                    leftColRef.getType(), rightColRef.getType(), nullAwareAntiJoin);
             if (sparkKeyType != null) {
                 // batch 21 (audit-b21.md S3): Spark's IN subquery matches -0.0 with 0.0 and NaN with NaN (the semi join
-                // on normalized keys); its single column NOT IN subquery is a null aware anti join that compares the
-                // bytes with only NaN canonical, so 0.0 NOT IN (SELECT -0.0) is true and NaN NOT IN (SELECT NaN) false
+                // on normalized keys); its null aware anti join compares the bytes with only NaN canonical, so
+                // x NOT IN (SELECT -0.0) is true for 0.0 and x NOT IN (SELECT NaN) is false for NaN
                 // (measured on Spark 3.5.2 and 4.2.0). Both sides become the BIGINT key, the subquery side through a
                 // projection on top of the subquery plan. batch 33 (audit-b33-fix3.md P31-121): the IN of an ARRAY or
                 // STRUCT with a FLOAT/DOUBLE in it and of a number of another type as well.
-                leftColRef = SparkFloatingKeys.key(leftColRef, sparkKeyType, node.isNotIn());
-                CallOperator rightKey = SparkFloatingKeys.key(rightColRef, sparkKeyType, node.isNotIn());
+                leftColRef = SparkFloatingKeys.key(leftColRef, sparkKeyType, nullAwareAntiJoin);
+                CallOperator rightKey = SparkFloatingKeys.key(rightColRef, sparkKeyType, nullAwareAntiJoin);
                 ColumnRefOperator rightKeyRef = columnRefFactory.create(rightKey.getFnName(), rightKey.getType(),
                         rightColRef.isNullable());
                 Map<ColumnRefOperator, ScalarOperator> keyProjection = Maps.newHashMap();
@@ -800,7 +845,8 @@ public final class SqlToScalarOperatorTranslator {
 
             subqueryPlaceholders.put(outputPredicateRef, subqueryOperator);
 
-            return outputPredicateRef;
+            return sparkExists ? SparkInSubqueries.value(node, outputPredicateRef, staysInJoin, ofConstant)
+                    : outputPredicateRef;
         }
 
         @Override

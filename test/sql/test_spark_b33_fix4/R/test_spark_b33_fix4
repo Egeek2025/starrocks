@@ -1,0 +1,4151 @@
+-- name: test_spark_b33_fix4
+set sql_dialect = 'spark';
+-- result:
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY i;
+-- result:
+5
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+5
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+5
+6
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY i;
+-- result:
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY i;
+-- result:
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	0
+4	0
+5	0
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+6
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w)) ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w)) AS r FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w)) ORDER BY i;
+-- result:
+5
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w)) AS r FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+5
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+5
+6
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, named_struct('a', 0.0D)), (2, 1, named_struct('a', double('-0.0'))), (3, 1, named_struct('a', double('NaN'))), (4, 1, CAST(NULL AS STRUCT<a: DOUBLE>)), (5, 1, named_struct('a', 5.0D)), (6, 2, named_struct('a', 0.0D))) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, named_struct('a', double('-0.0'))), (1, named_struct('a', double('NaN')))) AS u(k, w)) ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, named_struct('a', double('-0.0'))), (1, named_struct('a', double('NaN')))) AS u(k, w)) AS r FROM (VALUES (1, 1, named_struct('a', 0.0D)), (2, 1, named_struct('a', double('-0.0'))), (3, 1, named_struct('a', double('NaN'))), (4, 1, CAST(NULL AS STRUCT<a: DOUBLE>)), (5, 1, named_struct('a', 5.0D)), (6, 2, named_struct('a', 0.0D))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, named_struct('a', 0.0D)), (2, 1, named_struct('a', double('-0.0'))), (3, 1, named_struct('a', double('NaN'))), (4, 1, CAST(NULL AS STRUCT<a: DOUBLE>)), (5, 1, named_struct('a', 5.0D)), (6, 2, named_struct('a', 0.0D))) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, named_struct('a', double('-0.0'))), (1, named_struct('a', double('NaN')))) AS u(k, w)) ORDER BY i;
+-- result:
+5
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, named_struct('a', double('-0.0'))), (1, named_struct('a', double('NaN')))) AS u(k, w)) AS r FROM (VALUES (1, 1, named_struct('a', 0.0D)), (2, 1, named_struct('a', double('-0.0'))), (3, 1, named_struct('a', double('NaN'))), (4, 1, CAST(NULL AS STRUCT<a: DOUBLE>)), (5, 1, named_struct('a', 5.0D)), (6, 2, named_struct('a', 0.0D))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, named_struct('a', 0.0D)), (2, 1, named_struct('a', double('-0.0'))), (3, 1, named_struct('a', double('NaN'))), (4, 1, CAST(NULL AS STRUCT<a: DOUBLE>)), (5, 1, named_struct('a', 5.0D)), (6, 2, named_struct('a', 0.0D))) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, named_struct('a', double('-0.0'))), (1, named_struct('a', double('NaN')))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+5
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, named_struct('a', double('-0.0'))), (1, named_struct('a', double('NaN')))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, named_struct('a', 0.0D)), (2, 1, named_struct('a', double('-0.0'))), (3, 1, named_struct('a', double('NaN'))), (4, 1, CAST(NULL AS STRUCT<a: DOUBLE>)), (5, 1, named_struct('a', 5.0D)), (6, 2, named_struct('a', 0.0D))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, named_struct('a', 0.0D)), (2, 1, named_struct('a', double('-0.0'))), (3, 1, named_struct('a', double('NaN'))), (4, 1, CAST(NULL AS STRUCT<a: DOUBLE>)), (5, 1, named_struct('a', 5.0D)), (6, 2, named_struct('a', 0.0D))) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, named_struct('a', double('-0.0'))), (1, named_struct('a', double('NaN')))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+5
+6
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, named_struct('a', double('-0.0'))), (1, named_struct('a', double('NaN')))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, named_struct('a', 0.0D)), (2, 1, named_struct('a', double('-0.0'))), (3, 1, named_struct('a', double('NaN'))), (4, 1, CAST(NULL AS STRUCT<a: DOUBLE>)), (5, 1, named_struct('a', 5.0D)), (6, 2, named_struct('a', 0.0D))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, 0), (1, 7)) AS u(k, w)) ORDER BY i;
+-- result:
+2
+3
+5
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, 0), (1, 7)) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	1
+4	0
+5	1
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, 0), (1, 7)) AS u(k, w)) ORDER BY i;
+-- result:
+3
+5
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, 0), (1, 7)) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	0
+4	0
+5	0
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, 0), (1, 7)) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+3
+5
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, 0), (1, 7)) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	1
+4	0
+5	1
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, 0), (1, 7)) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+3
+5
+6
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, 0), (1, 7)) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, CAST(0.0 AS FLOAT)), (2, 1, float('-0.0')), (3, 1, float('NaN')), (4, 1, CAST(NULL AS FLOAT)), (5, 1, CAST(5.0 AS FLOAT)), (6, 2, CAST(0.0 AS FLOAT))) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r FROM (VALUES (1, 1, CAST(0.0 AS FLOAT)), (2, 1, float('-0.0')), (3, 1, float('NaN')), (4, 1, CAST(NULL AS FLOAT)), (5, 1, CAST(5.0 AS FLOAT)), (6, 2, CAST(0.0 AS FLOAT))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, CAST(0.0 AS FLOAT)), (2, 1, float('-0.0')), (3, 1, float('NaN')), (4, 1, CAST(NULL AS FLOAT)), (5, 1, CAST(5.0 AS FLOAT)), (6, 2, CAST(0.0 AS FLOAT))) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY i;
+-- result:
+5
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r FROM (VALUES (1, 1, CAST(0.0 AS FLOAT)), (2, 1, float('-0.0')), (3, 1, float('NaN')), (4, 1, CAST(NULL AS FLOAT)), (5, 1, CAST(5.0 AS FLOAT)), (6, 2, CAST(0.0 AS FLOAT))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, CAST(0.0 AS FLOAT)), (2, 1, float('-0.0')), (3, 1, float('NaN')), (4, 1, CAST(NULL AS FLOAT)), (5, 1, CAST(5.0 AS FLOAT)), (6, 2, CAST(0.0 AS FLOAT))) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+5
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, CAST(0.0 AS FLOAT)), (2, 1, float('-0.0')), (3, 1, float('NaN')), (4, 1, CAST(NULL AS FLOAT)), (5, 1, CAST(5.0 AS FLOAT)), (6, 2, CAST(0.0 AS FLOAT))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, CAST(0.0 AS FLOAT)), (2, 1, float('-0.0')), (3, 1, float('NaN')), (4, 1, CAST(NULL AS FLOAT)), (5, 1, CAST(5.0 AS FLOAT)), (6, 2, CAST(0.0 AS FLOAT))) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+5
+6
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, CAST(0.0 AS FLOAT)), (2, 1, float('-0.0')), (3, 1, float('NaN')), (4, 1, CAST(NULL AS FLOAT)), (5, 1, CAST(5.0 AS FLOAT)), (6, 2, CAST(0.0 AS FLOAT))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) ORDER BY i;
+-- result:
+1
+2
+3
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i < 99 AND v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (i = 99 OR v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i, CASE WHEN v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) THEN 'y' ELSE 'n' END AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	n
+2	n
+3	n
+4	n
+5	y
+6	n
+-- !result
+SELECT i, NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = true ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS TRUE ORDER BY i;
+-- result:
+5
+-- !result
+SELECT max(i) AS m FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) GROUP BY i, v HAVING v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY m;
+-- result:
+1
+2
+5
+6
+-- !result
+SELECT max(i) AS m FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) GROUP BY i, v HAVING max(i) = 99 OR v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY m;
+-- result:
+5
+-- !result
+SELECT 0.0D NOT IN (SELECT double('-0.0')) AS r;
+-- result:
+0
+-- !result
+SELECT 1 AS r WHERE 0.0D NOT IN (SELECT double('-0.0'));
+-- result:
+-- !result
+SELECT i, 0.0D NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE 0.0D NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY i;
+-- result:
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE u.k < t.g) ORDER BY i;
+-- result:
+1
+2
+3
+4
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AND v NOT IN (SELECT w FROM (VALUES (1, 0.0D), (1, 7.0D)) AS u(k, w)) ORDER BY i;
+-- result:
+5
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1), (2), (3)) AS b(j) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+1	1
+-- !result
+SELECT count(*) AS c FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) GROUP BY v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY c;
+-- result:
+1
+5
+-- !result
+SELECT sum(IF(v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)), 1, 0)) AS c FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v);
+-- result:
+1
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	1
+-- !result
+SELECT i, NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, NOT (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	1
+-- !result
+SELECT i, NOT (NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	1
+-- !result
+SELECT i, NOT (i = 99 OR v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, NOT (i < 99 AND v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, NOT (i < 99 AND v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	1
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = false AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = true AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) <> true AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) <=> NULL AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NOT NULL AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS FALSE AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	1
+5	1
+6	0
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NOT TRUE AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	1
+5	1
+6	0
+-- !result
+SELECT i, coalesce(v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)), true) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, CASE WHEN v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) THEN 'a' WHEN v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) THEN 'b' ELSE 'c' END AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	a
+2	a
+3	a
+4	c
+5	b
+6	a
+-- !result
+SELECT i, NOT (CASE WHEN i < 99 THEN v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ELSE false END) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	1
+5	1
+6	0
+-- !result
+SELECT i, NOT if(i < 99, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)), true) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	1
+5	1
+6	0
+-- !result
+SELECT i, cast(v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS string) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	true
+2	true
+3	true
+4	false
+5	false
+6	true
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) AND CAST(NULL AS BOOLEAN) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	None
+2	None
+3	None
+4	0
+5	0
+6	None
+-- !result
+SELECT i, if(NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))), 1, 2) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	2
+2	2
+3	2
+4	2
+5	1
+6	2
+-- !result
+SELECT i, NOT ((v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, NOT coalesce(v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)), false) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	1
+5	1
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY i;
+-- result:
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT ((v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL) ORDER BY i;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = false ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS FALSE ORDER BY i;
+-- result:
+4
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NOT TRUE ORDER BY i;
+-- result:
+4
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 99 OR NOT (i < 99 AND v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) ORDER BY i;
+-- result:
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (i < 99 AND v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) ORDER BY i;
+-- result:
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (CASE WHEN i < 99 THEN v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ELSE false END) ORDER BY i;
+-- result:
+4
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 1 OR NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) ORDER BY i;
+-- result:
+1
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (NOT (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)))) ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) <> true ORDER BY i;
+-- result:
+1
+2
+3
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	0
+4	0
+5	0
+6	1
+-- !result
+SELECT i, NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, NOT (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	0
+4	0
+5	0
+6	1
+-- !result
+SELECT i, NOT (NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	0
+4	0
+5	0
+6	1
+-- !result
+SELECT i, NOT (i = 99 OR v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, NOT (i < 99 AND v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, NOT (i < 99 AND v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	0
+4	0
+5	0
+6	1
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) = false AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) = true AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) <> true AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) <=> NULL AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NOT NULL AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS FALSE AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	1
+4	1
+5	1
+6	0
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NOT TRUE AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	1
+4	1
+5	1
+6	0
+-- !result
+SELECT i, coalesce(v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)), true) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, CASE WHEN v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) THEN 'a' WHEN v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) THEN 'b' ELSE 'c' END AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	a
+2	a
+3	c
+4	c
+5	c
+6	a
+-- !result
+SELECT i, NOT (CASE WHEN i < 99 THEN v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ELSE false END) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	1
+4	1
+5	1
+6	0
+-- !result
+SELECT i, NOT if(i < 99, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)), true) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	1
+4	1
+5	1
+6	0
+-- !result
+SELECT i, cast(v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) AS string) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	true
+2	true
+3	false
+4	false
+5	false
+6	true
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) AND CAST(NULL AS BOOLEAN) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	None
+2	None
+3	0
+4	0
+5	0
+6	None
+-- !result
+SELECT i, if(NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))), 1, 2) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	2
+2	2
+3	2
+4	2
+5	2
+6	2
+-- !result
+SELECT i, NOT ((v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, NOT coalesce(v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)), false) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	1
+4	1
+5	1
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY i;
+-- result:
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT ((v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL) ORDER BY i;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) = false ORDER BY i;
+-- result:
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS FALSE ORDER BY i;
+-- result:
+3
+4
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NOT TRUE ORDER BY i;
+-- result:
+3
+4
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 99 OR NOT (i < 99 AND v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) ORDER BY i;
+-- result:
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (i < 99 AND v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) ORDER BY i;
+-- result:
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (CASE WHEN i < 99 THEN v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ELSE false END) ORDER BY i;
+-- result:
+3
+4
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 1 OR NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) ORDER BY i;
+-- result:
+1
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (NOT (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)))) ORDER BY i;
+-- result:
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) <> true ORDER BY i;
+-- result:
+1
+2
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, NOT (v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, NOT (v NOT IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, NOT (NOT (v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, NOT (i = 99 OR v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, NOT (i < 99 AND v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, NOT (i < 99 AND v NOT IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, (v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) = false AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, (v NOT IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) = true AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, (v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) <> true AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, (v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) <=> NULL AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, (v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) IS NULL AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, (v NOT IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) IS NOT NULL AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, (v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) IS FALSE AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, (v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) IS NOT TRUE AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, coalesce(v NOT IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u), true) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, CASE WHEN v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u) THEN 'a' WHEN v NOT IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u) THEN 'b' ELSE 'c' END AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	b
+2	b
+3	b
+4	b
+5	b
+6	b
+-- !result
+SELECT i, NOT (CASE WHEN i < 99 THEN v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u) ELSE false END) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, NOT if(i < 99, v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u), true) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, cast(v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u) AS string) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	false
+2	false
+3	false
+4	false
+5	false
+6	false
+-- !result
+SELECT i, (v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) AND CAST(NULL AS BOOLEAN) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, if(NOT (v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)), 1, 2) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, NOT ((v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) IS NULL) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, NOT coalesce(v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u), false) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) IS NULL ORDER BY i;
+-- result:
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT ((v NOT IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) IS NULL) ORDER BY i;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) = false ORDER BY i;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) IS FALSE ORDER BY i;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) IS NOT TRUE ORDER BY i;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 99 OR NOT (i < 99 AND v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) ORDER BY i;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (i < 99 AND v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) ORDER BY i;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (CASE WHEN i < 99 THEN v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u) ELSE false END) ORDER BY i;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 1 OR NOT (v IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) ORDER BY i;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (NOT (v NOT IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u))) ORDER BY i;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v NOT IN (SELECT w FROM (SELECT * FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE k > 9) AS u)) <> true ORDER BY i;
+-- result:
+-- !result
+SELECT CAST(NULL AS DOUBLE) NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r;
+-- result:
+None
+-- !result
+SELECT CAST(NULL AS DOUBLE) IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r;
+-- result:
+None
+-- !result
+SELECT array(0.0D) NOT IN (SELECT array(double('-0.0'))) AS r;
+-- result:
+0
+-- !result
+SELECT 1 AS r WHERE array(0.0D) NOT IN (SELECT array(double('-0.0')));
+-- result:
+-- !result
+SELECT c FROM (SELECT 0.0D AS c) WHERE c NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w));
+-- result:
+-- !result
+SELECT 1 AS r WHERE 1.0D - 1.0D NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w));
+-- result:
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT double('-0.0')) ORDER BY i;
+-- result:
+1
+3
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v * 1 NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY i;
+-- result:
+1
+2
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) LIMIT 1) ORDER BY i;
+-- result:
+1
+3
+5
+6
+-- !result
+SELECT i, s NOT IN (SELECT x FROM (VALUES ('a'), (CAST(NULL AS STRING))) AS u(x)) AS r FROM (VALUES (1,'a'),(2,'b'),(3,CAST(NULL AS STRING))) AS t(i, s) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+-- !result
+SELECT i, s IN (SELECT x FROM (VALUES (1), (CAST(NULL AS INT))) AS u(x)) AS r FROM (VALUES (1,1),(2,2),(3,CAST(NULL AS INT))) AS t(i, s) ORDER BY i;
+-- result:
+1	1
+2	0
+3	0
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY i;
+-- result:
+5
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+5
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+5
+6
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY i;
+-- result:
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY i;
+-- result:
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	0
+4	0
+5	0
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+6
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w)) ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w)) AS r FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w)) ORDER BY i;
+-- result:
+5
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w)) AS r FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+5
+6
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	1
+-- !result
+SELECT i FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) WHERE i = 99 OR v NOT IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w) WHERE u.k = t.g) ORDER BY i;
+-- result:
+5
+6
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, array(double('-0.0'))), (1, array(double('NaN')))) AS u(k, w) WHERE u.k = t.g) AS r FROM (VALUES (1, 1, array(0.0D)), (2, 1, array(double('-0.0'))), (3, 1, array(double('NaN'))), (4, 1, CAST(NULL AS ARRAY<DOUBLE>)), (5, 1, array(5.0D)), (6, 2, array(0.0D))) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) ORDER BY i;
+-- result:
+1
+2
+3
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i < 99 AND v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (i = 99 OR v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i, CASE WHEN v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) THEN 'y' ELSE 'n' END AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	n
+2	n
+3	n
+4	n
+5	y
+6	n
+-- !result
+SELECT i, NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = true ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS TRUE ORDER BY i;
+-- result:
+5
+-- !result
+SELECT max(i) AS m FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) GROUP BY i, v HAVING v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY m;
+-- result:
+1
+2
+5
+6
+-- !result
+SELECT max(i) AS m FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) GROUP BY i, v HAVING max(i) = 99 OR v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY m;
+-- result:
+5
+-- !result
+SELECT 0.0D NOT IN (SELECT double('-0.0')) AS r;
+-- result:
+0
+-- !result
+SELECT 1 AS r WHERE 0.0D NOT IN (SELECT double('-0.0'));
+-- result:
+-- !result
+SELECT i, 0.0D NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE 0.0D NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY i;
+-- result:
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) WHERE u.k < t.g) ORDER BY i;
+-- result:
+1
+2
+3
+4
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AND v NOT IN (SELECT w FROM (VALUES (1, 0.0D), (1, 7.0D)) AS u(k, w)) ORDER BY i;
+-- result:
+5
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1), (2), (3)) AS b(j) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+1	1
+-- !result
+SELECT count(*) AS c FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) GROUP BY v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY c;
+-- result:
+1
+5
+-- !result
+SELECT sum(IF(v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)), 1, 0)) AS c FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v);
+-- result:
+1
+-- !result
+SELECT i, v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	1
+-- !result
+SELECT i, NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, NOT (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	1
+-- !result
+SELECT i, NOT (NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	1
+-- !result
+SELECT i, NOT (i = 99 OR v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, NOT (i < 99 AND v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, NOT (i < 99 AND v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	0
+5	0
+6	1
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = false AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = true AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) <> true AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) <=> NULL AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	0
+6	0
+-- !result
+SELECT i, (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NOT NULL AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS FALSE AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	1
+5	1
+6	0
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NOT TRUE AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	1
+5	1
+6	0
+-- !result
+SELECT i, coalesce(v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)), true) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	0
+5	1
+6	0
+-- !result
+SELECT i, CASE WHEN v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) THEN 'a' WHEN v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) THEN 'b' ELSE 'c' END AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	a
+2	a
+3	a
+4	c
+5	b
+6	a
+-- !result
+SELECT i, NOT (CASE WHEN i < 99 THEN v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ELSE false END) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	1
+5	1
+6	0
+-- !result
+SELECT i, NOT if(i < 99, v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)), true) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	1
+5	1
+6	0
+-- !result
+SELECT i, cast(v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS string) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	true
+2	true
+3	true
+4	false
+5	false
+6	true
+-- !result
+SELECT i, (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) AND CAST(NULL AS BOOLEAN) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	None
+2	None
+3	None
+4	0
+5	0
+6	None
+-- !result
+SELECT i, if(NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))), 1, 2) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	2
+2	2
+3	2
+4	2
+5	1
+6	2
+-- !result
+SELECT i, NOT ((v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+-- !result
+SELECT i, NOT coalesce(v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)), false) AS r FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+4	1
+5	1
+6	0
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY i;
+-- result:
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT ((v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL) ORDER BY i;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = false ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS FALSE ORDER BY i;
+-- result:
+4
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NOT TRUE ORDER BY i;
+-- result:
+4
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 99 OR NOT (i < 99 AND v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) ORDER BY i;
+-- result:
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (i < 99 AND v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) ORDER BY i;
+-- result:
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (CASE WHEN i < 99 THEN v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ELSE false END) ORDER BY i;
+-- result:
+4
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE i = 1 OR NOT (v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) ORDER BY i;
+-- result:
+1
+5
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE NOT (NOT (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)))) ORDER BY i;
+-- result:
+1
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE (v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) <> true ORDER BY i;
+-- result:
+1
+2
+3
+6
+-- !result
+SELECT CAST(NULL AS DOUBLE) NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r;
+-- result:
+None
+-- !result
+SELECT CAST(NULL AS DOUBLE) IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) AS r;
+-- result:
+None
+-- !result
+SELECT array(0.0D) NOT IN (SELECT array(double('-0.0'))) AS r;
+-- result:
+0
+-- !result
+SELECT 1 AS r WHERE array(0.0D) NOT IN (SELECT array(double('-0.0')));
+-- result:
+-- !result
+SELECT c FROM (SELECT 0.0D AS c) WHERE c NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w));
+-- result:
+-- !result
+SELECT 1 AS r WHERE 1.0D - 1.0D NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w));
+-- result:
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT double('-0.0')) ORDER BY i;
+-- result:
+1
+3
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v * 1 NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY i;
+-- result:
+1
+2
+5
+6
+-- !result
+SELECT i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) WHERE v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w) LIMIT 1) ORDER BY i;
+-- result:
+1
+3
+5
+6
+-- !result
+SELECT i, s NOT IN (SELECT x FROM (VALUES ('a'), (CAST(NULL AS STRING))) AS u(x)) AS r FROM (VALUES (1,'a'),(2,'b'),(3,CAST(NULL AS STRING))) AS t(i, s) ORDER BY i;
+-- result:
+1	0
+2	0
+3	0
+-- !result
+SELECT i, s IN (SELECT x FROM (VALUES (1), (CAST(NULL AS INT))) AS u(x)) AS r FROM (VALUES (1,1),(2,2),(3,CAST(NULL AS INT))) AS t(i, s) ORDER BY i;
+-- result:
+1	1
+2	0
+3	0
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+5	1
+5	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = false ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+5	1
+5	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+5	1
+5	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+4	1
+4	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	None
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	1
+4	2
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = false ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	None
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	None
+4	None
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	1
+4	2
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+5	1
+5	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = false ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+5	1
+5	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+5	1
+5	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+4	1
+4	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+None	2
+1	1
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	None
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	1
+4	2
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = false ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	None
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	None
+4	None
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	1
+4	2
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT SEMI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+5
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT SEMI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+3
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT SEMI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1;
+-- result:
+4
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+3
+4
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+4
+5
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1;
+-- result:
+1
+2
+3
+5
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = false ORDER BY 1;
+-- result:
+1
+2
+3
+4
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+3
+4
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+4
+5
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1;
+-- result:
+1
+2
+3
+5
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+3
+4
+5
+6
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) = false ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+3	1
+3	2
+4	1
+4	2
+5	1
+5	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	None
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	1
+3	2
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) = false ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	None
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	1
+3	2
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+3	1
+3	2
+4	1
+4	2
+5	1
+5	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	None
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	1
+3	2
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) = false ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	None
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	1
+3	2
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT SEMI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT SEMI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT SEMI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1;
+-- result:
+3
+4
+5
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+3
+4
+5
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1;
+-- result:
+1
+2
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) = false ORDER BY 1;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+3
+4
+5
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+3
+4
+5
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1;
+-- result:
+1
+2
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+3
+4
+5
+6
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+5	1
+5	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = false ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+5	1
+5	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+4	1
+4	2
+5	1
+5	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = false ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	None
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+5	1
+5	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = false ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+5	1
+5	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+4	1
+4	2
+5	1
+5	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+None	2
+1	1
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = false ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	None
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	1
+3	2
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT SEMI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+4
+5
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT SEMI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+3
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT SEMI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1;
+-- result:
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+3
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+4
+5
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) = false ORDER BY 1;
+-- result:
+1
+2
+3
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+3
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+4
+5
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w))) IS NULL ORDER BY 1;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, double('NaN'))) AS u(k, w)) ORDER BY 1;
+-- result:
+3
+4
+5
+6
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) = false ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	1
+3	2
+4	1
+4	2
+5	1
+5	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	1
+3	2
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	None
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) = false ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	1
+3	2
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	1
+3	2
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	None
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	1
+3	2
+4	1
+4	2
+5	1
+5	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) RIGHT JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	1
+3	2
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	None
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) = false ORDER BY 1, 2;
+-- result:
+1	None
+2	None
+3	1
+3	2
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	1
+3	2
+4	1
+4	2
+5	1
+5	2
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+1	2
+2	1
+2	2
+3	None
+4	None
+5	None
+6	1
+6	2
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+None	1
+None	2
+1	None
+2	None
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i, b.j FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) FULL JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1, 2;
+-- result:
+1	1
+2	2
+3	None
+4	None
+5	None
+6	None
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT SEMI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+3
+4
+5
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT SEMI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT SEMI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1;
+-- result:
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+3
+4
+5
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) = false ORDER BY 1;
+-- result:
+1
+2
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j OR t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+3
+4
+5
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j + 9 OR (t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w))) IS NULL ORDER BY 1;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v NOT IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+1
+2
+3
+4
+5
+6
+-- !result
+SELECT t.i FROM (VALUES (1, 1, 0.0D), (2, 1, double('-0.0')), (3, 1, double('NaN')), (4, 1, CAST(NULL AS DOUBLE)), (5, 1, 5.0D), (6, 2, 0.0D)) AS t(i, g, v) LEFT ANTI JOIN (VALUES (1, 0.0D), (2, 5.0D)) AS b(j, x) ON t.i = b.j AND t.v IN (SELECT w FROM (VALUES (1, double('-0.0')), (1, CAST(NULL AS DOUBLE))) AS u(k, w)) ORDER BY 1;
+-- result:
+3
+4
+5
+6
+-- !result
+set spark_version = '3.5';
+-- result:
+-- !result
+set spark_ansi_enabled = false;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) is null order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) = false order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) is null order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) = false order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 2 not in (select w from (values (1),(9)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 0.0D not in (select double('-0.0')) order by 1, 2;
+-- result:
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 2 not in (select w from (select * from (values (1)) x(w) where w > 5) u) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) is null order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) = false order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) is null order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) = false order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 2 not in (select w from (values (1),(9)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 0.0D not in (select double('-0.0')) order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 2 not in (select w from (select * from (values (1)) x(w) where w > 5) u) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+None	7
+None	8
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) is null order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) = false order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+None	7
+None	8
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+None	7
+None	8
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) is null order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) = false order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 2 not in (select w from (values (1),(9)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 0.0D not in (select double('-0.0')) order by 1, 2;
+-- result:
+None	7
+None	8
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 2 not in (select w from (select * from (values (1)) x(w) where w > 5) u) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int))) u(w)) order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int))) u(w)) order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int))) u(w)) order by 1;
+-- result:
+1
+2
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) is null order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) = false order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int))) u(w)) order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1;
+-- result:
+1
+2
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int)),(1)) u(w)) order by 1;
+-- result:
+1
+2
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) is null order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) = false order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 2 not in (select w from (values (1),(9)) u(w)) order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 0.0D not in (select double('-0.0')) order by 1;
+-- result:
+1
+2
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 2 not in (select w from (select * from (values (1)) x(w) where w > 5) u) order by 1;
+-- result:
+-- !result
+set spark_version = '4.2';
+-- result:
+-- !result
+set spark_ansi_enabled = true;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) is null order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) = false order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) is null order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) = false order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 2 not in (select w from (values (1),(9)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 0.0D not in (select double('-0.0')) order by 1, 2;
+-- result:
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) left join (values (7),(8)) b(j) on 2 not in (select w from (select * from (values (1)) x(w) where w > 5) u) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) is null order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) = false order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) is null order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) = false order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 2 not in (select w from (values (1),(9)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 0.0D not in (select double('-0.0')) order by 1, 2;
+-- result:
+-- !result
+SELECT i, j from (values (1),(2)) t(i) join (values (7),(8)) b(j) on 2 not in (select w from (select * from (values (1)) x(w) where w > 5) u) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+None	7
+None	8
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) is null order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) = false order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int))) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+None	7
+None	8
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+None	7
+None	8
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) is null order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) = false order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 2 not in (select w from (values (1),(9)) u(w)) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 0.0D not in (select double('-0.0')) order by 1, 2;
+-- result:
+None	7
+None	8
+1	None
+2	None
+-- !result
+SELECT i, j from (values (1),(2)) t(i) full join (values (7),(8)) b(j) on 2 not in (select w from (select * from (values (1)) x(w) where w > 5) u) order by 1, 2;
+-- result:
+1	7
+1	8
+2	7
+2	8
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int))) u(w)) order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int))) u(w)) order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int))) u(w)) order by 1;
+-- result:
+1
+2
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) is null order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int))) u(w))) = false order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int))) u(w)) order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 1 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1;
+-- result:
+1
+2
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 2 in (select w from (values (cast(null as int)),(1)) u(w)) order by 1;
+-- result:
+1
+2
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) is null order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on (2 in (select w from (values (cast(null as int)),(1)) u(w))) = false order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on t.i = 1 or 2 not in (select w from (values (cast(null as int)),(1)) u(w)) order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 2 not in (select w from (values (1),(9)) u(w)) order by 1;
+-- result:
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 0.0D not in (select double('-0.0')) order by 1;
+-- result:
+1
+2
+-- !result
+SELECT i from (values (1),(2)) t(i) left anti join (values (7),(8)) b(j) on 2 not in (select w from (select * from (values (1)) x(w) where w > 5) u) order by 1;
+-- result:
+-- !result
+set sql_dialect = 'starrocks';
+-- result:
+-- !result

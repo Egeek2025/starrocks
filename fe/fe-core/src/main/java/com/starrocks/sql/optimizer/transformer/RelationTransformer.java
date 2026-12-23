@@ -37,6 +37,7 @@ import com.starrocks.common.tvr.TvrVersionRange;
 import com.starrocks.connector.ConnectorTableVersion;
 import com.starrocks.connector.metadata.MetadataTable;
 import com.starrocks.connector.parser.spark.plan.SparkFloatingKeys;
+import com.starrocks.connector.parser.spark.plan.SparkInSubqueries;
 import com.starrocks.qe.ConnectContext;
 import com.starrocks.qe.SessionVariable;
 import com.starrocks.server.GlobalStateMgr;
@@ -1564,16 +1565,18 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
         for (Expr exprConjunct : exprConjuncts) {
             ScalarOperator scalarConjunct;
             Map<ScalarOperator, SubqueryOperator> subqueryPlaceholders = Maps.newHashMap();
+            boolean constant = SparkInSubqueries.isConstantInJoin(joinOp, exprConjunct);
+            boolean staysInJoin = constant || staysInJoin(node, exprConjunct, keepsLeftRows, keepsRightRows);
             if (isJoinLeftRelatedSubquery(node, exprConjunct)) {
                 scalarConjunct = SqlToScalarOperatorTranslator.translate(exprConjunct,
                         expressionMapping, columnRefFactory,
-                        session, cteContext, leftOpt, subqueryPlaceholders, !keepsLeftRows);
+                        session, cteContext, leftOpt, subqueryPlaceholders, !keepsLeftRows && !constant, staysInJoin);
                 allSubqueryPlaceholders.putAll(subqueryPlaceholders);
                 subqueryPlaceholders.keySet().forEach(o -> subqueryRelations.put(o, true));
             } else {
                 scalarConjunct = SqlToScalarOperatorTranslator.translate(exprConjunct,
                         expressionMapping, columnRefFactory,
-                        session, cteContext, rightOpt, subqueryPlaceholders, !keepsRightRows);
+                        session, cteContext, rightOpt, subqueryPlaceholders, !keepsRightRows && !constant, staysInJoin);
                 allSubqueryPlaceholders.putAll(subqueryPlaceholders);
                 subqueryPlaceholders.keySet().forEach(o -> subqueryRelations.put(o, false));
             }
@@ -1627,6 +1630,21 @@ public class RelationTransformer implements AstVisitorExtendInterface<LogicalPla
 
         // Step4
         return Triple.of(Utils.compoundAnd(newScalarConjuncts), leftOpt, rightOpt);
+    }
+
+    /**
+     * Whether the join itself evaluates a conjunct of its ON condition: it reads, outside the subqueries in it, both
+     * inputs or the one whose rows the join keeps. Otherwise it is a filter of the input that it reads.
+     */
+    private static boolean staysInJoin(JoinRelation node, Expr joinOnConjunct, boolean keepsLeftRows,
+                                       boolean keepsRightRows) {
+        List<SlotRef> slotRefs = Lists.newArrayList();
+        joinOnConjunct.collect(SlotRef.class, slotRefs);
+        RelationFields left = node.getLeft().getRelationFields();
+        RelationFields right = node.getRight().getRelationFields();
+        boolean readsLeft = slotRefs.stream().anyMatch(slotRef -> !left.resolveFields(slotRef).isEmpty());
+        boolean readsRight = slotRefs.stream().anyMatch(slotRef -> !right.resolveFields(slotRef).isEmpty());
+        return readsLeft && (readsRight || keepsLeftRows) || readsRight && keepsRightRows;
     }
 
     private boolean isJoinLeftRelatedSubquery(JoinRelation node, Expr joinOnConjunct) {
