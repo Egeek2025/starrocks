@@ -30,7 +30,15 @@
 
 ## 2. 回放与 harness
 
-- replay-check-all 四模式 PASS:s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847(一致/已登记差异)。
+- replay-check-all 四模式 PASS:s35 10343/837、s35a 1280/0、s42 1523/0、s42a 13914/3847(与登记的预期相符/超范围)。**PASS 只表示没有比登记的变差,不表示与 Spark 一致**(2026-12-23 更正:原来误写成"一致/已登记差异")。
+- 实际分类(expected/*.tsv 逐条计数,单位条;括号为 b31rc1):
+
+| 模式 | 与 Spark 一致 | P0 结果不同 | P1 该报错却执行 | P2 我方报错 |
+|---|---|---|---|---|
+| 3.5 | 7261(7208) | 26(37) | 7(7) | 264(291) |
+| 3.5 ANSI | 707(707) | 0(0) | 3(3) | 3(3) |
+| 4.2 | 796(796) | 0(0) | 0(0) | 5(5) |
+| 4.2 ANSI | 8524(8410) | 64(76) | 48(64) | 667(722) |
 - harness 3.5、4.2 × ansi=false、true 四组 PASS。
 
 ## 3. FE 单测
@@ -72,3 +80,10 @@
 
 - `test_variant_cast`:上游 4.1 缺前置行为(缺失字段返回 variant null),不是我们引入;是否修待人定。
 - 是否另编带故障注入的 BE,补测 10 个要故障注入的 @sequential 用例,待人定。
+- 盘点 P0(跨模式按语句去重 58 条)后确认、尚未修的静默错结果。前 4 项 2026-12-23 在共享集群(b32b)3.5 与 4.2 ANSI 两种模式下实跑复现,都不依赖 Spark 旧语义开关:
+  1. `PIVOT (sum(e * s) FOR ...)`:聚合参数是表达式时,e、s 没有从隐式分组列里去掉,行数变多(pivot:10)。
+  2. 没有 GROUP BY 的 `HAVING`:按行过滤,应当是全局聚合、只出一行(postgreSQL/select_having:17、19)。
+  3. `array(*)` 得到空数组(selectExcept:29、38)。
+  4. 同一 select 列表里 `5 AS pos, posexplode(...) AS (pos, val), pos * 10`:pos 取了 posexplode 的列,应取前面的别名(generators-resolution-edge-cases:48)。
+  5. INSERT 存储赋值(postgreSQL/numeric 5 条),第 31 批已登记未做;本次没有重跑。
+- in-null-semantics s35 23/24、s42a 27/28 不是缺陷:文件里开着 `spark.sql.legacy.nullInEmptyListBehavior=true`,应改登记为 `known:null-in-empty-subquery`。exists-count-bug 11-16 同理,开着旧的 count bug 开关。

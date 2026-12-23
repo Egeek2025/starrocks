@@ -4669,3 +4669,9 @@ RESULT: FAIL
 - 做了:人同意后临时把 default_replication_num 改为 1,`test_mv_partition_compensate_olap` 3 遍各约 210 s 全过;还原 default_replication_num=3、enable_mv_refresh_query_rewrite=false、task_runs_concurrency=4,与补测前 FE 配置快照逐项一致。`test_mv_backup_restore_tpch_mvs` 要 OSS,没跑也没改配置
 - 下一步:等人定
 - 需要决定:是否 push;`test_variant_cast` 是否修;是否另编带故障注入的 BE
+## 2026-12-23 11:18 完成(N91):总体收敛盘点
+- 状态:完成
+- 做了:更正 regression-b32/report.md 第 2 节回放数字的含义,补四模式实际分类;58 条 P0 对照旧语义开关核对,4 类静默错结果在集群上复现,写进报告第 6 节
+- 下一步:等人定是否修这几类
+- 需要决定:是否开第 33 批;是否 push
+
