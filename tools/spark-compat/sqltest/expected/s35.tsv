@@ -510,8 +510,8 @@ comparator	9	1c086cd8926f	1	match		matches Spark	rows:1:sha1:5ffe533b830f:first:
 count	0	95cb8a76a9f7	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 count	1	aa2804c8961e	1	unsupported:docs-unsupported		dialect not supported: RowConstructor [(a, b)]	rows:1:sha1:efaa98fedb88:first:7 7 0 5 5 4 7	error:ERROR Spark SQL syntax is not supported yet: RowConstructor [(a, b)]
 count	2	43370fb28422	1	unsupported:docs-unsupported		dialect not supported: RowConstructor [(a, b)]	rows:1:sha1:43f4ee40c89a:first:1 0 2 2 2 6	error:ERROR Spark SQL syntax is not supported yet: RowConstructor [(a, b)]
-count	3	3646745d26bf	1	unsupported:docs-unsupported		dialect not supported: FunctionCall [count(testData.*, testData.*)]	rows:1:sha1:3f585df47fe0:first:4 4 4	error:ERROR Spark SQL syntax is not supported yet: FunctionCall [count(testData.*, testData.*)]
-count	4	d241ccc3f5e9	1	unsupported:docs-unsupported		dialect not supported: FunctionCall [count(DISTINCT testData.*, testData.*)]	rows:1:sha1:0ae6638fd5b0:first:3 3 3 3	error:ERROR Spark SQL syntax is not supported yet: FunctionCall [count(DISTINCT testData.*, testData.*)]
+count	3	3646745d26bf	1	match		matches Spark	rows:1:sha1:3f585df47fe0:first:4 4 4	rows:1:sha1:3f585df47fe0:first:4 4 4
+count	4	d241ccc3f5e9	1	match		matches Spark	rows:1:sha1:0ae6638fd5b0:first:3 3 3 3	rows:1:sha1:0ae6638fd5b0:first:3 3 3 3
 count	5	b28fceb19328	1	match		matches Spark	rows:1:sha1:356a192b7913:first:1	rows:1:sha1:356a192b7913:first:1
 count	6	64b89ad9c9ed	1	match		matches Spark	rows:1:sha1:20da49aa9448:first:1 1	rows:1:sha1:20da49aa9448:first:1 1
 count	7	093dca409036	1	match		matches Spark	rows:1:sha1:20da49aa9448:first:1 1	rows:1:sha1:20da49aa9448:first:1 1
@@ -3256,7 +3256,7 @@ pivot	6	ccdb6bb0d149	1	match		matches Spark	rows:1:sha1:7cd40ee691c6:first:63000
 pivot	7	faaa6b1d183e	1	match		matches Spark	rows:1:sha1:c44e2e055dc5:first:63000 2012 50000 2012	rows:1:sha1:c44e2e055dc5:first:63000 2012 50000 2012
 pivot	8	6fc6596dc684	1	match		matches Spark	rows:4:sha1:402c59bc99b7:first:Java 2012 20000 NULL	rows:4:sha1:6756d14769a9:first:Java 2013 NULL 30000
 pivot	9	f868cc273075	1	match		matches Spark	rows:2:sha1:db858edd4631:first:2012 15000 1 20000 1	rows:2:sha1:db858edd4631:first:2012 15000 1 20000 1
-pivot	10	cef6b6d632ce	1	open:P0	rows differ	P0: result rows differ from Spark	rows:2:sha1:a6a1881146ab:first:2012 15000 20000	rows:5:sha1:176ffd259446:first:2012 10000 1 10000 NULL
+pivot	10	cef6b6d632ce	1	match		matches Spark	rows:2:sha1:a6a1881146ab:first:2012 15000 20000	rows:2:sha1:a6a1881146ab:first:2012 15000 20000
 pivot	11	0a98d9a04289	1	match		matches Spark	rows:2:sha1:6873f5df5d26:first:15000 48000 7500.0 48000.0 dotNET	rows:2:sha1:d8939f3b2d47:first:15000 48000 7500 48000 dotNET
 pivot	12	7e73efb0271a	1	match		matches Spark	rows:2:sha1:6873f5df5d26:first:15000 48000 7500.0 48000.0 dotNET	rows:2:sha1:d8939f3b2d47:first:15000 48000 7500 48000 dotNET
 pivot	13	4ed0383f1067	1	known:error-class	error class differs	P3: error class differs (accepted; docs Known differences)	error:ERROR _LEGACY_ERROR_TEMP_1006	error:ERROR Getting analyzing error. Detail message: Measure expression in PIVOT must use aggregate function.
@@ -5051,9 +5051,9 @@ postgreSQL/select_having	13	2b1749fa2d83	1	match		matches Spark	rows:2:sha1:0819
 postgreSQL/select_having	14	8863b9f2e82c	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 postgreSQL/select_having	15	805849235e37	1	match		matches Spark	rows:1:sha1:78daba2b091e:first:0 9	rows:1:sha1:78daba2b091e:first:0 9
 postgreSQL/select_having	16	be4f75696789	1	known:error-class	error class differs	P3: error class differs (accepted; docs Known differences)	error:ERROR MISSING_GROUP_BY	error:ERROR Getting analyzing error at line 1, column 7. Detail message: '`sqltest_replay_s35_postgresql_select_having`.`test_having`.`a`' must be an aggregate expression or appear in GROUP BY clause.
-postgreSQL/select_having	17	47526ef0bc3d	1	open:P1	runs where Spark raises	P1: runs where Spark raises	error:ERROR UNRESOLVED_COLUMN.WITH_SUGGESTION	rows:8:sha1:b1ff5b34b9bb:first:1
+postgreSQL/select_having	17	47526ef0bc3d	1	known:error-class	error class differs	P3: error class differs (accepted; docs Known differences)	error:ERROR UNRESOLVED_COLUMN.WITH_SUGGESTION	error:ERROR Getting analyzing error. Detail message: '(`sqltest_replay_s35_postgresql_select_having`.`test_having`.`a` > 1) AND (count(*) >= 0)' must be an aggregate expression or appear in GROUP BY clause.
 postgreSQL/select_having	18	5c69440a348f	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
-postgreSQL/select_having	19	4d626993424a	1	open:P0	rows differ	P0: result rows differ from Spark	rows:1:sha1:356a192b7913:first:1	rows:10:sha1:a8ac47fdf947:first:1
+postgreSQL/select_having	19	4d626993424a	1	match		matches Spark	rows:1:sha1:356a192b7913:first:1	rows:1:sha1:356a192b7913:first:1
 postgreSQL/select_having	20	1d116c6ba3e6	1	match		matches Spark	error:ERROR DIVIDE_BY_ZERO	error:ERROR [DIVIDE_BY_ZERO] Division by zero: BE:10001
 postgreSQL/select_having	21	f895b818d06a	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
 postgreSQL/select_implicit	0	ffd2940417b5	1	match		matches Spark	rows:0:sha1:da39a3ee5e6b:first:	rows:0:sha1:da39a3ee5e6b:first:
